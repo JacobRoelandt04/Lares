@@ -377,7 +377,7 @@ MockupWindow {
         }
     }
     // ---- the film: the stage grabbed on every frame of one motion ----------------
-    // Offscreen a rendered frame advances the animations a fixed 16 ms (CLAUDE.md),
+    // Offscreen a rendered frame advances the animations a fixed 16 ms,
     // and each grab asks for the next frame: one cell per 16 ms of the motion.
     readonly property string film: Quickshell.env("FILM") || ""
     readonly property int filmFrames: Number(Quickshell.env("FILM_FRAMES") || 40)
@@ -676,7 +676,7 @@ MockupWindow {
             prop: "titleFamily",
             group: "Type",
             blurb: "The title's face and size. The module ships Inter; the Audiowide switch on Run dresses it.",
-            tip: "The title's font family. Inter is the shell's module default (CLAUDE.md).",
+            tip: "The title's font family. Inter is the shell's module default.",
             val: "Inter",
             kind: "text"
         },

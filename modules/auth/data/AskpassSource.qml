@@ -56,22 +56,9 @@ Scope {
     // A request met no broker and was answered "".
     signal declined(var request, string reason)
 
-    // The broker's record id of the sudo whose request `requestId` is, or "".
-    function recordFor(requestId) {
-        const e = root._entryOf(requestId);
-        return e ? e.id : "";
-    }
-
     // sudoPid -> { id: broker record, reqId: the server's standing request,
     //              answered: the reqId an answer went down, closing }
     property var _open: ({})
-
-    function _entryOf(requestId) {
-        for (const k in root._open)
-            if (root._open[k].reqId === String(requestId))
-                return root._open[k];
-        return null;
-    }
 
     function _scanPatch() {
         if (root.howdyMode !== "native")

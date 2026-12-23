@@ -115,14 +115,14 @@ Item {
     }
 
     // ---- what is on the screen ------------------------------------------------------------------------------------------------
-    readonly property alias content: content
+    readonly property alias content: contentHold
     ContentHold {
-        id: content
+        id: contentHold
         live: root.live
         ignore: root.settings.contentIgnore
         polling: root.active && (root._idleDim || root._idleDeep)
         onHeldChanged: {
-            console.log("LARES idle content " + (content.held ? "holds: " + content.who().join(", ") : "let go"));
+            console.log("LARES idle content " + (contentHold.held ? "holds: " + contentHold.who().join(", ") : "let go"));
             root._soon();
         }
         onAnswered: root._soon()
@@ -177,11 +177,11 @@ Item {
     function _retarget(): void {
         const wanted = root._idleDeep ? Rules.DEEP : root._idleDim ? Rules.DIM : Rules.FULL;
         // nothing dims before the question has been asked: the answer comes back through _soon
-        if (wanted !== Rules.FULL && !content.fresh) {
-            content.refresh();
+        if (wanted !== Rules.FULL && !contentHold.fresh) {
+            contentHold.refresh();
             return;
         }
-        const idle = content.held ? Rules.FULL : wanted;
+        const idle = contentHold.held ? Rules.FULL : wanted;
         root._idleLevel = root.active ? idle : Rules.FULL;
         // the plan starts where the step in flight will leave the panel; what had not started is replaced
         const from = root._current ? root._current.end : root._level;

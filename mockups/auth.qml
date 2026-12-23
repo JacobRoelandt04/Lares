@@ -266,12 +266,17 @@ MockupWindow {
             id: notifOwner
             engine: engine
             bar: topBar
-            barId: "top"
             anchorItem: bell
             screenName: svc.laneScreen
             service: svc
             clock: clock
             style: nstyle
+        }
+        // the shell's part (ShellServices)
+        Binding {
+            target: svc
+            property: "managerOpen"
+            value: notifOwner.popupMine
         }
 
         // The pill over a fullscreen window (AuthPillWindow's content, on the stage).

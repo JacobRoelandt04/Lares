@@ -234,8 +234,7 @@ Item {
         }
     }
 
-    // THE CARD IS LAID OUT AT THE SIZE IT ASKED FOR, centred in whatever box it is handed (CLAUDE.md: a page laid out at
-    // the host's easing box re-lays out while the host opens). The engine hands a content the animated box -- tiny at
+    // THE CARD IS LAID OUT AT THE SIZE IT ASKED FOR, centred in whatever box it is handed (docs/laws/popup_engine.md, A content's birth). The engine hands a content the animated box -- tiny at
     // birth, then growing, overshooting, folding for a dip -- and a card that filled it would be squeezed into every one of
     // those sizes: a layout name elided from 'B...' to 'Belgian', a screenshot's title on two lines and then one, a
     // slider whose groove is a few pixels long when a second mute key arrives. The card has its own size from

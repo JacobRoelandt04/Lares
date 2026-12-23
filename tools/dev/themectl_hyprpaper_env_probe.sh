@@ -12,7 +12,7 @@
 # WHY (2026-11-11). hyprpaper 0.8.5 lets a wallpaper set for a NAMED monitor beat the fallback until it restarts, and a fallback request it then
 # ignores answers exit 0 and nothing. themectl's Revert of an inserted slot told hyprpaper the old picture BY MONITOR NAME, so every later
 # switch (each a fallback request) was ignored while the target said "ran": the user's wallpaper froze. A stub hyprctl cannot see that; only the
-# real daemon can (CLAUDE.md: A TARGET'S ok COUNTS ONLY IF THE REAL PROGRAM REACTS).
+# real daemon can.
 #
 # THE STEPS. A private hyprpaper (its own config, fallback a.png) in lock_env; themectl run INSIDE the env (its XDG dirs are the env's: the
 # shell.jsonc, theme state, bag and hyprpaper.conf it reads and writes are private; nothing of the user's), `--only wallpaper`:

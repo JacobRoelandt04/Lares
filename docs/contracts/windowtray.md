@@ -19,7 +19,7 @@ Everyone may READ anything. Nobody runs `git stash/checkout/reset/restore`. Comm
 paths only (`git commit -m ... -- <paths>`), title `CLAUDE - windowtray <stream>: ...`. Tests run in
 the sandbox (`tools/dev/sandbox.sh`, `SCRATCH=$HOME/.cache/claude-windowtray/<stream>`; /tmp has a quota).
 
-## House rules that bite here (CLAUDE.md has the rest)
+## House rules that bite here
 
 `pragma ComponentBehavior: Bound` + qualified access; Theme tokens only, never a literal or a
 colour Behavior (ease a FRACTION, mix with `Mix.js`); a Repeater model never carries a colour
@@ -141,7 +141,7 @@ The delegate binds to the record's properties: nm-applet's animating icon change
 `TrayMock`: items from `fixtures/windowtray/*.json` shapes or inline specs, menus as
 JS trees with QsMenuEntry's field names (`text, icon, isSeparator, enabled, buttonType,
 checkState, hasChildren, children`). Extra: `add(spec)`, `remove(key)`, `setStatus(key, s)`,
-`setIcon(key, url)`, `setTooltip(key, t, d)`, `readonly property var log` (actions taken:
+`setIcon(key, url)`, `readonly property var log` (actions taken:
 `"activate <key>"`, `"secondary <key>"`, `"scroll <key> <d> <h>"`, `"trigger <key> <path>"`) and
 `signal acted(string line)`.
 

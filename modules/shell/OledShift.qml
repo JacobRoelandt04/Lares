@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
 import Quickshell.Io
 
 // =============================================================================
@@ -20,7 +19,7 @@ import Quickshell.Io
 // `setHeld(key, true)` while it has something out (a popup in any phase but closed, the strip, a flourish, the theme crossfade) and
 // the step is taken the moment the last holder lets go. `pending` says a step (or a switch) is waiting.
 //
-//   on            THE ONE SWITCH, shell.jsonc's `oled.enabled` (read hot; ShellServices binds it): false puts the content back at (0,0)
+//   on            THE ONE SWITCH, lares.jsonc's `oled.enabled` (read hot; ShellServices binds it): false puts the content back at (0,0)
 //                 and stops the timer; the step is kept
 //   shift()       `lares oled shift`: one step now (the same wait applies, and the answer says so)
 //   persistence   <statePath> = {"step": 3}, read before the first frame (so a restart does not jump back to the centre) and written
@@ -35,7 +34,7 @@ Item {
     property string statePath: ""
     property int intervalMs: 240000
 
-    // THE SWITCH (shell.jsonc `oled.enabled` and `oled.shift`; the random flourishes follow `oled.enabled` alone, ShellFrame's FlourishScheduler).
+    // THE SWITCH (lares.jsonc `oled.enabled` and `oled.shift`; the random flourishes follow `oled.enabled` alone, ShellFrame's FlourishScheduler).
     property bool on: true
 
     // The orbit, device px (x right, y down): the centre, then the ring once round, each step one pixel on each axis at most.
@@ -44,7 +43,6 @@ Item {
     // The place that is drawn, in device px, and the step it is.
     readonly property int dx: root._shownOn ? root.orbit[root._shownStep][0] : 0
     readonly property int dy: root._shownOn ? root.orbit[root._shownStep][1] : 0
-    readonly property int shownStep: root._shownStep
     readonly property int step: root._step
     // A step or a switch is waiting for the holders to let go.
     readonly property bool pending: root._isPending()
@@ -103,7 +101,7 @@ Item {
     // One step now. Answers what happened.
     function shift(): string {
         if (!root.on)
-            return "off: nothing moves (\"oled\": { \"enabled\": false } in shell.jsonc)";
+            return "off: nothing moves (\"oled\": { \"enabled\": false } in lares.jsonc)";
         if (root._isPending())
             return "waiting: " + root._why() + " (the step already asked is taken when it closes)";
         root._step = (root._step + 1) % root.orbit.length;
@@ -183,11 +181,6 @@ Item {
     }
 
     Component.onCompleted: {
-        if (root.statePath !== "") {
-            const dir = root.statePath.substring(0, root.statePath.lastIndexOf("/"));
-            if (dir !== "")
-                Quickshell.execDetached(["mkdir", "-p", dir]);
-        }
         // read before the first frame (blockLoading: the text is there now)
         root._read(root.statePath !== "" ? stateFile.text() : "");
         // what is drawn from the first frame is the saved place

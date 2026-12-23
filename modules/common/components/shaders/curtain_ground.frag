@@ -7,6 +7,17 @@
 // counted twice where they meet, in either path. Under the live curtain (`cut` 1) it goes by the line, the same function of the same pixel as the rest of the old world; under
 // the plain fade (`cut` 0) it is whole and the item's opacity is the picture's.
 // =============================================================================
+// ONE PACK PER STYLE (tools/dev/bake_shaders.sh VARIANTS): with every style behind a runtime `style` the pack compiled ~3.3x the instructions of the
+// three-style one (SIMD16: 238 -> 783, docs/agent_added_files_and_folders/curtains_compile_cost.md), so ThemeWipe & co. load curtain_ground_<style>.frag.qsb,
+// the one style's function alone (curtain_reveal.glsl CURTAIN_ONLY_*). The plain pack keeps the dispatch on `style`.
+// QSB-VARIANT: curtain_ground_radial CURTAIN_ONLY_RADIAL
+// QSB-VARIANT: curtain_ground_peel CURTAIN_ONLY_PEEL
+// QSB-VARIANT: curtain_ground_louvres CURTAIN_ONLY_LOUVRES
+// QSB-VARIANT: curtain_ground_herringbone CURTAIN_ONLY_HERRINGBONE
+// QSB-VARIANT: curtain_ground_hexes CURTAIN_ONLY_HEXES
+// QSB-VARIANT: curtain_ground_argyle CURTAIN_ONLY_ARGYLE
+// QSB-VARIANT: curtain_ground_chevron CURTAIN_ONLY_CHEVRON
+// QSB-VARIANT: curtain_ground_truchet CURTAIN_ONLY_TRUCHET
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {

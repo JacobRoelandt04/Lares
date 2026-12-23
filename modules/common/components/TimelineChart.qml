@@ -107,7 +107,7 @@ import "../theme"
 // dots are fixed POOLS (Repeaters over a constant count, `_tickPool` etc.), and
 // the lines are a fixed pool of ShapePaths: a day change inside a wheel
 // delivery moves numbers and nothing else (the wheel trap). The frame holds
-// facts and captured colours; the Repeater models hold counts (CLAUDE.md: a
+// facts and captured colours; the Repeater models hold counts (a
 // themed colour in a model regenerates every delegate).
 //
 // HARNESS STILLS. pinMorph(t) stops the clock at linear t of the current morph.
@@ -709,21 +709,6 @@ Item {
     // moves (probes hold the drawing to it; `drawnPathOf` is what is drawn).
     function linePath(sid) {
         return sid < 0 ? "" : root._lineOfRuns(root._runs(root.pointsOf(sid)), root._curveOf(root.series[sid]));
-    }
-    // The path the frame DRAWS for series `sid` (its index in the drawn list,
-    // which at rest is `series`' own order): the area for the gradient line,
-    // the band for a band, the stroke otherwise; "" when it is not drawn.
-    function drawnPathOf(sid) {
-        const F = root._frame, sl = F.slots;
-        if (sid < 0)
-            return "";
-        if (sl.grad === sid)
-            return F.paths.gradArea;
-        for (const name of ["band0", "band1", "line0", "line1", "line2", "line3", "line4"]) {
-            if (sl[name] === sid)
-                return F.paths[name];
-        }
-        return "";
     }
 
     // Direction arrows along the top baseline: value = degrees the arrow

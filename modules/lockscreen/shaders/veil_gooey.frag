@@ -10,7 +10,7 @@
 // and this shader rebuilds it per pixel (exact for a quadratic field), then adds the
 // sharp half at full resolution: the shell (the popup's and bar's corners) and the
 // buds, which merge into the shell. Not a texture: a ShaderEffectSource re-grabbed
-// every tick asks Qt for a second frame (CLAUDE.md).
+// every tick asks Qt for a second frame.
 // The material is drawn RAISED as the shell draws a raised box: a soft drop
 // shadow outside the edge, a bevel highlight inside it, plateau colour between.
 // Around it the ground is the desktop dimmed and tinted toward the material
@@ -22,7 +22,7 @@
 // radius behind the running distance is skipped: smin returns that distance
 // exactly there.
 // Pixel size for coverage comes from a LINEAR coordinate (dFdx of p.x), never
-// from the composed distance (CLAUDE.md: a quad's difference of a smooth union
+// from the composed distance (a quad's difference of a smooth union
 // re-rasterises when the item moves a pixel).
 // =============================================================================
 layout(location = 0) in vec2 qt_TexCoord0;

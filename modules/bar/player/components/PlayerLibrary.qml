@@ -4,6 +4,7 @@ import QtQuick
 import "../../../common/theme"
 import "../../../common/scroll"
 import "../../../common/components"
+import "../../../common/popup"
 import "../../../common/components/Bytes.js" as Bytes
 import "../../../common/components/Mix.js" as Mix
 
@@ -129,7 +130,7 @@ import "../../../common/components/Mix.js" as Mix
 //
 // The six genres this library actually holds have hues of their own, all of
 // them Theme tokens (the category set and the LLM module's six, which is the
-// Catppuccin Latte palette CLAUDE.md names). Anything else is hashed onto the
+// Catppuccin Latte palette). Anything else is hashed onto the
 // fallback ring — deterministically, so a genre keeps its colour between runs
 // — and an untagged album gets the neutral, which is the honest answer. Genre
 // names are folded to lower case: the library has both "SoundTrack" and
@@ -572,28 +573,17 @@ Item {
         }
         return false;
     }
-    // Escape, the list's part: a menu first, then a page's large cover, the page, the query. true = it took the key.
-    function handleEscape() {
-        if (rowMenu.open) {
-            rowMenu.open = false;
-            return true;
-        }
-        if (sortCtl.menuOpen) {
-            sortCtl.closeMenu();
-            return true;
-        }
-        const pg = pageStack.shownPage;
-        if (pg && pg.closeCover())
-            return true;
-        if (root.pageOpen) {
-            root.closePage();
-            return true;
-        }
-        if (root.searching) {
-            root.setQuery("");
-            return true;
-        }
-        return false;
+    // Escape, the list's part.
+    EscapeLayers {
+        id: escapes
+        EscapeLayer { active: rowMenu.open; onBack: rowMenu.open = false }
+        EscapeLayer { active: sortCtl.menuOpen; onBack: sortCtl.closeMenu() }
+        EscapeLayer { tries: () => !!pageStack.shownPage && pageStack.shownPage.closeCover() }
+        EscapeLayer { active: root.pageOpen; onBack: root.closePage() }
+        EscapeLayer { active: root.searching; onBack: root.setQuery("") }
+    }
+    function handleEscape(): bool {
+        return escapes.handleEscape();
     }
     // The song results the host sent for `query` (the shelf's own rows are filtered here).
     function setSearchSongs(q, songs) {
@@ -2724,7 +2714,7 @@ Item {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             // The page left behind: gone (and deaf) for as long as a page lies on the box. Opacity, not visible: a hidden
-            // Column does not hear its rows (CLAUDE.md, A HIDDEN SUBTREE LIES ABOUT ITS HEIGHT).
+            // Column does not hear its rows (docs/laws/layout.md, Hidden children).
             opacity: pageStack.listF
             enabled: !root.pageOpen
 

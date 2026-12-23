@@ -18,7 +18,7 @@ import "../components"
 //   like the plates' tails.
 //
 // The tag floats over the board, a ground that is not fixed, so the carved box is drawn to ALPHA (`surfaceColor:
-// transparent`, a translucent fill: CLAUDE.md, "a ShadowBox over a ground that is not fixed"), the way HoverTip's bubble is.
+// transparent`, a translucent fill: the ground under it is not fixed), the way HoverTip's bubble is.
 // Its size is whole pixels (text lands on the grid) and measured from TextMetrics, never read back from the Text.
 // =============================================================================
 Item {

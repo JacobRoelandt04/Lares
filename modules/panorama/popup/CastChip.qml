@@ -13,9 +13,9 @@ import ".."
 //   at rest      the cast glyph and the TV's name; a click turns it into the confirm step IN PLACE
 //   confirm      the chip takes the whole parked row (its height is RESERVED by the canvas: nothing under it moves): the TV's name, the honest line
 //                about the pairing, and "Cast". Leaving the chip with the pointer (or Escape through the popup) puts it back
-//   connecting   the cast's state in words ("Preparing…", "Connecting…", "Retrying…", "Negotiating…", "Stopping…"): instant swaps; a click
+//   connecting   what the cast is doing in words (CastParse.stepText, "Stopping…"): instant swaps; a click
 //                asks the cast to stop
-//   failed       for 6 s the reason ("The TV did not answer", "Cancelled on the TV", "fluxcast failed: <detail>"), then the chip is back
+//   failed       for 6 s the reason (CastParse.failureText: "The TV did not answer"), then the chip is back
 //
 // The canvas gives the geometry: `slot` (the chip at rest) and `row` (the whole parked row, the confirm step's room). Nothing here animates a
 // size: the chip's rect steps, the words swap, only the hover tint eases.
@@ -40,8 +40,8 @@ Item {
     readonly property bool busy: chip.status !== ""
     readonly property bool _open: chip.confirming && !chip.busy && chip.notice === ""
 
-    // the honest line, said before a first cast (CAST.md: the Wi-Fi card's firmware crashes in about 2 of 3 pairings and the normal link is down ~8 s)
-    readonly property string honest: "Pairing can fail and drop Wi-Fi for a few seconds."
+    // the honest line, said before a first cast (the laptop's own Wi-Fi goes for 5 - 8 s: CAST.md, "The law of the card")
+    readonly property string honest: "Wi-Fi can drop for a few seconds."
 
     x: chip._open ? chip.row.x : chip.slot.x
     y: chip._open ? chip.row.y : chip.slot.y

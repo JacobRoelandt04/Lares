@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # tools/dev/cast_service_probe.sh -- the real CastService (live) on a STUB tool (tools/dev/fixtures/cast/cast_stub_tool) and CastMock, offscreen in a
-# sandbox copy, private homes (tools/dev/qml/cast_service_probe.qml has the checks). Nothing here reaches fluxcast, Hyprland or NetworkManager.
+# sandbox copy, private homes (tools/dev/qml/cast_service_probe.qml has the checks). Nothing here reaches the real tool, Hyprland or NetworkManager.
 #
 #   tools/dev/cast_service_probe.sh          ends in CAST_SERVICE RESULT PASS|FAIL
-#   ARM=doubleended | scanwhilecast | restarts | nostopstate | alwayspublish | statsinmodel     the fault in the copy; the run must FAIL on its own check
+#   ARM=doubleended | scanwhilecast | restarts | nostopstate | alwayspublish | statsinmodel | untold     the fault in the copy; the run must FAIL on its own check
 #     doubleended   `ended` is emitted for every end line (no latch)        -> "s10 two `ended` lines make ONE ended signal"
 #     scanwhilecast a scan is accepted while casting                        -> "s3 a scan while casting is refused"
-#     restarts      a tool that exits without a word is started again       -> "step 7 finishes in time" (the start is repeated for ever)
+#     restarts      a tool that exits without a word is started again       -> "step 9 finishes in time" (the start is repeated for ever)
 #     nostopstate   stop() does not say stopping at once                    -> "s3 stop: stopping at once"
 #     alwayspublish the figures are published with nobody looking            -> "s3 nobody shows the figures"
 #     statsinmodel  a beat goes through the cast's model too                 -> "s3 every beat is published while held"
+#     untold        the output's name does not reach the tool                 -> "step 5 finishes in time"
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 . tools/dev/result_lib.sh
@@ -31,6 +32,7 @@ case "${ARM:-}" in
     alwayspublish) f=modules/panorama/data/CastStats.qml; from='        root._value = root._holds > 0 ? root._known.figures : null;'; to='        root._value = root._known.figures;' ;;
     statsinmodel) from='        if (ev.event === "stats")
             return;'; to='' ;;
+    untold) from='        root._tell({ output: monitorName });'; to='' ;;
     nostopstate) from='        root._m = CP.requestStop(root._m);
         if (root._castProc !== null'; to='        if (root._castProc !== null' ;;
     *) echo "CAST_SERVICE RESULT FAIL (unknown ARM $ARM)"; exit 1 ;;
@@ -43,6 +45,7 @@ rl_clean "$D/log" | grep -a '^ *DEBUG qml: CS ' | sed 's/^ *DEBUG qml: //' | gre
 rl_clean "$D/log" | grep -a -E '^\s*(WARN|ERROR)' | grep -a -v -E 'QT_QPA_PLATFORM|window masks|WAYLAND_DISPLAY|actually running' | head -5
 if [ -n "${ARM:-}" ]; then
     rl_has "$D/log" 'ARM anchor gone' && { echo "CAST_SERVICE RESULT FAIL (ARM $ARM: its anchor is gone)"; exit 1; }
+    rl_has "$D/log" 'CS RESULT' || { KEEP=1; rl_noresult CAST_SERVICE "$D/log"; exit 1; }
     if rl_has "$D/log" 'CS FAIL'; then echo "ARM $ARM: failed as it must"; echo "CAST_SERVICE RESULT FAIL (armed $ARM)"; exit 1; fi
     echo "ARM $ARM: STILL PASSES"; echo "CAST_SERVICE RESULT PASS (armed $ARM: the arm did not bite)"; exit 0
 fi

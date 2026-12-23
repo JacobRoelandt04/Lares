@@ -5,6 +5,7 @@ import QtTest
 import Quickshell
 
 import "modules/shell"
+import "modules/notifications/data"
 
 // =============================================================================
 // toast_routes_probe.qml -- how three behaviours are TIED, on the real ShellServices (mock services) and TWO real ShellFrames
@@ -16,6 +17,8 @@ import "modules/shell"
 //       view of that kind (timers.js KIND_VIEW); the other screen's clock stays shut; with the focus moved, it follows
 //   R2  a body click on a network failure toast (AerialMock._fail -> AerialToasts -> DesktopNotifier -> the bus) opens the
 //       network popup of the focused screen, and only there
+//   R4  a body click on screentimed's weekly digest (an OUTSIDE notification: a plain notify-send, app "Screentime", no action)
+//       opens the clock popup of the focused screen on its Screentime tab, and only there
 //   R3  a RIGHT click on the player's bar disc, synthesised on the window, plays / pauses the mpd (one toggle each, no popup); a
 //       left click still opens the player popup and does not toggle
 // Prints `TOASTR ok|FAIL <check>` and `TOASTR RESULT PASS|FAIL (<n>/<n> checks)`.
@@ -226,6 +229,23 @@ ShellRoot {
             }, () => root.quiet());
         }
 
+        // ---- R4 the screentime digest (an outside notification with no action) ----
+        root.step("R4 the digest arrives (focus DP-2)", () => {
+            mockServices.focus.setFocused("DP-2");
+            root._digest = digestComp.createObject(root, { id: 4242, appName: "Screentime", summary: "Screen time last week", body: "probe" });
+            root._digestUid = root.notes.receive(root._digest);
+        }, () => root._digestUid !== "" && !!root.notes.store.get(root._digestUid));
+        root.step("R4 click", () => {
+            root.notes.activate(root._digestUid);
+        }, () => root.clockUp(root.fb));
+        root.step("R4 judged", () => {
+            root.check("R4 a click on the screentime digest opens the clock on DP-2, on the Screentime tab",
+                       root.clockUp(root.fb) && root.fb.owners.clock.currentTab === "screentime", "mine " + root.clockUp(root.fb) + " tab " + root.fb.owners.clock.currentTab);
+            root.check("R4 ...and not on the other screen", !root.clockUp(root.fa), "");
+            root.check("R4 ...and the digest is taken off", !root.notes.store.get(root._digestUid), "");
+            root.closeAll();
+        }, () => root.quiet());
+
         // ---- R3 the disc ----
         const mpd = () => mockServices.mpd;
         root.step("R3 the mock queue", () => mockServices.focus.setFocused("eDP-1"), () => mpd().queueLength > 0 && root.fa.buttons.player.width > 0, 20000);
@@ -249,6 +269,12 @@ ShellRoot {
         }, () => root.quiet());
     }
     property string _st0: ""
+    property var _digest: null
+    property string _digestUid: ""
+    Component {
+        id: digestComp
+        FakeNotification {}
+    }
     function aerialRec(): var {
         const all = root.notes.store.all();
         for (let i = all.length - 1; i >= 0; i--)

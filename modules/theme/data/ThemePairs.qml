@@ -8,9 +8,9 @@ import "../../common/theme"
 // ThemePairs.qml -- what the theme popup shows, one per shell (ThemeControl holds it).
 //
 //   names     the pairs on disk, sorted: a Repeater's model. It holds no colour, and is only reassigned when it changes. With `order`
-//             (shell.jsonc theme.pairs) it is those of it that are on disk, in its order, and the pair in force when it is not among them.
+//             (theme.jsonc pairs) it is those of it that are on disk, in its order, and the pair in force when it is not among them.
 //   entries   name -> { name, modes: ["light", "dark"], light: colours, dark: colours }. Colours are the mode's own resolved values, as DATA: a card shows a pair that is not
-//             in force, so nothing here may follow the theme, and a Theme token in here would rebuild the cards on every frame of a crossfade (CLAUDE.md, A REPEATER'S MODEL).
+//             in force, so nothing here may follow the theme, and a Theme token in here would rebuild the cards on every frame of a crossfade (docs/laws/qml.md, Repeater models).
 //   rescan()  read it all again, on every open: a pair added or edited while the shell runs (`ls` ran at the start, and nothing watches the directories).
 //
 // Nothing runs until the first rescan(), which is the prewarm's or the first open's.

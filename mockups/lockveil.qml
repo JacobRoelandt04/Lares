@@ -619,7 +619,7 @@ MockupWindow {
         visible: false
 
         // Functions of the veil, never bindings on it: shown() runs in the change handler of `shownVeil`, before a binding
-        // on it would have followed (CLAUDE.md, A CHANGE HANDLER RUNS BEFORE A BINDING).
+        // on it would have followed (docs/laws/qml.md, Handlers run early).
         function mapOf(v) {
             return win.veilMaps[v] || {};
         }

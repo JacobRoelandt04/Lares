@@ -23,6 +23,6 @@ Window {
             }
         }
     }
-    // a 0 ms quit does not exist yet at completion (CLAUDE.md): the first frame lands well inside 4 s, offscreen or on Wayland
+    // a 0 ms quit does not exist yet at completion: the first frame lands well inside 4 s, offscreen or on Wayland
     Timer { interval: 4000; running: true; onTriggered: { console.log("SHADER_COMPILE drew " + win.pairs.length + " packs"); Qt.quit(); } }
 }

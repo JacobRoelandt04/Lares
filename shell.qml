@@ -23,7 +23,7 @@ import "modules/shell"
 //
 // The Env pragma at the top makes ALL the shell's text gray: Qt 6.12 draws a distance-field Text with colour fringes until
 // anything about it changes and in gray after, so the default is a mix, and every hand-over from a fresh copy (the title's
-// morph, a card landing in the manager) steps (CLAUDE.md, "A DISTANCE-FIELD TEXT").
+// morph, a card landing in the manager) steps (docs/laws/testing.md, Comparing pictures).
 // QV4_GC_TIMELIMIT: the JS collector works in slices of 2 ms instead of Qt's 5, because a 120 Hz frame has 8.3 ms and the tick takes 3 of them: measured, 23 missed frames per 1000 of
 // popup motion with 5 ms slices and 7.2 with 2 (three interleaved reps; 1 ms is no better than 2, a full collection at rest changes nothing).
 //
@@ -34,9 +34,9 @@ import "modules/shell"
 // the only file compiled on `qs:`, everything ShellMain imports follows its `file:` URL (one type world: relative imports and
 // qmldirs resolve against it), and Qt caches each compiled unit (`QML_DISK_CACHE_PATH`, lares-supervise sets it). Created with
 // Qt.createComponent + createObject(parent), never a Loader: createObject parents after the completion, so ShellMain's own gc()
-// can close a collection cycle that started inside the build (CLAUDE.md "A GC CYCLE ...").
+// can close a collection cycle that started inside the build (docs/laws/qml.md, Objects lost by the collector).
 //
-// THE SWITCH: shell.jsonc `"workarounds": { "fileRoot": false }` loads the body on `qs:` by its relative path, as before (on unless
+// THE SWITCH: lares.jsonc `"workarounds": { "fileRoot": false }` loads the body on `qs:` by its relative path, as before (on unless
 // exactly false). lares-supervise reads it as it starts the shell and passes LARES_FILE_ROOT=0 -- the one thing Quickshell's scanner
 // can read before the stub exists, and the scan is what `qs:` needs; a start by hand says it the same way. The log says
 // `LARES root file|qs` and, once the services are up, `LARES start root=<ms> load=<ms> services=<ms>` (ShellMain).

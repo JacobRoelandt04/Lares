@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 
 import "../../common/components"
 import "../../common/components/JsonComments.js" as JC
@@ -107,9 +106,6 @@ Scope {
     property string _error: ""
     property int _serial: 0
     property var _recent: []
-    property string _pending: ""
-    property bool _dirReady: false
-    readonly property string _dir: cfg.path.substring(0, cfg.path.lastIndexOf("/"))
 
     function _fresh(hiddenValue) {
         return [
@@ -189,30 +185,7 @@ Scope {
         cfg._recent = r;
         // Memory follows at once: the next setHidden edits this text.
         cfg._ingest(txt);
-        if (!cfg._dirReady) {
-            cfg._pending = txt;
-            mkdir.running = true;
-            return;
-        }
         file.setText(txt);
-    }
-
-    Process {
-        id: mkdir
-        command: ["mkdir", "-p", "--", cfg._dir]
-        running: false
-    }
-    Connections {
-        target: mkdir
-        function onExited(exitCode) {
-            cfg._dirReady = exitCode === 0;
-            const t = cfg._pending;
-            cfg._pending = "";
-            if (cfg._dirReady && t.length > 0)
-                file.setText(t);
-            else if (!cfg._dirReady)
-                console.log("LauncherConfig: could not create " + cfg._dir + "; " + cfg.path + " is not written");
-        }
     }
 
     ConfigFile {
@@ -225,15 +198,10 @@ Scope {
             // reads the newer file: also ours) changes nothing.
             if (cfg._recent.indexOf(t) >= 0)
                 return;
-            cfg._dirReady = true;
             cfg._ingest(t);
         }
     }
 
-    Component.onCompleted: {
-        const t = file.text();
-        cfg._dirReady = t.length > 0;
-        cfg._ingest(t);
-    }
+    Component.onCompleted: cfg._ingest(file.text())
     Component.onDestruction: file.waitForJob()
 }

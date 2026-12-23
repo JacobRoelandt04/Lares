@@ -911,7 +911,7 @@ MockupWindow {
         // Flickable, so without these every notch that cycled the strip,
         // cycled the list or switched the view ALSO scrolled the emulated
         // desktop 72 px, and the next notch landed on another card -- two
-        // readers of one wheel (CLAUDE.md). They lie UNDER the popup and the
+        // readers of one wheel. They lie UNDER the popup and the
         // detail, so every reader inside those hears the event first; what
         // they leave ends here. While a gesture is live the router above
         // everything (gestureRouter, below) takes every wheel instead. The

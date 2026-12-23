@@ -9,7 +9,7 @@ import "CastParse.js" as CP
 // CastMock -- CastService's twin with no process: the same surface, scripted. The tool's own JSON events (what tools/panorama/lares-cast
 // prints) are played through CastParse's reducer, so the mock cannot drift from the service's rules.
 //
-//   script(name): "ok" | "activation-then-ok" | "activation-twice" | "cancelled" | "peer-gone-midstream" | "link-then-ok"   (read at start())
+//   script(name): "ok" | "activation-then-ok" | "activation-twice" | "refused" | "peer-gone-midstream" | "link-then-ok" | "hang"   (read at start())
 //   stepMs:       one script step; beatMs the beat of the figures; stopMs the way down; scanMs a scan
 //   pinned:       figures that stand in the place of the mock's own ones (a grab, a probe): { fps: 30, ... }, a key left out has no source
 // =============================================================================
@@ -34,7 +34,6 @@ QtObject {
     property var devices: []
     readonly property bool scanning: root._scanning
     property string scanError: ""
-    property var scanInfo: ({ fluxcast: "0.3.0", shim: true, protocols: ["wfd"] })
 
     property var _m: CP.initial()
     readonly property string state: root._m.state
@@ -43,6 +42,7 @@ QtObject {
     readonly property var mode: root._m.mode
     readonly property var failure: root._m.failure
     readonly property bool retried: root._m.retried
+    readonly property string step: root._m.step
     readonly property CastStats figures: CastStats {}
     readonly property var stats: root.figures.value
     function holdStats(): void {
@@ -52,6 +52,7 @@ QtObject {
         root.figures.release();
     }
 
+    signal outputWanted
     signal started(string deviceId, string monitorName)
     signal ended(string reason)
 
@@ -62,26 +63,24 @@ QtObject {
     // the mock's stream: seconds up, how often it came up, its totals
     readonly property var _run: ({ beats: 0, links: 0, dropped: 0, repeated: 0 })
 
+    // the way to a picture, as the tool says it (`want-output` is left out when the output was named at the start)
+    readonly property var _up: [{ event: "state", state: "scanning" }, { event: "step", step: "find" }, { event: "step", step: "pair" }, { event: "state", state: "connecting" },
+        { event: "step", step: "dialogue" }, { event: "state", state: "negotiating" }, { event: "mode", width: 1920, height: 1080, fps: 30 },
+        { event: "want-output" }, { event: "step", step: "picture" }, { event: "state", state: "streaming" }]
     readonly property var _scripts: ({
-        "ok": [{ event: "state", state: "scanning" }, { event: "state", state: "connecting" }, { event: "state", state: "negotiating" },
-            { event: "mode", width: 1920, height: 1080, fps: 30 }, { event: "state", state: "streaming" }],
-        "activation-then-ok": [{ event: "state", state: "scanning" }, { event: "state", state: "connecting" }, { event: "retry", n: 1 },
-            { event: "state", state: "scanning" }, { event: "state", state: "connecting" }, { event: "state", state: "negotiating" },
-            { event: "mode", width: 1920, height: 1080, fps: 30 }, { event: "state", state: "streaming" }],
-        "activation-twice": [{ event: "state", state: "scanning" }, { event: "state", state: "connecting" }, { event: "retry", n: 1 },
-            { event: "state", state: "scanning" }, { event: "state", state: "connecting" },
-            { event: "failed", reason: "activation", detail: "Timed out waiting for NetworkManager Wi-Fi Direct activation. Last status: unknown" },
-            { event: "state", state: "ended" }, { event: "ended", code: 1 }],
-        "cancelled": [{ event: "state", state: "scanning" }, { event: "state", state: "connecting" },
-            { event: "failed", reason: "cancelled", detail: "the display cancelled the connection" }, { event: "state", state: "ended" }, { event: "ended", code: 1 }],
-        "peer-gone-midstream": [{ event: "state", state: "scanning" }, { event: "state", state: "connecting" }, { event: "state", state: "negotiating" },
-            { event: "mode", width: 1920, height: 1080, fps: 30 }, { event: "state", state: "streaming" }, { event: "wait", n: 4 },
-            { event: "failed", reason: "peer-gone", detail: "the display ended the session" }, { event: "state", state: "ended" }, { event: "ended", code: 1 }],
-        "link-then-ok": [{ event: "state", state: "scanning" }, { event: "state", state: "connecting" }, { event: "state", state: "negotiating" },
-            { event: "mode", width: 1920, height: 1080, fps: 30 }, { event: "state", state: "streaming" }, { event: "wait", n: 6 }, { event: "lost" }, { event: "wait", n: 4 },
-            { event: "retry", n: 1 }, { event: "state", state: "scanning" }, { event: "state", state: "connecting" }, { event: "state", state: "negotiating" },
-            { event: "mode", width: 1920, height: 1080, fps: 30 }, { event: "state", state: "streaming" }]
+        "ok": root._up,
+        "activation-then-ok": root._up.slice(0, 4).concat([{ event: "retry", n: 1 }], root._up),
+        "activation-twice": root._up.slice(0, 4).concat([{ event: "retry", n: 1 }], root._up.slice(0, 4), root._fail("activation", "the TV did not answer in 20 s")),
+        "refused": root._up.slice(0, 4).concat(root._fail("refused", "the link was dropped while pairing")),
+        "peer-gone-midstream": root._up.concat([{ event: "wait", n: 4 }], root._fail("peer-gone", "the TV ended the session")),
+        "link-then-ok": root._up.concat([{ event: "wait", n: 6 }, { event: "lost" }, { event: "wait", n: 4 }, { event: "retry", n: 1 }], root._up),
+        // a tool that hangs once it has the output: nothing comes any more, and its stop is not heard either
+        "hang": root._up.slice(0, 9)
     })
+
+    function _fail(reason: string, detail: string): var {
+        return [{ event: "failed", reason: reason, detail: detail }, { event: "state", state: "ended" }, { event: "ended", code: 1 }];
+    }
 
     function scan(): bool {
         if (!root.enabled || root._scanning || CP.active(root._m))
@@ -94,10 +93,23 @@ QtObject {
 
     // how often start() was let through (a probe counts them)
     property int startCalls: 0
+    property var startOpts: ({})
+    // what the running cast was told: "show <output>", "bitrate <rate>"
+    property var told: []
+    function show(monitorName: string): void {
+        if (monitorName === "" || !CP.active(root._m) || root._m.state === "stopping")
+            return;
+        root._m = CP.shown(root._m, monitorName);
+        root.told = root.told.concat(["show " + monitorName]);
+    }
+    function setBitrate(rate: string): void {
+        root.told = root.told.concat(["bitrate " + rate]);
+    }
     function start(deviceId: string, monitorName: string, opts: var): bool {
-        if (!root.enabled || root._scanning || CP.active(root._m) || deviceId === "" || monitorName === "")
+        if (!root.enabled || root._scanning || CP.active(root._m) || deviceId === "" || (monitorName === "" && !(opts && opts.standIn)))
             return false;
         root.startCalls++;
+        root.startOpts = opts || {};
         root._endedSent = false;
         root.figures.take({ event: "begin", same: root._m.device === deviceId });
         root._m = CP.begin(deviceId, monitorName);
@@ -113,7 +125,8 @@ QtObject {
             return;
         root._stepTimer.stop();
         root._m = CP.requestStop(root._m);
-        root._stopTimer.restart();
+        if (root.scriptName !== "hang")
+            root._stopTimer.restart();
     }
 
     function clearFailure(): void {
@@ -128,6 +141,8 @@ QtObject {
         const before = root._m;
         const next = CP.reduce(before, ev);
         root._m = next;
+        if (ev.event === "want-output")
+            root.outputWanted();
         if (before.state !== "streaming" && next.state === "streaming")
             root._run.links++;
         if (!before.started && next.started)
@@ -152,9 +167,12 @@ QtObject {
                 root._waited++;
                 return;
             }
+            // the output is waited for as the tool does it; one that was named is not asked for
+            if (root._at > 0 && root._steps[root._at - 1].event === "want-output" && root.monitor === "")
+                return;
             root._waited = 0;
             root._at++;
-            if (ev.event !== "wait")
+            if (ev.event !== "wait" && !(ev.event === "want-output" && root.monitor !== ""))
                 root._apply(ev);
         }
     }

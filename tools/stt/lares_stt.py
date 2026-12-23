@@ -18,7 +18,7 @@ helper -> shell     ready, capture, listening, device, loading, loaded, running,
                     research's table; `hyp` carries the whole utterance, `stable` is a prefix of `text` and never shrinks within a
                     `seg`, `seg` is final and carries `raw`, what the model wrote, beside `text` and `rules`, the names of the text rules
                     that changed it; `device` says where the take runs and why; `think` says a pause after a filler keeps the
-                    sentence open). `text` is shell.jsonc's `dictation.text` verbatim, for the policy's text rules (sttlib/policy.py).
+                    sentence open). `text` is lares.jsonc's `dictation.text` verbatim, for the policy's text rules (sttlib/policy.py).
                     Round 5's two takes add: `speech` (an utterance opened: someone is speaking), `sources` (a window take's
                     linked streams, each time the set changes, the first picture too) and `context` (the cwd of a terminal
                     window, asked by `window`'s "cwd").
@@ -348,7 +348,7 @@ class Helper:
         pol = cmd.get("policy") if isinstance(cmd.get("policy"), dict) else {}
         cfg = {"lidSpeechMs": LID_SPEECH_MS[method]}
         cfg.update({k: v for k, v in pol.items() if isinstance(v, (int, float))})
-        # the final text's rules take shell.jsonc's `dictation.text` verbatim (a missing object: their defaults; sttlib/textrules.py)
+        # the final text's rules take lares.jsonc's `dictation.text` verbatim (a missing object: their defaults; sttlib/textrules.py)
         self.eng = Engine(self.dec, self.vad, emit, cfg, det, final_decoders=self.fins, tidier=res[1],
                           text=cmd.get("text") if isinstance(cmd.get("text"), dict) else None)
         self.eng.start(take, cmd.get("lang", "auto"), cmd.get("prior", "en"), self.t0)

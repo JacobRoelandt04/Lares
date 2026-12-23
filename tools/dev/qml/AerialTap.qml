@@ -30,6 +30,8 @@ Item {
     readonly property var speed: tap.override.speed !== undefined ? tap.override.speed : (tap.src ? tap.src.speed : null)
     readonly property var airplane: tap.override.airplane !== undefined ? tap.override.airplane : (tap.src ? tap.src.airplane : null)
     readonly property var errors: tap.override.errors !== undefined ? tap.override.errors : (tap.src ? tap.src.errors : null)
+    readonly property var watch: tap.override.watch !== undefined ? tap.override.watch : (tap.src ? tap.src.watch : null)
+    readonly property bool watchPending: tap.src ? tap.src.watchPending : false
     readonly property var config: tap.override.config !== undefined ? tap.override.config : (tap.src ? tap.src.config : null)
 
     signal osd(string kind, var payload)
@@ -236,6 +238,21 @@ Item {
         tap._rec("openPortal", []);
         if (tap.src)
             tap.src.openPortal();
+    }
+    function startWatch(seconds): void {
+        tap._rec("startWatch", [seconds]);
+        if (tap.src)
+            tap.src.startWatch(seconds);
+    }
+    function stopWatch(): void {
+        tap._rec("stopWatch", []);
+        if (tap.src)
+            tap.src.stopWatch();
+    }
+    function openWatchReport(run): void {
+        tap._rec("openWatchReport", [run]);
+        if (tap.src)
+            tap.src.openWatchReport(run);
     }
     function armSpeedTest(): void {
         tap._rec("armSpeedTest", []);

@@ -6,7 +6,7 @@
 // in it: ConfirmFlourish asks it for a pose, hands the pose's box and corners
 // to the engine's flourish slot and the pose itself to FlourishFace, which
 // draws it. One pose per frame, one object: the body and the face read the
-// same generation (CLAUDE.md).
+// same generation.
 //
 // Every phase is a function of its own fraction (0..1, eased here with the
 // engine's easings, Geo.ease) between a pose it STARTS from -- captured when

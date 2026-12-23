@@ -71,7 +71,10 @@ import "PowerMath.js" as Pm
 //
 // RESUME. Sleep.watcher's resume refreshes everything. Nothing is re-applied unless the helper's
 // first status after it differs from the last one before it (the firmware reset something):
-// then exactly the knobs that moved are put back.
+// then exactly the knobs that moved are put back. THE ONE EXCEPTION is a charge limit of 80: the
+// kernel's `charge_control_end_threshold` is a cached copy, no readback, and after a hibernate the
+// firmware charged to 100 while it still read 80 (2026-12, the user's; a toggle cured it). So a
+// limit that is ON is written again once after every resume, whatever the status says.
 //
 // THE BOOT PROFILE (CONTRACT section 18). silicon.jsonc's `defaultProfile` is the profile the laptop COMES UP in: the
 // named profile's linked values are STORED as the helper's boot set (`set-boot`; silicon-boot.service applies it early in every
@@ -587,7 +590,7 @@ Item {
     // A POWER EVENT IS A BATTERY READ NOW: the charge glyph must answer a plug without a significant delay. The
     // beat reads the battery every 6 s with the popup closed, and the kernel's status follows a plug by a second or two on top;
     // udev says when the mains or the pack changed, and one read answers it -- the EC is asked when the thing moves, not faster
-    // (CLAUDE.md, the EC rule). At most one read per `powerEventGapMs`: an event inside the gap is answered when the gap ends
+    // (the EC rule). At most one read per `powerEventGapMs`: an event inside the gap is answered when the gap ends
     // (the second event of a plug -- the pack's status after the adapter's -- is exactly that), so a burst is one read and
     // a chatty battery driver cannot become a 1 Hz poll.
     PowerEventWatcher {
@@ -796,6 +799,8 @@ Item {
                 const gone = Proto.changedKnobs(root._preSleep, status);
                 if (gone.length > 0)
                     root._reapply(root._preSleep, gone);
+                if (gone.indexOf("chargeLimit") < 0)
+                    root._reassertLimit(status);
                 root._preSleep = null;
             } else {
                 const moved = Proto.changedKnobs(prev, status);
@@ -819,6 +824,16 @@ Item {
         if (Object.keys(patch).length > 0)
             helperClient.replaceApply(patch);
         root._osd(Model.osdProfile(name));
+    }
+
+    // The limit ON is written again after a resume: the sysfs copy says 80 whether the firmware kept it or not.
+    function _reassertLimit(status) {
+        const f = status.features;
+        if (!f || !f.chargeLimit || status.values.chargeLimit !== 80)
+            return;
+        console.info("SiliconService: resumed with the charge limit on: writing 80 again (the firmware may have dropped it)");
+        root._limitAsked = root._limitAsked.concat([80]);     // landing again is not news
+        helperClient.queueChargeLimit(80);
     }
 
     // Put the knobs that the firmware changed across a resume back where they were.

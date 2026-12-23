@@ -11,7 +11,7 @@ import "WindowTrayConfig.js" as Cfg
 // WindowTrayConfig.qml -- the user's windowtray.jsonc, READ ONLY, hot.
 //
 // Path: $XDG_CONFIG_HOME/quickshell/config/windowtray.jsonc (`configPath`, set once: a
-// FileView is never repointed -- see CLAUDE.md). Every key is optional; `config`
+// FileView is never repointed). Every key is optional; `config`
 // is WindowTrayConfig.js's merge of the file over the code's defaults, so a
 // missing file IS the defaults. .examples/windowtray.jsonc at the config root
 // documents every key.

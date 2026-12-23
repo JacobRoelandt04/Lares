@@ -152,9 +152,15 @@ quick  session_hook_arms run ARM=all bash tools/dev/session_hook_probe.sh
 quick  lares_watchdog   run  bash tools/dev/lares_watchdog_probe.sh
 quick  lares_init       run  python3 -B tools/dev/lares_init_cases.py
 quick  lares_init_arms  run  ARM=all python3 -B tools/dev/lares_init_cases.py
+quick  lares_migrate    run  python3 -B tools/dev/lares_config_migrate_cases.py
+quick  lares_migrate_arms run  ARM=all python3 -B tools/dev/lares_config_migrate_cases.py
 quick  suspend_lab      run  python3 -B tools/dev/suspend_lab_cases.py
 quick  suspend_lab_arms run  ARM=all python3 -B tools/dev/suspend_lab_cases.py
 quick  shell_remap_cases run node tools/dev/shell_remap_cases.js
+quick  agents_check    run  python3 -B tools/dev/agents_check.py
+quick  agents_check_arms run ARM=all python3 -B tools/dev/agents_check.py
+quick  one_of_each     run  python3 -B tools/dev/one_of_each.py
+quick  one_of_each_arms run ARM=all python3 -B tools/dev/one_of_each.py
 quick  config_paths    run  python3 -B tools/dev/config_paths_check.py
 quick  config_paths_arm run  env ARM=old python3 -B tools/dev/config_paths_check.py
 quick  file_root_names      run  python3 -B tools/dev/file_root_names.py
@@ -171,6 +177,10 @@ quick  rest_sampler    run  bash tools/dev/perf/shell_rest_sampler_selftest.sh
 quick  noload_shards   fn   gate_noload_shards
 quick  silicon_shader_gen run node tools/dev/silicon_shader_gen.js --check
 quick  aerial_model     run  node tools/dev/aerial_model_cases.js
+quick  ltop_model       run  node tools/dev/ltop_model_cases.js
+quick  ltop_gpu_guard   run  node tools/dev/ltop_gpu_guard_cases.js
+quick  ltop_layout      run  node tools/dev/ltop_layout_cases.js
+quick  ltop_power       run  node tools/dev/ltop_power_cases.js
 quick  aerial_shader_gen run node tools/dev/board_gen/gen.js aerial --check
 quick  aerial_holo_cases run node tools/dev/aerial_holo_cases.js
 quick  aerial_silk      run  python3 -B tools/aerial/make_silk.py --check
@@ -189,6 +199,11 @@ quick  publish_cases    run  python3 -B tools/dev/publish_cases.py
 quick  publish_arms     run  env ARM=all python3 -B tools/dev/publish_cases.py
 quick  bar_hues         run  bash tools/dev/bar_hues_table.sh
 quick  dst_audit        run  node tools/dev/dst_audit_cases.js
+quick  notif_linkify    run  node tools/dev/notif_linkify_cases.js
+quick  netwatch_cases   run  python3 tools/dev/netwatch_cases.py
+quick  netwatch_cases_arms run python3 tools/dev/netwatch_cases.py --arms
+quick  ical_zone        run  node tools/dev/ical_zone_cases.js
+quick  ical_zone_arm    run  node tools/dev/ical_zone_cases.js --arm notz
 quick  themectl_programs run  python3 -B tools/dev/themectl_programs_probe.py
 quick  flourish_parts   run  python3 -B tools/dev/flourish_parts.py --check
 quick  reel_outlines    run  python3 -B tools/dev/reel_glyph_outlines.py --check
@@ -219,6 +234,16 @@ quick  snapshot_install_arms run %tmo=1200 ARM=all bash tools/dev/snapshot_insta
 quick  snapshot_restic  run  %tmo=900 bash tools/dev/snapshot_restic_probe.sh
 quick  snapshot_offsite_cases run %tmo=600 python3 -B tools/dev/snapshot_offsite_cases.py
 quick  snapshot_rescue  run  %tmo=900 bash tools/dev/snapshot_rescue_probe.sh
+quick  snapshot_btrfs   run  %tmo=300 bash tools/dev/snapshot_btrfs_probe.sh
+quick  snapshot_btrfs_arms run %tmo=900 ARM=all bash tools/dev/snapshot_btrfs_probe.sh
+quick  snapshot_rollback run %tmo=300 bash tools/dev/snapshot_rollback_probe.sh
+quick  snapshot_rollback_arms run %tmo=900 ARM=all bash tools/dev/snapshot_rollback_probe.sh
+quick  snapshot_home     run %tmo=300 bash tools/dev/snapshot_home_probe.sh
+quick  snapshot_home_arms run %tmo=900 ARM=all bash tools/dev/snapshot_home_probe.sh
+quick  snapshot_btrfs_offsite run %tmo=600 bash tools/dev/snapshot_btrfs_offsite_probe.sh
+quick  snapshot_btrfs_offsite_arms run %tmo=900 ARM=all bash tools/dev/snapshot_btrfs_offsite_probe.sh
+quick  snapshot_btrfs_rescue run %tmo=900 bash tools/dev/snapshot_btrfs_rescue_probe.sh
+quick  snapshot_btrfs_rescue_arms run %tmo=1200 ARM=all bash tools/dev/snapshot_btrfs_rescue_probe.sh
 quick  silicon_helper_tests run %tmo=900 bash tools/dev/silicon_helper_tests.sh
 "
 
@@ -228,6 +253,18 @@ qml  theme_sync         box   theme_sync_probe.sh @OUT
 qml  shell_hosted_m1    box   shell_hosted_m1_probe.sh
 qml  shell_modules      box   %tmo=600 shell_modules_probe.sh
 qml  stream_start       tree  %tmo=300 stream_start_probe.sh
+qml  password_ask       tree  %tmo=300 password_ask_probe.sh
+qml  ltop_shell         tree  %tmo=400 ltop_shell_probe.sh
+qml  ltop_shell_arm     tree  %tmo=400 ARM=ringlen ltop_shell_probe.sh
+qml  ltop_options_drag       box   ltop_options_drag_probe.sh
+qml  ltop_options_drag_arms  box   %tmo=400 ARM=all ltop_options_drag_probe.sh
+qml  ltop_power_probe   tree  %tmo=400 ltop_power_probe.sh
+qml  ltop_power_arm     tree  %tmo=400 ARM=nolearn ltop_power_probe.sh
+qml  curtain_origin     tree  %tmo=300 curtain_origin_probe.sh
+qml  curtain_origin_arm tree  %tmo=300 ARM=nostatic curtain_origin_probe.sh
+qml  curtain_cloud_arm  tree  %tmo=300 ARM=nocloud curtain_origin_probe.sh
+qml  curtain_styles     tree  %tmo=1200 curtain_styles_probe.sh
+qml  curtain_styles_arms tree %tmo=3600 ARM=all curtain_styles_probe.sh
 qml  shell_modules_arms box   %tmo=1800 ARM=all shell_modules_probe.sh
 qml  osd_mockup         box   osd_mockup.sh
 qml  notifications_mockup box notifications_mockup.sh
@@ -235,6 +272,8 @@ qml  auth_render        box   auth_render.sh
 qml  shell_hosted_m2    box   shell_hosted_m2_probe.sh
 qml  notif_live         box   notif_live_probe.sh
 qml  notif_live_arms    box   %tmo=900 ARM=all notif_live_probe.sh
+qml  notif_links        tree  %tmo=300 notif_links_probe.sh
+qml  notif_links_arms   tree  %tmo=900 ARM=all notif_links_probe.sh
 qml  usb_notifier       tree  %tmo=300 usb_notifier_probe.sh
 qml  usb_notifier_arms  tree  %tmo=900 ARM=all usb_notifier_probe.sh
 qml  stock_notif        box   stock_notif_probe.sh
@@ -249,6 +288,9 @@ qml  boost_client       box   boost_client_probe.sh
 qml  config_loaders     box   config_loaders_probe.sh
 qml  config_watch       box   config_watch_probe.sh
 qml  config_watch_arms  box   %tmo=900 ARM=all config_watch_probe.sh
+qml  config_files       box   config_files_probe.sh
+qml  config_files_arm   box   ARM=noformer config_files_probe.sh
+qml  config_files_arm2  box   ARM=notheme config_files_probe.sh
 qml  bar_clicks         box   bar_clicks_probe.sh
 qml  bar_clicks_arms    box   %tmo=600 ARM=all bar_clicks_probe.sh
 qml  shell_options      box   %tmo=300 shell_options_probe.sh
@@ -262,6 +304,8 @@ qml  themectl_home      box   themectl_home_probe.sh
 qml  themectl_parity    box   themectl_resolver_parity.sh
 qml  smoke_all          fn    %tmo=5400 SMOKE_SECS=@SMOKE_SECS gate_smoke_all
 qml  su_reopen          tree  su_reopen_probe.sh
+qml  su_fav_return      tree  su_fav_return_probe.sh
+qml  su_fav_return_arm  tree  ARM=noreturn su_fav_return_probe.sh
 qml  su_url_close       tree  su_url_close_probe.sh
 qml  favorites_move     tree  favorites_move_probe.sh
 qml  favorites_move_arms tree ARM=nomigrate favorites_move_probe.sh
@@ -306,6 +350,8 @@ qml  dictation_caption  run   %tmo=600 bash tools/dev/dictation_probe_caption.sh
 qml  dictation_take     run   %tmo=300 bash tools/dev/dictation_probe_take.sh
 qml  stt_helper         run   %tmo=300 bash tools/dev/stt_helper_probe.sh
 qml  aerial_helper      run   %tmo=300 bash tools/dev/aerial_helper_probe.sh
+qml  netwatch_tool       run   %tmo=300 bash tools/dev/netwatch_tool_probe.sh
+qml  netwatch_tool_arms  run   %tmo=1200 env ARM=all bash tools/dev/netwatch_tool_probe.sh
 qml  aerial_service     box   %tmo=600 aerial_service_probe.sh
 qml  aerial_scene       box   %tmo=900 aerial_scene_probe.sh
 qml  aerial_integration box   %tmo=600 aerial_integration_probe.sh
@@ -352,6 +398,8 @@ qml  osd_lockkeys_card  box   osd_lockkeys_card_probe.sh
 qml  osd_lockkeys_card_arms box %tmo=600 ARM=all osd_lockkeys_card_probe.sh
 qml  osd_ddc            tree  %tmo=300 osd_ddc_probe.sh
 qml  fade_edges         tree  %tmo=2400 fade_edges_probe.sh @OUT
+qml  title_fade         tree  %tmo=300 OFFSCREEN=1 title_fade_probe.sh
+qml  title_fade_arm     tree  %tmo=300 OFFSCREEN=1 ARM=noseal title_fade_probe.sh
 qml  stocks_note        tree  stocks_note_probe.sh
 qml  stocks_note_arms   tree  %tmo=900 ARM=all stocks_note_probe.sh
 qml  lockveil_paper     box   %tmo=1800 SWEEP_EVERY=12 lockveil_paper_check.sh
@@ -361,6 +409,10 @@ qml  themectl_accent  run  tools/dev/notifications_bus.sh python3 -B tools/dev/t
 qml  themectl_libadwaita  run  tools/dev/notifications_bus.sh python3 -B tools/dev/themectl_libadwaita_probe.py
 qml  gooey_aura         tree  %tmo=900 gooey_aura_probe.sh @OUT
 qml  gooey_seam         tree  %tmo=600 gooey_seam_shadow_probe.sh
+qml  gooey_stack        tree  %tmo=300 gooey_stack_probe.sh
+qml  gooey_stack_arms   tree  %tmo=600 ARM=all gooey_stack_probe.sh
+qml  popup_owner        box   popup_owner_probe.sh
+qml  popup_owner_arms   box   %tmo=600 ARM=all popup_owner_probe.sh
 qml  float_probe        tree  float_probe.sh
 qml  glyph_flourish     box   glyph_flourish_probe.sh
 qml  glyph_flourish_strip box %tmo=900 WHAT=strip MODES=light glyph_flourish_strip.sh @OUT
@@ -403,6 +455,7 @@ qml  bridge_body        box   %tmo=600 bridge_body_probe.sh @OUT
 TABLE_ENV="
 env  shell_probe        env   %tmo=1500 %lockenv=shp0 shell_probe.sh
 env  shell_root         env   %tmo=900 %lockenv=strp shell_root_probe.sh
+env  screen_luma_env    env   %tmo=600 %lockenv=luma LOCK_ENV=luma PHASE_S=20 screen_luma_env_probe.sh
 env  perf_tour          env   %tmo=600 %lockenv=ptp LOCK_ENV=ptp perf_tour_probe.sh
 env  prewarm_stall      env   %tmo=600 %lockenv=enps prewarm_stall_probe.sh
 env  visible_ink        env   %tmo=900 %lockenv=ikvi visible_ink_probe.sh
@@ -458,6 +511,13 @@ env  osd_hide_live      env   %tmo=600 %lockenv=osdhide LIVE=1 osd_hide_probe.sh
 env  osd_lockkeys       env   %tmo=600 %lockenv=osdlockkeys osd_lockkeys_probe.sh
 env  side_swipe_env     env   %tmo=300 %lockenv=sideswipe side_swipe_env_probe.sh
 env  fade_edges_env     env   %tmo=2400 %lockenv=fadeedge ENV=1 fade_edges_probe.sh @OUT
+env  title_fade_env     env   %tmo=600 %lockenv=titlefade title_fade_probe.sh
+env  notes_keys         env   %tmo=600 %lockenv=nkeys notes_keys_env_probe.sh
+env  notes_keys_arm     env   %tmo=600 %lockenv=nkeys ARM=nohold notes_keys_env_probe.sh
+env  notes_keys_arm2    env   %tmo=600 %lockenv=nkeys ARM=onDemand notes_keys_env_probe.sh
+env  ltop_keys          env   %tmo=600 %lockenv=lkeys ltop_keys_env_probe.sh
+env  ltop_keys_arm      env   %tmo=600 %lockenv=lkeys ARM=grab ltop_keys_env_probe.sh
+env  ltop_keys_arm2     env   %tmo=600 %lockenv=lkeys ARM=hover ltop_keys_env_probe.sh
 env  smoke_panelwindow  fn    %tmo=900 %lockenv=vspw SMOKE_SECS=@SMOKE_SECS gate_smoke_panelwindow
 env  noload_table_1     fn    %meta %tmo=1800 gate_noload_rows 1 8
 env  noload_table_2     fn    %meta %tmo=1800 gate_noload_rows 2 8
@@ -1037,8 +1097,10 @@ gate_qmllint_changed() {
     local files lint bad
     files=$(git diff --name-only --diff-filter=AM "$LINT_BASE" HEAD -- '*.qml' | grep -v -E '^tools/dev/(fixtures|qt_gc_attach)/' | while read -r f; do [ -f "$f" ] && echo "$f"; done)
     [ -n "$files" ] || { echo "QMLLINT RESULT FAIL (no changed QML file found since $LINT_BASE)"; return 1; }
-    # shellcheck disable=SC2086
-    lint=$(/usr/lib/qt6/bin/qmllint -I . -I /usr/lib/qt6/qml $files 2>&1)
+    # in handfuls side by side (69 s -> 16 s), each into a file of its own: two linters writing one pipe cut each other's lines
+    local out; out=$(mktemp -d)
+    printf '%s\n' "$files" | xargs -P 8 -n 60 sh -c '/usr/lib/qt6/bin/qmllint -I . -I /usr/lib/qt6/qml "$@" > "$0/$$" 2>&1' "$out"
+    lint=$(cat "$out"/*); rm -rf "$out"
     bad=$(printf '%s\n' "$lint" | grep -a -E '^(Warning|Error)' \
         | grep -a -v -E 'Type PanelWindow is not creatable|Type GlobalShortcut is used but it is not resolved|PostReloadHook was not found|not declared as singleton in qmldir|Member "values" not found on type "UntypedObjectModel"|Cannot assign binding of type UntypedObjectModel to QObject|Member "name" not found on type "QuickshellScreenInfo"')
     printf '%s\n' "$lint" | grep -a -E '^(Warning|Error|Info)' | sed 's/^/  /' | head -60
@@ -1071,7 +1133,10 @@ gate_noload_rows() {
 }
 
 # ---- the grader (above the --fn dispatch: gate_selftest_grade calls it) ----
-VRE='RESULT (PASS|FAIL)|ARMS (PASS|FAIL)|^[A-Za-z][A-Za-z0-9_.-]*( [A-Za-z0-9_.-]+)* (PASS|FAIL)([ :(]|$)|^(PASS|FAIL)([ :(]|$)|THEME_SYNC (static )?(PASS|FAIL)'
+VRE='RESULT (PASS|FAIL)|ARMS (PASS|FAIL)|^[A-Za-z][A-Za-z0-9_.-]*( [A-Za-z0-9_.-]+)* (PASS|FAIL)([ :(]|$)|^(PASS|FAIL)([ :(]|$)|THEME_SYNC (static )?(PASS|FAIL)|^ARM [A-Za-z0-9_-]+: (failed as it must|DID NOT FAIL)'
+# A ONE-ARM ROW (ARM=<name> <runner>) ends on the runner's `ARM <name>: failed as it must`, after the FAIL lines the arm made: that
+# line is the verdict, and it is a PASS (an arm that did not bite says DID NOT FAIL, or ends in a RESULT FAIL).
+ARMOK_RE='^ARM [A-Za-z0-9_-]+: failed as it must'
 
 # grade <log> <rc> <vkind> <outdir> [need]: sets G_GREEN (1/0), G_LINES. `need` (an ERE, from %need=) must also match the log.
 grade() {
@@ -1084,6 +1149,7 @@ grade() {
     [ -n "$G_LINES" ] || G_LINES="(no verdict line)"
     last=$(grep -a -E "$VRE" "$clean" | tail -1)
     local word; word=$(printf '%s\n' "$last" | grep -a -o -w -E 'PASS|FAIL' | head -1)
+    printf '%s\n' "$last" | grep -a -q -E "$ARMOK_RE" && word=PASS
     G_GREEN=0
     if [ "$rc" = 0 ] && { [ "$vkind" = meta ] || ! grep -a -q "no result: " "$clean"; }; then
         case "$vkind" in
@@ -1117,6 +1183,10 @@ gate_selftest_grade() {
         if [ "$G_GREEN" != "$want" ]; then echo "SELFTEST FAIL $name: wanted $want, got $G_GREEN ($G_LINES)"; bad=$((bad + 1)); fi
     }
     gcase "a RESULT PASS"                          1 0 std ""  "x\nFOO RESULT PASS (3 ok)\n"
+    gcase "a one-arm row: the arm's FAILs, then it failed as it must" 1 0 std "" "COP FAIL static: x\nARM nostatic: failed as it must\n"
+    gcase "a one-arm row that bit, exit 1"         0 1 std ""  "COP FAIL static: x\nARM nostatic: failed as it must\n"
+    gcase "a one-arm row that did not bite"        0 0 std ""  "COP RESULT PASS\nARM nostatic: DID NOT FAIL\n"
+    gcase "a one-arm row, a FAIL after the arm's line" 0 0 std "" "ARM nostatic: failed as it must\nCOP RESULT FAIL\n"
     gcase "a RESULT FAIL, exit 0 (old runners)"    0 0 std ""  "FOO RESULT FAIL (1 failed)\n"
     gcase "a PASS with exit 1 (the log must be clean)" 0 1 std "" "FOO RESULT PASS\nWARN something\n"
     gcase "a PASS that says 0 FAIL"                1 0 std ""  "WALLJOIN RESULT PASS (5 ok, 0 FAIL)\n"

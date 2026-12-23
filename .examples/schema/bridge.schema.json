@@ -275,6 +275,15 @@
      "default": 30,
      "x-wants": "a number 1 .. 240",
      "description": "How long a cast may keep the phone awake on the charger without being renewed, minutes. 1 to 240.\n\nTakes a number 1 .. 240. Default: 30."
+    },
+    "landscapePort": {
+     "enum": [
+      "right",
+      "left"
+     ],
+     "default": "right",
+     "x-wants": "\"right\" or \"left\"",
+     "description": "Where the phone's USB port goes when the cast's landscape toggle lays the phone down: \"right\" (Android's usual landscape)\nor \"left\" (a phone that stands to the right of the computer, its cable coming in from the left). The popup draws the phone\nwith its port to the right either way.\n\nTakes \"right\" or \"left\". Default: \"right\"."
     }
    }
   },

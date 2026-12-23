@@ -18,10 +18,9 @@ import Quickshell.Io
 // `brightnessctl -d <device> set N` is unprivileged: logind does the write.
 //
 // The two sysfs files sit behind Loaders: a FileView takes its path once and is
-// never repointed (CLAUDE.md), so a changed `device` builds new ones.
+// never repointed, so a changed `device` builds new ones.
 //
-// THE READ IS `blockAllReads`, NOT `blockLoading` (CLAUDE.md, "FileView.reload() then
-// text()"): with blockLoading alone `reload()` followed at once by `text()` hands back
+// THE READ IS `blockAllReads`, NOT `blockLoading` (docs/laws/quickshell.md, FileView): with blockLoading alone `reload()` followed at once by `text()` hands back
 // the PREVIOUS load, so every press would step from the value the file held one press ago --
 // a press that does nothing (the same step again), a double step, or a step the wrong
 // way once the file has moved behind the shell's back (hypridle's dim and restore, the

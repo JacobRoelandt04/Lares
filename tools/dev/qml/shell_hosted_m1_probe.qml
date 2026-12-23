@@ -19,36 +19,31 @@ import "modules/wiki/data"
 import "modules/screentime/data"
 
 // =============================================================================
-// tools/dev/qml/shell_hosted_m1_probe.qml -- the clock, stocks, silicon and notes owners in SHELL-HOSTED
-// mode (docs/contracts/shell.md section 4), on TWO screens over ONE set of services.
+// tools/dev/qml/shell_hosted_m1_probe.qml -- the clock, stocks, silicon and notes owners as the shell mounts them
+// (docs/contracts/popup_owner.md), on TWO screens over ONE set of services.
 // Run by tools/dev/shell_hosted_m1_probe.sh, which stubs the four services that would touch the
 // machine or the network (SiliconService, StocksService, WikiService, ScreentimeService:
-// each is a few lines that carry the flags and nothing else) in a snapshot of the tree, so a
-// hosted owner that wrongly BUILDS one of them is counted, and never reaches pkexec or a URL.
+// each is a few lines that carry the flags and nothing else) in a snapshot of the tree, so an
+// owner that wrongly BUILDS one of them is counted, and never reaches pkexec or a URL.
 //
-//   screen A, screen B   shellHosted, the same injected services (the shell's ShellServices)
-//   screen D             shellHosted, NOTHING injected (a feature that is absent)
-//   screen E             shellHosted false, its own injected mocks (a mockup's wiring)
-//   bare owners          shellHosted false, NOTHING injected (the bar's own owners), made
-//                        for a moment and counted
+//   screen A, screen B   the same injected services (the shell's ShellServices)
+//   screen D             NOTHING injected (a feature that is absent)
 //
-//   H1  hosted owners that were handed their services build none (a census of each owner's
+//   H1  owners that were handed their services build none (a census of each owner's
 //       subtree: TimerService, CalendarService, CalendarConfig, WikiService, ScreentimeService,
 //       StocksService, SiliconService, NotesStore, DesktopNotifier, SoundPlayer, the silicon
 //       watcher and notifier)
 //   H2  ...and write no property of a service: a flag the host holds is still the host's after
 //       every owner opened and closed its popup (true and false, on both screens)
-//   H3  sharedFlags say what the owner would have written, in every state
+//   H3  sharedFlags say what the host is to write, in every state
 //   H4  popupMine is per screen, though both screens' owners share an owner id
 //   H5  a host that ORs the screens' flags keeps the service right while one screen closes
 //       under another's open popup (the case the last writer loses)
-//   H6  a service's unaddressed request reaches no hosted owner; the host's routed call does
-//   H7  a hosted owner given NOTHING builds nothing, opens nothing without its service
-//   H8  an owner that is not hosted does what it always did: builds its own, binds the
-//       service's flags, answers the request
-//   H9  notes: the injected store, a key-opened popup (grab wanted, pulse off), cleared closes
+//   H6  a service's unaddressed request reaches no owner; the host's routed call does
+//   H7  an owner given NOTHING builds nothing, opens nothing without its service
+//   H9  notes: a key-opened popup (PopupKeys "keyGrab": grab wanted, pulse off), cleared closes,
+//       holdKeys on is "held"
 //   H10 stocks: the remembered detail is each screen's, for the session only, and decays after 10 minutes
-//   H11 silicon: the per-window prewarm follows prewarmArmed, whose default is today's
 //   H12 notes: one store under the popups of two screens stays awake until the last closes
 // Prints `SHM PASS|FAIL <name>` per check and `SHELL_HOSTED_M1 RESULT PASS|FAIL`.
 // =============================================================================
@@ -165,10 +160,7 @@ ShellRoot {
     component Scene: Window {
         id: scene
         required property string label
-        required property bool hosted
         required property var svcs
-        required property string notesRoot
-        required property string stateDir
         width: 900
         height: 640
         visible: true
@@ -222,99 +214,45 @@ ShellRoot {
             id: clockO
             engine: eng
             bar: bar
-            barId: "bar"
             anchorItem: clockBtn
-            shellHosted: scene.hosted
-            calendarService: scene.svcs ? scene.svcs.calendar : null
-            timerService: scene.svcs ? scene.svcs.timers : null
-            wikiService: scene.svcs ? scene.svcs.wiki : null
-            screentimeService: scene.svcs ? scene.svcs.screentime : null
-            // Asked for in every screen: nothing may build what it asks for when hosted or injected.
-            wikiEnabled: true
-            screentimeEnabled: true
+            calendarData: scene.svcs ? scene.svcs.calendar : null
+            timers: scene.svcs ? scene.svcs.timers : null
+            wiki: scene.svcs ? scene.svcs.wiki : null
+            screentime: scene.svcs ? scene.svcs.screentime : null
         }
         StocksBarOwner {
             id: stocksO
             engine: eng
             bar: bar
-            barId: "bar"
             anchorItem: stocksBtn
-            shellHosted: scene.hosted
             service: scene.svcs ? scene.svcs.stocks : null
         }
         SiliconBarOwner {
             id: silO
             engine: eng
             bar: bar
-            barId: "bar"
             anchorItem: silBtn
-            shellHosted: scene.hosted
             service: scene.svcs ? scene.svcs.silicon : null
         }
         NotesBarOwner {
             id: notesO
             engine: eng
             bar: bar
-            barId: "bar"
             anchorItem: notesBtn
-            shellHosted: scene.hosted
+            // H9 is the key-opened popup of holdKeys OFF (PopupKeys "keyGrab"); H9h turns it on
+            holdKeys: false
             store: scene.svcs ? scene.svcs.notes : null
-            notesRoot: scene.notesRoot
-            statePath: scene.stateDir + "/session-own-" + scene.label + ".json"
         }
     }
 
-    // ---- the bare, not-hosted owners (the bar's own): made for a moment and counted ---------------
-    property bool bareOn: false
     Window {
-        id: bareWin
         width: 100
         height: 100
         visible: true
-        Loader {
-            id: bareClock
-            active: root.bareOn
-            sourceComponent: Component {
-                ClockBarOwner {
-                    wikiEnabled: true
-                    screentimeEnabled: true
-                }
-            }
-        }
-        Loader {
-            id: bareStocks
-            active: root.bareOn
-            sourceComponent: Component {
-                StocksBarOwner {}
-            }
-        }
-        Loader {
-            id: bareSilicon
-            active: root.bareOn
-            sourceComponent: Component {
-                SiliconBarOwner {}
-            }
-        }
-        Loader {
-            id: bareNotes
-            active: root.bareOn
-            sourceComponent: Component {
-                NotesBarOwner {
-                    notesRoot: root.notesRoot
-                    statePath: root.stateDir + "/session-bare.json"
-                }
-            }
-        }
         // The services are items: they live in a window (a visual tree with none crashes Quickshell 0.3.1).
         Services {
             id: shared
             label: "shared"
-            notesDir: root.notesRoot
-            stateDir: root.stateDir
-        }
-        Services {
-            id: own
-            label: "own"
             notesDir: root.notesRoot
             stateDir: root.stateDir
         }
@@ -328,42 +266,24 @@ ShellRoot {
     Scene {
         id: scA
         label: "SCR-A"
-        hosted: true
         svcs: shared
-        notesRoot: root.notesRoot
-        stateDir: root.stateDir
     }
     Scene {
         id: scB
         label: "SCR-B"
-        hosted: true
         svcs: shared
-        notesRoot: root.notesRoot
-        stateDir: root.stateDir
     }
     Scene {
         id: scD
         label: "SCR-D"
-        hosted: true
         svcs: null
-        notesRoot: root.notesRoot
-        stateDir: root.stateDir
     }
-    Scene {
-        id: scE
-        label: "SCR-E"
-        hosted: false
-        svcs: own
-        notesRoot: root.notesRoot
-        stateDir: root.stateDir
-    }
-
     // The shell's aggregation (ShellServices): a service flag is the OR of every screen's sharedFlags.
     property bool aggregate: false
     Binding {
         target: shared.wiki
         property: "popupOpen"
-        value: scA.clockOwner.sharedFlags.wikiPopupOpen || scB.clockOwner.sharedFlags.wikiPopupOpen
+        value: scA.clockOwner.sharedFlags.popupOpen || scB.clockOwner.sharedFlags.popupOpen
         when: root.aggregate
     }
     Binding {
@@ -396,10 +316,10 @@ ShellRoot {
         return pred();
     }
     function closeAll() {
-        for (const s of [scA, scB, scD, scE])
+        for (const s of [scA, scB, scD])
             if (s.engine.popupOpen)
                 s.engine.close();
-        root.settle(() => !scA.engine.popupOpen && !scB.engine.popupOpen && !scD.engine.popupOpen && !scE.engine.popupOpen, 4000);
+        root.settle(() => !scA.engine.popupOpen && !scB.engine.popupOpen && !scD.engine.popupOpen, 4000);
     }
     // Open an owner on a screen and wait for the engine to take it.
     function openOwner(o) {
@@ -421,14 +341,14 @@ ShellRoot {
     function run() {
         tc.wait(600);
 
-        // ===== H1  hosted, handed their services: they build none
+        // ===== H1  handed their services: they build none
         let c = root.censusOf(root.ownersOf(scA).concat(root.ownersOf(scB)));
-        root.check("H1 hosted owners handed their services build none of them", Object.keys(c).length === 0, root.show(c));
+        root.check("H1 owners handed their services build none of them", Object.keys(c).length === 0, root.show(c));
         root.check("H1b ...and use the services they were handed",
                    scA.clockOwner.timers === shared.timers && scB.clockOwner.calendarData === shared.calendar
                    && scA.clockOwner.wiki === shared.wiki && scB.clockOwner.screentime === shared.screentime
-                   && scA.stocksOwner.svc === shared.stocks && scB.siliconOwner.svc === shared.silicon
-                   && scA.notesOwner.activeStore === shared.notes && scB.notesOwner.activeStore === shared.notes, "");
+                   && scA.stocksOwner.service === shared.stocks && scB.siliconOwner.service === shared.silicon
+                   && scA.notesOwner.store === shared.notes && scB.notesOwner.store === shared.notes, "");
 
         // ===== H2  ...and write no property of a service
         let bad = [];
@@ -452,7 +372,7 @@ ShellRoot {
                 s.clockOwner.currentTab = "timers";
                 for (const o of [s.clockOwner, s.stocksOwner, s.siliconOwner]) {
                     root.openOwner(o);
-                    // open: what an unhosted owner would have written is on the service now
+                    // open: what an owner writing for itself would have written is on the service now
                     const open = flagsAre(v);
                     root.closeOwner(s);
                     const closed = flagsAre(v);
@@ -464,7 +384,7 @@ ShellRoot {
             }
         }
         sentinel(false);
-        root.check("H2 hosted owners write no property of a service (held true and false, opened and closed on both screens)", bad.length === 0, bad.join(", "));
+        root.check("H2 owners write no property of a service (held true and false, opened and closed on both screens)", bad.length === 0, bad.join(", "));
 
         // ===== H3 / H4  sharedFlags, and popupMine per screen
         const all = s => ({
@@ -474,21 +394,21 @@ ShellRoot {
                 notes: s.notesOwner.sharedFlags
             });
         let a = all(scA), b = all(scB);
-        root.check("H3a closed: every flag false, notes' flags empty",
-                   a.clock.wikiPopupOpen === false && a.clock.timersAttended === false && a.stocks.popupOpen === false && a.silicon.popupOpen === false
-                   && Object.keys(a.notes).length === 0 && b.stocks.popupOpen === false, JSON.stringify([a.clock, a.stocks, a.silicon, a.notes]));
+        root.check("H3a closed: every flag false",
+                   a.clock.popupOpen === false && a.clock.timersAttended === false && a.stocks.popupOpen === false && a.silicon.popupOpen === false
+                   && a.notes.popupOpen === false && b.stocks.popupOpen === false, JSON.stringify([a.clock, a.stocks, a.silicon, a.notes]));
         root.openOwner(scA.clockOwner);
         a = all(scA); b = all(scB);
-        root.check("H3b clock open on the calendar tab: wikiPopupOpen true, timersAttended false", a.clock.wikiPopupOpen === true && a.clock.timersAttended === false, JSON.stringify(a.clock));
+        root.check("H3b clock open on the calendar tab: popupOpen true, timersAttended false", a.clock.popupOpen === true && a.clock.timersAttended === false, JSON.stringify(a.clock));
         root.check("H4 popupMine is this screen's: A is the clock's, B is not (one owner id on two engines)",
-                   scA.clockOwner.popupMine === true && scB.clockOwner.popupMine === false && b.clock.wikiPopupOpen === false, "");
+                   scA.clockOwner.popupMine === true && scB.clockOwner.popupMine === false && b.clock.popupOpen === false, "");
         scA.clockOwner.currentTab = "timers";
         a = all(scA);
-        root.check("H3c ...on the Timers tab: timersAttended true", a.clock.timersAttended === true && a.clock.wikiPopupOpen === true, JSON.stringify(a.clock));
+        root.check("H3c ...on the Timers tab: timersAttended true", a.clock.timersAttended === true && a.clock.popupOpen === true, JSON.stringify(a.clock));
         root.openOwner(scB.clockOwner);
         a = all(scA); b = all(scB);
         root.check("H3d both screens open: A on timers, B on the calendar",
-                   a.clock.timersAttended === true && b.clock.wikiPopupOpen === true && b.clock.timersAttended === false, JSON.stringify([a.clock, b.clock]));
+                   a.clock.timersAttended === true && b.clock.popupOpen === true && b.clock.timersAttended === false, JSON.stringify([a.clock, b.clock]));
         root.closeOwner(scA);
         root.closeOwner(scB);
         scA.clockOwner.currentTab = "calendar";
@@ -498,7 +418,7 @@ ShellRoot {
         root.openOwner(scA.siliconOwner);
         root.check("H3f silicon open on A only: A's flag true, B's false", all(scA).silicon.popupOpen === true && all(scB).silicon.popupOpen === false && scA.siliconOwner.popupMine && !scB.siliconOwner.popupMine, "");
         root.closeOwner(scA);
-        root.check("H3g closed again: every flag false", all(scA).silicon.popupOpen === false && all(scA).stocks.popupOpen === false && all(scA).clock.wikiPopupOpen === false, "");
+        root.check("H3g closed again: every flag false", all(scA).silicon.popupOpen === false && all(scA).stocks.popupOpen === false && all(scA).clock.popupOpen === false, "");
 
         // ===== H5  the host ORs the screens' flags
         root.aggregate = true;
@@ -530,12 +450,12 @@ ShellRoot {
         root.aggregate = false;
         tc.wait(50);
 
-        // ===== H6  a request reaches no hosted owner; the host's routed call does
+        // ===== H6  a request reaches no owner; the host's routed call does
         root.closeAll();
         shared.wiki.openRequested("deepen");
         shared.stocks.alertOpenRequested("AAPL");
         tc.wait(500);
-        root.check("H6a wiki.openRequested and stocks.alertOpenRequested open nothing on a hosted screen",
+        root.check("H6a wiki.openRequested and stocks.alertOpenRequested open nothing by themselves",
                    !scA.clockOwner.popupMine && !scB.clockOwner.popupMine && !scA.stocksOwner.popupMine && !scB.stocksOwner.popupMine
                    && !scA.engine.popupOpen && !scB.engine.popupOpen, "");
         scB.clockOwner.openWiki("deepen");
@@ -547,96 +467,63 @@ ShellRoot {
         root.check("H6c ...and openSymbol for the stocks alert", scA.stocksOwner.popupMine && !scB.stocksOwner.popupMine, "");
         root.closeOwner(scA);
 
-        // ===== H7  hosted with NOTHING injected: nothing is built, nothing opens
+        // ===== H7  NOTHING injected: nothing is built, nothing opens
         const d = root.ownersOf(scD);
         c = root.censusOf(d);
-        root.check("H7a hosted owners handed nothing build nothing (the wiki and the screentime asked for, too)", Object.keys(c).length === 0, root.show(c));
+        root.check("H7a owners handed nothing build nothing", Object.keys(c).length === 0, root.show(c));
         root.check("H7b ...a null service is an absent feature: no timers, calendar, wiki, screentime, stocks, silicon, store",
                    scD.clockOwner.timers === null && scD.clockOwner.calendarData === null && scD.clockOwner.wiki === null && scD.clockOwner.screentime === null
-                   && scD.stocksOwner.svc === null && scD.siliconOwner.svc === null && scD.siliconOwner.ownsService === false && scD.notesOwner.activeStore === null, "");
+                   && scD.stocksOwner.service === null && scD.siliconOwner.service === null && scD.notesOwner.store === null, "");
         scD.clockOwner.open();
         root.settle(() => scD.clockOwner.popupMine, 1500);
         tc.wait(300);
         root.closeOwner(scD);
-        scD.stocksOwner.open();
-        scD.siliconOwner.open();
-        scD.notesOwner.open();
-        scD.notesOwner.shortcutPressed();
-        tc.wait(300);
-        root.check("H7c ...and without its service a hosted owner opens no popup (stocks, silicon, notes, the notes key)",
-                   !scD.stocksOwner.popupMine && !scD.siliconOwner.popupMine && !scD.notesOwner.popupMine && !scD.notesOwner.keyOpened, "");
+        const opened = [];
+        for (const o of [scD.stocksOwner, scD.siliconOwner, scD.notesOwner]) {
+            for (const how of ["open", "toggleByKey"]) {
+                o[how]();
+                tc.wait(60);
+                if (o.popupMine || scD.engine.popupOpen)
+                    opened.push(o.ownerId + "." + how);
+                root.closeOwner(scD);
+            }
+        }
+        root.check("H7c ...and without its service an owner opens no popup, by the button or by its key (stocks, silicon, notes)",
+                   opened.length === 0 && !scD.notesOwner.keyOpened, opened.join(", "));
         root.closeAll();
 
-        // ===== H8  not hosted: what it always did
-        c = root.censusOf(root.ownersOf(scE));
-        root.check("H8a an owner handed its services builds none of them, and keeps its watchers (silicon: the mux watcher and the blocked-app notifier, each with its DesktopNotifier) and its config reader (clock)",
-                   root.show(c) === "BlockedAppNotifier 1, CalendarConfig 1, DesktopNotifier 2, SiliconMuxWatcher 1", root.show(c));
-        root.bareOn = true;
-        tc.wait(500);
-        const bareC = root.census(bareClock.item), bareS = root.census(bareStocks.item), bareL = root.census(bareSilicon.item), bareN = root.census(bareNotes.item);
-        root.check("H8b the bar's own clock, given nothing, builds its timers (with their notifier and sound), calendar, config, wiki (and its notifier) and screentime",
-                   root.show(bareC) === "CalendarConfig 1, CalendarService 1, DesktopNotifier 2, ScreentimeService 1, SoundPlayer 1, TimerService 1, WikiService 1", root.show(bareC));
-        root.check("H8c ...stocks its service and its alert notifier", root.show(bareS) === "DesktopNotifier 1, StocksService 1", root.show(bareS));
-        root.check("H8d ...silicon its service, the watcher and the blocked-app notifier (the service is the stub here: the real one calls pkexec)",
-                   root.show(bareL) === "BlockedAppNotifier 1, DesktopNotifier 2, SiliconMuxWatcher 1, SiliconService 1", root.show(bareL));
-        root.check("H8e ...notes its store", root.show(bareN) === "NotesStore 1", root.show(bareN));
-        root.check("H8f ...and notes' store is the owner's own, reached as activeStore", bareNotes.item.activeStore !== null && bareNotes.item.store === null, "");
-        // the silicon prewarm default: an owner that runs the real service arms it
-        root.check("H11a prewarmArmed defaults to ownsService: an owner that runs the service itself arms the prewarm (wired once its button is)",
-                   bareSilicon.item.ownsService === true && bareSilicon.item.prewarmArmed === true, "");
-        root.bareOn = false;
-        tc.wait(200);
-
-        // old behaviour: the flags follow popupMine, the request opens the popup
-        shared.wiki.popupOpen = false;
-        own.wiki.popupOpen = false;
-        own.timers.attended = false;
-        root.openOwner(scE.stocksOwner);
-        root.check("H8g unhosted stocks writes the service's popupOpen", own.stocks.popupOpen === true && scE.stocksOwner.sharedFlags.popupOpen === true, "");
-        root.closeOwner(scE);
-        root.check("H8h ...and takes it back on close", own.stocks.popupOpen === false, "");
-        scE.clockOwner.currentTab = "timers";
-        root.openOwner(scE.clockOwner);
-        root.check("H8i unhosted clock writes wiki.popupOpen and timers.attended (and says the same in sharedFlags)",
-                   own.wiki.popupOpen === true && own.timers.attended === true && scE.clockOwner.sharedFlags.wikiPopupOpen && scE.clockOwner.sharedFlags.timersAttended, "");
-        root.closeOwner(scE);
-        scE.clockOwner.currentTab = "calendar";
-        root.openOwner(scE.siliconOwner);
-        root.check("H8j unhosted silicon writes the service's popupOpen", own.silicon.popupOpen === true, "");
-        root.closeOwner(scE);
-        own.wiki.openRequested("discover");
-        root.settle(() => scE.clockOwner.popupMine, 1500);
-        root.check("H8k unhosted clock opens on wiki.openRequested (the owner's own Connections)", scE.clockOwner.popupMine, "");
-        root.closeOwner(scE);
-        own.stocks.alertOpenRequested("AAPL");
-        root.settle(() => scE.stocksOwner.popupMine, 1500);
-        root.check("H8l unhosted stocks opens on alertOpenRequested", scE.stocksOwner.popupMine, "");
-        root.closeOwner(scE);
-
         // ===== H9  notes: the injected store and the key-opened popup
-        root.check("H9a hosted notes uses the one injected store on both screens", scA.notesOwner.activeStore === shared.notes && scB.notesOwner.activeStore === shared.notes && scA.notesOwner.store === shared.notes, "");
-        scA.notesOwner.shortcutPressed();
+        scA.notesOwner.toggleByKey();
         root.settle(() => scA.notesOwner.popupMine, 1500);
         tc.wait(300);
         let pop = scA.engine.thePopup ? scA.engine.thePopup.contentItem : null;
         root.check("H9b the shortcut opens a KEY-opened popup (keyOpened) on A only", scA.notesOwner.popupMine && scA.notesOwner.keyOpened && !scB.notesOwner.popupMine && !scB.notesOwner.keyOpened, "");
-        root.check("H9c ...whose pulse is off (the grab holds the keyboard: a pulse would hand it to the window under the pointer)", !!pop && pop.grabKeyboard === false, pop ? String(pop.grabKeyboard) : "no popup");
-        scA.notesOwner.keyGrab.cleared();
+        root.check("H9c ...whose keys are the grab's, with no pulse (PopupKeys \"keyGrab\": a pulse would hand them to the window under the pointer)", scA.notesOwner.keys.behaviour === "keyGrab" && !!pop && pop.keyboardFocusRequest === "onDemand", scA.notesOwner.keys.behaviour + " / " + (pop ? pop.keyboardFocusRequest : "no popup"));
+        scA.notesOwner.keys.grab.cleared();
         root.settle(() => !scA.notesOwner.popupMine, 3000);
         root.check("H9d a cleared grab (a click outside) closes it, and it is no longer key-opened", !scA.notesOwner.popupMine && !scA.notesOwner.keyOpened, "");
-        scB.notesOwner.shortcutPressed();
+        scB.notesOwner.toggleByKey();
         root.settle(() => scB.notesOwner.popupMine, 1500);
-        scB.notesOwner.shortcutPressed();
+        scB.notesOwner.toggleByKey();
         root.settle(() => !scB.notesOwner.popupMine, 3000);
         root.check("H9e the shortcut pressed again closes it", !scB.notesOwner.popupMine && !scB.notesOwner.keyOpened, "");
         scA.notesOwner.toggle();
         root.settle(() => scA.notesOwner.popupMine, 1500);
         tc.wait(300);
         pop = scA.engine.thePopup ? scA.engine.thePopup.contentItem : null;
-        root.check("H9f the click path (toggle) is not key-opened and keeps the pulse", scA.notesOwner.popupMine && !scA.notesOwner.keyOpened && !!pop && pop.grabKeyboard === true, pop ? String(pop.grabKeyboard) : "no popup");
-        scA.notesOwner.shortcutPressed();
+        root.check("H9f the click path (toggle) is not key-opened and keeps the pulse (\"hoverPulse\")", scA.notesOwner.popupMine && !scA.notesOwner.keyOpened && scA.notesOwner.keys.behaviour === "hoverPulse" && !!pop && pop.keys === scA.notesOwner.keys, scA.notesOwner.keys.behaviour);
+        scA.notesOwner.toggleByKey();
         root.settle(() => !scA.notesOwner.popupMine, 3000);
         root.check("H9g the shortcut on a popup the click opened closes it", !scA.notesOwner.popupMine, "");
+        scA.notesOwner.holdKeys = true;
+        scA.notesOwner.toggleByKey();
+        root.settle(() => scA.notesOwner.popupMine, 1500);
+        tc.wait(300);
+        pop = scA.engine.thePopup ? scA.engine.thePopup.contentItem : null;
+        root.check("H9h holdKeys on: the key-opened popup holds the keys exclusive with no grab (\"held\")", scA.notesOwner.keys.behaviour === "held" && !scA.notesOwner.keys.grab.active && !!pop && pop.keyboardFocusRequest === "exclusive", scA.notesOwner.keys.behaviour + " / " + (pop ? pop.keyboardFocusRequest : "no popup"));
+        scA.notesOwner.toggleByKey();
+        root.settle(() => !scA.notesOwner.popupMine, 3000);
+        scA.notesOwner.holdKeys = false;
         root.closeAll();
 
         // ===== H10  stocks: the remembered detail is each screen's, in memory for the session, and decays (the user, 2026-11-12)
@@ -651,18 +538,6 @@ ShellRoot {
         root.check("H10 each screen remembers its own detail, in memory only (no file); one last shown 11 minutes ago does not come back, seen() restarts the 10 minutes",
                    fresh10 && !stale10 && reseen10 && !("statePath" in memA) && scA.stocksOwner.detailDecayMs === 600000,
                    "fresh " + fresh10 + " stale " + stale10 + " reseen " + reseen10 + " decay " + scA.stocksOwner.detailDecayMs);
-
-        // ===== H11  silicon: the prewarm is armed per window by the host
-        // SiliconPrewarm is re-parented onto the owner's anchor item (pipelines link per window): look there.
-        const warmB = root.find(scB.siliconOwner.anchorItem, "SiliconPrewarm");
-        const warmA = root.find(scA.siliconOwner.anchorItem, "SiliconPrewarm");
-        root.check("H11b a hosted owner does not arm the prewarm by itself (ownsService is false)", !!warmA && !!warmB && warmA.armed === false && warmB.armed === false && scB.siliconOwner.prewarmArmed === false, "");
-        scB.siliconOwner.prewarmArmed = true;
-        tc.wait(50);
-        const armedB = warmB.armed;
-        scB.siliconOwner.prewarmArmed = false;
-        tc.wait(50);
-        root.check("H11c ...the host arms it on a window by setting prewarmArmed (disarmed again here: the warm-up draws a whole popup after 6 s)", armedB === true && warmB.armed === false, "armed " + armedB);
 
         // ===== H12  one store under two popups: the first to close must not stop the watching under the other
         root.closeAll();

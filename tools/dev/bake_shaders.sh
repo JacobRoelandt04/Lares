@@ -42,6 +42,10 @@
 # second ShaderEffect). The plain pack is baked exactly as before: code behind
 # an #ifdef nobody defines is the same SPIR-V, and the same bytes.
 #
+# NO HLSL, NO MSL: Direct3D and Metal, which a Wayland shell never runs on. With them the packs were a third larger, on disk and at
+# every load (Qt unpacks and parses the whole pack at a ShaderEffect's first use). qsb's SPIR-V stays: Vulkan's, and it is what `--dump`'s
+# reflection is made from.
+#
 # THE CHECKS, over every pack, built or not: the uniform blocks of a pair
 # match; every pack has a 300 es variant; every GLSL variant is valid for its
 # stage and version (tools/dev/shader_glslang_gate.sh, glslang offline: what a
@@ -105,7 +109,7 @@ for frag in "${shaders[@]}"; do
     # reflection's, so Qt finds no uniform and the effect draws with every one at 0 (tools/dev/shader_glslang_gate.sh)
     glsl="100 es,120,150,300 es"
     grep -q "^// QSB-NO-100ES:" "$frag" && glsl="120,150,300 es"
-    if err=$("$QSB" "${per[@]}" "${def[@]}" --glsl "$glsl" --hlsl 50 --msl 12 -o "$out" "$frag" 2>&1); then
+    if err=$("$QSB" "${per[@]}" "${def[@]}" --glsl "$glsl" -o "$out" "$frag" 2>&1); then
         echo "ok    $name${per[*]:+ (per target)}${macro:+ ($(basename "$frag") with $macro)}"
         built=$((built + 1))
     else

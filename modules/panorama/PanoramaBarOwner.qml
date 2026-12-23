@@ -2,12 +2,12 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
-import "../common/components"
+import "../common/popup"
 import "popup"
 
 // =============================================================================
-// PanoramaBarOwner.qml -- the machine popup on the machine island (docs/contracts/panorama.md section 5; decision 9: the glyph is always
-// there, a click toggles the popup, no key, no quick switch). ONE popup, TWO TABS (the user, 2026-11-21): "Displays" (the arrangement) and
+// PanoramaBarOwner.qml -- the machine popup's owner (docs/contracts/popup_owner.md; docs/contracts/panorama.md section 5: the glyph is
+// always there, a click toggles the popup, no key, no quick switch). ONE popup, TWO TABS (the user, 2026-11-21): "Displays" (the arrangement) and
 // "Presets" (the saved desktops, modules/presets), behind this one button.
 //
 // THE TAB (`currentTab`, held HERE like the clock's): decided at the click by SITUATION (`situationTab`): Displays when a display besides the
@@ -16,10 +16,6 @@ import "popup"
 // written back, and the next click decides again. "Arrange…" (`openWith(name)`) always opens Displays. A content built ahead of the click or
 // kept parked is told the tab through a Binding (RestoreNone): its own first assignment would kill a plain binding.
 //
-// THE SHELL (docs/contracts/shell.md section 4): hosted, it builds no service (the host injects the ONE PanoramaService and the ONE
-// PresetsService; null = the feature is absent), writes none of its properties (`sharedFlags.popupOpen` is ORed by the host over the screens and
-// written once) and registers no shortcut. Not hosted and with no service handed in (a mockup, a bare bar), it runs a PanoramaMock of its own
-// on its "desk" scenario and no presets.
 //
 // `popupOpen` MEANS "THE DISPLAYS TAB IS ON SHOW": the service reads the monitors' DDC state and the panel's backlight only then, so the
 // Presets tab (the laptop alone, usually) costs the displays nothing; switching to Displays raises it.
@@ -35,39 +31,34 @@ import "popup"
 // screen's owner only (unaddressed requests go there: the host routes it, `focusedOwner`). Apply closes the popup (decision 32: the keep
 // toast must be in plain view): the content emits `closeRequested`.
 // =============================================================================
-Item {
+PopupOwner {
     id: owner
+    ownerId: "panorama"
+    popup.prebuild: true
+    // A whole middle: the popup rests about it and its tiles land on whole pixels.
+    sharedFlags: ({ popupOpen: owner.popupMine && owner.currentTab === "displays" })
 
-    property var engine: null                 // GooeyEngine
-    property var bar: null                    // GooeyBar
-    property string barId: ""
-    property string ownerId: "panorama"
-    property Item anchorItem: null            // the bar button the popup hangs from
+    // the click, never open(): which tab
+    onAsked: {
+        owner.currentTab = owner._tabAtOpen();
+        owner._opened = true;
+    }
+    // ahead of the click, on the tab the click will show
+    onPrebuilding: owner.currentTab = owner.situationTab
+    onOpening: owner._readPresets()
+    onPopupMineChanged: {
+        if (!owner.popupMine)
+            owner._select = "";
+    }
 
-    // ---- the shell (CONTRACT section 4) ----
-    property bool shellHosted: false
-    readonly property var sharedFlags: ({
-            popupOpen: owner.popupMine && owner.currentTab === "displays"
-        })
-
-    // ---- the services: injected, else our own mock (and no presets) ----
-    property var service: null
-    readonly property var svc: owner.service ?? ownService.item
     property var presets: null                // PresetsService (ShellServices: one per shell)
     property var appLookup: null              // AppLookup (the presets' icons)
-
-    readonly property bool popupMine: !!owner.engine && owner.engine.popupOpen
-                                      && owner.engine.popupOwnerId === owner.ownerId
-    readonly property bool popupPresent: !!owner.engine && owner.engine.thePopup.ownerId === owner.ownerId && owner.engine.thePopup.phase !== "closed"
-    readonly property bool _windowShown: owner.Window.window ? owner.Window.window.visible : true
-
     property string fontFamily: "Inter"
-    property real renderScale: owner.engine ? owner.engine.renderScale : 1
 
     // the tab on show (held here), and the one the situation gives
     property string currentTab: "displays"
     readonly property string situationTab: {
-        const s = owner.svc;
+        const s = owner.service;
         if (!s)
             return "displays";
         const ds = s.displays || [];
@@ -80,33 +71,15 @@ Item {
     // the tile the next open selects ("" = none: the popup opens with no side popup)
     property string _select: ""
 
-    Loader {
-        id: ownService
-        active: owner.service === null && !owner.shellHosted
-        source: owner.service === null && !owner.shellHosted ? Qt.resolvedUrl("data/PanoramaMock.qml") : ""
-    }
-    Binding {
-        target: ownService.item
-        property: "scenario"
-        value: "desk"
-        when: !!ownService.item
-    }
-    Binding {
-        target: owner.svc
-        property: "popupOpen"
-        value: owner.popupMine && owner.currentTab === "displays"
-        when: !owner.shellHosted && !!owner.svc
-    }
-
-    readonly property Component popupComponent: Component {
+    popupComponent: Component {
         PanoramaTabs {
             id: content
-            service: owner.svc
+            service: owner.service
             presets: owner.presets
             appLookup: owner.appLookup
             fontFamily: owner.fontFamily
             renderScale: owner.renderScale
-            motionRunning: owner.popupPresent && owner._windowShown
+            motionRunning: owner.motionRunning
             selected: owner._select
             currentTab: owner.currentTab
             restTab: owner.situationTab
@@ -130,30 +103,9 @@ Item {
         }
     }
 
-    // The pointer resting on the glyph: the content is built ahead of the click (parked), on the tab the click will show.
-    HoverIntent {
-        target: owner.anchorItem
-        onIntent: {
-            if (owner.engine && owner.svc && !owner.popupMine) {
-                owner.currentTab = owner.situationTab;
-                owner.engine.prebuild(owner.ownerId, owner.popupComponent, { parked: true });
-            }
-        }
-    }
-
-    function toggle() {
-        if (owner.popupMine)
-            owner.close();
-        else {
-            owner.currentTab = owner._tabAtOpen();
-            owner._opened = true;
-            owner.open();
-        }
-    }
-
     // panorama.jsonc openTab: "situation" (the rule above), "displays", "presets", or "last" (the tab the popup was left on; the situation the
     // first time)
-    readonly property string openTab: owner.svc && owner.svc.settings && owner.svc.settings.openTab ? owner.svc.settings.openTab : "situation"
+    readonly property string openTab: owner.service && owner.service.settings && owner.service.settings.openTab ? owner.service.settings.openTab : "situation"
     property bool _opened: false
     function _tabAtOpen(): string {
         if (owner.openTab === "displays" || owner.openTab === "presets")
@@ -163,22 +115,12 @@ Item {
         return owner.situationTab;
     }
 
-    // A tab by name (shell.jsonc clicks: "displays", "presets"): the popup opens on it, or one that is up turns to it.
+    // A tab by name (lares.jsonc clicks: "displays", "presets"): the popup opens on it, or one that is up turns to it.
     function openOn(tab: string) {
         owner.currentTab = tab === "presets" ? "presets" : "displays";
         owner._opened = true;
         if (!owner.popupMine)
             owner.open();
-    }
-
-    // Opens the popup on `currentTab` as it stands -- the mechanism. The default-tab rule is toggle()'s, the click's.
-    function open() {
-        if (!owner.engine || !owner.bar || !owner.anchorItem || owner.popupMine || !owner.svc)
-            return;
-        owner._readPresets();
-        // A whole middle: the popup rests about it and its tiles land on whole pixels.
-        const centre = Math.round(owner.anchorItem.mapToItem(owner.bar, owner.anchorItem.width / 2, owner.anchorItem.height / 2).x);
-        owner.engine.open(owner.ownerId, owner.barId, centre, null, null, false, owner.popupComponent, 1);
     }
 
     // "Arrange…" on the never-seen toast: Displays, with that display's tile selected (a parked content is told through its Binding).
@@ -189,12 +131,6 @@ Item {
             owner.engine.contentItem.selected = name;
         else
             owner.open();
-    }
-
-    function close() {
-        if (owner.popupMine)
-            owner.engine.close();
-        owner._select = "";
     }
 
     // the saved desktops and the windows as they are NOW (the content may be a parked one, whose Component.onCompleted ran long ago)
@@ -224,7 +160,7 @@ Item {
             owner.presets.releaseWatch(owner);
     }
     Connections {
-        target: owner.svc
+        target: owner.service
         enabled: owner._presetsShown && !!owner.presets
         function onDisplaysChanged() {
             owner.presets.desktopChanged("displays");
@@ -232,8 +168,8 @@ Item {
     }
 
     // a cast being made, on the button (a host whose anchor is another item has no such word)
-    readonly property bool _castWorking: !!owner.svc && owner.svc.castWorking === true
-    readonly property bool _castActive: !!owner.svc && owner.svc.castActive === true
+    readonly property bool _castWorking: !!owner.service && owner.service.castWorking === true
+    readonly property bool _castActive: !!owner.service && owner.service.castActive === true
     on_CastWorkingChanged: owner._tellTheGlyph()
     on_CastActiveChanged: owner._tellTheGlyph()
     onAnchorItemChanged: owner._tellTheGlyph()

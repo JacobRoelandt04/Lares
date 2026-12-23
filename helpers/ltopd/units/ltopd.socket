@@ -1,0 +1,14 @@
+# ltop's collector socket (Lares). Installed by helpers/ltopd/install.sh with @USER@ filled in: only that user
+# (and root) can connect; ltopd checks the peer again (SO_PEERCRED).
+[Unit]
+Description=ltop collector socket (Lares system monitor)
+
+[Socket]
+ListenStream=/run/lares/ltop.sock
+SocketUser=@USER@
+SocketMode=0600
+DirectoryMode=0755
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

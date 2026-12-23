@@ -170,9 +170,13 @@ Build errors are the good outcome: they name the header member that moved.
 
 ### "Version mismatch (headers are not the running Hyprland)"
 
-That load error is not a line to edit. The plugin carries a 40-character commit hash, compiled INTO
-the .so from the headers it was built against: `src/version.h` there says
-`#define GIT_COMMIT_HASH "..."`. At load, `main.cpp` compares the running Hyprland's hash
+That load error is not a line to edit. The plugin carries a hash compiled INTO the .so from the
+headers it was built against: the 40-character commit (`src/version.h`: `#define GIT_COMMIT_HASH
+"..."`) PLUS the major.minor of five libraries -- `<commit>_aq_0.16_hu_0.14_hg_0.8_hc_0.1_hlg_0.6`
+(aquamarine, hyprutils, hyprgraphics, hyprcursor, hyprlang; `__hyprland_api_get_client_hash()` in
+`src/plugins/PluginAPI.hpp`). So a LIBRARY update with the same Hyprland commit is a mismatch too:
+on 2026-12-08 hyprgraphics went 0.7 -> 0.8 and Arch rebuilt hyprland as 0.57.2-3, same commit, and
+the 12-02 build was refused (seen 12-15). At load, `main.cpp` compares the running Hyprland's hash
 (`__hyprland_api_get_hash()`) with that one (`__hyprland_api_get_client_hash()`) and refuses when
 they differ. So the error means the .so was built from other headers than the Hyprland that runs,
 and the cure is a build from the current headers. Never an edited hash: the check compares COMMITS,
@@ -180,18 +184,24 @@ not APIs, and it is the one thing that stops a plugin built for another Hyprland
 from crashing the compositor (section 4). Even a release that changed nothing the plugin uses
 (0.57.1 to 0.57.2: `api-diff.sh` says `same` everywhere) needs the rebuild.
 
-`make status` prints the four hashes that must agree:
+`make status` prints the four commit hashes that must agree, and the libraries now vs at the last build:
 
 ```
 headers   11cbc6c5...  (.../hyprland/src/version.h)   what a build made now would carry
 running   11cbc6c5...  (hyprctl version)              what the compositor compares with
 built     acc1aa0b...  (hypr-group-tabs.so)           this folder's build
 installed acc1aa0b...  (~/.local/lib/...)             what autostart.lua loads
+libs now  0.16 0.14 0.8 0.1 0.6                       aq hu hg hc hlg, from pkg-config
+libs built 0.16 0.14 0.7 0.1 0.6                      what the last `make` built for (.hyprland-hash)
 ```
 
 By hand: `hyprctl version` (the hash after "at commit"), `grep GIT_COMMIT_HASH <headers>/src/version.h`,
 `strings hypr-group-tabs.so | grep -E '^[0-9a-f]{40}$'`. Which pair differs says what to do:
 
+* all four commits equal but "libs now" differs from "libs built" (or "libs built" is empty): a
+  library update. `make && make install`, then load. Since 2026-12-15 the stamp holds the libraries
+  too, so a plain `make` rebuilds; before, it saw an unchanged commit, built nothing, and `make
+  install` copied the stale .so -- the toast after the flash. If in doubt: `make clean && make && make install`.
 * built differs from headers: `make`. It reads the headers' hash on every run (kept in
   `.hyprland-hash`) and rebuilds when it moved. Before 2026-11-10 it only watched the plugin's own
   files, so after an update a plain `make` built nothing and `make install` copied the old build:

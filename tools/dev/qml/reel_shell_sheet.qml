@@ -4,7 +4,7 @@ import QtQuick
 import Quickshell
 
 // Every directory mockups/shell.qml takes types from: a file built by URL finds a directory's types only while a file
-// quickshell scanned imports it (CLAUDE.md, Quickshell).
+// quickshell scanned imports it (docs/laws/quickshell.md, Types and directories).
 import "modules/common/components"
 import "modules/common/mockup"
 import "modules/common/theme"
@@ -27,7 +27,7 @@ import "modules/shell"
 //           to-<reel>:<n>    the strip sent to another reel (power | idle) and FILMED on its way: the engine's clocks slowed
 //                            RS_SLOW times (8), a grab each time the travel's clock has gone on by 1 / n: <name>_f<i>.png
 //                            (`:<n>:<until>` films the clock's first part only, up to <until>)
-//           open-<owner>:<n> the popup <owner> opened by its key (its owner's shortcutPressed) UNDER the reel that is out (the popup
+//           open-<owner>:<n> the popup <owner> opened by its key (its owner's toggleByKey) UNDER the reel that is out (the popup
 //                            named first is ignored: none), filmed the same way on the popup's clock: a key-open under an open reel
 //           trace-<reel>     the strip sent to another reel and LEFT TO RUN: no picture, `RSTRACE <name> t=<clock> box=<x0,y0,x1,y1>
 //                            drawn=<the field's own box of it> phase=<phase> swapping=<0|1>` on every frame until it rests (engine px)
@@ -258,8 +258,8 @@ Scope {
                          rig.slow(true);
                          rig._film = { name: c.name, slot: E.thePopup, step: 1 / c.n, until: c.until, last: -1, i: 0, seen: false, done: false };
                          const o = rig.owner(opens);
-                         if (typeof o.shortcutPressed === "function")
-                             o.shortcutPressed();
+                         if (typeof o.toggleByKey === "function")
+                             o.toggleByKey();
                          else
                              rig.win.openOwner(opens);
                      }, cond: () => rig._film.done && rig.grabbed !== "" });

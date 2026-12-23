@@ -274,10 +274,54 @@ def pick(args):
     out = []
     for a in args:
         n = re.sub(r"\.jsonc?$", "", os.path.basename(a))
+        n = {v: k for k, v in jsonc.FORMER.items()}.get(n, n)    # the name a file had (shell -> lares) is that file
         if n not in known:
             sys.exit("lares config: no file %s.jsonc%s (%s)" % (n, maybe(n, known).replace(" --", ","), " ".join(known)))
         out.append(n)
     return out
+
+
+def _snapshot_backend_notes(text):
+    """Non-fatal notes when snapshots.jsonc holds keys meant for the other filesystem backend."""
+    try:
+        raw = json.loads(jsonc.strip(text))
+    except ValueError:
+        return []
+    if not isinstance(raw, dict):
+        return []
+    cfg_b = raw.get("backend", "auto")
+    if cfg_b in ("btrfs", "restic"):
+        backend = cfg_b
+    else:
+        fstype = os.environ.get("LARES_ROOT_FSTYPE", "")
+        if not fstype:
+            try:
+                with open("/proc/self/mountinfo", encoding="utf-8", errors="replace") as mf:
+                    for line in mf:
+                        parts = line.split(" - ", 1)
+                        if len(parts) == 2 and line.split()[4] == "/":
+                            fstype = parts[1].split()[0]
+                            break
+            except OSError:
+                fstype = ""
+        backend = "btrfs" if fstype == "btrfs" else "restic"
+    if backend == "btrfs":
+        ignored = []
+        if isinstance(raw.get("rule"), dict) and "minPackages" in raw["rule"]:
+            ignored.append("rule.minPackages")
+        for k in ("maxAddedGB", "maxMinutes", "prime", "exclude"):
+            if k in raw:
+                ignored.append(k)
+        return ["snapshots.jsonc: ignored on btrfs (restic only): " + ", ".join(ignored)] if ignored else []
+    ignored = []
+    if "keepImportant" in raw:
+        ignored.append("keepImportant")
+    o = raw.get("offsite")
+    if isinstance(o, dict):
+        for hk in ("includeMedia", "excludeHome", "includeHome", "keep"):
+            if hk in o:
+                ignored.append("offsite." + hk)
+    return ["snapshots.jsonc: ignored on restic (btrfs only): " + ", ".join(ignored)] if ignored else []
 
 
 def check(args):
@@ -289,7 +333,13 @@ def check(args):
                 print("--    %s.jsonc  (no file: every key is at its default)" % name)
             continue
         with open(path, encoding="utf-8", errors="replace") as f:
-            lines = mistakes(schema_of(name), f.read())
+            raw_text = f.read()
+        lines = mistakes(schema_of(name), raw_text)
+        if name == "lares" and os.path.basename(path).startswith("shell."):
+            print("note  %s is the shell's own file by its former name: `lares config migrate` moves it to lares.jsonc + theme.jsonc" % path)
+        if name == "snapshots" and not lines:
+            for note in _snapshot_backend_notes(raw_text):
+                print("note  " + note)
         if not lines:
             print("ok    %s.jsonc" % name)
             continue

@@ -11,8 +11,8 @@ shut, and a notification says when it is done.
   model in memory and its own colour (magenta) while a model sits in memory; the ink is the accent while an answer streams, a tool runs or a spoken ask waits for its turn, the warn colour while a confirmation waits or
   an answer finished with no chat open, and muted otherwise.
 - Popup: 900 x 640 design px with the history open (the history takes its room from the popup, so shut it is narrower), drawn at
-  `scale.popups.llm` of `shell.jsonc` (1.1 by default). It opens out of the left slim bar, under the left island; the outlet is
-  `outlets.llm` in `shell.jsonc` (`{ "bar": "left", "along": 0 }`). The popup asks the engine for the keyboard.
+  `scale.popups.llm` of `lares.jsonc` (1.1 by default). It opens out of the left slim bar, under the left island; the outlet is
+  `outlets.llm` in `lares.jsonc` (`{ "bar": "left", "along": 0 }`). The popup asks the engine for the keyboard.
 - No shortcut and no IPC verb of its own. The notes module's "Send to LLM" (right click on a note) opens the chat on a new conversation with
   the note attached. A SPOKEN ask (the dictation's Alt+fn+F10, wave B) comes in through `LlmService.voiceAsk` (below, "Spoken asks") and
   runs in the background: no popup opens.
@@ -21,7 +21,7 @@ shut, and a notification says when it is done.
   flung out of it along the diagonals, one up to the right and a smaller one down to the left -- for a moment the icon is the three-star
   cluster everyone draws for this, made out of the one star -- which hang, turn the other way and wink out. No shimmer and no second
   object. About 0.9 s, in whatever colour the star has. It is decorative, so the OLED care's random flourishes play it too: group `llm`
-  (`oled.flourishes.glyphs` in shell.jsonc, `"llm": false` takes it out).
+  (`oled.flourishes.glyphs` in lares.jsonc, `"llm": false` takes it out).
 
 ## What you can do
 - Top row: the burger folds the history to nothing and back; the pin keeps the model loaded after the popup closes (an answer that is
@@ -172,7 +172,7 @@ and `PowerBus` (`modules/common/power`) for the machine; `NotificationBus` (`mod
   the file brings them back.
 
 ## How to change it
-- Where the chat opens, or its size: `outlets.llm` and `scale.popups.llm` in `shell.jsonc`.
+- Where the chat opens, or its size: `outlets.llm` and `scale.popups.llm` in `lares.jsonc`.
 - A tool's wording, timeout or whether it asks: its entry in `llm_tools/tools.json` (`kind` `read` runs freely, `act` asks; `allow` is the
   grant's unit); a new fixed action: `system.json` or `hyprctl.json`; what always asks: `policy.json`.
 - Which model new chats start on: the picker's right click; the server: `llm.jsonc` `server`.

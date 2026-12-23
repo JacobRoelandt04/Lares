@@ -20,7 +20,7 @@ import "../common/components"
 // what to show (`count`, `marksCount`, `filter`) and hears what the user did
 // (`queryEdited`, `filterPicked`, `undoClicked`, `searchEscaped`). The search
 // text is the popup's `query`: `setQuery()` puts it into the field without
-// cutting any binding (the field's own `text` is its edit's, CLAUDE.md).
+// cutting any binding (the field's own `text` is its edit's).
 //
 // Every figure keeps its own fixed-width slot, so nothing jitters as a number
 // changes; the undo button and the marks fade in and out (160 ms), and their
@@ -143,7 +143,7 @@ Item {
         onTabChanged: id => header.filterPicked(id)
     }
     // The selector writes its own currentTab on a click, which would cut a
-    // plain binding for good (CLAUDE.md): the truth is a Binding element.
+    // plain binding for good: the truth is a Binding element.
     Binding {
         target: chips
         property: "currentTab"

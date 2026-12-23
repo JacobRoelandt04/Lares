@@ -4,6 +4,7 @@ import QtQuick
 
 import "../common/theme"
 import "../common/components"
+import "../common/popup"
 import "../common/components/EditKeys.js" as EK
 import "data/PickerModel.js" as Model
 
@@ -20,7 +21,7 @@ import "data/PickerModel.js" as Model
 //                          grab holds it (`grabbed`): then "none", the grab is the keyboard AND the dismissal
 //   hostRoom               assigned by the host
 //   closeRequested()       a pick (the service pastes once the popup has let go of the keyboard), or Escape at the end of its chain
-//   handleEscape()         the whole Escape chain as one call, returning true (what the shell's Escape bind asks of the primary)
+//   handleEscape()         one layer of Escape (EscapeLayers); false: the popup may close
 //   freshen()              a reopen that finds this content still closing: every open starts fresh
 //
 // THREE TABS, ONE SEARCH. Emoji, Symbols (alt codes, math, arrows, currency, Greek, kaomoji) and Nerd (the icons of the installed Nerd
@@ -61,16 +62,15 @@ FocusScope {
     property PickerStyle style: null
     property var hostRoom: null
     property string fontFamily: "Inter"
-    // The popup is opened by a key: the keyboard is its at once.
-    property bool grabbed: false
+    // The popup is opened by a key: the keyboard is its at once (the owner's PopupKeys; none handed in: exclusive).
+    property PopupKeys keys: null
     property var tabList: ["emoji", "symbols", "nerd"]
     property string openTab: "emoji"
     property string nerdPick: "glyph"
     property bool recents: true
-    readonly property string keyboardFocusRequest: popup.grabbed ? "none" : "exclusive"
+    readonly property string keyboardFocusRequest: popup.keys ? popup.keys.request : "exclusive"
 
     signal closeRequested
-    signal contentGone
 
     // ---- Numbers ------------------------------------------------------------------
     readonly property real pad: 12
@@ -459,7 +459,6 @@ FocusScope {
         popup._toOpenTab();
         popup.forceActiveFocus();
     }
-    Component.onDestruction: popup.contentGone()
 
     // A reopen that finds this content still closing: everything a session leaves goes first.
     function freshen() {
@@ -474,20 +473,19 @@ FocusScope {
     }
 
     // ---- Keys -------------------------------------------------------------------------------------
-    function _escape() {
-        if (popup.query !== "")
-            popup.setQuery("");
-        else if (popup.tray.length > 0)
-            popup.tray = [];
-        else
-            popup.closeRequested();
+    EscapeLayers {
+        id: escapes
+        EscapeLayer { active: popup.toneOpen; onBack: popup.closeTone() }
+        EscapeLayer { active: popup.query !== ""; onBack: popup.setQuery("") }
+        EscapeLayer { active: popup.tray.length > 0; onBack: popup.tray = [] }
     }
-    function handleEscape() {
-        if (popup.toneOpen)
-            popup.closeTone();
-        else
-            popup._escape();
-        return true;
+    function handleEscape(): bool {
+        return escapes.handleEscape();
+    }
+    // Escape pressed in the popup's own keys.
+    function _escaped(): void {
+        if (!popup.handleEscape())
+            popup.closeRequested();
     }
     function _printable(e) {
         if (e.text.length !== 1)
@@ -544,7 +542,7 @@ FocusScope {
                     popup.openToneFromButton();
             }
         } else if (k === Qt.Key_Escape)
-            popup._escape();
+            popup._escaped();
         else if (EK.queryActionOf(k, m) !== null) {
             if (popup.query !== "")
                 popup.setQuery(EK.queryAfter(EK.queryActionOf(k, m), popup.query));

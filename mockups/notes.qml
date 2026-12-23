@@ -237,7 +237,7 @@ MockupWindow {
                 inputMask: false
                 // Where the popup hangs from: near the bar's top end (its x runs bottom to top).
                 Item {
-                    id: outlet
+                    id: outletMark
                     x: leftBar.rawLen - 24
                     y: 0
                     width: 1
@@ -261,12 +261,19 @@ MockupWindow {
             id: ownerLoader
             active: win.notesRoot !== ""
             sourceComponent: NotesBarOwner {
+                store: notesStore
+                NotesStore {
+                    id: notesStore
+                    root: win.notesRoot
+                    statePath: (Quickshell.env("XDG_STATE_HOME") || ((Quickshell.env("HOME") || "") + "/.local/state")) + "/lares/notes-mockup/" + (win.useReal ? "real" : "scratch") + "/session.json"
+                    browseWidth: tun.browseWidth
+                    browseHeight: tun.browseHeight
+                    noteWidth: tun.noteWidth
+                    noteHeight: tun.noteHeight
+                }
                 engine: gooeyEngine
                 bar: win.leftMode ? leftBar : topBar
-                barId: win.leftMode ? "left" : "topBar"
-                anchorItem: win.leftMode ? outlet : notesButton
-                notesRoot: win.notesRoot
-                statePath: (Quickshell.env("XDG_STATE_HOME") || ((Quickshell.env("HOME") || "") + "/.local/state")) + "/lares/notes-mockup/" + (win.useReal ? "real" : "scratch") + "/session.json"
+                anchorItem: win.leftMode ? outletMark : notesButton
                 fontFamily: tun.dressAudiowide ? "Audiowide" : "Inter"
                 editorBodySize: tun.editorBodySize
                 editorTitleSize: tun.editorTitleSize
@@ -274,10 +281,6 @@ MockupWindow {
                 maxTile: tun.maxTile
                 tileAspect: tun.tileAspect
                 tileGap: tun.tileGap
-                browseWidth: tun.browseWidth
-                browseHeight: tun.browseHeight
-                noteWidth: tun.noteWidth
-                noteHeight: tun.noteHeight
                 minWidth: tun.minWidth
                 minHeight: tun.minHeight
                 morphMs: tun.morphMs
@@ -292,7 +295,7 @@ MockupWindow {
                     win._owner.open();
                 // NOTES_QUERY=<text>: start with that search typed (a grab of the "No match" state).
                 if (win._owner && Quickshell.env("NOTES_QUERY"))
-                    Qt.callLater(() => win._owner.activeStore.setQuery(Quickshell.env("NOTES_QUERY")));
+                    Qt.callLater(() => win._owner.store.setQuery(Quickshell.env("NOTES_QUERY")));
             })
         }
     }
@@ -301,7 +304,7 @@ MockupWindow {
     //  RUN PAGE
     // =====================================================================
     readonly property NotesBarOwner _owner: ownerLoader.item as NotesBarOwner
-    readonly property var _store: win._owner ? win._owner.activeStore : null
+    readonly property var _store: win._owner ? win._owner.store : null
     // The popup's CONTENT (thePopup is the engine's body; its content item
     // is what carries the host contract).
     readonly property var _popup: gooeyEngine.thePopup && gooeyEngine.popupOwnerId === "notes" ? gooeyEngine.thePopup.contentItem : null

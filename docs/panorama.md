@@ -77,31 +77,35 @@ brightness, and the OSD names it; on an external without DDC they move the lapto
 
 ## Casting to a TV (off until you try it)
 
-**Prerequisites.** `fluxcast` installed (the AUR package; Lares carries the small ffmpeg shim it needs), and a TV that speaks Miracast
-(Screen Share mode on, on an LG: the TV's input list). DLNA would need `python-upnpclient` and is not used.
+**Prerequisites.** `wf-recorder`, `ffmpeg`, NetworkManager with wpa_supplicant, a Wi-Fi card with Wi-Fi Direct, and a TV that speaks Miracast (Screen Share
+mode on, on an LG: the TV's input list). Run `lares setup R9` once: it gives the cast tool its rights and spares you the Wi-Fi card's crash (below).
 
 **Switch it on.** `"cast": true` in `config/panorama.jsonc` (see `.examples/panorama.jsonc`; read hot). Off, none of this exists: no chip, no scan.
 
 **What you see.** Open the machine popup on its Displays tab. When it opens the shell scans for TVs (about 8 s, at most once every 30 s) and each
-capable one waits as a chip in the row under the canvas. A click turns the chip into its confirm step, in place, with one honest line: pairing can
-fail and the laptop's Wi-Fi card can drop for a few seconds (measured: it crashes in about 2 of 3 pairings and the normal link is down about 8 s;
-the tool retries once, never loops). Leave the chip with the pointer, or press Escape, to cancel. **Cast** makes a virtual display for it (a
-headless output `LARES-CAST-1`, 1920x1080 at 60 Hz, centred above the laptop) and streams it. The chip shows what is going on (Connecting…,
-Retrying…, Negotiating…) and a failure says why for 6 s ("The TV did not answer", "Cancelled on the TV", ...).
+capable one waits as a chip in the row under the canvas. A click turns the chip into its confirm step, in place; leave the chip with the pointer, or press
+Escape, to cancel. **Cast** starts it and the chip says what is going on: Preparing… (the capture and the encoder make a second of picture before the TV or
+the Wi-Fi is touched), Looking for the TV…, Connecting…, Negotiating…, Starting the picture…. Only then, when the TV has asked for the picture, is its
+display made (a headless output `LARES-CAST-1`, 1920x1080 at 60 Hz, centred above the laptop) and do the workspaces move. A try that fails touches none.
 
-**Your Wi-Fi during a cast.** It stays on the access point it is on (it reconnects to it once at the start, and once when the cast ends): roaming to
-another one while the TV's link is up crashes the Wi-Fi card, which is what broke casts after 10 - 100 s. If the link does break, the stream is made
-again once ("Reconnecting…"), else the cast ends and says so. What happened is in `~/.local/state/lares/cast/cast.log`.
+**When it fails** the chip says why for 6 s. Every step has its own deadline and a cast with no picture after 2 minutes ends whatever happened. A link that
+could not be made is tried once more; an encoder that died is started again on the same link. What happened, the TV's own words included, is in
+`~/.local/state/lares/cast/cast.log` (the cast before it: `cast-prev.log`).
+
+**Your Wi-Fi during a cast.** Intel's Wi-Fi driver crashes at a pairing once the laptop has roamed or reconnected since the driver was attached (measured: 38 of 39;
+none of 32 otherwise). The crash costs 5 to 8 s of Wi-Fi and cleans the card, so the pairing after it works. With R9 installed the tool attaches the driver
+anew first: the Wi-Fi goes for some 5 s, and nothing crashes. While a cast lives the laptop stays on the access point it is on (roaming would break the link);
+that lock needs no reconnect and ends with the cast. If the link breaks all the same, it is made again once ("Reconnecting…").
 
 **Workspaces.** The TV takes 3 and 4 like any external; with a real external there too, that one takes 3 and the TV 4. The "Keep these display
 settings?" toast shows during a cast (a cast is a screen share, which holds other toasts back) and under do-not-disturb.
 
-**Lares' size on the TV.** `"scale": { "outputs": { "LARES-CAST-1": { "global": 1.0 } } }` in shell.jsonc, then `lares restart` (it ends a running cast).
+**Lares' size on the TV.** `"scale": { "outputs": { "LARES-CAST-1": { "global": 1.0 } } }` in lares.jsonc, then `lares restart` (it ends a running cast).
 
 **Extend or mirror.** The TV then is a normal tile with a small cast mark: drag it, change its scale. Its detail has no Resolution, Refresh or Rotation of a display: the stream's own resolution and frame rate are the only ones, and a TV is not rotated. Its detail has the cast's state,
-**Stop casting**, the stream's figures (below), and the stream's quality (resolution, frame rate, bitrate, sound), which is sent only when you press **Apply to stream** (the
-stream restarts once). **Mirror the laptop** acts at once, with no Apply and no keep toast: the virtual display is REMOVED and the laptop's own
-screen is streamed (one restart of the stream, the Wi-Fi staying where it is); turning it off makes the display again. The choice is remembered
+**Stop casting**, the stream's figures (below), and the stream's quality (resolution, frame rate, bitrate, sound), which is sent only when you press **Apply to stream**
+(another bitrate just restarts the encoder; another resolution, frame rate or sound is agreed with the TV anew, which pairs once more: some 20 s, "Restarting…", because the TV needs 10 s to close the old link. If that fails the cast ends and the chip says why). **Mirror the laptop** acts at once, with no Apply and no keep toast: the virtual display is REMOVED and the laptop's own
+screen is streamed over the same link; turning it off makes the display again. The choice is remembered
 per TV: the next cast of a mirrored TV makes no virtual display at all. (Until 2026-11-23 the display was only switched off, and a cast of a
 mirrored TV made one and switched it off in the same instant: that is what closed your windows and restarted the shell.)
 
@@ -128,15 +132,12 @@ contract says why). The averages of every cast are the last lines of its log, `~
 **Stop.** Stop casting, or the TV going away, removes the virtual display. If anything crashes, the engine removes a cast display nobody keeps
 after 5 s. A running cast also counts as the screen being shared for the idle layer.
 
-**Your first real try, in order.**
-1. `lares deploy`, `"cast": true`, the TV in Screen Share mode; open the Displays tab: one chip for the TV after about 8 s.
-2. Click the chip, read the line, move away (it cancels); click again and press **Cast**. `hyprctl -j monitors all` shows LARES-CAST-1 only now,
-   above the laptop. No keep toast and no "connected" toast should appear.
-3. Expect the Wi-Fi to blink; the chip should say Retrying… once and then stream or fail, never loop.
-4. When the picture is on the TV: the tile with its mark, the detail's state line with the negotiated mode, a quality change waits for Apply to
-   stream, Mirror the laptop shows the laptop on the TV (the virtual display is GONE from `monitors all`; the stream restarts once and the
-   Wi-Fi does not reconnect in between: `cast.log` says "hold kept for the restart", then "hold taken over"). Stop, cast again: still mirrored,
-   and no LARES-CAST output is ever listed.
+**After an update, a real try in order.**
+1. `lares deploy`, `lares setup R9` (once), `"cast": true`, the TV in Screen Share mode; open the Displays tab: one chip for the TV after about 8 s.
+2. Click the chip, move away (it cancels); click again and press **Cast**. Workspaces 3 and 4 stay on the laptop while the chip prepares and connects.
+3. With R9 the Wi-Fi goes once for some 5 s and the first pairing holds; without it the chip may say Retrying… once.
+4. The display appears while the TV shows its loading circle, and the picture some 5 s later. No keep toast and no "connected" toast should appear. Mirror the
+   laptop switches the picture in place and removes the display. Stop, cast again: still mirrored, and no LARES-CAST output is ever listed.
 5. Stop casting leaves no LARES-CAST output. Also try Cancel on the TV and restarting the shell mid-cast (the output goes within about 5 s).
 6. Look at a moving picture: the latency was never measured. In the TV's detail: are all eight figures there (the round trip needs a TV that answers a
    ping), does Dropped or Repeated rise by itself, is Encoder behind 0.0 s at 1080p?
@@ -190,10 +191,12 @@ file is in no repository, and the shell writes it at its first start.
 - `tools/dev/panorama_tabs_probe.sh` (`ARM=all`): the machine popup's two tabs on the mock services and a stand-in engine: the tab by situation, the
   owner holding it across a park, the swipe, Escape per tab, the detail closing on the Presets tab, the glyph's deal. `mockups/panorama.qml`
   shows both tabs (`TAB=presets`).
-- The cast tool and its figures: `tools/dev/cast_tool_probe.sh` (`ARM=all`; stub and real ffmpeg, and the tool's real lines through `node
-  tools/dev/cast_parse_cases.js --lines`), `tools/dev/cast_service_probe.sh`, `node tools/dev/cast_parse_cases.js --arms`.
+- The cast tool: `tools/dev/cast_tool_probe.sh` (`ARM=all`): the real tool and the real ffmpeg against a simulated Wi-Fi and TV on a private bus
+  (`tools/dev/fixtures/cast/fake_air.py`); every step is made to fail. Its real lines go through `node tools/dev/cast_parse_cases.js --lines`. Then
+  `tools/dev/cast_service_probe.sh` and `node tools/dev/cast_parse_cases.js --arms`.
+- The Wi-Fi card: `tools/dev/cast_pair_lab.py --history` (every pairing in the journal by the law of the card; reads only). `--live` pairs with a real TV.
 - The glyph while a cast is being made: `tools/dev/panorama_castglyph_probe.sh` (`ARM=all`; `film <outdir>` its filmstrip).
-- Casting: `tools/dev/panorama_service_probe.sh` (the keeper's order on the real service and the mock, 7 ARMs), `tools/dev/panorama_ui_probe.sh`
+- Casting: `tools/dev/panorama_service_probe.sh` (the keeper's order on the real service and the mock, `ARM=all`), `tools/dev/panorama_ui_probe.sh`
   (the chip, the confirm step, the tile, the detail, the off-switch census and picture), the cast cases of the two case tables and the
   cast section of `panorama_engine_env_probe.sh`; `CAST=chips|confirm|connecting|tile|detail|failed` on `mockups/panorama.qml` sets a state for a grab.
 - `tools/dev/panorama_common_probe.sh`: FocusedScreen's outputs, the DRM watcher, DDC.

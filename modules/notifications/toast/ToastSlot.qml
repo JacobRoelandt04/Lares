@@ -100,7 +100,7 @@ Item {
     property var heir: null
     // With an heir waiting, the room starts to close once the card is THIS far out by its drawn extent (exitFraction):
     // an OutCubic fade is at presence 0.1 after 86 of its 160 ms, and waiting out the clock left the box standing
-    // empty for ~60 ms before the newcomer came in (CLAUDE.md: a rule is timed on the drawn extent, not the clock).
+    // empty for ~60 ms before the newcomer came in (a rule is timed on the drawn extent, not the clock).
     // A row that leaves with nobody waiting closes its room when the card has gone, as before.
     property real handoverShare: 0.9
 

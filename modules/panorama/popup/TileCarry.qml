@@ -9,7 +9,7 @@ import QtQuick
 //                           leaves the magnet is eased off it and the pointer's motion is never the thing eased
 //
 // The offset is kept RELATIVE to the target, so a target that moves every frame (the pointer) still reads the one clock; a
-// Behavior on x would restart on every frame and never tick (CLAUDE.md: "A Behavior whose binding changes every frame").
+// Behavior on x would restart on every frame and never tick (docs/laws/motion.md, Behaviors).
 // =============================================================================
 Item {
     id: carry

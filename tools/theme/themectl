@@ -21,7 +21,7 @@ of FAILs.
                                     old name); set yazi up for the wallpapers once (the plugin, init.lua, yazi.toml: tools/theme/yazi/)
     themectl migrate [--dry-run]    make the one-time edits of the apps' own configs that `doctor` asks for (originals kept; see MIGRATE)
     themectl restore [target ...]   put back the originals themectl kept (~/.config/theme/backup); `restore migrate` is the edits above
-    themectl wallpaper set <image>  ADD a picture to the CURRENT theme and mode's list (shell.jsonc theme.wallpapers.<theme>.<mode>, by an edit of
+    themectl wallpaper set <image>  ADD a picture to the CURRENT theme and mode's list (theme.jsonc wallpapers.<theme>.<mode>, by an edit of
                                     its text: comments and layout stay) and show it now; a notification with a Revert button says so (yazi's
                                     "Set as wallpaper" entry runs this); exactly one image, else refused
     themectl wallpaper remove <img> take a picture out of that list (the one on screen: the next is drawn; the last one: refused) -- yazi's
@@ -35,8 +35,10 @@ writes state.json: `set eva dark --only btop` renders btop's dark theme and reco
 THE FILES.
   ~/.config/theme/state.json         {"theme": "eva", "mode": "light"} -- the only file a toggle writes; Theme.qml watches it
   ~/.config/theme/themes/<n>.json    the themes (L1); falls back to <shell>/themes/<n>.json until `install`
-  ~/.config/quickshell/config/shell.jsonc   read for ONE thing: "theme": { "wallpapers": { "<theme>": { "light": "<path>" | ["<path>", ...], "dark": ... } },
-                                     "wallpaperFit": "cover" } -- the wallpaper target (hyprpaper). Nothing else of it is read.
+  ~/.config/quickshell/config/theme.jsonc   the theme's settings: "wallpapers": { "<theme>": { "light": "<path>" | ["<path>", ...], "dark": ... } },
+                                     "wallpaperFit": "cover" (the wallpaper target, hyprpaper), "targets" (one switched off), "pairs" (what
+                                     `next` cycles). Until `lares config migrate` has made it, the same keys are the "theme" object of the
+                                     shell's own file, config/lares.jsonc (shell.jsonc before it is moved); `wallpaper set` writes the one in force.
   ~/.local/state/theme/              wallpaper-bag.json (each slot's shuffle bag and current pick), wallpapers-active.txt (the current slot's
                                      pictures, for yazi's plugin)
   ~/.config/windows/compose.yaml     read for ONE thing, the volume mounted at /shared: the windows-vm target (windows/INSTALL.md). Nothing starts or talks to the VM.
@@ -103,7 +105,8 @@ class Paths:
         self.tools = os.path.dirname(os.path.realpath(__file__))
         self.repo = os.path.dirname(os.path.dirname(self.tools))
         self.theme_qml = self.repo + "/modules/common/theme/Theme.qml"
-        self.shell_config = self.config + "/quickshell/config/shell.jsonc"  # its older places after it (tools/lib/jsonc.py's rule)
+        self.shell_config = self.config + "/quickshell/config/lares.jsonc"  # its older places and former name after it (tools/lib/jsonc.py's rule)
+        self.theme_config = self.config + "/quickshell/config/theme.jsonc"  # the theme's settings; the shell's own file's `theme` while it is absent
 
     def expand(self, s):
         """${HOME} ${XDG_*} and a leading ~ in a path of targets.json."""
@@ -469,7 +472,7 @@ def shown_name(name):
 # would stay a ghost beside the new one (both in the popup, both in `next`). For each entry, `install` carries the home over (install_renames):
 # the old copy goes into the backup -- unless it is not one of the versions the repo shipped (`shipped`: their sha256), which makes it the
 # user's own edit (a mockup's Save writes colours into the copy in force): then it becomes the new name's copy, renamed inside --; the
-# manifest forgets it (a `restore` must not bring the ghost back); state.json's theme, shell.jsonc's theme.wallpapers key (a text edit,
+# manifest forgets it (a `restore` must not bring the ghost back); state.json's theme, theme.jsonc's wallpapers key (a text edit,
 # comments kept) and the wallpaper bag's slots follow; the files the btop and fastfetch targets shipped under the old names (`files`, per
 # target) go into the backup, and a link that named one names the new file.
 RENAMES = [
@@ -841,34 +844,28 @@ def _first_line(s):
 
 
 def shell_theme_block(P):
-    """The `theme` object of the user's shell.jsonc (comments allowed; `.jsonc` first, `.json` when there is none). {} when the file is
-    absent, does not parse, or has no such object: the wallpaper target then says it has nothing to set, it never fails over a typo
-    in a file the shell reports itself (ShellConfig.lastError)."""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("themectl_jsonc", os.path.join(P.repo, "tools", "lib", "jsonc.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    """The theme's settings: config/theme.jsonc when it exists, else the `theme` object of the shell's own file (lares.jsonc, shell.jsonc
+    before it is moved; tools/lib/jsonc.py theme_settings). Comments allowed. {} when there are none or the file does not parse: the
+    wallpaper target then says it has nothing to set, it never fails over a typo in a file the shell reports itself (ShellConfig)."""
     try:
-        doc = mod.load(P.shell_config)
+        return _jsonc_lib().theme_settings(os.path.dirname(os.path.dirname(P.shell_config)))[0]
     except (OSError, ValueError):
         return {}
-    t = doc.get("theme") if isinstance(doc, dict) else None
-    return t if isinstance(t, dict) else {}
 
 
 def target_off(P, spec, only=None):
-    """Why a target does not run, "" when it does: switched off in targets.json, or by the user's shell.jsonc ("theme": { "targets":
-    { "evince": false } }). `lares`, the state the shell itself reads, has no switch; a target named by --only runs whatever shell.jsonc says."""
+    """Why a target does not run, "" when it does: switched off in targets.json, or by the theme's settings (theme.jsonc: "targets":
+    { "evince": false } }). `lares`, the state the shell itself reads, has no switch; a target named by --only runs whatever they say."""
     if spec.get("enabled", True) is False:
         return "disabled in targets.json"
     off = shell_theme_block(P).get("targets")
     if spec["name"] != "lares" and spec["name"] not in (only or []) and isinstance(off, dict) and off.get(spec["name"]) is False:
-        return 'off in shell.jsonc ("theme" "targets")'
+        return 'off in %stargets' % theme_config(P)[2]
     return ""
 
 
 def pair_order(P):
-    """The pairs to cycle through: shell.jsonc's "theme": { "pairs": [...] }, those of them that are there, in its order; every pair by name
+    """The pairs to cycle through: theme.jsonc's "pairs": [...], those of them that are there, in its order; every pair by name
     without it (or when it names none that is there)."""
     names = sorted(theme_files(P))
     want = shell_theme_block(P).get("pairs")
@@ -880,7 +877,7 @@ FIT_MODES = ("cover", "contain", "tile", "fill")
 
 
 def wallpaper_slot(P, theme, mode):
-    """The wallpapers shell.jsonc names for THEME and MODE, or None when it names none:
+    """The wallpapers theme.jsonc names for THEME and MODE, or None when it names none:
 
         "theme": { "wallpapers": { "eva": { "light": ["~/Pictures/wallpapers/dunes.jpeg", "~/Pictures/wallpapers/sky.png"],
                                             "dark": "~/Pictures/wallpapers/flower.png" } },
@@ -895,7 +892,7 @@ def wallpaper_slot(P, theme, mode):
     wps = block.get("wallpapers")
     pair = wps.get(theme) if isinstance(wps, dict) else None
     raw = pair.get(mode) if isinstance(pair, dict) else None
-    where = "shell.jsonc theme.wallpapers.%s.%s" % (theme, mode)
+    where = theme_config(P)[2] + "wallpapers.%s.%s" % (theme, mode)
     if raw is None or raw == "" or raw == []:
         return None
     entries = []
@@ -910,7 +907,7 @@ def wallpaper_slot(P, theme, mode):
             entries.append((r, path))
     fit = block.get("wallpaperFit", "cover")
     if fit not in FIT_MODES:
-        raise Fail("shell.jsonc theme.wallpaperFit must be one of %s, not %s" % (", ".join(FIT_MODES), json.dumps(fit)))
+        raise Fail("%swallpaperFit must be one of %s, not %s" % (theme_config(P)[2], ", ".join(FIT_MODES), json.dumps(fit)))
     return {"where": where, "entries": entries, "paths": [p for _, p in entries if os.path.exists(p)],
             "missing": [p for _, p in entries if not os.path.exists(p)], "fit": fit}
 
@@ -1677,7 +1674,7 @@ def hyprpaper_show(argv, path, timeout):
 
 
 def t_wallpaper(spec, ctx):
-    """The wallpaper of this theme and mode (shell.jsonc, `wallpaper_slot`), through hyprpaper (0.8+; the shell's own crossfade does the
+    """The wallpaper of this theme and mode (theme.jsonc, `wallpaper_slot`), through hyprpaper (0.8+; the shell's own crossfade does the
     transition, so the daemon needs none).
 
     WHICH PICTURE. A slot holding several is a shuffle bag (`bag_draw`, kept in ~/.local/state/theme/wallpaper-bag.json): a picture is DRAWN
@@ -1691,7 +1688,7 @@ def t_wallpaper(spec, ctx):
     `hyprctl hyprpaper wallpaper ',<abs path>,<fit>'` (an empty monitor is the fallback, which every monitor not named takes), then what
     each monitor shows is read back and one that kept another picture is told BY NAME (`hyprpaper_show`: a named wallpaper beats the
     fallback); one that still shows another is a FAIL. hyprpaper not running is no failure -- its file is read when it starts (its message: `notRunning`, a regex on hyprctl's text). No wallpaper set
-    in shell.jsonc for this theme and mode is 'skipped': the one on screen stays."""
+    in theme.jsonc for this theme and mode is 'skipped': the one on screen stays."""
     P, name, mode = ctx.P, ctx.theme.name, ctx.mode
     inst = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
     slot = wallpaper_slot(P, name, mode)
@@ -1711,7 +1708,7 @@ def t_wallpaper(spec, ctx):
             raise Fail("cannot write %s: %s" % (bag_file(P), e))
     if slot is None:
         keep()
-        return "skipped: no wallpaper for %s %s (shell.jsonc theme.wallpapers.%s.%s)" % (name, mode, name, mode), ""
+        return "skipped: no wallpaper for %s %s (%swallpapers.%s.%s)" % (name, mode, theme_config(P)[2], name, mode), ""
     if not slot["paths"]:
         if len(slot["missing"]) == 1:
             raise Fail("wallpaper file %s not found (%s)" % (slot["missing"][0], slot["where"]))
@@ -1795,8 +1792,8 @@ def t_yazi(spec, ctx):
                 paths.append(q)
     out = []
     lst = P.expand(spec["list"])
-    head = ("# themectl: the wallpapers of %s %s (shell.jsonc theme.wallpapers.%s.%s), one path a line, for yazi's wallpapers.yazi plugin.\n"
-            "# Rewritten on every theme switch and wallpaper change; do not edit.\n") % (ctx.theme.name, ctx.mode, ctx.theme.name, ctx.mode)
+    head = ("# themectl: the wallpapers of %s %s (%swallpapers.%s.%s), one path a line, for yazi's wallpapers.yazi plugin.\n"
+            "# Rewritten on every theme switch and wallpaper change; do not edit.\n") % (ctx.theme.name, ctx.mode, theme_config(P)[2], ctx.theme.name, ctx.mode)
     want = head + "".join(p + "\n" for p in paths)
     diff = ""
     if _read_text(lst) != want:
@@ -2121,7 +2118,7 @@ def cmd_next(P, args):
 
 # ============================================================================ `wallpaper set | remove | list`: the pictures of this theme and mode
 # yazi's "Set as wallpaper" and "Remove from wallpapers" (tools/theme/yazi/CHEATSHEET.md). `set`: ONE image is APPENDED to
-# theme.wallpapers.<theme>.<mode> of the user's shell.jsonc (a string slot becomes a list; a picture already there is not added twice) -- by an
+# wallpapers.<theme>.<mode> of the user's theme.jsonc (or the shell's own file's "theme" before it exists) (a string slot becomes a list; a picture already there is not added twice) -- by an
 # edit of its TEXT (jsonc_list_add: the comments, the layout and every other key stay) -- and shown now (it counts as drawn: bag_take), through
 # the existing `wallpaper` target; a notification with a Revert action says so. The notification is waited on by a detached copy of this
 # program (`wallpaper _prompt`), so the file manager is never blocked; Revert takes the picture out of the list again and puts the old one
@@ -2449,7 +2446,7 @@ def sniff_image(path):
 
 
 def shown_path(P, path):
-    """A path as the user writes one in shell.jsonc: ~/... under the home, absolute elsewhere."""
+    """A path as the user writes one in theme.jsonc: ~/... under the home, absolute elsewhere."""
     return "~" + path[len(P.home):] if path == P.home or path.startswith(P.home + "/") else path
 
 
@@ -2467,9 +2464,18 @@ def _notify(title, body, actions=None, wait=False):
     return p.stdout.strip() if p.returncode == 0 else ""
 
 
-def shell_config_file(P):
-    """The shell.jsonc in force (`.jsonc` first, `.json` when there is none); a first write makes the `.jsonc`."""
-    return _jsonc_lib().resolve(P.shell_config)
+def theme_config(P):
+    """Where the theme's settings are written: (the file, the key path of the settings in it, how a message names a key there) --
+    (theme.jsonc, [], "theme.jsonc ") when it exists, else (the shell's own file in force, ["theme"], "lares.jsonc theme."). A first write
+    with neither makes config/theme.jsonc."""
+    lib = _jsonc_lib()
+    t = lib.resolve(P.theme_config)
+    if os.path.exists(t):
+        return t, [], "theme.jsonc "
+    m = lib.resolve(P.shell_config)
+    if os.path.exists(m):
+        return m, ["theme"], os.path.basename(m) + " theme."
+    return t, [], "theme.jsonc "
 
 
 def _active_pictures(P):
@@ -2500,7 +2506,8 @@ def _one_path(P, args, what):
 
 
 def _current_slot(P):
-    """Under the lock: the theme in force, its mode, the slot's path in shell.jsonc and what it holds -> (theme, mode, key path, slot or None)."""
+    """Under the lock: the theme in force, its mode, the slot's path in the theme's settings file (theme_config) and what it holds -> (theme,
+    mode, key path, slot or None)."""
     st = read_state(P)
     theme = load_theme(P, st["theme"])
     mode = st["mode"]
@@ -2510,11 +2517,11 @@ def _current_slot(P):
         slot = wallpaper_slot(P, theme.name, mode)
     except Fail as e:
         raise Refused("%s -- nothing written" % e)
-    return theme, mode, ["theme", "wallpapers", theme.name, mode], slot
+    return theme, mode, theme_config(P)[1] + ["wallpapers", theme.name, mode], slot
 
 
 def _put_back(P, cfg, before, existed_file, bag_text):
-    """After a refused picture: shell.jsonc and the bag as they were."""
+    """After a refused picture: the settings file and the bag as they were."""
     real = os.path.realpath(cfg)
     if existed_file:
         write_atomic(real, before, mode=stat.S_IMODE(os.stat(real).st_mode))
@@ -2548,7 +2555,7 @@ def _wallpaper_set(P, args):
         raise Refused("%s is not an image hyprpaper can draw (jpeg, png, webp, jxl, bmp)" % os.path.basename(src))
     with locked(P):
         theme, mode, slot_path, slot = _current_slot(P)
-        cfg = shell_config_file(P)
+        cfg = theme_config(P)[0]
         before = _read_text(cfg)
         if before is None and os.path.exists(cfg):
             raise Refused("cannot read %s as text" % cfg)
@@ -2651,11 +2658,11 @@ def wallpaper_revert(P, rec):
                 restored = rec["before"] if rec["existed_file"] else None
             else:
                 if not rec["had_slot"]:
-                    raise Refused("shell.jsonc was edited since: remove the %s slot by hand" % ".".join(rec["slot"]))
+                    raise Refused("%s was edited since: remove the %s slot by hand" % (os.path.basename(rec["file"]), ".".join(rec["slot"])))
                 try:
                     restored = jsonc_list_drop(now, rec["slot"], lambda v: os.path.normpath(P.expand(v)) == rec["picture"])
                 except ValueError as e:
-                    raise Refused("shell.jsonc was edited since (%s): nothing changed" % e)
+                    raise Refused("%s was edited since (%s): nothing changed" % (os.path.basename(rec["file"]), e))
             if restored is None:
                 os.unlink(cfg)
             else:
@@ -2711,7 +2718,7 @@ def _wallpaper_remove(P, args):
             raise Refused("%s is not one of the %s wallpapers" % (os.path.basename(src), label))
         if len(slot["entries"]) == 1:
             raise Refused("%s is the only %s wallpaper: nothing removed (set another one first)" % (os.path.basename(src), label))
-        cfg = shell_config_file(P)
+        cfg = theme_config(P)[0]
         before = _read_text(cfg)
         try:
             after = jsonc_list_drop(before, slot_path, lambda v: os.path.normpath(P.expand(v)) == src)
@@ -2758,7 +2765,7 @@ def cmd_wallpaper_list(P, args):
     except Fail as e:
         raise Refused(str(e))
     if slot is None:
-        print("themectl: no wallpapers for %s %s (shell.jsonc theme.wallpapers.%s.%s)" % (name, mode, name, mode))
+        print("themectl: no wallpapers for %s %s (%swallpapers.%s.%s)" % (name, mode, theme_config(P)[2], name, mode))
         return 0
     state = load_bags(P)["slots"].get(slot_key(name, mode), bag_empty())
     for raw, path in slot["entries"]:
@@ -2921,14 +2928,14 @@ def install_renames(P, args):
                 if not dry:
                     write_atomic(P.state_file, state_text(new, st["mode"]))
                 say(True, "%sset state.json's theme to %s" % (verb, new))
-            # 3. shell.jsonc theme.wallpapers.<old> -> <new>: the key's text alone
-            cfg = shell_config_file(P)
+            # 3. theme.jsonc (or the shell's own file) wallpapers.<old> -> <new>: the key's text alone
+            cfg, pre, _ = theme_config(P)
             text = _read_text(cfg)
             if text is not None:
                 try:
-                    toks, ki, _ = _jsonc_locate(text, ["theme", "wallpapers", old])
+                    toks, ki, _ = _jsonc_locate(text, pre + ["wallpapers", old])
                     if ki is not None:
-                        if _jsonc_locate(text, ["theme", "wallpapers", new])[1] is not None:
+                        if _jsonc_locate(text, pre + ["wallpapers", new])[1] is not None:
                             say(True, "%s has wallpapers for both %s and %s: the %s ones are not read any more (merge them by hand)" % (cfg, old, new, old))
                         else:
                             out = text[:toks[ki][1]] + json.dumps(new) + text[toks[ki][2]:]
@@ -3492,8 +3499,9 @@ def cmd_doctor(P, args):
         if st["theme"] == r["from"]:
             where.append("state.json")
         try:
-            if _jsonc_locate(_read_text(shell_config_file(P)) or "{}", ["theme", "wallpapers", r["from"]])[1] is not None:
-                where.append("shell.jsonc theme.wallpapers")
+            tcfg, tpre, tsay = theme_config(P)
+            if _jsonc_locate(_read_text(tcfg) or "{}", tpre + ["wallpapers", r["from"]])[1] is not None:
+                where.append(tsay + "wallpapers")
         except ValueError:
             pass
         if where:

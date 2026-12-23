@@ -2,7 +2,7 @@
 """lares-offsite -- the copy of the snapshot repository on Proton Drive (docs/contracts/snapshots.md section 9).
 
     lares-offsite status --json           the state file as it is now; never touches the network
-    lares-offsite sync [--dry] [--json] [--verify] [--allow-shrink]
+    lares-offsite sync [--dry] [--json] [--verify] [--allow-shrink] [--backend=btrfs|restic] [--retry] [--force-pack]
     lares-offsite verify                  compare the remote listing with the local repository, change nothing
     lares-offsite remotes                 the copies on Proton Drive, by machine and repository (reads only)
     lares-offsite fetch <dir> [--from=<machine>/<repository>]
@@ -77,8 +77,167 @@ def state_dir():
     return os.environ.get("LARES_OFFSITE_STATE") or os.path.join(xdg_state(), "lares", "snapshots")
 
 
+_CACHED_BACKEND = None
+
+
+def _query_root_backend():
+    """Ask `lares-snapshot-root status` for the active backend ('btrfs' or 'restic'), cached once per invocation."""
+    global _CACHED_BACKEND
+    if _CACHED_BACKEND is not None:
+        return _CACHED_BACKEND
+    if os.environ.get("LARES_OFFSITE_STAGE") == "1":
+        _CACHED_BACKEND = "btrfs"
+        return _CACHED_BACKEND
+    if os.environ.get("LARES_SNAPSHOT_DIR"):
+        _CACHED_BACKEND = "restic"
+        return _CACHED_BACKEND
+
+    fake = os.environ.get("LARES_SNAPSHOT_ROOT", "")
+    tool = fake + "/usr/local/lib/lares/snapshot/lares-snapshot-root"
+    if os.path.exists(tool):
+        extra = os.environ.get("LARES_SNAPSHOT_TOOL_ARGS", "").split()
+        pkcheck = os.environ.get("LARES_SNAPSHOT_PKCHECK", "/usr/bin/pkcheck")
+        pkexec = os.environ.get("LARES_SNAPSHOT_PKEXEC", "/usr/bin/pkexec")
+        root_args = ["--root", fake] if (fake and os.geteuid() != 0) else []
+        if fake and os.environ.get("LARES_SNAPSHOT_PKEXEC"):
+            rc_direct, out_direct = 5, ""
+        else:
+            cmd = [sys.executable, "-I", tool] + root_args + extra + ["status"]
+            try:
+                r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
+                rc_direct, out_direct = r.returncode, r.stdout or ""
+            except (OSError, subprocess.TimeoutExpired):
+                rc_direct, out_direct = -1, ""
+        if rc_direct == 0:
+            try:
+                b = json.loads(out_direct).get("backend")
+                if b in ("btrfs", "restic"):
+                    _CACHED_BACKEND = b
+                    return _CACHED_BACKEND
+            except ValueError:
+                pass
+        elif rc_direct == 5 and os.access(pkexec, os.X_OK):
+            # Exit 5 = needs root (btrfs); check passwordless polkit status action before calling pkexec.
+            chk_ok = True
+            if os.access(pkcheck, os.X_OK):
+                chk_ok = subprocess.run(
+                    [pkcheck, "--action-id", "org.lares.snapshot.status", "--process", str(os.getpid())],
+                    stdin=subprocess.DEVNULL, capture_output=True, timeout=10,
+                ).returncode == 0
+            if chk_ok:
+                try:
+                    rp = subprocess.run([pkexec, tool] + extra + ["status"], stdin=subprocess.DEVNULL,
+                                        capture_output=True, text=True, timeout=15)
+                    if rp.returncode == 0:
+                        b = json.loads(rp.stdout or "").get("backend")
+                        if b in ("btrfs", "restic"):
+                            _CACHED_BACKEND = b
+                            return _CACHED_BACKEND
+                except (OSError, subprocess.TimeoutExpired, ValueError):
+                    pass
+
+    # Fallback only when the root tool is absent or polkit is unavailable (e.g. non-interactive status over SSH).
+    _CACHED_BACKEND = "btrfs" if os.path.isdir(fake + "/.lares-offsite/repo") else "restic"
+    return _CACHED_BACKEND
+
+
 def repo_root():
-    return os.environ.get("LARES_SNAPSHOT_DIR") or "/.lares-snapshots"
+    env = os.environ.get("LARES_SNAPSHOT_DIR")
+    if env:
+        return env
+    fake = os.environ.get("LARES_SNAPSHOT_ROOT", "")
+    return fake + ("/.lares-offsite" if _query_root_backend() == "btrfs" else "/.lares-snapshots")
+
+
+def btrfs_staging_enabled():
+    if os.environ.get("LARES_OFFSITE_STAGE") == "1":
+        return True
+    if os.environ.get("LARES_SNAPSHOT_DIR"):
+        return False
+    return _query_root_backend() == "btrfs"
+
+
+def _pack_warning_from(obj):
+    parts = []
+    if obj.get("forgetError"):
+        parts.append("retention (forget) failed: " + str(obj["forgetError"]))
+    if obj.get("pruneError"):
+        parts.append("cleanup (prune) failed: " + str(obj["pruneError"]))
+    return "; ".join(parts)
+
+
+def stage_btrfs_pack(on_progress=None, force=False):
+    """Ask `lares-snapshot-root offsite pack` (polkit `org.lares.snapshot.offsite`, no password) to refresh `/.lares-offsite/repo`."""
+    fake = os.environ.get("LARES_SNAPSHOT_ROOT", "")
+    tool = fake + "/usr/local/lib/lares/snapshot/lares-snapshot-root"
+    if not os.path.exists(tool):
+        raise NotNow("The snapshot tool is not installed yet.")
+    extra = os.environ.get("LARES_SNAPSHOT_TOOL_ARGS", "").split()
+    pkcheck = os.environ.get("LARES_SNAPSHOT_PKCHECK", "/usr/bin/pkcheck")
+    pkexec = os.environ.get("LARES_SNAPSHOT_PKEXEC", "/usr/bin/pkexec")
+    pack_args = ["offsite", "pack"] + (["--force"] if force else [])
+    if os.geteuid() == 0 or (fake and not os.environ.get("LARES_SNAPSHOT_PKEXEC")):
+        root_args = ["--root", fake] if (fake and os.geteuid() != 0) else []
+        cmd = [sys.executable, "-I", tool] + root_args + extra + pack_args
+    else:
+        if os.access(pkcheck, os.X_OK):
+            rc_chk = subprocess.run([pkcheck, "--action-id", "org.lares.snapshot.offsite", "--process", str(os.getpid())],
+                                    capture_output=True).returncode
+            if rc_chk != 0:
+                raise Failed("polkit refused org.lares.snapshot.offsite (re-run the snapshot installer)")
+        cmd = [pkexec, tool] + extra + pack_args
+
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    final_obj = None
+    last_out = ""
+    try:
+        for line in proc.stdout:
+            s = line.strip()
+            if not s:
+                continue
+            last_out = s
+            try:
+                obj = json.loads(s)
+            except ValueError:
+                continue
+            if isinstance(obj, dict) and obj.get("progress") is True:
+                if on_progress is not None:
+                    on_progress(obj)
+            elif isinstance(obj, dict):
+                final_obj = obj
+        err_text = proc.stderr.read() if proc.stderr else ""
+        rc = proc.wait()
+    except Stop:
+        # Closing proc.stdout immediately triggers POLLERR in root `offsite pack` across pkexec even when terminate() gets EPERM.
+        if proc.stdout:
+            proc.stdout.close()
+        if proc.stderr:
+            proc.stderr.close()
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=5)
+        except Exception:
+            try:
+                proc.kill()
+                proc.wait(timeout=2)
+            except Exception:
+                pass
+        raise
+    finally:
+        if proc.stdout:
+            proc.stdout.close()
+        if proc.stderr:
+            proc.stderr.close()
+
+    if rc != 0:
+        msg = (final_obj or {}).get("error", "")
+        if rc == 4 and ((final_obj or {}).get("interrupted") or "running" in (msg or "").lower() or "busy" in (msg or "").lower()):
+            raise NotNow(msg or "The snapshot tool is busy; the copy waits.", "busy")
+        raise Failed(msg or (err_text or last_out).strip()[:240] or ("offsite pack exited %d" % rc))
+    return final_obj or {}
 
 
 def host():
@@ -161,7 +320,7 @@ def manifest_path():
 
 def blank_state():
     return {"state": "off", "reason": "", "cause": "", "lastOk": 0, "pending": {"files": 0, "bytes": 0}, "done": {"files": 0, "bytes": 0},
-            "snapshots": [], "pid": 0}
+            "snapshots": [], "pid": 0, "pack": None, "packDone": False, "packWarning": ""}
 
 
 def load_manifest(base):
@@ -444,6 +603,8 @@ class Sync:
     def say(self, state, reason, cause="", **extra):
         s = blank_state()
         s.update(self.state)
+        if state != "running":
+            s["pack"] = None
         s.update(state=state, reason=reason, cause=cause, pid=os.getpid() if state == "running" else 0, done=dict(self.done), **extra)
         s["pending"] = self.pending()
         s["snapshots"] = snapshot_shorts(self.manifest["files"])
@@ -465,8 +626,12 @@ class Sync:
         alone = len(self.cli.left_alone)
         if alone:
             notes.append("%d file%s in the folder not ours and left alone" % (alone, " is" if alone == 1 else "s are"))
+        pack_warn = ""
+        if btrfs_staging_enabled():
+            pack_warn = _pack_warning_from(read_json(os.path.join(repo_root(), "pack-state.json"), {}))
         text = "; ".join(notes)
-        self.say("idle", text[:1].upper() + text[1:] + "." if notes else "", lastOk=int(time.time()))
+        self.say("idle", text[:1].upper() + text[1:] + "." if notes else "", lastOk=int(time.time()),
+                 pack=None, packDone=False, packWarning=pack_warn)
 
     # --- plan
 
@@ -683,12 +848,31 @@ class Sync:
 
 class Args:
     def __init__(self, argv):
-        self.words = [a for a in argv if not a.startswith("--")]
-        self.flags = {a for a in argv if a.startswith("--")}
+        self.words = []
+        self.flags = set()
+        self.backend = ""
+        i = 0
+        while i < len(argv):
+            a = argv[i]
+            if a == "--backend" and i + 1 < len(argv):
+                self.backend = argv[i + 1]
+                i += 2
+                continue
+            if a.startswith("--backend="):
+                self.backend = a[len("--backend="):]
+                i += 1
+                continue
+            if a.startswith("--"):
+                self.flags.add(a)
+            else:
+                self.words.append(a)
+            i += 1
         self.dry = "--dry" in self.flags
         self.json = "--json" in self.flags
         self.verify = "--verify" in self.flags
         self.allow_shrink = "--allow-shrink" in self.flags
+        self.retry = "--retry" in self.flags
+        self.force_pack = "--force-pack" in self.flags
         self.source = next((f[len("--from="):] for f in sorted(self.flags) if f.startswith("--from=")), "")
 
 
@@ -727,6 +911,31 @@ def on_term(_sig, _frame):
     raise Stop()
 
 
+def should_stage_btrfs_pack(job, args):
+    """True when a btrfs pack should run before uploading; False while a finished pack still has pending uploads or removals.
+
+    Design choice: while uploads or remote removals are pending, even an afterRun or daily sync resumes the backlog before
+    taking a new pack (pass --force-pack to override). Leftover Proton trash items (`manifest["trashed"]`) never block packing,
+    because an ambiguous or persistently failing trash delete can remain there indefinitely.
+    """
+    if args.force_pack:
+        return True
+    pack_st = read_json(os.path.join(repo_root(), "pack-state.json"), {})
+    if pack_st.get("unindexed") or pack_st.get("interrupted"):
+        return True
+    local = scan_local(job.repo) if os.path.isdir(job.repo) else {}
+    has_local_snaps = os.path.isfile(os.path.join(job.repo, "config")) and bool(snapshot_shorts(local))
+    if not has_local_snaps:
+        return True
+    job.local = local
+    has_pending_sync = bool(job.uploads()) or bool(job.removals())
+    if has_pending_sync:
+        return False
+    if args.retry and job.state.get("packDone"):
+        return False
+    return True
+
+
 def cmd_sync(args):
     cfg = load_config()
     if args.dry:
@@ -739,6 +948,30 @@ def cmd_sync(args):
     job = Sync(cfg, args)
     lock = None
     try:
+        if cfg["enabled"] and btrfs_staging_enabled():
+            check_conditions(cfg)
+            if should_stage_btrfs_pack(job, args):
+                last_prog = [0.0]
+
+                def _on_pack_progress(obj):
+                    now_m = time.monotonic()
+                    if obj.get("phase") == "packing" and now_m - last_prog[0] < 0.8:
+                        return
+                    last_prog[0] = now_m
+                    job.say("running", "Staging frozen snapshots.", pack={
+                        "phase": str(obj.get("phase") or "packing"),
+                        "percent": float(obj.get("percent") or 0.0),
+                        "bytesDone": int(obj.get("bytesDone") or 0),
+                        "totalBytes": int(obj.get("totalBytes") or 0),
+                        "filesDone": int(obj.get("filesDone") or 0),
+                        "totalFiles": int(obj.get("totalFiles") or 0),
+                    })
+
+                job.say("running", "Staging frozen snapshots.", pack={"phase": "packing", "percent": 0.0, "bytesDone": 0, "totalBytes": 0, "filesDone": 0, "totalFiles": 0})
+                pack_res = stage_btrfs_pack(on_progress=_on_pack_progress, force=args.force_pack)
+                pack_warn = _pack_warning_from(pack_res)
+                job = Sync(cfg, args)
+                job.say("running", "Starting.", pack=None, packDone=True, packWarning=pack_warn)
         lock = hold_repo_shared() if cfg["enabled"] else None
         job.run()
         code, msg = 0, ""
@@ -945,10 +1178,19 @@ def cmd_try(_args):
 
 
 def main(argv):
+    global _CACHED_BACKEND
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__)
         return 0 if argv else EXIT_USAGE
     args = Args(argv)
+    if args.backend:
+        if args.backend not in ("btrfs", "restic"):
+            print("lares-offsite: --backend must be btrfs or restic", file=sys.stderr)
+            return EXIT_USAGE
+        _CACHED_BACKEND = args.backend
+    if not args.words:
+        print(__doc__)
+        return EXIT_USAGE
     cmd = {"status": cmd_status, "sync": cmd_sync, "verify": cmd_verify, "fetch": cmd_fetch, "remotes": cmd_remotes, "try": cmd_try}.get(args.words[0])
     if cmd is None:
         print("lares-offsite: unknown command %s" % args.words[0], file=sys.stderr)

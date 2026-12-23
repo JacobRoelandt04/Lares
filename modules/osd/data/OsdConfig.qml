@@ -11,7 +11,7 @@ import "OsdKinds.js" as Kinds
 // OsdConfig.qml -- the user's osd.jsonc, READ ONLY, hot.
 //
 // Path: $XDG_CONFIG_HOME/quickshell/config/osd.jsonc (`configPath`, set once: a
-// FileView is never repointed -- see CLAUDE.md). Every key is optional;
+// FileView is never repointed). Every key is optional;
 // `config` is OsdKinds.mergeConfig() of the file over the code's defaults, so
 // a missing file IS the defaults. .examples/osd.jsonc at the config root
 // documents every key (CONTRACT section 9).

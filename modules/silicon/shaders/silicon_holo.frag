@@ -22,7 +22,7 @@
 // a bright outline and a soft rim glow, thin scanlines drifting up, a gentle flicker, a slight
 // chromatic split. PREMULTIPLIED, and a TINT on a light ground (darker, more saturated ink, never an
 // additive white-out): the dark theme leans on the same ink, brighter, with part of its alpha
-// handed back so it glows (CLAUDE.md: an additive glow designed on a dark ground blows a light one out).
+// handed back so it glows (an additive glow designed on a dark ground blows a light one out).
 //
 // The pieces: holo_common.glsl (helpers, glitch, flicker, cone), holo_symbols.glsl (leaf,
 // scales, shock), holo_fractals.glsl (Sierpinski, Menger, Mandelbulb), holo_beam.glsl (the fan and

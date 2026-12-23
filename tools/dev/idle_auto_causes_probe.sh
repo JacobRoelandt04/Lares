@@ -31,6 +31,10 @@
 #     nocase       (ContentHold) names match in the case given              -> "a logind idle inhibitor of who SDL-FreeRDP3 (any case) is ignored"
 #     noignorewire SoftIdle does not hand ContentHold the list              -> "the shell's idle service reads the list from idle.jsonc"
 #     nohotignore  (IdleConfig) a list the file gives is not read           -> "the list is read hot: an empty contentIgnore makes the FreeRDP holder count at once"
+#     noclasswatch (IdleService) autoLayer does not read ClassHold          -> "autoClasses holds soft after on debounce for an open class"
+#     noclassfocus (ClassRules) focused rule matches unfocused window       -> "ClassRules: focused rule requires active address"
+#     classsubstr  (ClassRules) class rule matches as a substring           -> "ClassRules: exact trimmed case-insensitive match, never substring"
+#     nohotclass   (IdleService) ClassHold is not handed checked.autoClasses -> "autoClasses holds soft after on debounce for an open class"
 #     nokeyplay    (ShortcutRouter) a key that opens a popup plays no glyph   -> "the key OPENS notes: the focused screen's glyph plays once"
 #     closeplays   (ShortcutRouter) a key that CLOSES plays it too            -> "the key CLOSES it"
 #     allscreens   (ShortcutRouter) every screen's glyph plays                -> "the key OPENS notes: the focused screen's glyph plays once, the other"
@@ -92,6 +96,14 @@ case "${ARM:-}" in
                 ARMCMD="sed -i '/^        ignore: root.settings.contentIgnore\$/d' modules/idle/SoftIdle.qml" ;;
     nohotignore) NEEDLE="the list is read hot: an empty contentIgnore makes the FreeRDP holder count at once"
                 ARMCMD="sed -i 's|        contentIgnore: _names(o.contentIgnore, d.contentIgnore)|        contentIgnore: d.contentIgnore|' modules/idle/IdleConfig.js" ;;
+    noclasswatch) NEEDLE="autoClasses holds soft after on debounce for an open class"
+                ARMCMD="sed -i 's|        appMode: classWatcher.mode|        appMode: \"\"|' modules/idle/IdleService.qml" ;;
+    noclassfocus) NEEDLE="ClassRules: focused rule requires active address"
+                ARMCMD="sed -i 's|if (cand.rule.when === \"focused\" && !isFocused)|if (false)|' modules/idle/ClassRules.js" ;;
+    classsubstr) NEEDLE="ClassRules: exact trimmed case-insensitive match, never substring"
+                ARMCMD="sed -i 's|var rCls = a !== \"\" && Object.prototype.hasOwnProperty.call(rules, a) ? rules\[a\] : null;|var rCls = null; for (var rk in rules) if (a.indexOf(rk) >= 0) { rCls = rules[rk]; break; }|' modules/idle/ClassRules.js" ;;
+    nohotclass) NEEDLE="autoClasses holds soft after on debounce for an open class"
+                ARMCMD="sed -i 's|        rules: root.checked.autoClasses|        rules: ({})|' modules/idle/IdleService.qml" ;;
     nokeyplay)  NEEDLE="the key OPENS notes: the focused screen's glyph plays once"
                 ARMCMD="sed -i 's|^            root._keyFlourish(key, o);|            void 0;|' modules/shell/ShortcutRouter.qml" ;;
     closeplays) NEEDLE="the key CLOSES it"
@@ -102,8 +114,9 @@ case "${ARM:-}" in
 esac
 # private dirs: the download folder, user-dirs.dirs naming it, a seeded theme state, a private state home (the mock shell's own files)
 mkdir -p "$D/dl" "$D/cfg/theme" "$D/state" "$D/pk" "$D/ch"
-# the stub sources of the ignore list's ContentHold: dbus-monitor's lines (tail -F), `hyprctl -j clients`, logind's ListInhibitors
+# the stub sources of the ignore list's ContentHold and ClassHold: dbus-monitor's lines (tail -F), `hyprctl -j clients` / `activewindow`, logind's ListInhibitors
 : > "$D/ch/dbus.log"; echo '[]' > "$D/ch/clients.json"; echo '{"data":[[]]}' > "$D/ch/logind.json"
+echo '{}' > "$D/ch/active.json"; echo '[]' > "$D/ch/class_clients.json"
 printf 'XDG_DOWNLOAD_DIR="%s"\n' "$D/dl" > "$D/cfg/user-dirs.dirs"
 cp "${XDG_CONFIG_HOME:-$HOME/.config}/theme/state.json" "$D/cfg/theme/state.json" 2> /dev/null || printf '{"theme":"eva","mode":"light"}\n' > "$D/cfg/theme/state.json"
 LARES_ENV='env -u WAYLAND_DISPLAY QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=rhi XDG_CONFIG_HOME="$D_CFG" XDG_STATE_HOME="$D_STATE" DL_DIR="$D_DL" PK_DIR="$D_PK" CH_DIR="$D_CH" CASES="$PWD/tools/dev/pm_transact_cases.txt" SHELL_SERVICES=mock'

@@ -499,11 +499,6 @@ Item {
         }
     }
 
-    function loadFixture(path) {
-        root.fixturePath = path;
-        root._buildScript();
-    }
-
     // The arguments are accepted and ignored: what comes back is the script,
     // not an answer to the question. That is the point — the content is fixed.
     function send(model, messages, opts) {

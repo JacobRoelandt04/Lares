@@ -6,7 +6,7 @@ import Quickshell.Io
 // =============================================================================
 // AerialState.qml -- one small state file the service keeps ($XDG_STATE_HOME/lares/aerial/usage.json, trust.json).
 //
-// Read once, synchronously (`read()` at the service's go-live), written atomically into a directory made first, THROUGH THIS ONE
+// Read once, synchronously (`read()` at the service's go-live), written atomically, THROUGH THIS ONE
 // PATH (a FileView skips a write equal to the text it holds, so the last write is remembered and an equal one is not attempted).
 // `write(text)` lands `delayMs` after the last call; `flush()` writes now. `exists` says whether the file was there at the read
 // (the trust file's "first run" is its absence).
@@ -22,8 +22,6 @@ Item {
     property string _pending: ""
     property bool _has: false
     property string _selfWrite: ""
-    property bool _dirReady: false
-    property bool _dirAsked: false
 
     // The file's text now ("" when none); sets `exists`.
     function read(): string {
@@ -45,15 +43,6 @@ Item {
     function flush(): void {
         if (!root._has || root.path === "")
             return;
-        if (!root._dirReady) {
-            if (!root._dirAsked) {
-                root._dirAsked = true;
-                mkdir.command = ["mkdir", "-p", root.path.substring(0, root.path.lastIndexOf("/"))];
-                mkdir.running = true;
-            }
-            timer.restart();
-            return;
-        }
         timer.stop();
         if (root._pending === root._selfWrite)
             return;
@@ -75,14 +64,6 @@ Item {
         atomicWrites: true
         printErrors: false
         watchChanges: false
-    }
-    Process {
-        id: mkdir
-        running: false
-        onExited: {
-            root._dirReady = true;
-            timer.restart();
-        }
     }
     Component.onDestruction: root.flush()
 }

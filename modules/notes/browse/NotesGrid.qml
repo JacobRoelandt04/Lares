@@ -200,7 +200,7 @@ FocusScope {
         if (!grid.service)
             return;
         // Read searchKeys itself, not `searching`: in its own change handler
-        // the derived binding may not have caught up yet (CLAUDE.md: one
+        // the derived binding may not have caught up yet (one
         // cascade, two generations).
         const next = grid.searchKeys !== null ? grid.searchKeys.slice() : grid.service.children(grid.folder);
         const lead = grid._leadNow();
@@ -466,7 +466,7 @@ FocusScope {
                     tilting: cardHover.hovered
                     pointerX: Math.max(-1, Math.min(1, cardHover.point.position.x / Math.max(1, card.width) * 2 - 1))
                     pointerY: Math.max(-1, Math.min(1, cardHover.point.position.y / Math.max(1, card.height) * 2 - 1))
-                    // On the card, not the tile: an ancestor of the tile's link glyph does not take its hover (CLAUDE.md).
+                    // On the card, not the tile: an ancestor of the tile's link glyph does not take its hover.
                     HoverHandler {
                         id: cardHover
                         enabled: grid.dragKey === "" && slot.key !== grid.hiddenKey

@@ -30,6 +30,15 @@
     "btLow": [20, 10],
     // The popup's sounds (the globe, the drawers). How loud they are is the mockup's.
     "sounds": true,
+    // The network watch (`lares net watch start`, or "Watch for a while" in the popup): a long test that logs every layer and names a
+    // likely culprit. "publicResolvers" are asked directly (they tell a dead router DNS from a dead internet; [] asks none, at most four);
+    // "thresholds" are the answers (milliseconds) past which a sample counts as bad: the gateway's ping, a DNS answer, a TCP connect to
+    // a resolver; runs older than "keepDays" days are deleted when a watch starts.
+    "watch": {
+        "publicResolvers": ["1.1.1.1", "9.9.9.9"],
+        "thresholds": { "gatewayMs": 100, "dnsMs": 1000, "tcpMs": 500 },
+        "keepDays": 30
+    },
     // Which side of the popup the detail panels open on: "start" (the LEFT of a top bar's popup, joined along the panel's long edge, as the
     // stocks' detail is), "end" (the right) or "far" (below it). A panel never goes off screen.
     "look": { "secondarySide": "start" }

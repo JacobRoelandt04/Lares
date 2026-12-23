@@ -312,7 +312,7 @@ Item {
                         if (wdbg.waiting)
                             sheet.service.wifiPairCancel();
                         else
-                            sheet.service.wifiPair(sheet._key);
+                            sheet.service.wifiPairStart(sheet._key);
                     }
                 }
             }
@@ -519,7 +519,7 @@ Item {
             readonly property var act: sheet.service && sheet.service.acts && sheet.service.acts.usbcalm ? sheet.service.acts.usbcalm : ({ state: "idle", why: "" })
             readonly property bool busy: usbRow.act.state === "busy"
             readonly property bool can: sheet._can !== null && sheet._can.facts !== undefined && sheet._can.facts.ok
-            // the condition, never the flag: `visible` is false under a hidden ancestor and the sheet's column would hear a 0 (CLAUDE.md)
+            // the condition, never the flag: `visible` is false under a hidden ancestor and the sheet's column would hear a 0
             readonly property bool shown: sheet.dev !== null && usbRow.mode !== ""
             visible: usbRow.shown
             height: usbRow.shown ? 26 : 0

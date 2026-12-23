@@ -32,7 +32,7 @@ import "../theme"
 // THE WIDTH NEVER MOVES. The button reserves the wider of its two words, so
 // swapping "Clear all" for "Undo" moves nothing around it. The words are
 // measured with FontMetrics whose own `font` is read inside the helper
-// (CLAUDE.md: advanceWidth() in a binding captures nothing on its own), plus
+// (advanceWidth() in a binding captures nothing on its own), plus
 // the pixel Qt adds to a bold it synthesizes, and the result is whole pixels.
 //
 // THE CLOCK IS THE WALL'S. The undo window it shows is the service's

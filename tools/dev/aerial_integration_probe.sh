@@ -130,6 +130,8 @@ if [ ! -s "$W/ready.json" ]; then
 fi
 BUS=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['bus'])" "$W/ready.json")
 PORT=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['port'])" "$W/ready.json")
+# the check URL is the service's to send (portalCheckUrl): without it here the pads ask the real internet, whatever the helper was started with
+sed -i "s|^  \"autoTunnel\": true,|&\n  \"portalCheckUrl\": \"http://127.0.0.1:$PORT/nm-check.txt\",|" "$W/config/aerial.jsonc"
 
 log="$W/run.log"
 env -u HYPRLAND_INSTANCE_SIGNATURE \

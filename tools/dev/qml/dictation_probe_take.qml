@@ -158,7 +158,7 @@ ShellRoot {
         return root.lines(helperLog).filter(l => / up$/.test(l)).map(l => l.split(" ")[0]);
     }
     // EVERY ENTRY THE SERVICE LOGGED, kept here: svc.log is capped at its last 200, and a probe that slices a capped log by index reads
-    // nothing once it is full (CLAUDE.md). The new entries are the ones after the last known object (by identity).
+    // nothing once it is full. The new entries are the ones after the last known object (by identity).
     property var all: []
     Connections {
         target: svc

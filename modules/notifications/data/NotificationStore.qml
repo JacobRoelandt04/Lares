@@ -134,10 +134,6 @@ Item {
         return out;
     }
 
-    function imageFileFor(uid) {
-        return root.imagesDir + "/" + uid + ".png";
-    }
-
     // Delete a record's grabbed image (only ever inside imagesDir).
     function deleteImage(record) {
         const f = record && record.image ? String(record.image.file || "") : "";

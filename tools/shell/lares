@@ -6,7 +6,7 @@
 #   lares deploy [REV] [--dry-run] [--force]   a snapshot of REV (default HEAD) for the shell and for the lock, and the
 #                                    running shell restarted on it (its supervisor: stop, `current` -> REV, start)
 #   lares start [--force]         what autostart.lua runs at login: the deployed shell under its supervisor, and the geoclue
-#                                    agent when shell.jsonc asks for it ("geoclueAgent": true)
+#                                    agent when lares.jsonc asks for it ("geoclueAgent": true)
 #   lares restart [--force]       the shell stopped and started again from its snapshot -- Super+Shift+F12, the rescue for a
 #                                    hung shell; with no supervisor in this session it starts one
 #   lares status                  the deployed commit, the shell and its supervisor, the notification name, the lock, the log
@@ -21,9 +21,13 @@
 #   lares config [NAME...]        your config/*.jsonc checked: ok, or every mistake with its line (a mistyped key, a wrong value, a text that
 #                                    does not parse; exit 1). `lares config set` lists every key you changed beside its default,
 #                                    `lares config find WORD` the keys about WORD. Writes nothing (tools/shell/lares-config-check.py)
+#   lares config migrate [--dry-run]  ONE TIME (2026-12): config/shell.jsonc becomes config/lares.jsonc and its "theme" object
+#                                    config/theme.jsonc, every comment kept; the diff and a typed yes first. Until then the old file is
+#                                    read as it is (tools/shell/lares-config-migrate.py)
+#   lares setup [R<n> ...]        R<n>: that root step's commands and undo, done or not;
 #   lares setup                   what a machine needs for the shell, checked one by one: the programs, the snapshots, the
 #                                    config lines, hypridle's locks, the folder opener (yazi), the notification name, the portal units' drop-ins, the root steps (printed, never run;
-#                                    R6, optional, is the interaction boost's unit: docs/silicon.md)
+#                                    R6, optional, is the interaction boost's unit: docs/silicon.md; R8 is ltop's collector: docs/ltop.md; R9 is casting's: docs/panorama.md)
 #   lares apply --commit [--force] MODULE FILE...   what a mockup's Save runs: commit exactly those files as
 #                                    "<NAME> - tuning: MODULE" (NAME: the first word of git's user.name, in capitals); a
 #                                    deployed shell is then deployed on that commit
@@ -38,7 +42,7 @@
 #   lares oled shift|status|flourish   the OLED care (the bars' content steps a device pixel every 240 s), through the
 #                                    running shell's IPC: `shift` takes the next step now, `status` is one line of JSON, `flourish`
 #                                    plays a random flourish now on every screen (the scheduler's gates hold); the care's one
-#                                    switch is shell.jsonc's `oled.enabled`
+#                                    switch is lares.jsonc's `oled.enabled`
 #   lares session save|list|show|restore|reveal|forget|status|classify|preset|hook   session restore (docs/session.md): the tool
 #                                    tools/session/lares-session of this tree, run as it is (`restore --dry` prints the plan
 #                                    and starts nothing); `hook` prints the line for your ~/.bashrc; the switch is
@@ -46,6 +50,11 @@
 #   lares snapshot status|list|show|create|keep|delete|undo-plan|files|undo|rescue|offsite ...   the system snapshots (docs/snapshots.md):
 #                                    the tool tools/snapshot/lares-snapshot of this tree, run as it is; `offsite` is the copy on
 #                                    Proton Drive (tools/snapshot/lares-offsite); `setup` says how it is installed (the root step R5)
+#   lares net watch start [--for 15m|1h|8h|0]|stop|status|report [run]   the network watch (docs/aerial.md): the tool
+#                                    tools/aerial/lares-netwatch of this tree, run as it is; a detached process that measures
+#                                    the Wi-Fi, the gateway, the router's DNS, public DNS and the internet and judges where a
+#                                    slowdown was; `--for 0` until stopped (24 h at most); runs are JSONL under
+#                                    ~/.local/state/lares/aerial/netwatch/
 #   lares update-running          the pid of a system update that is running (nothing, exit 1, otherwise)
 #   lares panorama-import [--dry-run]   ONE TIME: Panorama (the displays) takes over ~/.config/hypr/config/monitors.lua -- its
 #                                    blocks become setups, hyprland.lua requires config/panorama instead, monitors.lua becomes
@@ -110,7 +119,7 @@
 #
 # FILES. Runtime $XDG_RUNTIME_DIR/lares/ (deployed, pid, supervise.pid, shell.log, supervise.log, supervise.env);
 # persistent ~/.local/state/lares/tool/ (lares.log, lock, qmlls/ = a .qmlls.ini a preview set aside). The snapshots
-# ~/.local/state/lares/{shell,lock}/ (<commit>/, current). Read: ~/.config/quickshell/config/shell.jsonc (geoclueAgent,
+# ~/.local/state/lares/{shell,lock}/ (<commit>/, current). Read: ~/.config/quickshell/config/lares.jsonc (geoclueAgent,
 # theme.apply), ~/.config/hypr/ (`binds`, `setup`). `cleanup-marks` alone writes your files, once, after a typed yes.
 #
 # THE NAME CHANGE (round 9: the project is Lares). The old names keep working until `cleanup-old-name`, and none of these steps asks a
@@ -145,6 +154,7 @@
 #   LARES_GEOCLUE_AGENT /usr/lib/geoclue-2.0/demos/agent   the geoclue demo agent
 #   LARES_HYPRIDLE_CONF ~/.config/hypr/hypridle.conf
 #   LARES_ROOT_PREFIX   ""        where /etc and /usr/local are READ for the root steps' state (a probe's fake root)
+#   LARES_ROOT_FSTYPE   ""        the root filesystem type for R5 in a probe's fake root (unset on the real root = stat -f -c %T /)
 #   LARES_DBUS_SERVICES "/usr/share/dbus-1/services ~/.local/share/dbus-1/services"   where `setup` looks for D-Bus services
 #   LARES_START_WAIT    600       seconds `start` waits for a package transaction to end
 #   LARES_BIN_DIR          ~/.local/bin   where `migrate-name` links `lares` (a probe's fake home)
@@ -190,6 +200,7 @@ ALT + SPACE                    | global:launcher                              |
 ALT + V                        | global:clipboard                             |
 ALT + PERIOD                   | global:picker                                |
 ALT + N                        | global:notes                                 |
+CTRL + SHIFT + ESCAPE          | global:ltop                                  |
 SUPER + F2                     | global:bars                                  |
 SUPER + SHIFT + S              | exec:@SNAP@/tools/osd/shot.sh region         |
 XF86Launch5                    | global:dictate                               |
@@ -273,6 +284,7 @@ ROOT_PREFIX=${LARES_ROOT_PREFIX:-}         # where /etc and /usr/local are READ 
 DBUS_SERVICES=${LARES_DBUS_SERVICES:-/usr/share/dbus-1/services ${XDG_DATA_HOME:-$HOME/.local/share}/dbus-1/services}
 EGL_PLATFORMS=${LARES_EGL_PLATFORMS:-/usr/share/egl/egl_external_platform.d}   # NVIDIA's EGL platforms (setup's latency check)
 START_WAIT=${LARES_START_WAIT:-600}         # seconds `start` waits for a package transaction to end (a login during an update)
+# shellcheck disable=SC2034   # read by a deploy, with grep, from the snapshot it is about to run
 LARES_DEPLOY_PROTOCOL=1   # a snapshot's lares must carry this line to be deployed: its `start` and supervisor speak this tool's protocol
 IME_BIN=${LARES_STT_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/lares-stt}/bin/lares-ime   # the dictation's input method, built from tools/stt/ime
 
@@ -285,11 +297,20 @@ QMLLS_DIR=$PERSIST/qmlls           # a .qmlls.ini a preview set aside, and whose
 LARES_CONFIG_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/quickshell
 MIGRATE=$SELF_DIR/lares-migrate.py
 BIN_DIR=${LARES_BIN_DIR:-$HOME/.local/bin}
-# The file the shell reads (ConfigFile / JsonComments.configPaths): config/shell.jsonc, the .json beside it, then the old places.
-SHELL_JSON=$LARES_CONFIG_DIR/config/shell.jsonc
-for _c in "$LARES_CONFIG_DIR/config/shell.json" "$LARES_CONFIG_DIR/shell.jsonc" "$LARES_CONFIG_DIR/shell.json"; do
+# The file the shell reads (ConfigFile / JsonComments.configPaths, and FORMER): config/lares.jsonc, the .json beside it, the old places,
+# then the same four of its former name (shell.jsonc, until `lares config migrate` moves it). THEME_JSON: the theme's settings' own file
+# (config/theme.jsonc); when it is not there, they are the `theme` object of SHELL_JSON (theme_get).
+SHELL_JSON=$LARES_CONFIG_DIR/config/lares.jsonc
+for _c in "$LARES_CONFIG_DIR/config/lares.json" "$LARES_CONFIG_DIR/lares.jsonc" "$LARES_CONFIG_DIR/lares.json" \
+          "$LARES_CONFIG_DIR/config/shell.jsonc" "$LARES_CONFIG_DIR/config/shell.json" "$LARES_CONFIG_DIR/shell.jsonc" "$LARES_CONFIG_DIR/shell.json"; do
     [ -e "$SHELL_JSON" ] || SHELL_JSON=$_c
 done
+[ -e "$SHELL_JSON" ] || SHELL_JSON=$LARES_CONFIG_DIR/config/lares.jsonc
+THEME_JSON=$LARES_CONFIG_DIR/config/theme.jsonc
+for _c in "$LARES_CONFIG_DIR/config/theme.json" "$LARES_CONFIG_DIR/theme.jsonc" "$LARES_CONFIG_DIR/theme.json"; do
+    [ -e "$THEME_JSON" ] || THEME_JSON=$_c
+done
+[ -e "$THEME_JSON" ] || THEME_JSON=$LARES_CONFIG_DIR/config/theme.jsonc
 unset _c
 SILICON_JSON=$LARES_CONFIG_DIR/config/silicon.jsonc   # silicon's file, found the same way (only its interactionBoost is read: setup's R6 row)
 for _c in "$LARES_CONFIG_DIR/config/silicon.json" "$LARES_CONFIG_DIR/silicon.jsonc" "$LARES_CONFIG_DIR/silicon.json"; do
@@ -439,6 +460,7 @@ binds_rows() {   # the keys, cleaned: keys|what runs|option, @SNAP@ filled in wi
 
 shell_globals() {   # every quickshell: global the shell answers, one per line
     binds_rows | sed -n 's/^[^|]*|global:\([^|]*\)|.*$/\1/p' | sort -u
+    # shellcheck disable=SC2086   # one name per word
     printf '%s\n' $EXTRA_GLOBALS
 }
 
@@ -658,7 +680,12 @@ update_running_pid() {   # the pid of a system update that is running (its marke
 
 describe_pid() { local p=$1; if [ -n "$p" ] && pid_alive "$p"; then echo "pid $p ($(pid_comm "$p"))"; else echo "none"; fi; }
 
-shell_json_get() { jsonc_get "$SHELL_JSON" "$1"; }   # shell_json_get <top-level key>: that key of shell.jsonc
+shell_json_get() { jsonc_get "$SHELL_JSON" "$1"; }   # shell_json_get <top-level key>: that key of the shell's own file (lares.jsonc)
+# theme_get <key>: that key of the theme's settings: theme.jsonc's when it exists, else the `theme` object of the shell's own file
+theme_get() {
+    if [ -e "$THEME_JSON" ]; then jsonc_get "$THEME_JSON" "$1"
+    else shell_json_get theme | jq -c --arg k "$1" '.[$k] // empty' 2> /dev/null; fi
+}
 jsonc_get() {   # jsonc_get <file> <top-level key>: that key of a hand-edited config (comments allowed, as the shell reads it) as JSON; nothing when absent or unreadable
     [ -r "$1" ] || return 0
     python3 - "$1" "$2" << 'PY' 2> /dev/null
@@ -694,15 +721,15 @@ if value is not None:
     print(json.dumps(value))
 PY
 }
-theme_apply() { local t; t=$(shell_json_get theme | jq -r '.apply // empty' 2> /dev/null); printf '%s' "${t:-shell}"; }
+theme_apply() { local t; t=$(theme_get apply | jq -r '. // empty' 2> /dev/null); printf '%s' "${t:-themectl}"; }   # themectl unless "shell" (2026-12)
 
 # ---- the geoclue agent ------------------------------------------------------------------------------------------------------
 # The weather finds its place through geoclue (`where-am-i`), and geoclue refuses every client until an agent has registered for
 # the user. The demo agent asks you through a notification ("Allow '<app>' to access your location information?", Yes / No) for
-# each client geoclue.conf names no section for, at every start. `"geoclueAgent": true` in shell.jsonc makes `start` run it as
+# each client geoclue.conf names no section for, at every start. `"geoclueAgent": true` in lares.jsonc makes `start` run it as
 # the compositor's child -- unless an agent is up already (its bus name has an owner, or a process of this session runs it): a
 # second AddAgent REPLACES the first and the first one's exit then drops the second, so an agent is never doubled.
-geoclue_wanted() { [ "$(shell_json_get geoclueAgent)" = true ]; }
+geoclue_wanted() { [ "$(shell_json_get geoclueAgent)" != false ]; }   # on unless exactly false (the default since 2026-12)
 
 geoclue_agent_pids() {   # this session's processes that run the geoclue demo agent
     local p a base=${GEOCLUE_AGENT##*/}
@@ -724,7 +751,7 @@ geoclue_other_agent() {   # says who (one line) and returns 0 when an agent is u
 start_geoclue() {   # never a reason to fail `start`: without an agent the weather uses its saved places
     local why p="" i
     geoclue_wanted || return 0
-    if [ ! -x "$GEOCLUE_AGENT" ]; then warn "geoclue: shell.jsonc asks for the agent but $GEOCLUE_AGENT is not installed (pacman -S geoclue)"; return 0; fi
+    if [ ! -x "$GEOCLUE_AGENT" ]; then warn "geoclue: lares.jsonc asks for the agent but $GEOCLUE_AGENT is not installed (pacman -S geoclue)"; return 0; fi
     if why=$(geoclue_other_agent); then say "      geoclue: an agent is up already ($why): left as it is"; return 0; fi
     hypr_spawn "$(shquote "$GEOCLUE_AGENT")" || { warn "geoclue: Hyprland would not start the agent"; return 0; }
     for (( i = 0; i < 50; i++ )); do
@@ -903,7 +930,7 @@ deploy_snapshot() {   # deploy_snapshot <sha>: $DEPLOY_DIR/<sha>, once per commi
 }
 
 # link_config_dir <snapshot>: your config/ folder, linked into a snapshot again each time (what the shell and the lock read by
-# their own root, RepoRoot: config/locale.jsonc, config/lockscreen.jsonc, the mockups' config/shell.jsonc). git never has a
+# their own root, RepoRoot: config/locale.jsonc, config/lockscreen.jsonc, the mockups' config/lares.jsonc). git never has a
 # config/ (.gitignore), so the snapshot has none of its own to stand in the way.
 link_config_dir() {
     if [ -d "$LARES_CONFIG_DIR/config" ]; then ln -sfn "$LARES_CONFIG_DIR/config" "$1/config"; elif [ -L "$1/config" ]; then rm -f "$1/config"; fi
@@ -1162,6 +1189,7 @@ status_cmd() {
         echo "log         last 5 lines of $RUN/shell.log:"
         tail -n 5 "$RUN/shell.log" 2> /dev/null | sed 's/\x1b\[[0-9;]*m//g; s/^/              /'
     fi
+    # shellcheck disable=SC2012   # the names are ours: a time each
     last=$(ls -1dt "${PERSIST%/*}/stalls"/*/ 2> /dev/null | head -1)
     [ -z "$last" ] || echo "stall       the watchdog restarted a frozen shell: last evidence ${last%/} ('lares log stalls')"
     return "$bad"
@@ -1335,13 +1363,13 @@ config_ctx() {   # config_ctx <out file>: what lares-config.py check needs -- th
             printf '%s\t%s\t%s\n' "the boot lock" "$lock/tools/lockscreen/lares-lock-session --boot" "the Lares lock, first: it does nothing when SDDM's boot lock locked already"
             printf '%s\t%s\t%s\n' "the shell" "$snap/tools/shell/lares start" "the shell under its supervisor"
             if [ "$(theme_apply)" = themectl ]; then
-                printf '%s\t%s\t%s\n' "the theme" "$snap/tools/theme/themectl apply" "shell.jsonc theme.apply is \"themectl\": the desktop's theme at login"
+                printf '%s\t%s\t%s\n' "the theme" "$snap/tools/theme/themectl apply" "theme.jsonc apply is \"themectl\": the desktop's theme at login"
             fi
             printf '%s\t%s\t%s\n' "the lock's shaders" "$lock/tools/lockscreen/lares-lock-warm --if-stale" "the veils' shader cache, warmed when stale"
         } | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {label: .[0], cmd: .[1], why: .[2]})') || return 1
     notes=$(jq -n -c --arg p "$GEOCLUE_AGENT" --arg w "$(geoclue_wanted && echo yes || echo no)" '[{programs: [$p, "/usr/lib/geoclue-2.0/demos/agent"],
-        note: (if $w == "yes" then "starts the geoclue agent, which lares start starts too (shell.jsonc geoclueAgent): one of the two can go"
-               else "starts the geoclue agent (shell.jsonc does not ask lares start for it): fine" end)}]')
+        note: (if $w == "yes" then "starts the geoclue agent, which lares start starts too (lares.jsonc geoclueAgent): one of the two can go"
+               else "starts the geoclue agent (lares.jsonc does not ask lares start for it): fine" end)}]')
     jq -n --arg hypr "$HYPR_CONF_DIR" --arg kb "$HYPR_CONF_DIR/config/keybinds.lua" --arg lr "$HYPR_CONF_DIR/config/layerrules.lua" \
         --arg env "$HYPR_CONF_DIR/config/environment.lua" --arg au "$HYPR_CONF_DIR/config/autostart.lua" \
         --arg snap "$snap" --arg snapreal "$(readlink -f "$snap" 2> /dev/null)" --arg lock "$lock" --arg lockreal "$(readlink -f "$lock" 2> /dev/null)" \
@@ -1391,19 +1419,32 @@ ROOT_PAM=/etc/pam.d/lares-lock
 ROOT_PAM_FACE=/etc/pam.d/lares-lock-face
 ROOT_POLICY=/usr/share/polkit-1/actions/org.lares.silicon.helper.policy
 ROOT_RULE=/etc/polkit-1/rules.d/50-lares-silicon-helper.rules
+net_cmd() {   # net watch start|stop|status|report ...: tools/aerial/lares-netwatch of this tree, run as it is (it measures, it changes nothing)
+    local tool="$REPO/tools/aerial/lares-netwatch"
+    case ${1:-} in
+        watch) shift ;;
+        *) usage_error "net watch start [--for 15m|1h|8h|0] | stop | status | report [run]" ;;
+    esac
+    case ${1:-} in
+        start|stop|status|report) ;;
+        *) usage_error "net watch start [--for 15m|1h|8h|0] | stop | status | report [run]" ;;
+    esac
+    [ -x "$tool" ] || { echo "lares: net: $tool is missing" >&2; return 1; }
+    exec python3 -I "$tool" "$@"
+}
+
 snapshot_cmd() {   # snapshot <verb> ...: tools/snapshot/lares-snapshot of this tree; `offsite ...` is tools/snapshot/lares-offsite
     local tool="$REPO/tools/snapshot/lares-snapshot"
     case ${1:-} in
         offsite) tool="$REPO/tools/snapshot/lares-offsite"; shift ;;
-        status|list|show|create|keep|delete|undo-plan|files|undo|rescue) ;;
-        *) usage_error "snapshot status|list|show <short>|create [--note T]|keep <short> on|off|delete <short>|undo-plan <short>|files <short>|undo <short>|rescue status | offsite status|sync|verify|fetch <dir>|try" ;;
+        status|list|show|create|keep|delete|tidy|clean-previous|plan|rollback|undo-plan|files|home|offsite-key|undo|rescue) ;;
+        *) usage_error "snapshot status|list|show <short>|create [--note T]|keep <short> on|off|delete <short>|tidy|clean-previous|plan <short>|rollback [<short>|--cancel]|undo-plan <short>|files <short>|home ...|offsite-key|undo <short>|rescue status | offsite status|sync|verify|fetch <dir>|try" ;;
     esac
     [ -x "$tool" ] || [ -f "$tool" ] || { echo "lares: snapshot: $tool is missing" >&2; return 1; }
     exec python3 "$tool" "$@"
 }
 
-OLD_BOOTLOCK=/usr/local/bin/qs-boot-lock                      # the files of the OLD name: they stay installed beside the new ones until `cleanup-old-name`
-OLD_SESSION=/usr/local/share/wayland-sessions/hyprland-qslock.desktop
+OLD_SESSION=/usr/local/share/wayland-sessions/hyprland-qslock.desktop      # the files of the OLD name: they stay installed beside the new ones until `cleanup-old-name`
 OLD_PAM=/etc/pam.d/qs-lock
 OLD_PAM_FACE=/etc/pam.d/qs-lock-face
 OLD_POLICY=/usr/share/polkit-1/actions/org.quickshell.silicon.helper.policy
@@ -1527,6 +1568,121 @@ R7  A DISPLAYLINK DOCK'S BRIGHTNESS. The dock's display answers brightness (DDC/
 EOF
 }
 
+# CASTING (R9, while panorama.jsonc says "cast": true). Two rights of the cast tool: wpa_supplicant's properties over D-Bus, and one root oneshot that
+# attaches the Intel Wi-Fi driver anew before a pairing that would crash it (CAST.md "The law of the card").
+ROOT_CAST_DBUS=/etc/dbus-1/system.d/org.lares.cast.conf
+ROOT_CAST_RENEW=/usr/local/libexec/lares-wifi-renew
+ROOT_CAST_UNIT=/etc/systemd/system/lares-wifi-renew.service
+ROOT_CAST_RULE=/etc/polkit-1/rules.d/50-lares-cast.rules
+root_cast_wanted() {
+    local f
+    for f in config/panorama.jsonc config/panorama.json panorama.jsonc panorama.json; do
+        [ -f "$LARES_CONFIG_DIR/$f" ] || continue
+        [ "$(jsonc_get "$LARES_CONFIG_DIR/$f" cast)" = true ]; return
+    done
+    return 1
+}
+# (the polkit rule is in a folder only root and polkitd read: it cannot be looked for)
+root_cast_in() { [ -f "$ROOT_PREFIX$ROOT_CAST_DBUS" ] && [ -x "$ROOT_PREFIX$ROOT_CAST_RENEW" ] && [ -f "$ROOT_PREFIX$ROOT_CAST_UNIT" ]; }
+setup_cast_row() {
+    if root_cast_in; then setup_row ok "R9 casting" "installed ($ROOT_CAST_DBUS, $ROOT_CAST_UNIT)"
+    elif ! root_cast_wanted; then printf '  %-6s %-22s %s\n' "-" "R9 casting" "not installed (\"cast\" is off in panorama.jsonc)"
+    else setup_row "TO DO" "R9 casting" "a cast's first pairing mostly crashes the Wi-Fi card, and the cast tool has no rights yet: below"; fi
+}
+root_step_cast() {   # root_step_cast <the snapshot>
+    local r=$1/tools/shell/root
+    cat << EOF
+
+R9  CASTING TO A TV. Two rights for the cast tool, for your user only. (1) wpa_supplicant's properties over D-Bus: the name the TV shows
+    and the access point the Wi-Fi stays on while you cast. (2) One root oneshot
+    that attaches the Intel Wi-Fi driver to its card anew. That driver crashes at a pairing once the Wi-Fi has roamed or
+    reconnected since it was attached; with this a cast starts clean in place of crashing first and trying again. The Wi-Fi is
+    gone for some 5 s either way.
+EOF
+    if [ -e "$r/org.lares.cast.conf.in" ]; then
+        cat << EOF
+      sed "s/@USER@/$(id -un)/" $r/org.lares.cast.conf.in | sudo tee $ROOT_CAST_DBUS > /dev/null
+      sudo install -Dm755 $r/lares-wifi-renew $ROOT_CAST_RENEW
+      sudo install -m644 $r/lares-wifi-renew.service $ROOT_CAST_UNIT
+      sed "s/@USER@/$(id -un)/" $r/50-lares-cast.rules.in | sudo tee $ROOT_CAST_RULE > /dev/null
+      sudo systemctl daemon-reload && sudo systemctl reload dbus
+      systemctl start lares-wifi-renew      # asks no password; the Wi-Fi goes and is back within about 5 s
+    The fluxcast package, if you have it from before, is not used any more: once this is in you may remove it.
+EOF
+    else
+        echo "      (after 'lares deploy': the files come from the deployed Lares snapshot ($1), which does not hold them yet)"
+    fi
+    cat << EOF
+    undo of R9:
+      sudo rm -f $ROOT_CAST_DBUS $ROOT_CAST_RENEW $ROOT_CAST_UNIT $ROOT_CAST_RULE && sudo systemctl daemon-reload && sudo systemctl reload dbus
+EOF
+}
+
+# LTOP'S COLLECTOR (R8: docs/ltop.md). ltopd, a root daemon on a socket only your uid may use, and Lares' central password-only PAM
+# service (lares-password: pam_unix, no face) that it checks another user's signal with. A TO DO while the ltop module is on; without it
+# the popup says the collector is absent and shows nothing.
+ROOT_LTOPD_BIN=/usr/local/libexec/ltopd
+ROOT_LTOPD_UNIT=/etc/systemd/system/ltopd.service
+ROOT_LTOPD_SOCKET=/etc/systemd/system/ltopd.socket
+ROOT_LARES_PASSWORD=/etc/pam.d/lares-password
+root_ltop_wanted() {   # the ltop module is on (lares.jsonc `modules.ltop` is not exactly false)
+    jsonc_get "$SHELL_JSON" modules | python3 -c 'import json, sys
+t = sys.stdin.read().strip()
+d = json.loads(t) if t else {}
+sys.exit(1 if isinstance(d, dict) and d.get("ltop") is False else 0)' 2> /dev/null
+}
+root_ltop_state() {   # none | stale | fine
+    [ -x "$ROOT_PREFIX$ROOT_LTOPD_BIN" ] && [ -f "$ROOT_PREFIX$ROOT_LTOPD_UNIT" ] && [ -f "$ROOT_PREFIX$ROOT_LTOPD_SOCKET" ] \
+        && [ -f "$ROOT_PREFIX$ROOT_LARES_PASSWORD" ] || { echo none; return; }
+    grep -q -- "--allow-uid $(id -u) " "$ROOT_PREFIX$ROOT_LTOPD_UNIT" 2> /dev/null || { echo stale; return; }
+    echo fine
+}
+root_ltop_steps_wanted() { root_ltop_wanted && [ "$(root_ltop_state)" != fine ]; }
+setup_ltop_row() {
+    local st
+    st=$(root_ltop_state)
+    if [ "$st" = fine ]; then setup_row ok "R8 ltop's collector" "installed ($ROOT_LTOPD_BIN, ltopd.socket, $ROOT_LARES_PASSWORD)"
+    elif ! root_ltop_wanted; then printf '  %-6s %-22s %s\n' "-" "R8 ltop's collector" "not installed (the ltop module is off in lares.jsonc)"
+    elif [ "$st" = stale ]; then setup_row "TO DO" "R8 ltop's collector" "$ROOT_LTOPD_UNIT lets another uid than yours ($(id -u)) connect: below"
+    else setup_row "TO DO" "R8 ltop's collector" "not installed: ltop (Ctrl+Shift+Escape) shows nothing without it: below"; fi
+}
+# `lares setup R8 [R2 ...]`: those root steps' text, commands and undo, whatever the machine's state (a step that is done prints no
+# text in the checklist, and its undo or a re-install is what you came for). Every step is a paragraph whose header `R<n>  ` is the only
+# unindented line, so one filter cuts it out of the text its function writes. R1 exists only behind an autologin.
+setup_steps() {
+    local a n all out rc=0
+    all=$( { root_steps_text; snap_steps_text; root_step_boost "$DEPLOY_DIR/current"; root_step_dlddc "$DEPLOY_DIR/current"; root_step_ltop; root_step_cast "$DEPLOY_DIR/current"; } 2> /dev/null )
+    for a in "$@"; do
+        n=${a#[Rr]}
+        case $n in ''|*[!0-9]*) echo "lares setup: '$a' is not a step (R1 .. R9)" >&2; return 2 ;; esac
+        out=$(printf '%s\n' "$all" | awk -v h="R$n" '
+            $0 ~ "^" h "  " { on = 1; print; next }
+            on && /^[^ ]/ { on = 0 }
+            on { print }')
+        if [ -n "$out" ]; then printf '\n%s\n' "$out" | cmd_lines
+        elif [ "$n" = 1 ]; then echo; echo "R1 does not apply here: no autologin, so the greeter asks for the password and the boot lock's line does nothing"
+        else echo; echo "lares setup: no step R$n" >&2; rc=2; fi
+    done
+    return $rc
+}
+
+root_step_ltop() {   # R8: build as yourself, install with sudo, from the repo (the snapshot holds no build)
+    local h=$REPO/helpers/ltopd
+    cat << EOF
+
+R8  LTOP'S COLLECTOR. ltop reads the machine through ltopd, a root daemon (every process, per-process GPU, network and disk, the
+    sensors) on /run/lares/ltop.sock, which only your uid may use. It runs from boot, so ltop opens with 30 minutes of history;
+    closed, it costs about 0.16 % of one core and never wakes a sleeping GPU (docs/ltop.md, "What it costs"). It also installs
+    Lares' password-only PAM service ($ROOT_LARES_PASSWORD: your password, no face scan), with which ltopd checks a signal to
+    another user's process. Build as yourself, then install:
+      cargo build --release --manifest-path '$h/Cargo.toml' && sudo '$h/install.sh'
+      systemctl is-active ltopd.socket      # must print active
+    After ltopd changes (a commit that touches helpers/ltopd): the same line again; it replaces the binary and restarts the daemon.
+    undo of R8 (the PAM file stays while another helper names it):
+      sudo '$h/install.sh' --uninstall
+EOF
+}
+
 root_rig_in() {   # the aerial test bed is installed: the runner, the unit and the NetworkManager line (the polkit rule is in a root-only folder: only a fake root can be asked)
     [ -x "$ROOT_PREFIX$ROOT_RIG" ] && [ -f "$ROOT_PREFIX$ROOT_RIG_UNIT" ] && [ -f "$ROOT_PREFIX$ROOT_RIG_NMCONF" ] || return 1
     [ -n "$ROOT_PREFIX" ] || [ ! -x "${ROOT_RIG_RULE%/*}" ] || [ -f "$ROOT_RIG_RULE" ]
@@ -1538,20 +1694,100 @@ root_rig_installer() {   # the installer to run: the deployed snapshot's copy wh
 # THE SYSTEM SNAPSHOTS (R5, optional: docs/snapshots.md). Never a TO DO unless config/snapshots.jsonc exists or the tool is half installed.
 SNAP_LIB=/usr/local/lib/lares/snapshot
 SNAP_HOOK_PRE=/etc/pacman.d/hooks/00-lares-snapshot.hook
-SNAP_HOOK_POST=/etc/pacman.d/hooks/zz-lares-snapshot-done.hook
+SNAP_HOOK_POST=/etc/pacman.d/hooks/zzz-lares-snapshot-done.hook
+SNAP_HOOK_POST_OLD=/etc/pacman.d/hooks/zz-lares-snapshot-done.hook
 SNAP_STATE=/.lares-snapshots
+SNAP_OFFSITE=/.lares-offsite
 SNAP_RESCUE_IMG=/boot/lares/rescue.img
 SNAP_RESCUE_ENTRY=/etc/grub.d/45_lares_rescue
 SYS_BLOCK=${LARES_SYS_BLOCK:-/sys/block}
+snap_root_fstype() {
+    if [ -n "${LARES_ROOT_FSTYPE:-}" ]; then printf '%s' "$LARES_ROOT_FSTYPE"; return; fi
+    if [ -n "$ROOT_PREFIX" ]; then printf 'ext2/ext3'; return; fi
+    stat -f -c %T / 2> /dev/null
+}
+snap_is_btrfs() { [ "$(snap_root_fstype)" = btrfs ]; }
+snap_cfg_backend() {
+    local f b
+    for f in config/snapshots.jsonc config/snapshots.json snapshots.jsonc snapshots.json; do
+        [ -f "$LARES_CONFIG_DIR/$f" ] || continue
+        b=$(jsonc_get "$LARES_CONFIG_DIR/$f" backend | tr -d '"')
+        case $b in btrfs|restic|auto) printf '%s' "$b"; return ;; esac
+    done
+    printf 'auto'
+}
+snap_use_btrfs() {
+    local b
+    b=$(snap_cfg_backend)
+    [ "$b" = restic ] && return 1
+    [ "$b" = btrfs ] && return 0
+    snap_is_btrfs
+}
 snap_tool_in() { [ -f "$ROOT_PREFIX$SNAP_LIB/lares-snapshot-root" ]; }
+snap_btrfs_tool_in() { snap_tool_in && [ -f "$ROOT_PREFIX$SNAP_LIB/backend_btrfs.py" ]; }
 snap_hooks_in() { [ -f "$ROOT_PREFIX$SNAP_HOOK_PRE" ] && [ -f "$ROOT_PREFIX$SNAP_HOOK_POST" ]; }
+snap_btrfs_deployed_stale() { [ -d "$DEPLOY_DIR/current/tools/snapshot/root" ] && [ ! -f "$DEPLOY_DIR/current/tools/snapshot/root/backend_btrfs.py" ]; }
+snap_snapper_in() {
+    if [ -n "$ROOT_PREFIX" ]; then [ -x "$ROOT_PREFIX/usr/bin/snapper" ]; else command -v snapper > /dev/null 2>&1; fi
+}
+snap_snapper_root_cfg() {
+    [ -f "$ROOT_PREFIX/etc/snapper/configs/root" ] || grep -Eq '^SNAPPER_CONFIGS=.*(^|[[:space:]"])root([[:space:]"]|$)' "$ROOT_PREFIX/etc/sysconfig/snapper" 2> /dev/null
+}
+snap_snappac_in() {
+    [ -f "$ROOT_PREFIX/usr/share/libalpm/hooks/05-snap-pac-pre.hook" ] || [ -f "$ROOT_PREFIX/usr/share/libalpm/hooks/zz-snap-pac-post.hook" ]
+}
+snap_bootbackup_hook_in() { [ -f "$ROOT_PREFIX/etc/pacman.d/hooks/zz-sc-bootbackup.hook" ]; }
+snap_oldpart_in() {
+    [ -f "$ROOT_PREFIX$SNAP_RESCUE_ENTRY" ] || [ -d "$ROOT_PREFIX/boot/lares" ] || [ -d "$ROOT_PREFIX$SNAP_LIB/rescue" ] \
+        || [ -f "$ROOT_PREFIX$SNAP_HOOK_POST_OLD" ] || { snap_tool_in && [ ! -f "$ROOT_PREFIX$SNAP_LIB/backend_btrfs.py" ]; }
+}
+snap_root_subvol() {
+    if [ -n "${LARES_ROOT_SUBVOL:-}" ]; then printf '%s' "$LARES_ROOT_SUBVOL"; return; fi
+    [ -z "$ROOT_PREFIX" ] || return 0
+    awk '$5 == "/" { print $4; exit }' /proc/self/mountinfo 2> /dev/null
+}
+snap_pending_rollback() {
+    case $(snap_root_subvol) in /@lares-previous-*|@lares-previous-*) return 0 ;; esac
+    return 1
+}
 snap_config_in() {   # you wrote config/snapshots.jsonc: you want them
     local f
     for f in config/snapshots.jsonc config/snapshots.json snapshots.jsonc snapshots.json; do [ -f "$LARES_CONFIG_DIR/$f" ] && return 0; done
     return 1
 }
+snap_offsite_enabled() {
+    local f v
+    for f in config/snapshots.jsonc config/snapshots.json snapshots.jsonc snapshots.json; do
+        [ -f "$LARES_CONFIG_DIR/$f" ] || continue
+        v=$(jsonc_get "$LARES_CONFIG_DIR/$f" offsite | python3 -c 'import json, sys
+try: d = json.load(sys.stdin)
+except Exception: d = {}
+print("true" if isinstance(d, dict) and d.get("enabled") is True else "false")' 2> /dev/null)
+        [ "$v" = true ]
+        return
+    done
+    return 1
+}
+snap_offsite_key_saved() {
+    if snap_use_btrfs; then [ -f "$ROOT_PREFIX$SNAP_OFFSITE/key.saved" ]
+    else [ -f "$ROOT_PREFIX$SNAP_STATE/key.saved" ]; fi
+}
+snap_offsite_key_todo() { snap_offsite_enabled && ! snap_offsite_key_saved; }
 snap_count() { [ -f "$ROOT_PREFIX$SNAP_STATE/index.tsv" ] && wc -l < "$ROOT_PREFIX$SNAP_STATE/index.tsv" || echo 0; }
-snap_state() {   # none | halftool | halfhooks | halfrepo | nosnap | norescue | fine
+snap_state() {   # btrfs: btrfs-nobackend | nosnapper | noconfig | oldpart | snappac | btrfs-none | halftool | halfhooks | pending-rollback | fine
+                 # restic: none | halftool | halfhooks | halfrepo | nosnap | norescue | fine
+    if snap_use_btrfs; then
+        snap_btrfs_deployed_stale && { echo btrfs-nobackend; return; }
+        snap_snapper_in || { echo nosnapper; return; }
+        snap_snapper_root_cfg || { echo noconfig; return; }
+        snap_oldpart_in && { echo oldpart; return; }
+        { snap_snappac_in || snap_bootbackup_hook_in; } && { echo snappac; return; }
+        if ! snap_btrfs_tool_in; then snap_hooks_in && echo halftool || echo btrfs-none; return; fi
+        if ! snap_hooks_in; then echo halfhooks; return; fi
+        snap_pending_rollback && { echo pending-rollback; return; }
+        echo fine
+        return
+    fi
     if ! snap_tool_in; then snap_hooks_in && echo halftool || echo none; return; fi
     snap_hooks_in || { echo halfhooks; return; }
     [ -d "$ROOT_PREFIX$SNAP_STATE/repo" ] || { echo halfrepo; return; }
@@ -1581,29 +1817,90 @@ setup_snapshots_rows() {   # the R5 row and the TRIM row: never a TO DO unless y
     local st todo=0 what
     st=$(snap_state)
     snap_config_in && todo=1
-    case $st in halftool|halfhooks|halfrepo) todo=1 ;; esac
+    case $st in halftool|halfhooks|halfrepo|oldpart) todo=1 ;; esac
+    [ "$st" = snappac ] && snap_btrfs_tool_in && todo=1
     case $st in
+        btrfs-nobackend)
+            if snap_tool_in || snap_hooks_in || [ -f "$ROOT_PREFIX$SNAP_RESCUE_ENTRY" ] || [ -f "$ROOT_PREFIX$SNAP_HOOK_POST_OLD" ]; then
+                what="btrfs root: the restic installer is not for this machine (old restic files in $SNAP_LIB; run 'lares deploy' first): below"
+                todo=1
+            else
+                what="btrfs root: the restic installer is not for this machine (run 'lares deploy' first for the btrfs backend): below"
+            fi ;;
+        nosnapper) what="btrfs root: snapper is not installed ($(cmdc sudo pacman -S snapper), then create a 'root' config): below" ;;
+        noconfig) what="btrfs root: snapper has no 'root' config (/etc/snapper/configs/root): below" ;;
+        oldpart) what="btrfs root: old restic snapshot files are still installed (the btrfs installer removes them): below" ;;
+        snappac) what="btrfs root: snap-pac or zz-sc-bootbackup.hook is still installed (Lares's hook replaces both): below" ;;
+        btrfs-none) what="not installed (optional; btrfs snapshots via snapper before every package change, and whole-@ rollback): below" ;;
         none) what="not installed (optional; a snapshot before each large or important update, and a rescue that works without the system): below" ;;
         halftool) what="the hooks are in /etc/pacman.d/hooks but the tool is not (a hook with no tool lets pacman through): below" ;;
         halfhooks) what="installed, the pacman hooks are missing (no update makes a snapshot): below" ;;
         halfrepo) what="installed, the repository $SNAP_STATE/repo is missing: below" ;;
         nosnap) what="installed, no snapshot yet: $(cmdc lares snapshot create) (the first one takes about 9 minutes)" ;;
         norescue) what="installed, $(snap_newest); the rescue image or its GRUB entry is missing: below" ;;
-        fine) what="installed, $(snap_newest); the rescue is built" ;;
+        pending-rollback) what="installed (btrfs/snapper); a rollback is pending — restart to finish, or $(cmdc lares snapshot rollback --cancel)" ;;
+        fine)
+            if snap_use_btrfs; then
+                what="installed (btrfs/snapper; $(cmdc lares snapshot list))"
+            else
+                what="installed, $(snap_newest); the rescue is built"
+            fi ;;
     esac
-    if [ "$st" = fine ]; then setup_row ok "R5 system snapshots" "$what"
+    if [ "$st" = fine ] || [ "$st" = pending-rollback ]; then setup_row ok "R5 system snapshots" "$what"
     elif [ "$todo" -eq 1 ]; then setup_row "TO DO" "R5 system snapshots" "$what"
     else printf '  %-6s %-22s %s\n' "-" "R5 system snapshots" "$what"; fi
+    if snap_offsite_enabled; then
+        if snap_offsite_key_saved; then setup_row ok "R5 offsite key" "recovery key saved"
+        else setup_row "TO DO" "R5 offsite key" "save the Proton Drive recovery key in Proton Pass: below"; fi
+    fi
     if snap_ssd_discard; then
         if [ "$(timeout 5 "$SYSTEMCTL" is-enabled fstrim.timer 2> /dev/null)" = enabled ]; then setup_row ok "SSD TRIM" "fstrim.timer is enabled"
         else printf '  %-6s %-22s %s\n' "-" "SSD TRIM" "off (informational): $(cmdc sudo systemctl enable --now fstrim.timer). An SSD that is never told which blocks are free writes slowly once its fast cache is full: a laptop's disk wrote 30 MB/s before its first TRIM and 0.7 to 2.4 GB/s after it (2026-11-22; the first run took 200 s and prints nothing until it is done)"; fi
     fi
 }
-snap_steps_wanted() { [ "$(snap_state)" != fine ] || snap_timeshift_in; }
+snap_steps_wanted() {
+    case $(snap_state) in fine|pending-rollback) snap_timeshift_in || snap_offsite_key_todo ;; *) return 0 ;; esac
+}
 snap_steps_text() {   # R5: what it does, the commands in order, the undo (yours to run; lares never runs sudo)
     local st inst un
     st=$(snap_state); inst=$(snap_installer install.sh) || inst=; un=$(snap_installer uninstall.sh) || un=
-    if [ "$st" != fine ]; then
+    if [ "$st" = btrfs-nobackend ]; then
+        cat << 'EOF'
+R5  SYSTEM SNAPSHOTS (btrfs root: the restic installer is not for this machine).
+    Root (/) is btrfs. Do not run the restic installer: it would put a restic repository inside @ (copied into every snapper
+    snapshot), double-snapshot alongside snap-pac, and write a GRUB rescue entry on a machine without GRUB. Run 'lares deploy'
+    first so the deployed snapshot holds the btrfs backend, then run 'lares setup' again.
+EOF
+    elif snap_use_btrfs && [ "$st" != fine ] && [ "$st" != pending-rollback ]; then
+        cat << EOF
+R5  SYSTEM SNAPSHOTS (btrfs / snapper). Before every package install, upgrade or removal (once per yay/pacman run), Lares takes a
+    read-only snapper pre/post pair of @ and copies /boot to /.bootbackup inside zzz-lares-snapshot-done.hook after UKIs are built
+    and signed. The update popup lists the snapshots and rolls the whole @ subvolume back for the next restart (leaving @home,
+    @var_log, @pkg and sibling subvolumes untouched). The installer lists every change and waits for yes: it removes snap-pac,
+    zz-sc-bootbackup.hook and any old restic snapshot leftovers, installs the tool in $SNAP_LIB, the per-verb polkit rule, and the
+    two pacman hooks last (never creating a restic repository).
+EOF
+        if [ "$st" = nosnapper ]; then
+            echo "    Install snapper first and make sure /etc/snapper/configs/root exists for @:"
+            echo "      sudo pacman -S snapper"
+        elif [ "$st" = noconfig ]; then
+            echo "    Create your snapper 'root' config for / (@) first (the installer never modifies your btrfs layout)."
+        fi
+        if snap_snappac_in; then
+            echo "    Remove snap-pac so transactions are not double-snapshotted (the installer can also remove it on yes):"
+            echo "      sudo pacman -Rns snap-pac"
+        fi
+        if [ -n "$inst" ]; then
+            printf '      sudo %s\n' "$inst"
+        else
+            echo "      (after 'lares deploy': the installer comes from the deployed Lares snapshot ($DEPLOY_DIR/current), which does not hold it yet)"
+        fi
+        cat << 'EOF'
+    Then, one at a time and in this order:
+      lares snapshot create
+      lares snapshot status
+EOF
+    elif [ "$st" != fine ] && [ "$st" != pending-rollback ]; then
         cat << EOF
 R5  SYSTEM SNAPSHOTS (optional). Before a large or important update, pacman's hook makes a snapshot of /usr, /opt, /etc, /srv, /root,
     /var/lib and /boot's files into an encrypted restic repository in $SNAP_STATE (nothing of /home). The update popup shows it, can undo
@@ -1631,6 +1928,14 @@ EOF
     then put "offsite": { "enabled": true } in config/snapshots.jsonc (docs/snapshots.md).
 EOF
     fi
+    if snap_offsite_key_todo && [ "$st" != btrfs-nobackend ]; then
+        cat << 'EOF'
+    Proton Drive off-site recovery key (offsite.enabled is true; save the key in Proton Pass):
+      lares snapshot offsite-key
+      lares snapshot offsite-key --confirm-saved
+    (if Proton Drive is not signed in yet: proton-drive auth login && lares snapshot offsite try)
+EOF
+    fi
     if snap_timeshift_in; then
         cat << 'EOF'
     Timeshift, LAST, only after one real update made a snapshot (lares snapshot list shows it) and you have seen the rescue boot.
@@ -1641,10 +1946,16 @@ EOF
     (the second line removes a snapshot that was never finished, which Timeshift does not list)
 EOF
     fi
-    if [ "$st" != fine ]; then
-        cat << EOF
+    if [ "$st" != fine ] && [ "$st" != pending-rollback ] && [ "$st" != btrfs-nobackend ]; then
+        if snap_use_btrfs; then
+            cat << 'EOF'
+    undo of R5 (the hooks go first; your snapper snapshots in /.snapshots stay untouched):
+EOF
+        else
+            cat << EOF
     undo of R5 (the hooks go first; your snapshots stay in $SNAP_STATE until you delete them):
 EOF
+        fi
         if [ -n "$un" ]; then printf '      sudo %s\n' "$un"; else echo "      (after 'lares deploy': the uninstaller comes from the deployed Lares snapshot)"; fi
     fi
 }
@@ -1806,7 +2117,7 @@ notification_activators() {   # the D-Bus services that would start a notificati
     local d f unit
     for d in $DBUS_SERVICES; do
         for f in "$d"/*.service; do
-            [ -f "$f" ] && grep -qx 'Name=org.freedesktop.Notifications' "$f" || continue
+            grep -qsx 'Name=org.freedesktop.Notifications' "$f" || continue
             unit=$(sed -n 's/^SystemdService=//p' "$f" | head -1)
             if [ -n "$unit" ]; then
                 case $(timeout 5 "$SYSTEMCTL" --user is-enabled "$unit" 2> /dev/null) in masked|masked-runtime) continue ;; esac
@@ -1876,6 +2187,7 @@ need_there() {   # need_there <what to look for>: 0 when it is on this machine (
 }
 needs_report() {   # one row per part, then the install line(s)
     local part="" p what pkg from why have=() miss=() repo=() aur=() n
+    # shellcheck disable=SC2046   # one module per word
     NEEDS_PY=$(python3 -c 'import importlib.util as u, sys; print(*[m for m in sys.argv[1:] if u.find_spec(m)])' $(sed -n 's/^[^#	]*	py:\([^	]*\)	.*/\1/p' "$NEEDS") 2> /dev/null)
     flush() {
         [ -n "$part" ] || return 0
@@ -1901,6 +2213,7 @@ SETUP_TODO=0
 setup_cmd() {
     local c miss=() cur lk out act why
     cmd_colour_init
+    if [ "$#" -gt 0 ]; then setup_steps "$@"; return; fi
     echo "lares setup -- what this machine needs for the shell, checked one by one (nothing is written or run)"
     echo
     echo "programs"
@@ -1918,7 +2231,7 @@ setup_cmd() {
     echo "yours (no root)"
     if [ -x "$BIN_DIR/lares" ]; then setup_row ok "the command" "$BIN_DIR/lares"
     else setup_row "TO DO" "the command" "lares is not in $BIN_DIR: $(cmdc "mkdir -p $BIN_DIR && ln -s $REPO/tools/shell/lares $BIN_DIR/lares")"; fi
-    if [ "$(shell_json_get modules | jq -r '.screentime == false' 2> /dev/null)" = true ]; then setup_row ok "screen time" "the module is off (shell.jsonc modules)"
+    if [ "$(shell_json_get modules | jq -r '.screentime == false' 2> /dev/null)" = true ]; then setup_row ok "screen time" "the module is off (lares.jsonc modules)"
     elif [ -x "$HOME/.local/bin/screentimed" ]; then setup_row ok "screen time" "$HOME/.local/bin/screentimed"
     else setup_row "TO DO" "screen time" "its daemon is not built: $(cmdc "(cd $REPO/helpers/screentimed && cargo build --release && ./install.sh) && systemctl --user daemon-reload && systemctl --user enable --now screentimed")"; fi
     echo
@@ -1970,7 +2283,7 @@ setup_cmd() {
     if out=$(portal_units_open); then
         if [ -z "$out" ]; then setup_row ok "portals in a session" "every installed portal unit requires graphical-session.target"
         else
-            # shellcheck disable=SC2086   # one word per unit
+            # shellcheck disable=SC2086,SC2116   # one word per unit, on one line
             setup_row "TO DO" "portals in a session" "$(echo $out): a client of the dying session starts them between two logins and the GTK one ends in start-limit-hit"
             # shellcheck disable=SC2086
             printf '  %-6s %-22s %s\n' "" "" "your drop-ins, once (a start with no session up is then refused, not run):" "" "" "$(cmdc "$(portal_dropin_cmd $out)")"
@@ -2023,11 +2336,15 @@ setup_cmd() {
     else setup_row ok "aerial test bed" "not installed (optional; the module's tests against a real NetworkManager): $(cmdc sudo "$(root_rig_installer)")"; fi
     setup_boost_row
     setup_dlddc_row
+    setup_ltop_row
+    setup_cast_row
     setup_snapshots_rows
     if { root_boot_needed && ! root_boot_all; } || ! root_pam_all || ! root_keyring_in || ! root_polkit_all || ! root_helper_all; then echo; root_steps_text | cmd_lines; fi
     if snap_steps_wanted; then echo; snap_steps_text | cmd_lines; fi
     if root_boost_steps_wanted; then root_step_boost "$DEPLOY_DIR/current" | cmd_lines; fi
     if root_dlddc_here && ! root_dlddc_in; then root_step_dlddc "$DEPLOY_DIR/current" | cmd_lines; fi
+    if root_ltop_steps_wanted; then root_step_ltop | cmd_lines; fi
+    if root_cast_wanted && ! root_cast_in; then root_step_cast "$DEPLOY_DIR/current" | cmd_lines; fi
     echo
     if [ "$SETUP_TODO" -eq 0 ]; then echo "everything is in place"; return 0; fi
     echo "$SETUP_TODO thing(s) to do (above)"
@@ -2114,8 +2431,9 @@ main() {
         status) need_runtime; status_cmd ;;
         log) need_runtime; show_log "$@" ;;
         binds) binds_cmd "$@" ;;
-        setup) setup_cmd ;;
-        config) python3 -B "$SELF_DIR/lares-config-check.py" "$@" ;;
+        setup) setup_cmd "$@" ;;
+        config) if [ "${1:-}" = migrate ]; then shift; LARES_CONFIG_DIR=$LARES_CONFIG_DIR python3 -B "$SELF_DIR/lares-config-migrate.py" "$@"
+                else python3 -B "$SELF_DIR/lares-config-check.py" "$@"; fi ;;
         init) python3 -B "$SELF_DIR/lares-init.py" "$@" ;;
         apply) need_runtime; apply_commit "$@" ;;
         publish) exec python3 -B "$REPO/tools/publish/lares-publish" --repo "$REPO" "$@" ;;
@@ -2125,6 +2443,7 @@ main() {
               shift; exec python3 -B "$SELF_DIR/lares-perf-tour" "$@" ;;
         session) session_cmd "$@" ;;
         snapshot) snapshot_cmd "$@" ;;
+        net) net_cmd "$@" ;;
         update-running) upd=$(update_running_pid); [ -n "$upd" ] && echo "$upd" ;;
         cleanup-marks) cleanup_marks_cmd "$@" ;;
         panorama-import) panorama_import_cmd "$@" ;;

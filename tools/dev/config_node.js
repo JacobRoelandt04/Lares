@@ -14,6 +14,8 @@ var specs = {};
 fs.readdirSync(dir).filter(function (f) { return /\.js$/.test(f); }).sort().forEach(function (f) {
     specs[f.replace(/\.js$/, "")] = lib("modules/common/config/specs/" + f, ["SPEC"]).SPEC;
 });
+// the shell's own file holds the theme's settings only while theme.jsonc does not exist: its `theme` key, as in ConfigSpecs.js
+if (specs.lares && specs.theme) specs.lares = Object.assign({}, specs.lares, { theme: ["obj", undefined, specs.theme] });
 module.exports = {
     ROOT: ROOT, Check: Check, specs: specs, locate: locate,
     exampleText: function (name) { return fs.readFileSync(path.join(ROOT, ".examples", name + ".jsonc"), "utf8"); }

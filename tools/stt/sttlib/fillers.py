@@ -17,7 +17,7 @@ sentence with the filler in it. Two rules, both in the revision policy (sttlib/p
                              intended duplicate has no filler in it, and the tidy pass judges the rest. Nor is a copy that ended a
                              sentence ("It works. Uh, it works on the GPU"): two sentences, not a repeat.
 
-Only whole words count. `extra` (the user's own, shell.jsonc dictation.text.fillers: a set of cores, TextRules.fillers) are fillers
+Only whole words count. `extra` (the user's own, lares.jsonc dictation.text.fillers: a set of cores, TextRules.fillers) are fillers
 like the built in ones, in either language. English "er" is a filler, Dutch "er" is a word ("er is"); "eh?" closing a sentence is a question tag, not a
 filler. A stutter fragment ("that m uh more") is the tidy pass's (sttlib/tidy.py), not this.
 """

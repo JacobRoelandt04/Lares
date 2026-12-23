@@ -1,0 +1,848 @@
+#!/usr/bin/env python3
+"""lares-netwatch -- a long, per-layer watch of the network: it logs every fault and, at the end, names a likely culprit.
+
+    lares-netwatch start --for 15m|1h|8h|0     a watch in the background (0 = until stopped; at most 24 h); refused when one runs
+    lares-netwatch stop                         ends the running watch cleanly (a summary and a verdict are written first)
+    lares-netwatch status                       one line of JSON: idle | running | done, the run file, the verdict of a finished one
+    lares-netwatch report [<run>] [--json]      a run's summary and verdict (default: the newest; <run> is its stamp or path)
+
+Why it exists: the NET / DNS pads of the Aerial popup test ONE name once. A home network that is slow or dead "now and then" with the
+DNS LED green needs every layer watched for a long time. The layers, each its own timeline (a sample is ok | slow | fail):
+    link     NetworkManager's device state, the signal (/proc/net/wireless, 2 s), the bitrate and tx retries (`iw station dump`, 10 s: the
+             one fork the watch makes besides its ping child), a disconnect / roam as an event (a roam never names the BSSID)
+    gateway  ONE long-lived `ping -i 1` child, parsed as it prints; a missing icmp_seq is a loss; jitter = p95 - p50 over a rolling minute
+    rdns     the router's DNS: the SYSTEM path (getaddrinfo of a random label: a cache cannot answer it) and every resolver NetworkManager
+             reports, asked directly over UDP (a random label under example.com, and a fixed popular name, alternately), every 5 s
+    pdns     the public resolvers of config/aerial.jsonc `watch.publicResolvers`, asked the same way
+    net      a TCP connect to each public resolver's :443 (no DNS), and the connectivity page (the NET pad's own check) every 30 s
+A fault is an EPISODE: it opens after 3 bad samples in a row (loss, timeout, or slower than watch.thresholds) and closes after 5 good ones.
+The judge is netwatch_verdict.py. The run is a JSONL file under $XDG_STATE_HOME/lares/aerial/netwatch/ (private: it holds the resolvers'
+addresses), the live record is $XDG_RUNTIME_DIR/lares/netwatch.json. docs/aerial.md "The network watch" has the line shapes.
+
+Test-only (tools/dev/netwatch_tool_probe.sh; never set by the shell): NETWATCH_TEST_SCALE (every period and timeout x this), NETWATCH_TEST_BUS
+(a D-Bus address), NETWATCH_TEST_PORTS ("dns=P,tcp=P": the port every resolver and every TCP probe uses), NETWATCH_TEST_SYSDNS (the system
+path is a UDP query to this address, so a probe can see its names), NETWATCH_TEST_WIRELESS (a /proc/net/wireless stand-in),
+NETWATCH_TEST_CAP_S (the 24 h cap).
+"""
+import collections
+import concurrent.futures
+import errno
+import fcntl
+import json
+import os
+import random
+import re
+import signal
+import socket
+import string
+import struct
+import subprocess
+import sys
+import threading
+import time
+import uuid
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "..", "lib"))
+import jsonc  # noqa: E402
+import netwatch_verdict as V  # noqa: E402
+from aeriallib import http_check  # noqa: E402
+
+SC = float(os.environ.get("NETWATCH_TEST_SCALE") or 1)
+IV = {"link": 2 * SC, "gateway": 1 * SC, "dns": 5 * SC, "net": 5 * SC, "iw": 10 * SC, "http": 30 * SC}
+DNS_TIMEOUT = 2 * SC
+TCP_TIMEOUT = 2 * SC
+OPEN_AFTER, CLOSE_AFTER = 3, 5
+CAP_S = int(os.environ.get("NETWATCH_TEST_CAP_S") or 24 * 3600)
+DEFAULT_PUBLIC = ["1.1.1.1", "9.9.9.9"]
+LAYERS = ("link", "gateway", "rdns", "pdns", "net")
+FIXED_NAME = "www.wikipedia.org"
+NM = "org.freedesktop.NetworkManager"
+PROPS = "org.freedesktop.DBus.Properties"
+PORTS = dict(kv.split("=") for kv in (os.environ.get("NETWATCH_TEST_PORTS") or "").split(",") if "=" in kv)
+DNS_PORT = int(PORTS.get("dns", 53))
+TCP_PORT = int(PORTS.get("tcp", 443))
+
+
+def now_ms():
+    return int(time.time() * 1000)
+
+
+def state_dir():
+    return os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "lares", "aerial", "netwatch")
+
+
+def runtime_dir():
+    base = os.environ.get("XDG_RUNTIME_DIR") or "/tmp/lares-%d" % os.getuid()
+    return os.path.join(base, "lares")
+
+
+def runtime_file():
+    return os.path.join(runtime_dir(), "netwatch.json")
+
+
+def config():
+    """watch {publicResolvers, thresholds, keepDays} and portalCheckUrl, the defaults where the file says nothing or is bad."""
+    c = {"publicResolvers": list(DEFAULT_PUBLIC), "gatewayMs": 100, "dnsMs": 1000, "tcpMs": 500, "keepDays": 30,
+         "url": "http://ping.archlinux.org/nm-check.txt"}
+    path = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "quickshell", "config", "aerial.jsonc")
+    try:
+        raw = jsonc.load(path)
+    except (OSError, ValueError):
+        return c
+    w = raw.get("watch") if isinstance(raw, dict) else None
+    if isinstance(w, dict):
+        pr = w.get("publicResolvers")
+        if isinstance(pr, list):
+            c["publicResolvers"] = [str(x) for x in pr if isinstance(x, str) and re.match(r"^[0-9a-fA-F:.]+$", x)][:4]
+        t = w.get("thresholds") if isinstance(w.get("thresholds"), dict) else {}
+        for k in ("gatewayMs", "dnsMs", "tcpMs"):
+            if isinstance(t.get(k), int) and not isinstance(t.get(k), bool) and 5 <= t[k] <= 10000:
+                c[k] = t[k]
+        if isinstance(w.get("keepDays"), int) and 1 <= w["keepDays"] <= 365:
+            c["keepDays"] = w["keepDays"]
+    if isinstance(raw, dict) and isinstance(raw.get("portalCheckUrl"), str) and raw["portalCheckUrl"].startswith(("http://", "https://")):
+        c["url"] = raw["portalCheckUrl"]
+    return c
+
+
+# ---- the DNS query, by hand (no resolver library, no cache between us and the server) ----------------------------------------------
+def random_label():
+    return "nw" + "".join(random.choice(string.ascii_lowercase + string.digits) for _ in range(12))
+
+
+def dns_query(name, qid):
+    q = struct.pack(">HHHHHH", qid, 0x0100, 1, 0, 0, 0)
+    for part in name.split("."):
+        q += bytes([len(part)]) + part.encode()
+    return q + b"\0" + struct.pack(">HH", 1, 1)
+
+
+def udp_dns(ip, name, timeout):
+    """(rcode, ancount, ms) or raises OSError / TimeoutError. The id is random and checked."""
+    fam = socket.AF_INET6 if ":" in ip else socket.AF_INET
+    s = socket.socket(fam, socket.SOCK_DGRAM)
+    s.settimeout(timeout)
+    qid = random.randrange(65536)
+    t0 = time.time()
+    try:
+        s.sendto(dns_query(name, qid), (ip, DNS_PORT))
+        while True:
+            data, _ = s.recvfrom(4096)
+            if len(data) >= 12 and struct.unpack(">H", data[:2])[0] == qid:
+                break
+    finally:
+        s.close()
+    ms = (time.time() - t0) * 1000
+    flags, _, an = struct.unpack(">HHH", data[2:8])
+    return flags & 15, an, ms
+
+
+def probe_resolver(ip, fixed, cfg):
+    """('ok'|'slow'|'fail', ms or None). A random label answers NOERROR or NXDOMAIN; the fixed name must really resolve."""
+    name = FIXED_NAME if fixed else random_label() + ".example.com"
+    try:
+        rcode, an, ms = udp_dns(ip, name, DNS_TIMEOUT)
+    except (OSError, TimeoutError):
+        return "fail", None
+    good = (rcode == 0 and an > 0) if fixed else rcode in (0, 3)
+    if not good:
+        return "fail", ms
+    return ("slow" if ms > cfg["dnsMs"] else "ok"), ms
+
+
+def probe_system(cfg):
+    """The system path: getaddrinfo of a random label (a cache cannot hold it). NXDOMAIN is an answer; no answer in time is not."""
+    if os.environ.get("NETWATCH_TEST_SYSDNS"):
+        return probe_resolver(os.environ["NETWATCH_TEST_SYSDNS"], False, cfg)
+    out = []
+    name = random_label() + ".example.com"
+
+    def work():
+        t0 = time.time()
+        try:
+            socket.getaddrinfo(name, 80, proto=socket.IPPROTO_TCP)
+            out.append(("ok", (time.time() - t0) * 1000))
+        except socket.gaierror as e:
+            out.append(("ok" if e.args and e.args[0] in (socket.EAI_NONAME, getattr(socket, "EAI_NODATA", -5)) else "fail", (time.time() - t0) * 1000))
+        except OSError:
+            out.append(("fail", None))
+    th = threading.Thread(target=work, daemon=True)
+    th.start()
+    th.join(DNS_TIMEOUT + 1.0 * SC)
+    if not out:
+        return "fail", None
+    st, ms = out[0]
+    return ("slow" if st == "ok" and ms > cfg["dnsMs"] else st), ms
+
+
+def probe_tcp(ip, cfg):
+    t0 = time.time()
+    try:
+        s = socket.create_connection((ip, TCP_PORT), timeout=TCP_TIMEOUT)
+        s.close()
+    except OSError:
+        return "fail", None
+    ms = (time.time() - t0) * 1000
+    return ("slow" if ms > cfg["tcpMs"] else "ok"), ms
+
+
+def worst(sts):
+    return "fail" if "fail" in sts else "slow" if "slow" in sts else "ok"
+
+
+def pct(vals, p):
+    if not vals:
+        return None
+    s = sorted(vals)
+    return s[min(len(s) - 1, int(p / 100.0 * len(s)))]
+
+
+# ---- NetworkManager, read only ----------------------------------------------------------------------------------------------------
+class Nm:
+    def __init__(self):
+        import dbus
+        self.dbus = dbus
+        addr = os.environ.get("NETWATCH_TEST_BUS")
+        self.bus = dbus.bus.BusConnection(addr) if addr else dbus.SystemBus()
+
+    def props(self, path, iface):
+        o = self.bus.get_object(NM, str(path), introspect=False)
+        return dict(self.dbus.Interface(o, PROPS).GetAll(iface, timeout=3))
+
+    def look(self):
+        """{iface, type, state, gw, dns, uuid, vpn} of the carrying device, or None when NetworkManager does not answer."""
+        d = self.dbus
+        man = self.props("/org/freedesktop/NetworkManager", NM)
+        best = None
+        for p in man.get("Devices", []):
+            dev = self.props(p, NM + ".Device")
+            t = int(dev.get("DeviceType", 0))
+            if t not in (1, 2):
+                continue
+            st = int(dev.get("State", 0))
+            cand = (st == 100, t == 1, dev, p)
+            if best is None or cand[:2] > best[:2]:
+                best = cand
+        vpn = False
+        for a in man.get("ActiveConnections", []):
+            try:
+                ac = self.props(a, NM + ".Connection.Active")
+                if bool(ac.get("Vpn", False)) or str(ac.get("Type", "")) in ("vpn", "wireguard"):
+                    vpn = True
+            except d.DBusException:
+                pass
+        if best is None:
+            return {"iface": "", "type": "", "state": 0, "gw": "", "dns": [], "uuid": "", "vpn": vpn, "carrier": False}
+        dev, p = best[2], best[3]
+        gw, dns, uid = "", [], ""
+        ip4 = str(dev.get("Ip4Config", "/"))
+        if ip4 != "/":
+            c = self.props(ip4, NM + ".IP4Config")
+            gw = str(c.get("Gateway", "") or "")
+            dns = [str(dict(x).get("address", "")) for x in c.get("NameserverData", []) or []]
+        ac = str(dev.get("ActiveConnection", "/"))
+        if ac != "/":
+            try:
+                uid = str(self.props(ac, NM + ".Connection.Active").get("Uuid", ""))
+            except d.DBusException:
+                pass
+        carrier = True
+        if int(dev.get("DeviceType", 0)) == 1:
+            carrier = bool(self.props(p, NM + ".Device.Wired").get("Carrier", False))
+        return {"iface": str(dev.get("Interface", "")), "type": "wifi" if int(dev.get("DeviceType", 0)) == 2 else "ethernet",
+                "state": int(dev.get("State", 0)), "reason": int((dev.get("StateReason") or (0, 0))[1]), "gw": gw, "dns": [x for x in dns if x],
+                "uuid": uid, "vpn": vpn, "carrier": carrier}
+
+
+def wireless_signal(iface):
+    path = os.environ.get("NETWATCH_TEST_WIRELESS") or "/proc/net/wireless"
+    try:
+        for line in open(path):
+            if line.strip().startswith(iface + ":"):
+                f = line.split(":", 1)[1].split()
+                return int(float(f[2].rstrip(".")))
+    except (OSError, IndexError, ValueError):
+        pass
+    return None
+
+
+def iw_station(iface):
+    """{ap, tx (Mbit/s), retries, packets, failed, beaconLoss} from `iw dev <if> station dump`. A fork every 10 s: the one the watch accepts."""
+    try:
+        out = subprocess.run(["iw", "dev", iface, "station", "dump"], capture_output=True, text=True, timeout=4 * SC + 1).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    r = {"ap": ""}
+    m = re.search(r"^Station\s+(\S+)", out, re.M)
+    if m:
+        r["ap"] = m.group(1).lower()
+    for key, name in (("tx bitrate", "tx"), ("tx retries", "retries"), ("tx packets", "packets"), ("tx failed", "failed"), ("beacon loss", "beaconLoss")):
+        m = re.search(r"^\s*%s:\s*([\d.]+)" % re.escape(key), out, re.M)
+        if m:
+            r[name] = float(m.group(1)) if name == "tx" else int(float(m.group(1)))
+    return r if r["ap"] else None
+
+
+# ---- one layer's episodes -----------------------------------------------------------------------------------------------------------
+class Layer:
+    def __init__(self, name, iv):
+        self.name, self.iv = name, iv
+        self.bad = self.good = 0
+        self.run_start = self.first_good = self.last_ms = 0
+        self.kind = "ok"
+        self.open = None
+        self.n = collections.Counter()
+        self.vals = []
+
+
+class Run:
+    def __init__(self, cfg, dur_s, token):
+        self.cfg, self.token = cfg, token
+        self.start_ms = now_ms()
+        self.dur_s = dur_s
+        self.end_ms = self.start_ms + dur_s * 1000 if dur_s else 0
+        self.deadline = self.start_ms + (dur_s or CAP_S) * 1000
+        self.stop = threading.Event()
+        self.reason = "done"
+        self.lock = threading.Lock()
+        self.layers = {l: Layer(l, IV.get({"link": "link", "gateway": "gateway"}.get(l, "dns" if l in ("rdns", "pdns") else "net"))) for l in LAYERS}
+        self.pool = concurrent.futures.ThreadPoolExecutor(max_workers=8)
+        self.nm = None
+        self.info = {}
+        self.ping_child = None
+        self.f = None
+        self.stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(self.start_ms / 1000))
+        self.path = os.path.join(state_dir(), self.stamp + ".jsonl")
+        self.public = cfg["publicResolvers"]
+        self.jit = collections.deque()
+        self.iw_prev = None
+        self.link_extra = {}
+        self.active = None
+
+    # -- the file --
+    def write(self, obj):
+        self.f.write(json.dumps(obj, separators=(",", ":")) + "\n")
+        self.f.flush()
+
+    def event(self, kind, **kw):
+        with self.lock:
+            self.write(dict({"t": "event", "ms": now_ms(), "kind": kind}, **kw))
+
+    def sample(self, layer, st, v=None, p=None, ms=None):
+        ms = ms or now_ms()
+        with self.lock:
+            ly = self.layers[layer]
+            if ly.last_ms and ms - ly.last_ms > max(30000, 10000 * ly.iv):       # a suspend: the layer was not looked at
+                self.write({"t": "event", "ms": ms, "kind": "gap", "l": layer, "fromMs": ly.last_ms})
+                self.close_fault(ly, ly.last_ms, True)
+                ly.bad = ly.good = 0
+            ly.last_ms = ms
+            ly.n[st] += 1
+            if v is not None and st != "fail":
+                ly.vals.append(v)
+            line = {"t": "s", "ms": ms, "l": layer, "st": st}
+            if v is not None:
+                line["v"] = round(v, 1)
+            if p is not None:
+                line["p"] = p
+            self.write(line)
+            if st != "ok":
+                ly.good = 0
+                ly.bad += 1
+                if ly.bad == 1:
+                    ly.run_start, ly.kind = ms, "ok"
+                ly.kind = worst([ly.kind, st]) if ly.kind != "ok" else st
+                if ly.open is None and ly.bad >= OPEN_AFTER:
+                    ly.open = {"startMs": ly.run_start}
+                    self.write({"t": "fault", "open": True, "l": layer, "startMs": ly.run_start, "kind": ly.kind})
+                elif ly.open is not None and st == "fail" and ly.open.get("kind") != "fail":
+                    self.write({"t": "fault", "open": True, "l": layer, "startMs": ly.open["startMs"], "kind": "fail"})
+                if ly.open is not None:
+                    ly.open["kind"] = ly.kind
+            else:
+                ly.bad = 0
+                ly.good += 1
+                if ly.good == 1:
+                    ly.first_good = ms
+                if ly.open is not None and ly.good >= CLOSE_AFTER:
+                    self.close_fault(ly, ly.first_good, False)
+
+    def close_fault(self, ly, end_ms, ongoing):
+        if ly.open is None:
+            return
+        o = ly.open
+        ly.open = None
+        end_ms = max(end_ms, o["startMs"])
+        line = {"t": "fault", "open": False, "l": ly.name, "startMs": o["startMs"], "endMs": end_ms, "durMs": end_ms - o["startMs"],
+                "kind": o.get("kind", "fail")}
+        if ongoing:
+            line["ongoing"] = True
+        self.write(line)
+
+    # -- the layers --
+    def refresh_nm(self):
+        try:
+            self.info = self.nm.look()
+        except Exception:
+            self.info = None
+        return self.info
+
+    def tick(self, name, fn):
+        """Run fn every IV[name] seconds on the monotonic clock until the run stops."""
+        nxt = time.monotonic()
+        while not self.stop.is_set():
+            try:
+                fn()
+            except Exception as e:                                                   # a turn that raises is logged, the layer goes on
+                self.event("error", where=name, text="%s: %s" % (type(e).__name__, e))
+            nxt += IV[name]
+            if nxt < time.monotonic() - 5 * IV[name]:
+                nxt = time.monotonic()
+            self.stop.wait(max(0.0, nxt - time.monotonic()))
+
+    def link_turn(self):
+        was = self.active
+        info = self.refresh_nm()
+        if info is None:
+            self.sample("link", "fail", p={"why": "NetworkManager does not answer"})
+            return
+        up = info["state"] == 100 and info["carrier"]
+        if was is not None and was != up:
+            self.event("reconnect" if up else "disconnect", reason=info.get("reason", 0))
+        self.active = up
+        if info["vpn"] != self.info_vpn:
+            self.info_vpn = info["vpn"]
+            self.event("vpn", on=info["vpn"])
+        sig = wireless_signal(info["iface"]) if info["type"] == "wifi" else None
+        if info["type"] == "wifi" and info["iface"] and time.monotonic() >= self.iw_due:
+            self.iw_due = time.monotonic() + IV["iw"]
+            st = iw_station(info["iface"])
+            if st:
+                if self.iw_prev and self.iw_prev["ap"] != st["ap"]:
+                    self.event("roam")
+                extra = {k: st[k] for k in ("tx", "failed", "beaconLoss") if k in st}
+                if self.iw_prev and st.get("packets", 0) > self.iw_prev.get("packets", 0):
+                    extra["retryPct"] = round(100.0 * (st.get("retries", 0) - self.iw_prev.get("retries", 0)) / (st["packets"] - self.iw_prev["packets"]), 1)
+                self.link_extra, self.iw_prev = extra, st
+        if not up:
+            self.sample("link", "fail", p={"state": info["state"]})
+        else:
+            self.sample("link", "slow" if sig is not None and sig < V.WEAK_DBM else "ok", v=sig, p=self.link_extra or None)
+
+    def gateway_loop(self):
+        backoff = IV["gateway"]
+        while not self.stop.is_set():
+            gw = (self.info or {}).get("gw", "")
+            if not gw:
+                self.sample("gateway", "fail", p={"why": "no gateway"})
+                self.stop.wait(IV["gateway"])
+                continue
+            argv = ["ping", "-n", "-i", "%g" % IV["gateway"], "-W", "%g" % (1 * SC), gw]
+            try:
+                child = subprocess.Popen(_pdeath(argv), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
+            except OSError:
+                self.sample("gateway", "fail", p={"why": "no ping"})
+                self.stop.wait(backoff)
+                backoff = min(backoff * 2, 30 * SC)
+                continue
+            self.ping_child = child
+            replies, rl = {}, threading.Lock()
+
+            def reader():
+                for line in child.stdout:
+                    m = re.search(r"icmp_seq=(\d+).*?time[=<]([\d.]+)\s*ms", line)
+                    if m:
+                        with rl:
+                            replies[int(m.group(1))] = float(m.group(2))
+            threading.Thread(target=reader, daemon=True).start()
+            t0 = time.monotonic() + 0.05
+            k, got_any = 1, False
+            while not self.stop.is_set() and (self.info or {}).get("gw") == gw:
+                due = t0 + (k - 1) * IV["gateway"] + 1.0 * SC + 0.5 * IV["gateway"]
+                wait = due - time.monotonic()
+                if wait > 0:
+                    self.stop.wait(min(wait, 0.2 * SC + 0.02))
+                    continue
+                with rl:
+                    ms = replies.pop(k, None)
+                k += 1
+                got_any = got_any or ms is not None
+                if ms is None:
+                    self.sample("gateway", "fail")
+                    if child.poll() is not None and k > 3:
+                        break
+                    continue
+                self.jit.append((time.time(), ms))
+                while self.jit and self.jit[0][0] < time.time() - 60:
+                    self.jit.popleft()
+                vals = [x[1] for x in self.jit]
+                self.sample("gateway", "slow" if ms > self.cfg["gatewayMs"] else "ok", v=ms, p={"j": round(pct(vals, 95) - pct(vals, 50), 1)})
+            _kill(child)
+            self.ping_child = None
+            backoff = IV["gateway"] if got_any else min(backoff * 2, 30 * SC)         # a ping that never answers is restarted slowly, never in a loop
+            self.stop.wait(backoff if not self.stop.is_set() and (self.info or {}).get("gw") == gw else 0)
+
+    def dns_turn(self):
+        self.dns_round += 1
+        fixed = self.dns_round % 2 == 0
+        info = self.info or {}
+        routers = list(info.get("dns", []))
+        futs = {"sys": self.pool.submit(probe_system, self.cfg)}
+        for i, ip in enumerate(routers):
+            futs["r%d" % (i + 1)] = self.pool.submit(probe_resolver, ip, fixed, self.cfg)
+        for i, ip in enumerate(self.public):
+            futs["p%d" % (i + 1)] = self.pool.submit(probe_resolver, ip, fixed, self.cfg)
+        res = {}
+        for k, f in futs.items():
+            try:
+                res[k] = f.result(timeout=DNS_TIMEOUT + 2 * SC + 1)
+            except Exception:
+                res[k] = ("fail", None)
+        for layer, ks in (("rdns", [k for k in res if k == "sys" or k.startswith("r")]), ("pdns", [k for k in res if k.startswith("p")])):
+            if not ks:
+                continue
+            ms = [res[k][1] for k in ks if res[k][0] != "fail" and res[k][1] is not None]
+            self.sample(layer, worst([res[k][0] for k in ks]), v=max(ms) if ms else None,
+                        p=[[k, res[k][0], round(res[k][1], 1) if res[k][1] is not None else None] for k in ks])
+
+    def http_run(self):
+        t0 = time.time()
+        try:
+            kind = http_check(self.cfg["url"])[0]
+        except Exception:
+            kind = "error"
+        ms = (time.time() - t0) * 1000
+        self.http = ("ok" if kind == "online" else "fail", ms if kind == "online" else None)
+        self.http_busy = False
+
+    def net_turn(self):
+        targets = self.public or DEFAULT_PUBLIC
+        futs = {"t%d" % (i + 1): self.pool.submit(probe_tcp, ip, self.cfg) for i, ip in enumerate(targets)}
+        res = {}
+        for k, f in futs.items():
+            try:
+                res[k] = f.result(timeout=TCP_TIMEOUT + 2)
+            except Exception:
+                res[k] = ("fail", None)
+        sts = [r[0] for r in res.values()]
+        tcp = "fail" if all(s == "fail" for s in sts) else ("slow" if any(s != "ok" for s in sts) else "ok")
+        if time.monotonic() >= self.http_due and not self.http_busy:
+            # the portal check takes seconds on a network whose first address does not answer (5 s measured live): its own thread, so the
+            # layer's beat never waits for it; the answer is latched for the next samples
+            self.http_due = time.monotonic() + IV["http"]
+            self.http_busy = True
+            threading.Thread(target=self.http_run, daemon=True).start()
+        ms = [r[1] for r in res.values() if r[0] != "fail" and r[1] is not None]
+        p = [[k, r[0], round(r[1], 1) if r[1] is not None else None] for k, r in res.items()] + [["http", self.http[0], self.http[1] and round(self.http[1], 1)]]
+        self.sample("net", worst([tcp, self.http[0]]), v=max(ms) if ms else None, p=p)
+
+    # -- a run --
+    def go(self):
+        os.makedirs(state_dir(), mode=0o700, exist_ok=True)
+        sweep(self.cfg["keepDays"])
+        self.f = open(self.path, "a", buffering=1)
+        os.chmod(self.path, 0o600)
+        self.nm = Nm()
+        self.refresh_nm()
+        info = self.info or {}
+        self.info_vpn = bool(info.get("vpn"))
+        self.active = None if not info else (info["state"] == 100 and info["carrier"])
+        self.iw_due = 0.0
+        self.http_due = 0.0
+        self.http = ("ok", None)
+        self.http_busy = False
+        self.dns_round = 0
+        self.write({"t": "header", "v": 1, "tool": "lares-netwatch", "startMs": self.start_ms, "plannedMs": self.dur_s * 1000, "capMs": CAP_S * 1000,
+                    "pid": os.getpid(), "config": {k: self.cfg[k] for k in ("publicResolvers", "gatewayMs", "dnsMs", "tcpMs", "keepDays")},
+                    "conn": info.get("uuid", ""), "iface": info.get("iface", ""), "type": info.get("type", ""), "vpn": bool(info.get("vpn")),
+                    "gateway": info.get("gw", ""), "routerDns": info.get("dns", []), "publicDns": self.public})
+        write_runtime(self.runtime_record(False))
+        threads = [threading.Thread(target=self.tick, args=("link", self.link_turn), daemon=True),
+                   threading.Thread(target=self.gateway_loop, daemon=True),
+                   threading.Thread(target=self.tick, args=("dns", self.dns_turn), daemon=True),
+                   threading.Thread(target=self.tick, args=("net", self.net_turn), daemon=True)]
+        for t in threads:
+            t.start()
+        while not self.stop.wait(0.5 * min(SC, 1.0) + 0.05):
+            if now_ms() >= self.deadline:
+                self.reason = "cap" if not self.dur_s else "done"
+                self.stop.set()
+        for t in threads:
+            t.join(3 + 3 * SC)
+        _kill(self.ping_child)
+        end = now_ms()
+        with self.lock:
+            for ly in self.layers.values():
+                self.close_fault(ly, end, True)
+        stats = V.analyze(read_records(self.path))
+        stats["durationMs"] = end - self.start_ms
+        verdict = V.verdict(stats)
+        with self.lock:
+            self.write({"t": "summary", "endMs": end, "reason": self.reason, "durationMs": end - self.start_ms, "layers": self.layer_stats(),
+                        "faults": stats["episodes"], "verdict": verdict})
+        self.f.close()
+        rec = self.runtime_record(True)
+        rec.update({"endMs": end, "reason": self.reason, "verdict": {k: verdict[k] for k in ("verdict", "headline", "words")}})
+        write_runtime(rec)
+
+    def layer_stats(self):
+        out = {}
+        for l, ly in self.layers.items():
+            n = sum(ly.n.values())
+            out[l] = {"n": n, "slow": ly.n["slow"], "fail": ly.n["fail"], "lossPct": round(100.0 * ly.n["fail"] / n, 2) if n else 0,
+                      "p50": r2(pct(ly.vals, 50)), "p95": r2(pct(ly.vals, 95)), "max": r2(max(ly.vals)) if ly.vals else None}
+        return out
+
+    def runtime_record(self, done):
+        return {"pid": os.getpid(), "startMs": self.start_ms, "endMs": 0 if not done and not self.dur_s else (self.end_ms if not done else now_ms()),
+                "plannedEndMs": self.end_ms, "capMs": self.start_ms + CAP_S * 1000, "runFile": self.path, "done": done,
+                "session": os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", ""), "token": self.token}
+
+
+def r2(v):
+    return None if v is None else round(v, 2)
+
+
+def _pdeath(argv):
+    """The child dies with us: `setpriv --pdeathsig TERM` where it exists."""
+    from shutil import which
+    return ["setpriv", "--pdeathsig", "TERM", "--"] + argv if which("setpriv") else argv
+
+
+def _kill(child):
+    if child is None:
+        return
+    try:
+        child.terminate()
+        child.wait(2)
+    except Exception:
+        try:
+            child.kill()
+        except Exception:
+            pass
+
+
+def read_records(path):
+    out = []
+    try:
+        for line in open(path, encoding="utf-8", errors="replace"):
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                pass
+    except OSError:
+        pass
+    return out
+
+
+def write_runtime(rec):
+    os.makedirs(runtime_dir(), mode=0o700, exist_ok=True)
+    tmp = runtime_file() + ".%d.tmp" % os.getpid()
+    with open(tmp, "w") as f:
+        json.dump(rec, f)
+    os.replace(tmp, runtime_file())
+
+
+def sweep(days):
+    """Runs older than keepDays go (their .jsonl and .err)."""
+    cut = time.time() - days * 86400
+    try:
+        for n in os.listdir(state_dir()):
+            p = os.path.join(state_dir(), n)
+            if n.endswith((".jsonl", ".err")) and os.path.getmtime(p) < cut:
+                os.unlink(p)
+    except OSError:
+        pass
+
+
+# ---- the record, a running watch, the verbs ---------------------------------------------------------------------------------------
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+        return "lares-netwatch" in open("/proc/%d/cmdline" % pid).read()
+    except (OSError, ValueError):
+        return False
+
+
+def read_runtime():
+    try:
+        return json.load(open(runtime_file()))
+    except (OSError, ValueError):
+        return None
+
+
+def status():
+    """idle | running | done. A record whose pid is dead and which never said it was done is a watch that died: `done`, `crashed`."""
+    rec = read_runtime()
+    if not rec:
+        return {"state": "idle"}
+    out = {k: rec.get(k) for k in ("pid", "startMs", "endMs", "plannedEndMs", "runFile", "session", "reason", "verdict")}
+    if rec.get("done"):
+        out["state"] = "done"
+    elif alive(rec.get("pid", 0)):
+        out["state"] = "running"
+        out["capMs"] = rec.get("capMs")
+    else:
+        out["state"] = "done"
+        out["crashed"] = True
+        try:
+            out["endMs"] = int(os.path.getmtime(rec["runFile"]) * 1000)
+        except (OSError, KeyError):
+            pass
+    return out
+
+
+def parse_for(s):
+    m = re.match(r"^(\d+)([smh]?)$", s or "")
+    if not m:
+        raise ValueError("--for wants 15m, 1h, 8h, 90s or 0 (until stopped), not %r" % s)
+    n = int(m.group(1)) * {"": 60, "s": 1, "m": 60, "h": 3600}[m.group(2)] if m.group(1) != "0" else 0
+    return n
+
+
+def cmd_start(args):
+    dur = 15 * 60
+    if "--for" in args:
+        try:
+            dur = parse_for(args[args.index("--for") + 1])
+        except (ValueError, IndexError) as e:
+            print("lares-netwatch: %s" % (e if isinstance(e, ValueError) else "--for wants a duration"), file=sys.stderr)
+            return 2
+    note = ""
+    if dur > CAP_S:
+        dur, note = CAP_S, " (capped at %s)" % V.duration_words(CAP_S * 1000)
+    os.makedirs(runtime_dir(), mode=0o700, exist_ok=True)
+    lock = os.open(os.path.join(runtime_dir(), "netwatch.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as e:
+        if e.errno not in (errno.EWOULDBLOCK, errno.EAGAIN):
+            raise
+        rec = status()
+        print("lares-netwatch: a watch is already running (since %s). `lares net watch stop` ends it." %
+              time.strftime("%H:%M", time.localtime((rec.get("startMs") or 0) / 1000)), file=sys.stderr)
+        return 3
+    try:
+        import dbus  # noqa: F401
+    except ImportError:
+        print("lares-netwatch: python-dbus is missing", file=sys.stderr)
+        return 4
+    token = uuid.uuid4().hex
+    pid = os.fork()
+    if pid:
+        os.close(lock)
+        os.waitpid(pid, 0)
+        end = time.time() + 10
+        while time.time() < end:
+            rec = read_runtime()
+            if rec and rec.get("token") == token:
+                print(json.dumps({"ok": True, "pid": rec["pid"], "runFile": rec["runFile"], "startMs": rec["startMs"], "endMs": rec["endMs"],
+                                  "note": note.strip()}))
+                return 0
+            time.sleep(0.05)
+        print("lares-netwatch: the watch did not start (see the .err file beside the runs)", file=sys.stderr)
+        return 5
+    os.setsid()
+    if os.fork():
+        os._exit(0)
+    os.makedirs(state_dir(), mode=0o700, exist_ok=True)
+    err = os.open(os.path.join(state_dir(), time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + ".err"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    null = os.open(os.devnull, os.O_RDWR)
+    os.dup2(null, 0)
+    os.dup2(null, 1)
+    os.dup2(err, 2)
+    run = Run(config(), dur, token)
+
+    def on_term(*_):
+        run.reason = "stopped"
+        run.stop.set()
+    signal.signal(signal.SIGTERM, on_term)
+    signal.signal(signal.SIGINT, on_term)
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    try:
+        run.go()
+    except BaseException:
+        import traceback
+        traceback.print_exc()
+        os._exit(1)
+    os._exit(0)
+
+
+def cmd_stop(args):
+    rec = status()
+    if rec["state"] != "running":
+        print("lares-netwatch: no watch is running", file=sys.stderr)
+        return 1
+    pid = rec["pid"]
+    os.kill(pid, signal.SIGTERM)
+    end = time.time() + 10
+    while time.time() < end and alive(pid):
+        time.sleep(0.05)
+    if alive(pid):
+        print("lares-netwatch: the watch did not end within 10 s", file=sys.stderr)
+        return 1
+    print(json.dumps(status()))
+    return 0
+
+
+def find_run(name):
+    d = state_dir()
+    if name:
+        for p in (name, os.path.join(d, name), os.path.join(d, name + ".jsonl")):
+            if os.path.isfile(p):
+                return p
+        return None
+    try:
+        runs = sorted(n for n in os.listdir(d) if n.endswith(".jsonl"))
+    except OSError:
+        return None
+    return os.path.join(d, runs[-1]) if runs else None
+
+
+def cmd_report(args):
+    name = next((a for a in args if not a.startswith("--")), None)
+    path = find_run(name)
+    if not path:
+        print("lares-netwatch: no run to report", file=sys.stderr)
+        return 1
+    recs = read_records(path)
+    summ = next((r for r in reversed(recs) if r.get("t") == "summary"), None)
+    head = next((r for r in recs if r.get("t") == "header"), {})
+    stats = V.analyze(recs)
+    if summ:
+        stats["durationMs"] = summ["durationMs"]
+    verdict = summ["verdict"] if summ else V.verdict(stats)
+    layers = summ["layers"] if summ else None
+    if "--json" in args:
+        print(json.dumps({"runFile": path, "header": head, "summary": summ, "verdict": verdict, "faults": stats["episodes"]}))
+        return 0
+    t = lambda ms: time.strftime("%H:%M:%S", time.localtime(ms / 1000))  # noqa: E731
+    print("Network watch %s, %s%s" % (time.strftime("%Y-%m-%d %H:%M", time.localtime(head.get("startMs", 0) / 1000)),
+                                     V.duration_words(stats["durationMs"]), "" if summ else " (not finished)"))
+    print("Verdict: %s" % verdict["words"])
+    names = {"link": "Wi-Fi/link", "gateway": "Gateway", "rdns": "Router DNS", "pdns": "Public DNS", "net": "Internet"}
+    if layers:
+        for l in LAYERS:
+            s = layers[l]
+            print("  %-11s %6d samples  loss %5.2f %%  slow %4d  p50 %s  p95 %s" % (names[l], s["n"], s["lossPct"], s["slow"], s["p50"], s["p95"]))
+    for e in stats["episodes"]:
+        print("  %s  %-11s %-5s %s" % (t(e["startMs"]), names[e["l"]], e["kind"], V.duration_words(e["endMs"] - e["startMs"])))
+    return 0
+
+
+def main():
+    a = sys.argv[1:]
+    if not a or a[0] not in ("start", "stop", "status", "report"):
+        print(__doc__.split("\n\n")[0], file=sys.stderr)
+        return 2
+    verb, rest = a[0], a[1:]
+    if verb == "status":
+        print(json.dumps(status()))
+        return 0
+    return {"start": cmd_start, "stop": cmd_stop, "report": cmd_report}[verb](rest)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -4,31 +4,20 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-import "../../common/components"
+import "../../common/popup"
 import "../../common/system"
 import "components"
 
 // =============================================================================
-// LlmBarOwner.qml -- the LLM chat's bar-side object.
+// LlmBarOwner.qml -- the LLM chat's owner (docs/contracts/popup_owner.md). The conversations, the turn in flight and the tool jobs are
+// LlmServices' (`llm`, once per shell); here are the two things that are the DESKTOP'S business rather than the module's: the file
+// chooser and links.
 //
-// The engine builds a popup's content on open and DESTROYS it on close, so what must outlive the popup is not here
-// but in LlmServices (once per shell: the conversations, the turn in flight, the tool jobs, the "come back"
-// notification). This owner holds only what the bar needs of them: the way the popup is opened and handed the
-// service, and the two things that are the DESKTOP'S business rather than the module's -- the file chooser and links.
-//
-//   llm             LlmServices. Injected: none means the feature is absent (a click opens nothing), never a bundle
-//                   of its own making.
-//   anchorItem      what the popup hangs from: the host's OutletAnchor on the LEFT bar's top (the chat opens out of
-//                   the left 6 px bar, under the left island), or a button.
-//   sharedFlags     { attended }: the popup is showing. The host ORs it over its screens' owners and writes the
-//                   result to `llm.attended`, which is what LlmAttention waits on before it posts a notification and LlmResidency before
-//                   it puts the chat away and lets go of the card. (Not the popup's own `onVisibleChanged`: that runs in the engine as
-//                   the item is built -- a Loader's item announces visible=false as it is parented, so every OPEN would release the model
-//                   about to be used -- and it cannot know about a second screen's popup.)
-//   toggle() / open() / close()
-//   openConversation(id)   a notification's "Open" / "Open chat" (an answer, a spoken ask's toast): the service opens that
-//                   conversation, then the popup opens, with the keyboard as any click-opened popup. A popup that is up already
-//                   only follows the conversation. A SPOKEN ask itself opens nothing (LlmService.voiceAsk runs in the background).
+//   sharedFlags.popupOpen  the host writes it to `llm.attended`, which LlmAttention waits on before it posts a notification and
+//                   LlmResidency before it puts the chat away and lets go of the card. (Not the popup's own `onVisibleChanged`: a Loader's
+//                   item announces visible=false as it is parented, so every OPEN would release the model about to be used.)
+//   openConversation(id)   a notification's "Open" (an answer, a spoken ask's toast): the service opens that conversation, then the popup
+//                   opens; one that is up already only follows. A SPOKEN ask itself opens nothing (LlmService.voiceAsk).
 //
 // THE FILE CHOOSER. The popup's attach button emits `attachRequested`; the owner runs the xdg-desktop-portal
 // FileChooser through tools/notes/portal_pick.py (the notes module's "show in file manager", the launcher's picker):
@@ -44,32 +33,23 @@ import "components"
 // (the host reads it into this property). The prompt goes through the service's draft of "the chat that does not exist yet", which
 // `newChat()` hands to the chat it makes -- the same road a prompt typed before the first message takes.
 //
-// THE KEYBOARD is the popup's (`keyboardFocusRequest`, read by the engine); the owner has no part in it.
 //
-// THE SIZE. The chat is a little larger than the other popups: shell.jsonc `scale.popups.llm` (1.1 unless the file says otherwise,
+// THE SIZE. The chat is a little larger than the other popups: lares.jsonc `scale.popups.llm` (1.1 unless the file says otherwise,
 // ScaleConfig.js), the per-popup ratio every popup has -- the engine lays the content out in its own units and draws it that much larger.
 //
-// THE HOVER BUILD. The pointer rests on the chat's button for ~80 ms before a click, and the popup is
-// ~3 600 items of history and conversation: built IN the click's frame that is 182 ms of a 241 ms warm open, a 240 ms hole in a
-// travel. `hoverTarget` is that button (the outlet `anchorItem` is a 6 px mark on the side bar, not what the pointer rests on):
-// a HoverIntent on it asks the engine to build the popup parked -- `prebuild(.., { parked: true })` -- and the click adopts it.
-// LlmPopup honours `parked`: it asks nothing of the service, takes no key and runs nothing until it is shown. Not while an answer
-// is streaming (`_streaming`): a popup built ahead and left unclaimed (the engine keeps one for two minutes) would render the stream
-// into a transcript nobody sees. Files picked while the popup was shut are handed over when it is SHOWN, not when it is built ahead.
+//
+// THE HOVER BUILD. The popup is ~3 600 items: built IN the click's frame that is a 240 ms hole in a travel, so it is built parked while
+// the pointer rests on the button -- but not while an answer is streaming: one left unclaimed (the engine keeps it for two minutes) would
+// render the stream into a transcript nobody sees. Files picked while the popup was shut are handed over when it is SHOWN, not when it is
+// built ahead.
 // =============================================================================
-Item {
+PopupOwner {
     id: owner
+    ownerId: "llm"
+    ready: !!owner.llm && !!owner.llm.service
+    popup.prebuild: true
+    prebuildHeld: owner.ready && !!owner.llm.service.generating
 
-    // ---- the bar ----------------------------------------------------------------------------------------------
-    property var engine: null                 // GooeyEngine
-    property var bar: null                    // GooeyBar
-    property string barId: ""
-    property string ownerId: "llm"
-    property Item anchorItem: null
-    // The chat's button in the island: where the pointer rests before the click (the hover build, above). Null: no hover build.
-    property Item hoverTarget: null
-
-    // ---- what it holds ----------------------------------------------------------------------------------------
     property var llm: null                    // LlmServices
     // The shell's faces: Audiowide for the chrome, Exo 2 for what is read and written, Consolas for code.
     property string fontFamily: "Audiowide"
@@ -85,12 +65,6 @@ Item {
     // The text put in the composer, selected, when a note is sent to the chat. "" = none (the user is still deciding what it says).
     property string noteTemplate: ""
 
-    readonly property bool popupMine: !!owner.engine && owner.engine.popupOpen
-                                      && owner.engine.popupOwnerId === owner.ownerId
-    readonly property var sharedFlags: ({
-            attended: owner.popupMine
-        })
-
     // ---- the popup --------------------------------------------------------------------------------------------
     // The history, as the user left it: written back on every change, so the next open starts there (the player's `browseOpen`, the
     // same pattern -- the popup is built on open and destroyed on close, and the history WIDENS the popup, so a popup that
@@ -100,8 +74,7 @@ Item {
     property bool sidebarOpen: false
     readonly property bool _sidebarAtOpen: owner.history === "open" || (owner.history === "session" && owner.sidebarOpen)
 
-    // What thePopup loads: the drop-in, handed the service. Beyond the history's state it holds none that matters.
-    readonly property Component popupComponent: Component {
+    popupComponent: Component {
         LlmPopup {
             id: content
             service: owner.llm ? owner.llm.service : null
@@ -122,7 +95,7 @@ Item {
                 }
             }
             Component.onCompleted: {
-                owner._live = content;
+                owner.adopt(content);
                 if (!content.parked)
                     owner._deliver(content);
             }
@@ -133,27 +106,8 @@ Item {
         }
     }
 
-    // The pointer has rested on the button: build the popup now, parked, for the click that follows.
-    readonly property bool _streaming: !!owner.llm && !!owner.llm.service && !!owner.llm.service.generating
-    HoverIntent {
-        // (a HoverHandler with no parent is destroyed, and the intent then reads a handler that is gone: a host with no button -- a probe,
-        // a mockup -- hands it this item, which has no size and so is never hovered)
-        target: owner.hoverTarget ? owner.hoverTarget : owner
-        enabled: !!owner.llm && !!owner.llm.service
-        armed: !!owner.engine && typeof owner.engine.prebuild === "function" && !owner.popupMine && !owner._streaming
-        onIntent: owner.engine.prebuild(owner.ownerId, owner.popupComponent, { parked: true })
-    }
-
-    function toggle() {
-        if (owner.popupMine)
-            owner.close();
-        else
-            owner.open();
-    }
-
     // A note's file to a NEW conversation, in front of the user. The conversation is made now (so the popup, built or already up, is on
     // it), the file waits in `_held` for a popup that is shown -- the road a file picked while the chat was shut takes.
-    property LlmPopup _live: null             // the popup built last, nulled by Qt when it is destroyed
     property bool _selectPrompt: false
     function sendFile(path) {
         const svc = owner.llm ? owner.llm.service : null;
@@ -164,7 +118,7 @@ Item {
         svc.newChat();
         owner._held = owner._held.concat([String(path)]);
         owner._selectPrompt = owner.noteTemplate !== "";
-        const up = owner._live;
+        const up = owner.content as LlmPopup;
         if (owner.popupMine && up && !up.parked)
             owner._deliver(up);
         else
@@ -172,20 +126,7 @@ Item {
         return true;
     }
 
-    function open() {
-        if (!owner.engine || !owner.bar || !owner.anchorItem || !owner.llm || !owner.llm.service || owner.popupMine)
-            return;
-        // Read at the moment of opening, not bound: a mapToItem in a binding does not track the layout that moved it.
-        const centre = owner.anchorItem.mapToItem(owner.bar, owner.anchorItem.width / 2, owner.anchorItem.height / 2).x;
-        owner.engine.open(owner.ownerId, owner.barId, centre, null, null, false, owner.popupComponent, 1);
-    }
-
-    function close() {
-        if (owner.popupMine)
-            owner.engine.close();
-    }
-
-    // A new chat (shell.jsonc "clicks": "new"), shown: a popup that is up follows the service.
+    // A new chat (lares.jsonc "clicks": "new"), shown: a popup that is up follows the service.
     function openNew() {
         if (!owner.llm || !owner.llm.service)
             return;

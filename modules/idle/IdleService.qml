@@ -69,7 +69,7 @@ Item {
     id: root
 
     property bool live: false
-    // The module is there (shell.jsonc `modules`). False: there is no reel to show a mode or to pick one with, so nothing is in force whatever
+    // The module is there (lares.jsonc `modules`). False: there is no reel to show a mode or to pick one with, so nothing is in force whatever
     // the auto layer hears -- no inhibitor, no hard lock, no reason -- and hypridle's own rules are the only ones. (Not `live`: a mock shell is not
     // live and still shows its modes.)
     property bool present: true
@@ -82,14 +82,24 @@ Item {
     property var offered: AutoRules.offered(null)
 
     // ---- the auto layer ----------------------------------------------------------------------------------------------------
-    // Its facts are the host's (ShellServices binds the LLM, the timers, the update, the player); content is ContentHold's, watched
-    // all the time while live (a player's own inhibitor is a poll; a browser's D-Bus request is heard at once).
+    // Its facts are the host's (ShellServices binds the LLM, the timers, the update, the player); content and configured window classes
+    // come from ContentHold and ClassHold inside this service.
     readonly property alias auto: autoLayer
+    readonly property alias classes: classWatcher
     IdleAuto {
         id: autoLayer
         modes: root.checked.auto
         content: softEngine.content.held
         contentWho: softEngine.content.firstWho
+        appMode: classWatcher.mode
+        appWhat: classWatcher.firstWho
+    }
+    ClassHold {
+        id: classWatcher
+        live: root.live
+        held: root.repaintHeld
+        rules: root.checked.autoClasses
+        appLookup: root.appLookup
     }
     Binding {
         target: softEngine.content
@@ -114,10 +124,14 @@ Item {
 
     // FocusedScreen (the shell's one focus source): where the attention is, for soft's laptop-panel rule. null: no such rule.
     property var focusSource: null
+    // AppLookup (ShellServices): resolves a matched window class to its desktop entry name for the auto layer's reason.
+    property var appLookup: null
+    // Freezes window-class matching while a theme curtain repaint switches focus between workspaces.
+    property bool repaintHeld: false
     // the parsed idle.jsonc (IdleConfig.qml; IdleConfig.js has the keys); anything, including nothing
     property var config: undefined
     readonly property var settings: Cfg.parse(root.config, Quickshell.env("HOME") || "")
-    // idle.jsonc's newer keys, through their spec (modules/common/config/specs/idle.js): `auto`, `start`, `download`, `packages`, `autoTell`
+    // idle.jsonc's keys validated through its spec (modules/common/config/specs/idle.js)
     readonly property var checked: Check.read(Specs.specOf("idle"), root.config !== null && typeof root.config === "object" ? root.config : {}).settings
     // The config has landed (IdleConfig.applied): the start mode is decided then, once. A host with no file says true.
     property bool configReady: true

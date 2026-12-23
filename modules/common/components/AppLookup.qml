@@ -51,7 +51,7 @@ QtObject {
     property var _cache: ({})
 
     function app(cls: string): var {
-        root._serial;                              // the dependency
+        void root._serial;                              // the dependency
         const key = String(cls === undefined || cls === null ? "" : cls);
         const hit = root._cache[key];
         if (hit)

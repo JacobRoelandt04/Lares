@@ -51,6 +51,10 @@ ShellRoot {
     FileView { id: trustJson; path: root.out + "/state/lares/aerial/trust.json"; blockLoading: true; blockAllReads: true; printErrors: false; watchChanges: false }
     FileView { id: vpnJson; path: root.out + "/state/lares/aerial/vpn.json"; blockLoading: true; blockAllReads: true; printErrors: false; watchChanges: false }
     FileView { id: openLog; path: root.out + "/open.log"; blockLoading: true; blockAllReads: true; printErrors: false; watchChanges: false }
+    FileView { id: nwArgs; path: root.out + "/netwatch.args"; blockLoading: true; blockAllReads: true; printErrors: false; watchChanges: false }
+    FileView { id: nwRefuse; path: root.out + "/netwatch.refuse"; printErrors: false; watchChanges: false }
+    FileView { id: nwRecord; path: root.out + "/netwatch.json"; printErrors: false; watchChanges: false }
+    FileView { id: nwRun; path: root.out + "/netwatch_run.jsonl"; printErrors: false; watchChanges: false }
     FileView { id: cfgFile; path: root.out + "/config/aerial.jsonc"; blockLoading: true; blockAllReads: true; printErrors: false; watchChanges: false }
 
     function ctl(o) {
@@ -70,6 +74,7 @@ ShellRoot {
             }
         return out;
     }
+    property var shut: ({})
     function setWireless(iface, dbm) {
         root.wirelessText = "Inter-| sta-|   Quality        |   Discarded packets               | Missed | WE\n face | tus | link level noise |  nwid  crypt   frag  retry   misc | beacon | 22\n"
             + iface + ": 0000   60.  " + dbm + ".  -256        0      0      0      0      0        0\n";
@@ -176,6 +181,9 @@ ShellRoot {
         id: svc
         live: false
         notifier: fakeNotifier
+        netwatchCommand: [root.out + "/netwatch_stub.sh"]
+        watchPollMs: 300
+        watchRecordPath: root.out + "/netwatch.json"
         onCue: part => root.cues = root.cues.concat([part])
         helperCommand: root.stubCmd
         btSource: fakeBt
@@ -498,6 +506,19 @@ ShellRoot {
         step({ n: "usage.counts.deltas", until: () => svc.usage.todayBytes >= 60000, why: () => root.j(svc.usage) });
         step({ n: "usage.attributed.to.network", check: () => svc.usage.byNetwork.length === 1 && svc.usage.byNetwork[0].key === "Home" && svc.usage.current.key === "Home" && svc.usage.current.bytes === svc.usage.todayBytes, why: () => root.j(svc.usage) });
         step({ n: "usage.counter.backwards", act: () => { root.setNetdev("wlp47s0", 700, 100); }, until: () => svc.usage.todayBytes >= 60000 + 800, why: () => root.j(svc.usage.todayBytes) });
+        // the bar's figures with the popup shut: a beat a second that says the rates and nothing else (the dBm, the usage and the serial wait for
+        // the popup or the minute), and not a byte lost for it -- the counters even start over in between
+        step({ n: "beat.shut", act: () => { svc.ratesWatched = true; svc.popupOpen = false; }, wait: 1500 });
+        step({ n: "beat.shut.says.the.rates.alone", act: () => {
+            root.shut = { serial: svc.serial, today: svc.usage.todayBytes, dbm: svc.wifi.active.dbm };
+            root.maxRx = 0;
+            root.setNetdev("wlp47s0", 700 + 40000, 100 + 1000);
+            root.setWireless("wlp47s0", -71);
+        }, wait: 2600, check: () => root.maxRx > 0 && svc.serial === root.shut.serial && svc.usage.todayBytes === root.shut.today && svc.wifi.active.dbm === root.shut.dbm,
+               why: () => root.j([root.maxRx, root.shut, svc.serial, svc.usage.todayBytes, svc.wifi.active.dbm]) });
+        step({ n: "beat.shut.counter.reset", act: () => root.setNetdev("wlp47s0", 300, 50), wait: 1500 });
+        step({ n: "beat.open.has.every.byte", act: () => { svc.popupOpen = true; }, until: () => svc.usage.todayBytes === root.shut.today + 41000 + 350 && svc.wifi.active.dbm === -71,
+               why: () => root.j([root.shut, svc.usage.todayBytes, svc.wifi.active.dbm]) });
         step({ n: "usage.key.change.writes", act: () => {
             root.ctl(root.activeMsg([root.act("u-edu", "eduroam", "802-11-wireless", "wlp47s0", true)]));
         }, until: () => { usageJson.reload(); const t = Model.usageFromJson(usageJson.text()); return Object.keys(t.days).length === 1; }, why: () => usageJson.text() });
@@ -590,6 +611,36 @@ ShellRoot {
         step({ n: "fast.random.is.not.fastest", act: () => { svc.vpnConnect({ random: true }); root.ctl(root.tunnelMsg("NL#802")); }, until: () => svc.proton.state === "up" && svc.proton.server.name === "NL#802", why: () => root.j(svc.proton) });
         step({ n: "fast.random.stays.false", wait: 500, check: () => svc.proton.fastest === false, why: () => root.j(svc.proton) });
         step({ n: "fast.cleanup", act: () => { svc.vpnDisconnect(); root.ctl(root.activeMsg([root.act("u-cafe", "Cafe", "802-11-wireless", "wlp47s0", true)])); }, until: () => svc.proton.state === "down", why: () => root.j(svc.proton) });
+
+        // ---- H2b. the network watch: the tool is its own process; the service runs its verbs, reads its record and tails its run
+        const nwHead = { t: "header", v: 1, tool: "lares-netwatch", startMs: 1000000, plannedMs: 900000 };
+        const nwLines = [];
+        function nwPut(o) { nwLines.push(JSON.stringify(o)); nwRun.setText(nwLines.join("\n") + "\n"); }
+        step({ n: "watch.idle.at.first", check: () => svc.watch.state === "idle" && svc.watch.runFile === "", why: () => root.j(svc.watch) });
+        step({ n: "watch.start.runs.the.tool", act: () => { svc.startWatch(900); }, until: () => { nwArgs.reload(); return nwArgs.text().indexOf("start --for 900s") >= 0; }, why: () => nwArgs.text() });
+        step({ n: "watch.until.stopped.is.zero", act: () => { svc.startWatch(0); }, until: () => { nwArgs.reload(); return nwArgs.text().indexOf("start --for 0\n") >= 0; }, why: () => nwArgs.text() });
+        step({ n: "watch.stop.runs.the.tool", act: () => { svc.stopWatch(); }, until: () => { nwArgs.reload(); return nwArgs.text().indexOf("stop\n") >= 0; }, why: () => nwArgs.text() });
+        step({ n: "watch.refusal.is.an.error", pre: () => { svc.errors = []; }, act: () => { nwRefuse.setText("x"); svc.startWatch(60); },
+               until: () => svc.errors.some(e => e.id.indexOf("startWatch") === 0) && svc.errors.some(e => e.text.indexOf("already running") >= 0), why: () => root.j(svc.errors) });
+        step({ n: "watch.record.names.the.run", act: () => {
+            nwPut(nwHead);
+            nwRecord.setText(JSON.stringify({ pid: 1, startMs: 1000000, endMs: 0, plannedEndMs: 1900000, runFile: root.out + "/netwatch_run.jsonl", done: false }));
+        }, until: () => svc.watch.state === "running" && svc.watch.header !== null, why: () => root.j(svc.watch) });
+        step({ n: "watch.samples.fold", act: () => {
+            for (let i = 0; i < 6; i++) nwPut({ t: "s", ms: 1000000 + i * 1000, l: "gateway", st: i < 4 ? "ok" : "fail", v: 4 + i });
+        }, until: () => svc.watch.layers.gateway && svc.watch.layers.gateway.n === 6, why: () => root.j(svc.watch.layers.gateway) });
+        step({ n: "watch.runs.are.runs", check: () => svc.watch.layers.gateway.runs.length === 2 && svc.watch.layers.gateway.runs[1][2] === "fail" && svc.watch.layers.gateway.fail === 2, why: () => root.j(svc.watch.layers.gateway) });
+        step({ n: "watch.open.fault.listed", act: () => { nwPut({ t: "fault", open: true, l: "gateway", startMs: 1004000, kind: "fail" }); },
+               until: () => svc.watch.faults.length === 1 && svc.watch.faults[0].ongoing === true, why: () => root.j(svc.watch.faults) });
+        step({ n: "watch.no.toast.while.running", check: () => root.toastsFor("watch-verdict").length === 0 && fakeNotifier.calls.filter(c => c.key === "watch-verdict").length === 0 });
+        step({ n: "watch.done.tells.once", act: () => {
+            nwPut({ t: "fault", open: false, l: "gateway", startMs: 1004000, endMs: 1006000, durMs: 2000, kind: "fail", ongoing: false });
+            nwPut({ t: "summary", endMs: 1900000, reason: "done", durationMs: 900000, layers: {}, faults: [], verdict: { verdict: "router", headline: "The router", words: "The router: it stopped answering." } });
+            nwRecord.setText(JSON.stringify({ pid: 1, startMs: 1000000, endMs: Date.now(), plannedEndMs: 1900000, runFile: root.out + "/netwatch_run.jsonl", done: true, verdict: { verdict: "router", headline: "The router", words: "The router: it stopped answering." } }));
+        }, until: () => svc.watch.state === "done" && fakeNotifier.calls.filter(c => c.key === "watch-verdict").length >= 1, why: () => root.j([svc.watch.state, fakeNotifier.calls.map(c => c.key)]) });
+        step({ n: "watch.toast.persists.and.has.the.verdict", check: () => { const c = fakeNotifier.calls.filter(x => x.key === "watch-verdict"); return c.length === 1 && c[0].spec.timeoutMs === 0 && c[0].spec.body.indexOf("The router:") === 0 && typeof c[0].spec.onDefault === "function"; }, why: () => root.j(fakeNotifier.calls.filter(c => c.key === "watch-verdict").map(c => c.spec)) });
+        step({ n: "watch.toast.click.asks.the.popup", act: () => { fakeNotifier.calls.filter(c => c.key === "watch-verdict")[0].spec.onDefault(); }, check: () => svc.watchPending === true, why: () => svc.watchPending });
+        step({ n: "watch.same.run.is.not.told.again", act: () => { nwRecord.setText(nwRecord.text() + " "); svc.watchPending = false; }, wait: 800, check: () => fakeNotifier.calls.filter(c => c.key === "watch-verdict").length === 1, why: () => root.j(fakeNotifier.calls.map(c => c.key)) });
 
         // ---- H3. error tolerance: a pad that failed is asked again by itself, popup open or not, and shows no `testing` while it is
         step({ n: "retest.fail.published", pre: () => { root.ctl({ ctl: "reply", key: "pad", reply: root.padReply("fail") }); }, act: () => {

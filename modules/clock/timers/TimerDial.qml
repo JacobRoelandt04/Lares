@@ -228,7 +228,7 @@ Item {
     // the chord at its height ("00:00.0" of the stopwatch) takes a smaller
     // size. Widths scale with the pixel size, so one measurement at the full
     // size says which size fits; the metrics' own font is read in the helper
-    // (an advanceWidth() call alone captures nothing -- CLAUDE.md).
+    // (an advanceWidth() call alone captures nothing).
     FontMetrics {
         id: figMetrics
         font.family: dial.fontFamily

@@ -4,6 +4,7 @@ import QtQuick
 
 import "../common/theme"
 import "../common/components"
+import "../common/popup"
 import "../common/components/Mix.js" as Mix
 import "body"
 import "screen"
@@ -11,7 +12,7 @@ import "data/BridgeModel.js" as Model
 
 // =============================================================================
 // BridgePopup.qml -- the bridge's popup, the drop-in content of the bar's popup (thePopup): a PHONE, drawn front-on, whose
-// screen is the control panel (docs/contracts/bridge.md). One fixed size (the PhoneStage's: 320 x 664), no views.
+// screen is the control panel (docs/contracts/bridge.md). One size per way up (the PhoneStage's rest size: 320 x 664 upright, 664 x 342 lying), no views.
 //
 //     BridgePopup { service: <BridgeService>; fontFamily: "Inter" }
 //
@@ -66,20 +67,20 @@ Item {
     property bool flipOnOpen: popup.service ? popup.service.settings.flip.onOpen : true
 
     readonly property Item overlay: overlayLayer
-    readonly property alias stage: stage
-    readonly property alias screenFace: screenFace
-    readonly property alias deviceMenu: deviceMenu
-    readonly property var device: screenFace.dev
+    readonly property alias stage: stageItem
+    readonly property alias screenFace: faceItem
+    readonly property alias deviceMenu: deviceMenuItem
+    readonly property var device: faceItem.dev
 
-    implicitWidth: stage.implicitWidth
-    implicitHeight: stage.implicitHeight
+    implicitWidth: stageItem.implicitWidth
+    implicitHeight: stageItem.implicitHeight
 
     // ---- the cast's size ------------------------------------------------------------------------------------------------
     // from the service's fact, never from the face: the face is laid out from the stage's geometry, which the zoom feeds (reading
     // the face here was a binding loop on the stage's layout)
     readonly property bool _castShown: popup.service !== null && popup.service.page === "cast"
     // the cast's size, carried in and out WITH the page (the face's castShare: the morph's progress, the fingers' on a swipe back)
-    readonly property real _castShare: screenFace.castShare
+    readonly property real _castShare: faceItem.castShare
     readonly property real _zoom: popup.service ? 1 + (popup.service.castScale - 1) * popup._castShare : 1
     // the largest zoom the window can hold (the popup's own scale in the frame read off its mapping)
     readonly property real _maxZoom: {
@@ -87,7 +88,8 @@ Item {
         if (!w || popup.height <= 0)
             return 1.8;
         const k = Math.abs(popup.mapToItem(null, 0, popup.height).y - popup.mapToItem(null, 0, 0).y) / popup.height;
-        return Math.max(1, (w.height * 0.92) / (664 * (k > 0 ? k : 1)));
+        const kk = k > 0 ? k : 1;
+        return Math.max(1, Math.min((w.height * 0.92) / (stageItem.restHeight * kk), (w.width * 0.92) / (stageItem.restWidth * kk)));
     }
     // The resizer reports the dragged side's new length and keeps the other at its length from the drag's START: the side that
     // moves is the one that differs from the start, and it alone decides the zoom (deciding by the CURRENT size picked the
@@ -113,8 +115,9 @@ Item {
             return;
         }
         const z0 = popup._dragZ0;
-        const dw = Math.abs(w - 320 * z0), dh = Math.abs(h - 664 * z0);
-        popup.service.castScale = Math.max(1, Math.min(popup._maxZoom, dw >= dh ? w / 320 : h / 664));
+        const rw = stageItem.restWidth, rh = stageItem.restHeight;
+        const dw = Math.abs(w - rw * z0), dh = Math.abs(h - rh * z0);
+        popup.service.castScale = Math.max(1, Math.min(popup._maxZoom, dw >= dh ? w / rw : h / rh));
         popup.service.castShift = popup._dragShift0;
     }
     // Back to the resting size and place, on the resize clock (260 ms OutCubic), the host following frame by frame.
@@ -149,18 +152,23 @@ Item {
         easing.type: Easing.OutCubic
     }
     // live while dragged, and while the page carries a resized popup in or out (the host follows the size exactly, frame by frame)
-    readonly property bool liveResizeActive: resizer.active || resetAnim.running
+    readonly property bool liveResizeActive: resizer.active || resetAnim.running || stageItem.rolling
         || (popup._castShare > 0 && popup._castShare < 1 && popup.service !== null && (popup.service.castScale !== 1 || popup.service.castShift !== 0))
     readonly property real alongShift: popup.service ? popup.service.castShift * popup._castShare : 0
     property var hostRoom: null
 
     // ---- the engine's content contract ----------------------------------------------------------------------------------
-    readonly property string keyboardFocusRequest: popup._castShown || screenFace.keysWanted || popup._keysAsked ? "onDemand" : "none"
+    // PopupKeys "hover" while the cast shows, a screen field wants the keys or a pointer has moved onto it (latched below), else "none"
+    PopupKeys {
+        id: popupKeys
+        mode: popup._castShown || faceItem.keysWanted || popup._keysAsked ? "hover" : "none"
+    }
+    readonly property string keyboardFocusRequest: popupKeys.request
 
     // ---- free look ---------------------------------------------------------------------------------------------------------
     // held: the pointer turns the phone and nothing else (the cast page sends the phone nothing meanwhile)
-    readonly property bool freeLooking: stage.lookHeld
-    // the engine's content contract: the window's cursor cover hides the pointer too (shell.jsonc `hoverCursor` off)
+    readonly property bool freeLooking: stageItem.lookHeld
+    // the engine's content contract: the window's cursor cover hides the pointer too (lares.jsonc `hoverCursor` off)
     readonly property bool pointerHidden: popup.freeLooking
     // "hold": the look begins, remember where the pointer is. "home": put it back there.
     signal lookPointer(string what)
@@ -168,7 +176,7 @@ Item {
     property bool lookFromMotion: true
     // a mockup's switch or a harness holds the look without the key
     property bool freeLookHold: false
-    onFreeLookHoldChanged: popup.freeLookHold ? stage.lookBegin() : stage.lookEnd()
+    onFreeLookHoldChanged: popup.freeLookHold ? stageItem.lookBegin() : stageItem.lookEnd()
     // LATCHED until the popup is put away: the compositor answers a changed keyboard ask by re-entering the pointer, and
     // an ask that followed the hover would take itself back (the keyboard came and went within one motion, measured nested)
     property bool _keysAsked: false
@@ -185,9 +193,9 @@ Item {
         if (popup.freeLookHold)
             return;
         if (down && keysArm.hovered && !popup.parked)
-            stage.lookBegin();
+            stageItem.lookBegin();
         else
-            stage.lookEnd();
+            stageItem.lookEnd();
     }
     // the keys come to whatever holds the focus in the popup and rise from there; with nothing focused the popup takes it
     function _takeFocus(): void {
@@ -213,7 +221,7 @@ Item {
         }
         function onHoveredChanged(): void {
             if (!keysArm.hovered && !popup.freeLookHold)
-                stage.lookEnd();
+                stageItem.lookEnd();
         }
     }
     Connections {
@@ -222,12 +230,12 @@ Item {
             if (popup.Window.window.active)
                 popup._takeFocus();
             else
-                stage.lookEnd();
+                stageItem.lookEnd();
         }
     }
     onParkedChanged: {
         if (popup.parked) {
-            stage.lookEnd();
+            stageItem.lookEnd();
             popup._keysAsked = false;
         }
     }
@@ -239,30 +247,27 @@ Item {
     }
     // Opens the device menu under the screen's name, as a click on the name does.
     function openMenu(): void {
-        screenFace.menuRequested(screenFace.nameItem);
+        faceItem.menuRequested(faceItem.nameItem);
     }
-    // Escape: the device menu first, then a page; one thing per press. false closes the popup.
+    EscapeLayers {
+        id: escapes
+        EscapeLayer { tries: () => deviceMenuItem.handleEscape() }
+        EscapeLayer { tries: () => faceItem.cancelEdit() }
+        EscapeLayer { active: faceItem.pageOpen || faceItem.morphing; onBack: faceItem.goBack() }
+    }
     function handleEscape(): bool {
-        if (deviceMenu.handleEscape())
-            return true;
-        if (screenFace.cancelEdit())
-            return true;
-        if (screenFace.pageOpen || screenFace.morphing) {
-            screenFace.goBack();
-            return true;
-        }
-        return false;
+        return escapes.handleEscape();
     }
 
     // ---- the facts the stage wants ---------------------------------------------------------------------------------------
-    readonly property var _dev: screenFace.dev
+    readonly property var _dev: faceItem.dev
     readonly property var _canKey: Model.canOf(popup._dev, "key")
     readonly property bool _working: popup.service !== null && popup._dev !== null
         && (popup.service.job(popup._dev.key, "mirror") !== null || popup.service.job(popup._dev.key, "send") !== null)
 
     // The display of an asleep device is dimmed: the stage draws the ground, so a fraction eased here gives it (never a colour
     // animation: the two ends are themed).
-    property real _dimF: screenFace.kind === "asleep" ? 1 : 0
+    property real _dimF: faceItem.kind === "asleep" ? 1 : 0
     Behavior on _dimF {
         NumberAnimation {
             duration: popup.style.fadeMs
@@ -272,16 +277,18 @@ Item {
     readonly property color _ground: Mix.c(Theme.listBox, Mix.c(Theme.listBox, Theme.shadowDeep, popup.style.asleepDim), popup._dimF)
 
     PhoneStage {
-        id: stage
+        id: stageItem
         anchors.fill: parent
         zoom: popup._zoom
+        // the body lies as the phone does on the cast page, once the page has landed and while no back waits for it
+        quarter: popup._bodyQuarter
         skin: popup._dev ? popup._dev.skin : "generic"
         wired: popup._dev !== null && popup._dev.usb !== null
         busy: popup._working
         relight: popup.service ? popup.service.settings.relight : true
         overlayItem: overlayLayer
         screenGround: popup._ground
-        canFlip: !screenFace.pageOpen && !screenFace.morphing
+        canFlip: !faceItem.pageOpen && !faceItem.morphing
         partEnabled: ({ power: popup._canKey.ok, volup: popup._canKey.ok, voldown: popup._canKey.ok, cable: true })
         partTips: ({
                 power: popup._canKey.ok ? "Wake or sleep the screen" : popup._keyWhy,
@@ -291,8 +298,8 @@ Item {
             })
         onPartClicked: part => {
             if (part === "cable") {
-                if (screenFace.page !== "files")
-                    screenFace.openPage("files");
+                if (faceItem.page !== "files")
+                    faceItem.openPage("files");
             } else if (popup.service && popup._dev && popup._canKey.ok) {
                 popup.service.pressKey(popup._dev.key, part);
             }
@@ -300,7 +307,7 @@ Item {
 
         front: [
             ScreenFace {
-                id: screenFace
+                id: faceItem
                 anchors.fill: parent
                 service: popup.service
                 style: popup.style
@@ -311,10 +318,12 @@ Item {
                 castInputHeld: popup.freeLooking
                 // a turned phone is no closed popup: the cast plays on, and no new size is asked of the phone until it has landed
                 shown: popup.visible
-                turning: stage.flipping
+                turning: stageItem.flipping
+                bodyUpright: stageItem.restQuarter === 0 && !stageItem.rolling
+                faceQuarter: stageItem.faceQuarter
                 onMenuRequested: anchor => {
                     const p = anchor.mapToItem(overlayLayer, (anchor.width - popup.style.menuWidth) / 2, anchor.height + 6);
-                    deviceMenu.openAt(Math.round(p.x), Math.round(p.y));
+                    deviceMenuItem.openAt(Math.round(p.x), Math.round(p.y));
                 }
             }
         ]
@@ -323,17 +332,17 @@ Item {
 
     // a menu does not turn with the phone
     Connections {
-        target: stage
+        target: stageItem
         function onFlippingChanged(): void {
-            if (stage.flipping)
-                deviceMenu.close();
+            if (stageItem.flipping)
+                deviceMenuItem.close();
         }
         function onPointerMoved(modifiers: int): void {
             if (popup.lookFromMotion && popup._lookMod !== 0)
                 popup._look((modifiers & popup._lookMod) !== 0);
         }
         function onLookHeldChanged(): void {
-            if (stage.lookHeld)
+            if (stageItem.lookHeld)
                 popup.lookPointer("hold");
         }
         function onLookStrayed(): void {
@@ -344,10 +353,10 @@ Item {
     // ---- files dropped on the display --------------------------------------------------------------------------------
     DropArea {
         id: drop
-        x: stage.screenRect.x
-        y: stage.screenRect.y
-        width: stage.screenRect.width
-        height: stage.screenRect.height
+        x: stageItem.screenRect.x
+        y: stageItem.screenRect.y
+        width: stageItem.screenRect.width
+        height: stageItem.screenRect.height
         keys: []
         onEntered: event => {
             event.accepted = event.hasUrls;
@@ -386,57 +395,84 @@ Item {
     // ONE reader over the whole popup. A page open: its back. Otherwise the phone's turn. The role is latched at the first scrub.
     property string _role: ""
     function _roleNow(): string {
-        return screenFace.pageOpen ? "page" : "phone";
+        return faceItem.pageOpen ? "page" : "phone";
     }
     SwipeScrub {
         id: swipe
         anchors.fill: parent
         z: 880
         // from the front a swipe one way turns to the back, from the back the reverse turns to the front
-        sign: stage.face === "front" ? 1 : -1
-        canBegin: screenFace.pageOpen ? true : stage.canFlip
+        sign: stageItem.face === "front" ? 1 : -1
+        canBegin: faceItem.pageOpen ? true : stageItem.canFlip
         // a committed back, or a turn, is still playing out: the fingers that carry on must not start a second one over it
-        blocked: !swipe.active && (stage.flipping || screenFace.backCommitted)
+        blocked: !swipe.active && (stageItem.flipping || faceItem.backCommitted)
         onScrub: p => {
             if (!swipe.active) {
                 popup._role = popup._roleNow();
                 if (popup._role === "page")
-                    screenFace.beginBackScrub();
+                    faceItem.beginBackScrub();
             }
             if (popup._role === "page")
-                screenFace.scrubBack(p);
+                faceItem.scrubBack(p);
             else
-                stage.scrubTo(p);
+                stageItem.scrubTo(p);
         }
         // `active` is still true on a lift after a scrub; with no scrub under the fingers it was a notch: one whole step
         onCommit: {
             const role = swipe.active ? popup._role : popup._roleNow();
             popup._role = "";
             if (role === "page")
-                screenFace.liftBack(true);
+                faceItem.liftBack(true);
             else
-                stage.commit();
+                stageItem.commit();
         }
         onCancel: {
             const role = swipe.active ? popup._role : popup._roleNow();
             popup._role = "";
             if (role === "page")
-                screenFace.liftBack(false);
+                faceItem.liftBack(false);
             else
-                stage.cancel();
+                stageItem.cancel();
         }
     }
 
     // ---- the cast's controls: above the phone, in the stage's own margin (never over the picture: over it they hid the phone's
-    // status bar, the user's review 2026-11-19), three icons that come and go WITH the cast page ------------------------------
+    // status bar, the user's review 2026-11-19), four icons (sound, the turn, a window, stop) that come and go WITH the cast page --
     readonly property bool _castAudio: popup._dev !== null && popup._dev.prefs.castAudio === true
+    // THE TURN: portrait or landscape, the body's port down or to the right (the user's call, 2026-12-15: whichever way the phone
+    // itself lies), following the shape of the phone's picture (the service's castRotation) on the cast page, landed. The toggle only
+    // asks, and a phone that does not follow (an app held upright) has the button shake and say why
+    readonly property int _bodyQuarter: faceItem.castShown && !faceItem.leavingCast && popup.service ? popup.service.castRotation : 0
+    readonly property bool _lying: popup.service !== null && popup.service.castRotation === 1
+    property string _rotateWhy: ""
+    Connections {
+        target: popup.service
+        function onCastRotateRefused(why: string): void {
+            popup._rotateWhy = why;
+            rotateWhyClear.restart();
+            turnShake.play();
+        }
+    }
+    Timer {
+        id: rotateWhyClear
+        interval: 4000
+        onTriggered: popup._rotateWhy = ""
+    }
+    function _toggleTurn(): void {
+        popup._rotateWhy = "";
+        if (popup.service && !popup.service.castToggleTurn() && popup._rotateWhy === "")
+            turnShake.play();
+    }
+    Shake {
+        id: turnShake
+    }
     Row {
         id: castControls
         visible: popup._castShare > 0.01
         opacity: popup._castShare
         spacing: Math.round(14 * popup._zoom)
         x: Math.round((popup.width - width) / 2)
-        y: Math.round((stage.topMargin * popup._zoom - height) / 2)
+        y: Math.round((stageItem.topMargin * popup._zoom - height) / 2)
         z: 950
         QuietButton {
             text: popup._castAudio ? "\u{F057E}" : "\u{F0581}"
@@ -461,6 +497,17 @@ Item {
             }
         }
         QuietButton {
+            id: turnButton
+            // the button names what it does: lay the phone down, or stand it up
+            text: popup._lying ? "\u{F0886}" : "\u{F0885}"
+            fontFamily: "Symbols Nerd Font"
+            fontPixelSize: 15
+            overlayItem: overlayLayer
+            transform: Translate { x: turnShake.offset }
+            tip: popup._rotateWhy !== "" ? popup._rotateWhy : popup._lying ? "Portrait" : "Landscape"
+            onClicked: popup._toggleTurn()
+        }
+        QuietButton {
             text: "\u{F04DB}"
             fontFamily: "Symbols Nerd Font"
             fontPixelSize: 15
@@ -469,7 +516,7 @@ Item {
             onClicked: {
                 if (popup.service)
                     popup.service.castStop();
-                screenFace.goBack();
+                faceItem.goBack();
             }
         }
     }
@@ -502,17 +549,17 @@ Item {
         id: resizer
         anchors.fill: parent
         z: 900
-        enabled: screenFace.castShown
+        enabled: faceItem.castShown
         hostRoom: popup.hostRoom
         curW: popup.width
         curH: popup.height
         curShift: popup.alongShift
-        minW: 320
-        minH: 664
+        minW: stageItem.restWidth
+        minH: stageItem.restHeight
         // a resize keeps the place; the middle of the foot, under the phone, moves it
         symmetric: true
         moveWidth: Math.round(120 * popup._zoom)
-        moveDepth: Math.round(stage.topMargin * popup._zoom)
+        moveDepth: Math.round(stageItem.topMargin * popup._zoom)
         onResized: (w, h, shift) => popup._resizeTo(w, h, shift)
         onCommitted: (w, h, shift) => popup._resizeTo(w, h, shift)
     }
@@ -525,23 +572,23 @@ Item {
 
         FileDropOverlay {
             id: dropMark
-            x: stage.screenRect.x
-            y: stage.screenRect.y
-            width: stage.screenRect.width
-            height: stage.screenRect.height
-            radius: stage.screenRadius
+            x: stageItem.screenRect.x
+            y: stageItem.screenRect.y
+            width: stageItem.screenRect.width
+            height: stageItem.screenRect.height
+            radius: stageItem.screenRadius
             surfaceColor: popup._ground
             presence: popup._dropF
         }
     }
     DeviceMenu {
-        id: deviceMenu
+        id: deviceMenuItem
         service: popup.service
         overlayItem: overlayLayer
         fontFamily: popup.fontFamily
         style: popup.style
-        onPairRequested: screenFace.openPage("pair")
-        onDetailsRequested: screenFace.openPage("device")
+        onPairRequested: faceItem.openPage("pair")
+        onDetailsRequested: faceItem.openPage("device")
     }
 
     // ---- the open --------------------------------------------------------------------------------------------------------
@@ -553,9 +600,9 @@ Item {
             return;
         popup._shown = true;
         if (popup.prewarm)
-            stage.warm();
+            stageItem.warm();
         else if (popup.flipOnOpen)
-            stage.flourish();
+            stageItem.flourish();
         askFacts.restart();
     }
     Timer {

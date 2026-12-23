@@ -66,11 +66,13 @@ trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/tools"; cp -a tools/snapshot tools/lib "$W/tools/"; find "$W/tools" -name __pycache__ -prune -exec rm -rf {} +
 TOOL=$W/tools/snapshot/root/lares-snapshot-root
 patch_tool() {   # patch_tool <anchor> <replacement>
-    ARMFILE=$TOOL ANCHOR=$1 REPL=$2 python3 -B - <<'PY' || { echo "ARM $ARM: anchor missing"; echo "$NAME RESULT FAIL (arm)"; exit 2; }
+    ARMDIR=$(dirname "$TOOL") ANCHOR=$1 REPL=$2 python3 -B - <<'PY' || { echo "ARM $ARM: anchor missing"; echo "$NAME RESULT FAIL (arm)"; exit 2; }
 import os, sys
-p = os.environ["ARMFILE"]; s = open(p).read(); a = os.environ["ANCHOR"]
-if s.count(a) != 1: sys.exit(1)
-open(p, "w").write(s.replace(a, os.environ["REPL"]))
+d = os.environ["ARMDIR"]; a = os.environ["ANCHOR"]
+files = [os.path.join(d, f) for f in ("lares-snapshot-root", "common.py", "backend_restic.py")]
+hits = [(p, open(p).read()) for p in files if a in open(p).read()]
+if len(hits) != 1 or hits[0][1].count(a) != 1: sys.exit(1)
+open(hits[0][0], "w").write(hits[0][1].replace(a, os.environ["REPL"]))
 PY
 }
 case $ARM in

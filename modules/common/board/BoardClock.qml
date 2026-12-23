@@ -45,7 +45,7 @@ import "../theme"
 //
 // THE HOLD. A switch is a still picture of the frame before, faded out over the new palette
 // (Theme's snapshot host), and anything that keeps moving under that picture is a second copy of itself while it is
-// opaque (CLAUDE.md). The picture is only a second copy while it is OPAQUE enough to read: it fades as
+// opaque. The picture is only a second copy while it is OPAQUE enough to read: it fades as
 // `Theme.fadeProgress` rises, so the board is held still while the progress is under `crossfadeHold` (the picture is
 // then more than 60 % of what is on screen) and is let go as the picture goes: `_gate` is 0 until the hold, then a
 // smoothstep to 1 at the end of the fade, and every step is taken at `dt x _gate` -- a motion that starts from rest and

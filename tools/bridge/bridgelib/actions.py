@@ -352,20 +352,111 @@ def _hold_off(ctx, dev, serial):
     return True
 
 
+# ---- THE TURN: the phone's display rotation while a cast runs ------------------------------------------------------------------------
+# The cast page's two rotate buttons ask the phone to draw at a rotation (Android's quarter turns, Surface.ROTATION_0..270). Android takes
+# it from two settings: `accelerometer_rotation` (1 = auto-rotate) and `user_rotation` (the rotation when auto-rotate is off); the window
+# manager follows both as they are written (user_rotation first, so it applies the moment auto-rotate goes off). What the phone had is
+# recorded ONCE per phone (`rotation.json` in the state dir, never over a record already there: a second turn cannot record our own
+# value) and `castend` puts it back -- only if the phone still reads what we wrote (a rotation the user set meanwhile is theirs). An app
+# that stays upright simply does not turn: the cast's `rotation` event says what the phone really draws.
+ROT_AUTO = ("system", "accelerometer_rotation")
+ROT_USER = ("system", "user_rotation")
+
+
+def _rot_path(ctx):
+    return os.path.join(ctx.paths.state, "rotation.json")
+
+
+def _rots(ctx):
+    h = st.read_json(_rot_path(ctx), {})
+    return h if isinstance(h, dict) else {}
+
+
+def _setting_int(serial, setting):
+    rc, out = _exec(argvlib.adb_setting_get(serial, *setting), 10)
+    try:
+        return int(out.strip().splitlines()[-1]) if rc == 0 else None
+    except (ValueError, IndexError):
+        return None
+
+
+def cmd_rotate(ctx, args):
+    """rotate <dev> <0..3>: the phone draws at that rotation (auto-rotate off). -> {rotation}"""
+    if len(args) != 2 or args[1] not in ("0", "1", "2", "3"):
+        return fail(USAGE, "usage: rotate <dev> 0|1|2|3")
+    n = int(args[1])
+    dev = ctx.device(args[0])
+    ctx.refuse_if(dev, "key")
+    serial, _via = resolve_transport(ctx, dev, "key")
+    key = dev["key"]
+    with ctx.state_lock():
+        rec = _rots(ctx).get(key)
+    if not isinstance(rec, dict):
+        auto, user = _setting_int(serial, ROT_AUTO), _setting_int(serial, ROT_USER)
+        if auto is None:
+            trace.write(None, "rotate", device=key, step="record", answer=None)
+            return fail(FAILED, "the phone did not answer")
+        with ctx.state_lock():
+            h = _rots(ctx)
+            if not isinstance(h.get(key), dict):
+                h[key] = {"auto": auto, "user": user if user is not None else 0, "set": n, "at": int(time.time())}
+                st.write_private(_rot_path(ctx), h)
+    with ctx.state_lock():
+        h = _rots(ctx)
+        if isinstance(h.get(key), dict):
+            h[key]["set"] = n
+            st.write_private(_rot_path(ctx), h)
+    rc, out = _exec(argvlib.adb_setting_put(serial, ROT_USER[0], ROT_USER[1], n), 10)
+    if rc == 0:
+        rc, out = _exec(argvlib.adb_setting_put(serial, ROT_AUTO[0], ROT_AUTO[1], 0), 10)
+    trace.write(None, "rotate", device=key, step="set", rotation=n, rc=rc)
+    if rc != 0:
+        return fail(FAILED, parse.last_error_line(out) or "the phone did not take it")
+    return done(rotation=n)
+
+
+def _rot_off(ctx, dev, serial):
+    """Puts the phone's own rotation back when a record says we set one, and drops the record. -> True when nothing is left to give back
+    (no record, given back, or the user changed it meanwhile); False when the phone did not answer (the record stays)."""
+    key = dev["key"]
+    with ctx.state_lock():
+        rec = _rots(ctx).get(key)
+    if not isinstance(rec, dict):
+        return True
+    auto, user = _setting_int(serial, ROT_AUTO), _setting_int(serial, ROT_USER)
+    if auto is None:
+        trace.write(None, "rotate", device=key, step="off", answer=None)
+        return False
+    rc = 0
+    if auto == 0 and user == int(rec.get("set", -1)):
+        rc, _out = _exec(argvlib.adb_setting_put(serial, ROT_USER[0], ROT_USER[1], int(rec.get("user", 0))), 10)
+        if rc == 0:
+            rc, _out = _exec(argvlib.adb_setting_put(serial, ROT_AUTO[0], ROT_AUTO[1], int(rec.get("auto", 1))), 10)
+    trace.write(None, "rotate", device=key, step="off", rc=rc, was=[rec.get("auto"), rec.get("user")], found=[auto, user])
+    if rc != 0:
+        return False
+    with ctx.state_lock():
+        h = _rots(ctx)
+        h.pop(key, None)
+        st.write_private(_rot_path(ctx), h)
+    return True
+
+
 def cmd_castend(ctx, args):
     """castend <dev> [--sleep] | castend --all. The popup's cast has ended: the hold is put back, and with `--sleep` (the phone was dark when
     the cast began, or the cast's picture woke it) an awake phone is put to sleep (KEYCODE_SLEEP; a dark one is left alone). `--all` puts
-    back every hold a record names (the shell's start: no cast runs then) and sleeps nothing. -> {released[, slept]}; an unreachable phone
-    fails and keeps its record for the next try."""
+    back every hold a record names (the shell's start: no cast runs then) and sleeps nothing. The phone's own rotation goes back too (THE
+    TURN). -> {released[, slept]}; an unreachable phone fails and keeps its records for the next try."""
     if args == ["--all"]:
         out = []
-        for key in sorted(_holds(ctx)):
+        for key in sorted(set(_holds(ctx)) | set(_rots(ctx))):
             try:
                 dev = ctx.device(key)
                 serial, _via = resolve_transport(ctx, dev, "key")
             except Stop:
                 continue
-            if _hold_off(ctx, dev, serial):
+            held = _hold_off(ctx, dev, serial)
+            if _rot_off(ctx, dev, serial) and held:
                 out.append(key)
         return done(released=out)
     dev_args, opts = _positional(args, 1, {"--sleep": 0})
@@ -373,6 +464,7 @@ def cmd_castend(ctx, args):
     ctx.refuse_if(dev, "key")
     serial, _via = resolve_transport(ctx, dev, "key")
     released = _hold_off(ctx, dev, serial)
+    released = _rot_off(ctx, dev, serial) and released
     slept = False
     if "--sleep" in opts:
         ls = _lockstate(serial)
@@ -1088,5 +1180,5 @@ COMMANDS = {
     "ring": cmd_ring, "clip": cmd_clip, "key": cmd_key, "pair": cmd_pair, "accept": cmd_accept, "reject": cmd_reject,
     "unpair": cmd_unpair, "refresh": cmd_refresh, "arm": cmd_arm, "disarm": cmd_disarm, "set": cmd_set, "select": cmd_select,
     "facts": cmd_facts, "ack": cmd_ack, "doctor": cmd_doctor, "wifipair": cmd_wifipair, "castprep": cmd_castprep, "castend": cmd_castend,
-    "lockstate": cmd_lockstate, "pin": cmd_pin, "unlock": cmd_unlock, "usbcalm": cmd_usbcalm,
+    "lockstate": cmd_lockstate, "pin": cmd_pin, "unlock": cmd_unlock, "usbcalm": cmd_usbcalm, "rotate": cmd_rotate,
 }

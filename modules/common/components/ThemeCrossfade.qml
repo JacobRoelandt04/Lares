@@ -116,7 +116,7 @@ Item {
         smooth: false
         format: ShaderEffectSource.RGBA8
         // Pixel-exact: the texture is the target at the scale it is seen at,
-        // so nothing is resampled (CLAUDE.md, the layer law).
+        // so nothing is resampled (the layer law).
         textureSize: Qt.size(Math.max(1, Math.round(crossfade.width * crossfade._dpr)),
                              Math.max(1, Math.round(crossfade.height * crossfade._dpr)))
         // Opaque while the picture is the truth of the screen: the whole of
@@ -233,7 +233,7 @@ Item {
         property real seed: lineCut.seed
         property real style: lineCut.style
         property vector4d place: lineCut.place
-        fragmentShader: "shaders/curtain_rest.frag.qsb"
+        fragmentShader: Qt.resolvedUrl("shaders/curtain_rest_" + (lineNew.w ? lineNew.w.packName : "radial") + ".frag.qsb")
     }
     ShaderEffect {
         id: lineCut
@@ -248,7 +248,7 @@ Item {
         property real seed: lineCut.w ? lineCut.w.seed : 0
         property real style: lineCut.w ? lineCut.w.styleIndex : 0
         property vector4d place: Qt.vector4d(crossfade.linePlace.x, crossfade.linePlace.y, crossfade.linePlace.width, crossfade.linePlace.height)
-        fragmentShader: "shaders/curtain_ghost.frag.qsb"
+        fragmentShader: Qt.resolvedUrl("shaders/curtain_ghost_" + (lineCut.w ? lineCut.w.packName : "radial") + ".frag.qsb")
     }
 
     Connections {

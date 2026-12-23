@@ -149,7 +149,7 @@ EOF
 write_marker running ""
 
 # PRUNING: the newest KEEP_RUNS runs (30; LARES_UPDATE_KEEP_RUNS) stay, by run time, and the older ones go as a NEW run starts.
-# The run dir is the RECORDER'S dir: it holds ui-state.jsonl and the raw transcript, the ground truth CLAUDE.md says to read
+# The run dir is the RECORDER'S dir: it holds ui-state.jsonl and the raw transcript, the ground truth to read
 # after every real run, so the limit is generous (50 runs were 60 MB) and the prune is blind to nothing it must keep:
 #   - only directories named like a run id (YYYY-MM-DD_HH-MM-SS) inside a directory called `runs` are ever looked at, a
 #     symlink never is, and the run dir this script was given is never removed;

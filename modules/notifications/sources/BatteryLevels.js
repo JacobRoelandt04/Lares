@@ -19,11 +19,11 @@
 // A level is { pct, urgency, hibernate, timeoutMs?, breakDnd, title? }. A reading is { percent, status } with the
 // kernel's own words for the status ("Discharging", "Charging", "Full", "Not charging", "" = no pack).
 //
-// STEPS NEVER GO BACKWARDS (CLAUDE.md, "Steps never go backwards; notch lists never flap"): the deepest level of
+// STEPS NEVER GO BACKWARDS (docs/design.md): the deepest level of
 // a discharge is a high-water mark. A reading that flickers 15, 16, 15 posts once; the next discharge, after the
 // pack has been out of "Discharging" and back, starts again from nothing.
 //
-// THE DRAIN'S "USUAL" IS EASED BY TIME (CLAUDE.md, "A smoothing window counted in samples is a different lag at
+// THE DRAIN'S "USUAL" IS EASED BY TIME ("A smoothing window counted in samples is a different lag at
 // every poll rate"): an exponential with a constant in minutes, applied with the REAL interval between readings,
 // so the figure lags the same at 1 s polling and at 5 s. A draw that is anomalous is HELD OUT of it (the usual of
 // a runaway process must not become the process), and a gap in the readings (a suspend, a stall) starts the

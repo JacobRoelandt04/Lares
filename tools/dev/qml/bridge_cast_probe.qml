@@ -414,6 +414,7 @@ Item {
     function act(fn: var): void {
         probe.steps.push({ kind: "do", fn: fn });
     }
+    property real steadyAt: 0
     function until(label: string, cond: var, ms: int, fatal: bool, id: string): void {
         probe.steps.push({ kind: "until", label: label, fn: cond, ms: ms, fatal: fatal, id: id || "wait" });
     }
@@ -548,9 +549,25 @@ Item {
         // E: a rotation
         probe.act(() => {
             probe.mark("rotate");
-            rotFile.setText("go");
+            // the phone turned: its stream comes back the other way round (the service reads the way up from this shape)
+            rotFile.setText("1");
         });
         probe.until("the size event of the rotation", () => cs.videoWidth === 384 && cs.videoHeight === 192, 6000, true);
+        probe.act(() => {
+            // the same picture on a glass that stands upright: drawn a quarter clockwise, a tap mapped through the turn
+            view.turn = 1;
+        });
+        probe.pause(200);
+        probe.act(() => {
+            const r = view.pictureRect;
+            const p = view._vxy(100, 100);
+            // drawn 192 x 384 fitted into 300 x 400 (k = 400 / 384): at 50,0 200x400; (100, 100) is u 48, v 96 of the drawn picture,
+            // which is the phone's (96, 192 - 48)
+            probe.check("e3", Math.abs(r.width - 200) < 1.5 && Math.abs(r.height - 400) < 1.5 && Math.abs(p.x - 96) < 0.6 && Math.abs(p.y - 144) < 0.6,
+                        "a picture turned a quarter clockwise is " + r.width + "x" + r.height + " (want 200x400), (100,100) is the phone's " + p.x.toFixed(1) + "," + p.y.toFixed(1) + " (want 96,144)");
+            view.turn = 0;
+        });
+        probe.pause(200);
         probe.until("the picture re-fitted", () => view.pictureRect.width > view.pictureRect.height, 1500, false);
         probe.act(() => {
             const r = view.pictureRect;
@@ -854,11 +871,16 @@ Item {
         probe.until("the cast page in the popup", () => (probe.lookView = probe.findView(probe.lookPopup) as CastView) !== null, 5000, false, "v0");
         probe.until("its picture", () => probe.lookView.hasPicture, 8000, false, "v0");
         probe.until("the phone at rest", () => probe.lookPopup.stage.atRest, 5000, false, "v0");
-        // (the cast was started before the page could say its room: it restarts once at the page's size)
-        probe.until("the cast at the page's size", () => probe.lookSvc.castSession.maxSize === 720 && probe.lookSvc.castPhase === "live" && !probe.lookPage()._holding, 8000, false, "v0");
-        probe.pause(600);
+        // (the cast was started before the page could say its room: it restarts once at the page's size. It is live at that size for a moment
+        // before the page has asked, longer on a cold shader cache: what counts is that it stays so)
+        probe.until("the cast at the page's size", () => {
+            const ok = probe.lookSvc.castSession.maxSize === 720 && probe.lookSvc.castPhase === "live" && probe.lookView.hasPicture && !probe.lookPage()._holding;
+            if (!ok || probe.steadyAt === 0)
+                probe.steadyAt = ok ? Date.now() : 0;
+            return ok && Date.now() - probe.steadyAt > 2000;
+        }, 15000, false, "v0");
         probe.act(() => {
-            probe.check("v0", probe.lookSvc.castPhase === "live" && probe.lookView.hasPicture && !probe.lookPage()._holding, "the popup casts: " + probe.lookSvc.castPhase + ", room " + probe.lookSvc._castRoomW + "x" + probe.lookSvc._castRoomH + ", max-size " + probe.lookSvc.castSession.maxSize);
+            probe.check("v0", probe.lookSvc.castPhase === "live" && probe.lookView.hasPicture && !probe.lookPage()._holding, "the popup casts: " + probe.lookSvc.castPhase + ", picture " + probe.lookView.hasPicture + ", holding " + probe.lookPage()._holding + " '" + probe.lookPage()._holdWhy + "', rotation " + probe.lookSvc.castRotation + ", body " + probe.lookPopup.stage.restQuarter + (probe.lookPopup.stage.rolling ? " rolling" : "") + ", room " + probe.lookSvc._castRoomW + "x" + probe.lookSvc._castRoomH + ", max-size " + probe.lookSvc.castSession.maxSize);
             probe.lookMax = probe.lookSvc.castSession.maxSize;
             probe.seenReset();
             probe.lookPopup.freeLookHold = true;

@@ -9,7 +9,7 @@ import "../common/components/Mix.js" as Mix
 // =============================================================================
 // LogoLink.qml -- an engraved logo that IS the link.
 //
-// The pointer is the only thing that announces it (CLAUDE.md, "Clutter"): the
+// The pointer is the only thing that announces it (docs/design.md): the
 // carve is a `LogoRelief`, its lit wall brightens on hover (ONE eased fraction,
 // 120 ms OutCubic -- never a colour Behavior) and the hand cursor shows. The
 // idiom is StockDetailHeader's logo, lifted out: same reading (a little
@@ -26,7 +26,7 @@ import "../common/components/Mix.js" as Mix
 // weak below ~24 px at 1x: the Wikipedia, Linux and Commons marks are thin.
 // `source` empty or unloadable -> zero size, nothing drawn, no cursor.
 //
-// `surfaceColor` is the GROUND the logo is cut into (CLAUDE.md): the card's fill
+// `surfaceColor` is the GROUND the logo is cut into: the card's fill
 // on a card, `Theme.surface` on the bare popup. The other colours follow
 // StockDetailHeader's reading, so the two look alike wherever they sit.
 // =============================================================================

@@ -10,7 +10,7 @@ import "toast"
 // =============================================================================
 // NotificationToast.qml -- theNotification's content: the toast stack.
 //
-// A drop-in (CLAUDE.md): sized only through implicitWidth / implicitHeight,
+// A drop-in: sized only through implicitWidth / implicitHeight,
 // assuming nothing of its host beyond the content contract -- the engine's
 // lane in the shell, a MockupStage or thePopup in the mockup.
 //

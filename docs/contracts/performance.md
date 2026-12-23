@@ -256,7 +256,7 @@ reason), `shell_idle_frames.py` (frames per window, gaps, period; CPU per bucket
 threads that carried it between two times), `tools/dev/perf/llm_idle_frames.sh` (`llm_scroll_perf`'s idle phases with ablations).
 These runners went in the 2026-11-06 cleanup (`docs/agent_added_files_and_folders/shell_progress/cleanup_survey/c1_deleted.json`);
 tag `pre-cleanup` holds them under their old names (`git show pre-cleanup:tests/perf/shell_idle_frames.sh`). The shell at rest is measured today by
-`tools/dev/perf/shell_rest_sampler.sh` (CLAUDE.md, "A SHELL THAT POLLS").
+`tools/dev/perf/shell_rest_sampler.sh` (docs/laws/performance.md, Forks).
 
 ## Backlog — verified as real by the audit, not yet measured or fixed
 
@@ -617,7 +617,7 @@ the laptop's own modules (silicon, the battery, the OLED care) were read from th
 The user's bar: on `quiet` (no turbo, EPP `power`, cores resting at 400 MHz) and the Arc iGPU (i915; RC6 at rest, 800 MHz when woken)
 Lares loads quick, is operable at once and never drops a frame in daily use; RAM last. Rule: identical pixels and motion first, a
 visible trade only behind a switch that is off. Measured ON the laptop (Ultra 9 185H, eDP 2880x1620@120, Hyprland scale 1.25,
-`scale.global` 1.25, halo + border on), nested (`lock_env.sh` draws on the real iGPU through Mesa) with the user's own shell.jsonc,
+`scale.global` 1.25, halo + border on), nested (`lock_env.sh` draws on the real iGPU through Mesa) with the user's own lares.jsonc,
 and read from the laptop's own frame journal. `~/.cache/claude-orch/perf2/COMMON.md` was the streams' brief.
 
 ### What the laptop said first
@@ -687,7 +687,7 @@ The tree before the pass (`ea85711b`) against the final tree, interleaved, 5 rou
 - **`lares perf tour`** (`tools/shell/lares-perf-tour`; docs/shell.md): one fixed pass over the user's running shell, reported from
   the frame journal for its span; `--fresh` restarts first and tours right at `ready`, `--boost-ab`, `compare`.
 
-- **`workarounds.visibleInk`** (shell.jsonc; docs/shell.md): the bar window's hyprland-surface visible region is its ink -- the edge
+- **`workarounds.visibleInk`** (lares.jsonc; docs/shell.md): the bar window's hyprland-surface visible region is its ink -- the edge
   bands at full length (so an island motion never changes it), every slot's box for its whole motion, any field tile outside those,
   12 padded rects -- and the whole window while anything draws outside the field (a theme switch, the lock, a glyph flourish, a float
   over fullscreen). `visible_ink_probe.sh`: 437 frames judged, no ink outside the region; armed (rects shrunk by the reach) 433 cut.

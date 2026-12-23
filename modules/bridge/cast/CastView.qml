@@ -17,6 +17,8 @@ import "../../common/scroll"
 //   unlockWanted  the trigger fired (the host asks the unlock); wakeAsked: the screen was asked on
 //   keepPicture   the host holds a picture through a gap (a reconnect): a lost stream does not clear `hasPicture`
 //   pictureShown  the first frame of an open arrived (a hold's release)
+//   turn          the picture is drawn turned this many quarters CLOCKWISE (the phone lies another way than the glass it is drawn
+//                 on: a cast page laid out upright while the phone has turned); touch and wheel go through the same turn
 //
 // THE UNLOCK TRIGGER: the first pointer press or key (a modifier alone is none: Alt is the popup's free look) over the picture of a
 // phone whose screen is dark (the lock events' `awake`, else the tool's `flow`) or that shows its lock screen is SWALLOWED, the screen
@@ -99,10 +101,16 @@ Item {
     // cover: the picture fills the view and its overhang is cut (the phone's display and its stream differ by a hair in shape:
     // fitted, that hair was a seam down each side); fit: the whole picture, letterboxed
     property bool cover: false
-    readonly property real _scale: root._vw > 0 && root._vh > 0
-        ? (root.cover ? Math.max(root.width / root._vw, root.height / root._vh) : Math.min(root.width / root._vw, root.height / root._vh)) : 0
+    property int turn: 0
+    readonly property int _t: (root.turn % 4 + 4) % 4
+    readonly property bool _side: root._t % 2 === 1
+    // the picture as it is drawn: turned, its sides swap
+    readonly property int _dw: root._side ? root._vh : root._vw
+    readonly property int _dh: root._side ? root._vw : root._vh
+    readonly property real _scale: root._dw > 0 && root._dh > 0
+        ? (root.cover ? Math.max(root.width / root._dw, root.height / root._dh) : Math.min(root.width / root._dw, root.height / root._dh)) : 0
     readonly property rect _rect: root._scale > 0
-        ? Qt.rect((root.width - root._vw * root._scale) / 2, (root.height - root._vh * root._scale) / 2, root._vw * root._scale, root._vh * root._scale)
+        ? Qt.rect((root.width - root._dw * root._scale) / 2, (root.height - root._dh * root._scale) / 2, root._dw * root._scale, root._dh * root._scale)
         : Qt.rect(0, 0, 0, 0)
 
     // The picture goes when the stream does, one turn later: the host that holds it (a reconnect) decides from the same change
@@ -201,9 +209,14 @@ Item {
         AudioOutput {}
     }
 
+    // turned about the view's centre; for a side turn the output's own box is the view's with its sides swapped
     VideoOutput {
         id: out
-        anchors.fill: parent
+        width: root._side ? root.height : root.width
+        height: root._side ? root.width : root.height
+        x: (root.width - out.width) / 2
+        y: (root.height - out.height) / 2
+        rotation: root._t * 90
         fillMode: root.cover ? VideoOutput.PreserveAspectCrop : VideoOutput.PreserveAspectFit
     }
 
@@ -222,11 +235,32 @@ Item {
     }
 
     // ---- the pointer ------------------------------------------------------------------------------------------------
-    function _vx(x: real): real {
-        return Math.max(0, Math.min(root._vw - 1, (x - root._rect.x) / root._scale));
+    // a point of the view -> the phone's own pixels: into the drawn picture, then the turn undone (clockwise by `_t` quarters:
+    // a picture point (a, b) is drawn at (vh - b, a) for one quarter, (vw - a, vh - b) for two, (b, vw - a) for three)
+    function _vxy(x: real, y: real): point {
+        const u = (x - root._rect.x) / root._scale, v = (y - root._rect.y) / root._scale;
+        let a = u, b = v;
+        if (root._t === 1) {
+            a = v;
+            b = root._vh - u;
+        } else if (root._t === 2) {
+            a = root._vw - u;
+            b = root._vh - v;
+        } else if (root._t === 3) {
+            a = root._vw - v;
+            b = u;
+        }
+        return Qt.point(Math.max(0, Math.min(root._vw - 1, a)), Math.max(0, Math.min(root._vh - 1, b)));
     }
-    function _vy(y: real): real {
-        return Math.max(0, Math.min(root._vh - 1, (y - root._rect.y) / root._scale));
+    // a wheel's way, turned the same way (fingers that go right on the glass go the picture's way)
+    function _wheelOf(dx: real, dy: real): point {
+        if (root._t === 1)
+            return Qt.point(dy, -dx);
+        if (root._t === 2)
+            return Qt.point(-dx, -dy);
+        if (root._t === 3)
+            return Qt.point(-dy, dx);
+        return Qt.point(dx, dy);
     }
     function _inside(x: real, y: real): bool {
         return root._scale > 0 && x >= root._rect.x && y >= root._rect.y && x < root._rect.x + root._rect.width && y < root._rect.y + root._rect.height;
@@ -249,14 +283,16 @@ Item {
             if (root.inputHeld || root._trigger())
                 return;
             pointer.down = true;
-            pointer.lastX = root._vx(mouse.x);
-            pointer.lastY = root._vy(mouse.y);
+            const p = root._vxy(mouse.x, mouse.y);
+            pointer.lastX = p.x;
+            pointer.lastY = p.y;
             root.session.touch("down", pointer.lastX, pointer.lastY);
         }
         onPositionChanged: mouse => {
             if (pointer.down && !root.inputHeld) {
-                pointer.lastX = root._vx(mouse.x);
-                pointer.lastY = root._vy(mouse.y);
+                const p = root._vxy(mouse.x, mouse.y);
+                pointer.lastX = p.x;
+                pointer.lastY = p.y;
                 root.session.touch("move", pointer.lastX, pointer.lastY);
             }
         }
@@ -264,7 +300,8 @@ Item {
             if (!pointer.down)
                 return;
             pointer.down = false;
-            root.session.touch("up", root._vx(mouse.x), root._vy(mouse.y));
+            const p = root._vxy(mouse.x, mouse.y);
+            root.session.touch("up", p.x, p.y);
         }
         onCanceled: {
             if (pointer.down) {
@@ -276,7 +313,9 @@ Item {
             wheel.accepted = false;
             if (root.inputHeld || !root.session || root.session.state !== "live" || !root._inside(wheel.x, wheel.y))
                 return;
-            root.session.scroll(root._vx(wheel.x), root._vy(wheel.y), wheel.angleDelta.x / 120, wheel.angleDelta.y / 120);
+            const p = root._vxy(wheel.x, wheel.y);
+            const w = root._wheelOf(wheel.angleDelta.x / 120, wheel.angleDelta.y / 120);
+            root.session.scroll(p.x, p.y, w.x, w.y);
             wheel.accepted = true;
         }
     }

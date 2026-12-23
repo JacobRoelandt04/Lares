@@ -311,7 +311,7 @@ Window {
         win.check(chip.confirming && !!bt, "confirm: a click turns the chip into its confirm step");
         const rowW = win.canvas.width - 2 * popup.style.canvasPad;
         win.check(chip.width === rowW && chip.height >= 56, "confirm: it takes the parked row (" + chip.width + " x " + chip.height + ")");
-        win.check(!!win.textLike(popup, "Pairing can fail and drop Wi-Fi for a few seconds."), "confirm: the honest line about the pairing is there");
+        win.check(!!win.textLike(popup, "Wi-Fi can drop for a few seconds."), "confirm: the honest line about the pairing is there");
         win.check(popup.implicitHeight === ph && JSON.stringify(win.canvas.restRect("eDP-1")) === JSON.stringify(lap0), "confirm: nothing under it moved (the height and the laptop's tile)");
         win.check(!!bt && bt.y + bt.height <= chip.height && bt.x + bt.width <= chip.width, "confirm: the Cast button is inside the chip");
         // leaving puts it back
@@ -404,14 +404,14 @@ Window {
         win.check(cm.figures.holds === 0 && cm.stats === null, "figures: released with the cast's detail, nothing published any more (holds " + cm.figures.holds + ")");
 
         // ---- failure: the reason in the chip, then the chip is back
-        cm.script("cancelled");
+        cm.script("refused");
         svc.castKeeper.noticeMs = 900;
         const chip2 = win.chip();
         win.click(chip2);
         win.wait(150);
         win.click(win.findShown(popup, "castButton"));
         win.until(() => chip2.notice !== "", 5000);
-        win.check(chip2.notice === "Cancelled on the TV" && !!win.textLike(chip2, "Cancelled on the TV"), "failure: the chip says why (" + chip2.notice + ")");
+        win.check(chip2.notice === "Refused by the TV" && !!win.textLike(chip2, "Refused by the TV"), "failure: the chip says why (" + chip2.notice + ")");
         win.check(win.count(popup, "castChip") === 1 && svc.castPhase === "idle", "failure: the output is closed, the chip stays");
         win.until(() => chip2.notice === "", 3000);
         win.check(chip2.notice === "" && !!win.textLike(chip2, win.tvName), "failure: after its time the chip is back with the TV's name");

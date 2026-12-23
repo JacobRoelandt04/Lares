@@ -15,5 +15,10 @@ var SPEC = {
     bar: { traffic: ["bool", true], trafficFromMbps: ["num", 10, 1, 999] },
     btLow: ["list", [20, 10], ["int", undefined, 1, 50], { max: 4 }],
     sounds: ["bool", true],
+    watch: {
+        publicResolvers: ["list", ["1.1.1.1", "9.9.9.9"], ["text", "", { re: "^[0-9a-fA-F:.]+$", like: "an IP address" }], { max: 4 }],
+        thresholds: { gatewayMs: ["int", 100, 5, 5000], dnsMs: ["int", 1000, 20, 10000], tcpMs: ["int", 500, 20, 10000] },
+        keepDays: ["int", 30, 1, 365]
+    },
     look: { secondarySide: ["word", "start", ["start", "end", "far"]] }
 };

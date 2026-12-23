@@ -80,7 +80,7 @@ PY
 run_once() {
     local tree log out rc S=modules/session/SessionService.qml R=modules/shell/ReelActions.qml
     tree=$(mktemp -d "$SCRATCH/ssp.XXXXXX") || return 1
-    rsync -a --exclude .git --exclude .qmlls.ini --exclude Screenshots ./ "$tree/" || return 1
+    rsync -a --exclude-from tools/dev/copy_excludes.txt ./ "$tree/" || return 1
     case "$1" in
         "") ;;
         nolock)     arm "$tree/$S" '    readonly property bool _ready: !root.locked && root.shown' '    readonly property bool _ready: root.shown' || return 3 ;;

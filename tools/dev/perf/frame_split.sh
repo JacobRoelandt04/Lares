@@ -9,6 +9,7 @@
 #       rest:<s>      nothing for <s> seconds (what draws by itself)
 #       title:<n>     <n> changes of the focused window's title, 600 ms apart (the islands follow the title)
 #       focus:<n>     <n> focus changes between two windows, 600 ms apart (the islands and the title)
+#       clockhover:<s>  the pointer parked on the bar clock for <s> seconds (its seconds come out and roll), then taken off it
 #       toast:<n>     <n> notifications 1.2 s apart (the lane opens, moves, closes)
 #       popup:<key>[:<s>]  an owner's popup (the keys of ShellFrame.owners: clock, weather, player, ...) opened, left open <s> seconds
 #                     (default 4) and closed: three spans, "open", "rest" and "close"
@@ -151,6 +152,14 @@ for sc in "$@"; do
                 sleep 0.6
             done
             mark "end $sc" ;;
+        clockhover)
+            W=$(awk -v w="${WIDTH:-2880}" -v s="${SCALE:-1}" 'BEGIN { printf "%d", w / s }'); H=$(awk -v h="${HEIGHT:-1620}" -v s="${SCALE:-1}" 'BEGIN { printf "%d", h / s }')
+            "$E" point "abs $((W / 2)) $((H / 2)) $W $H" > /dev/null 2>&1; sleep 0.5
+            mark "begin $sc"
+            for y in 30 26 22; do "$E" point "abs $((W / 2)) $y $W $H" > /dev/null 2>&1; sleep 0.1; done
+            sleep "${arg:-10}"; mark "end $sc"
+            mark "begin clock motion"; "$E" point "abs $((W / 2 + 2)) 22 $W $H" > /dev/null 2>&1; sleep 2; mark "end clock motion"
+            "$E" point "abs $((W / 2)) $((H / 2)) $W $H" > /dev/null 2>&1; sleep 0.5 ;;
         toast)
             mark "begin $sc"
             for i in $(seq 1 "${arg:-3}"); do

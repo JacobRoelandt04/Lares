@@ -109,7 +109,7 @@ Item {
     readonly property int slack: 12
     // The furthest the view can scroll. A FUNCTION of the list, not of
     // shelfFlick.contentWidth: the change handlers that call it run before that
-    // binding has followed the list (CLAUDE.md, one cascade two generations).
+    // binding has followed the list (one cascade two generations).
     function _maxX(): real {
         return Math.max(0, 2 * root.slack + Math.max(0, root.items.length * root._stride - root.st.cardGap) - shelfFlick.width);
     }
@@ -165,7 +165,7 @@ Item {
         onWidthChanged: root._onScrolled()
 
         Item {
-            id: layer
+            id: cardLayer
             width: shelfFlick.contentWidth
             height: shelfFlick.height
 
@@ -353,10 +353,10 @@ Item {
         if (!c) {
             root.cardsBuilt++;
             const nc = cardC.createObject(park, { shelf: root, faceKind: kind });
-            nc.parent = layer;
+            nc.parent = cardLayer;   // qmllint disable missing-property
             return nc;
         }
-        c.parent = layer;
+        c.parent = cardLayer;
         return c;
     }
     function _release(c: var): void {
@@ -497,7 +497,7 @@ Item {
     property bool _wellReady: false
     readonly property var _wellRect: {
         const k = root.slideP >= 0 ? root.slideT : 1;
-        k;
+        void k;
         const t = root.wellT;
         const off = root.slideOffset(root.currentIndex);
         return {

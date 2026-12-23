@@ -222,7 +222,7 @@ Scope {
     on_CoverDoneChanged: if (root._coverDone && root.boot) console.log("LARESLOCK fact cover: gone")
     // the cover's failsafe ran out: the lock asks without it
     property bool _coverWaited: false
-    readonly property bool _coverUp: coverGate.item ? coverGate.item.ready === true : false
+    readonly property bool _coverUp: coverGate.item ? coverGate.item.ready === true : false   // qmllint disable missing-property
     LazyLoader {
         id: coverGate
         active: root.boot && !root._coverDone
@@ -298,7 +298,7 @@ Scope {
         coverWait.stop();
         if (root.boot) {
             const c = coverGate.item;
-            console.log("LARESLOCK fact cover: " + (root._coverUp ? "up (its frame " + Math.round(c.swappedMs) + " ms, mapped " + Math.round(c.mappedMs) + " ms after it was made)"
+            console.log("LARESLOCK fact cover: " + (root._coverUp ? "up (its frame " + Math.round(c.swappedMs) + " ms, mapped " + Math.round(c.mappedMs) + " ms after it was made)"   // qmllint disable missing-property
                                                                : "NOT up after " + coverWait.interval + " ms: asking without it"));
         }
         root._preparedAt = Date.now();

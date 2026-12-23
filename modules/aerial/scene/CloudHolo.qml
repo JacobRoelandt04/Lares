@@ -64,7 +64,6 @@ Item {
     readonly property alias tags: rep
     readonly property alias floatClock: fclock
     readonly property bool hotspotUp: !!(root.hotspot && root.hotspot.active)
-    readonly property string hotspotKey: "hotspot"
     readonly property var fan: root.geo && root.width > 0 ? Cam.cloud(root.geo, root.width) : ({ rBt: 100, r: [150, 200], rFringe: 250, span: 64, top: 280 })
     readonly property var origin: {
         if (!root.geo)
@@ -145,8 +144,6 @@ Item {
         return out;
     }
     readonly property bool _wifiOn: !!root.wifi && root.wifi.present !== false && root.wifi.radioOn !== false
-    // (round 6, the user: shown only when it can really be started -- the Wi-Fi card shares what a CABLE brings in; with Wi-Fi as the only link there is nothing to share)
-    readonly property bool hotspotShown: root._hotspotShownNow()
     // (from the facts themselves: `refresh` runs in the hotspot's change handler, before a binding on it has followed -- a cable plugged in showed no tag until the next scan)
     function _hotspotShownNow(): bool {
         const h = root.hotspot, w = root.wifi;
@@ -374,10 +371,11 @@ Item {
     }
 
     // ---- what the pointer can hit: [{ key, kind, x, y (the tag's centre), rect, entry }] in item px ----
+    function _tagAt(i: int): var { return rep.itemAt(i); }
     function targets(): var {
         const out = [];
         for (let i = 0; i < rep.count; i++) {
-            const t = rep.itemAt(i);
+            const t = root._tagAt(i);
             if (!t || !t.visible || !t.e || t.e.gone || t.presence < 0.4)
                 continue;
             out.push({ key: t.key, kind: t.e.kind, x: t.hx, y: t.hy, rect: Qt.rect(t.x + t.hitRect.x, t.y + t.hitRect.y, t.hitRect.width, t.hitRect.height), entry: t.e });

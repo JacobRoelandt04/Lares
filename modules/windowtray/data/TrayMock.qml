@@ -55,8 +55,8 @@ TrayModel {
         });
         if (spec.menu) {
             const top = entryComp.createObject(root, { owner: it, hasChildren: true });
-            top.children = root._build(it, spec.menu, "");
-            it.menu = top;
+            top.children = root._build(it, spec.menu, "");   // qmllint disable missing-property
+            it.menu = top;   // qmllint disable missing-property
         }
         root._items.push(it);
         root._setItems(root._items.slice());
@@ -103,14 +103,6 @@ TrayModel {
             rec.item.icon = url;
     }
 
-    function setTooltip(key: string, title: string, description: string): void {
-        const rec = root.record(key);
-        if (rec && rec.item) {
-            rec.item.tooltipTitle = title;
-            rec.item.tooltipDescription = description;
-        }
-    }
-
     // ---- Private ---------------------------------------------------------------
     property var _items: []
 
@@ -152,7 +144,7 @@ TrayModel {
                 hasChildren: kids
             });
             if (kids)
-                e.children = root._build(owner, t.children, path);
+                e.children = root._build(owner, t.children, path);   // qmllint disable missing-property
             out.push(e);
         }
         for (let i = 0; i < out.length; i++)

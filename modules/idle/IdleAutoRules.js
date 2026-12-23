@@ -76,6 +76,7 @@ var HOLDERS = [
     { key: "bridge", mode: "soft" },
     { key: "download", mode: "soft" },
     { key: "pkg", mode: "soft" },
+    { key: "app", mode: "off" },
     { key: "music", mode: "soft" }
 ];
 
@@ -132,7 +133,7 @@ function _cap(s) {
     return s.length > 0 ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 }
 
-// What the OSD card says the cause is. `facts`: { contentWho, timerWhat, downloadWhat, pkgWhat, bridgeWhat }.
+// What the OSD card says the cause is. `facts`: { contentWho, timerWhat, downloadWhat, pkgWhat, bridgeWhat, appWhat }.
 function reason(key, facts) {
     var f = facts || {};
     switch (key) {
@@ -157,6 +158,8 @@ function reason(key, facts) {
     case "pkg":
         // the words PackageJobRules made from the command line ("Building foo (yay)"); the shell's own update is `update`, never this
         return f.pkgWhat ? f.pkgWhat : "Package job running";
+    case "app":
+        return f.appWhat ? _cap(shortName(f.appWhat)) + " is running" : "App running";
     }
     return "";
 }

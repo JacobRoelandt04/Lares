@@ -105,8 +105,7 @@ AskpassServer {
 ```
 
 One request at a time per server: a second connection while one is open is answered
-"" at once (as now). `LlmTools` keeps its public `authRequest` / `answerAuth` /
-`cancelAuth` exactly; internally it uses one `AskpassServer` with
+"" at once (as now). `LlmTools` keeps its public `authRequest`; internally it uses one `AskpassServer` with
 `rootPid = _proc.processId` and decorates the record with its job's fields (name,
 glyph, howdy, detail, ...). The LLM popup and its card do not change in this stage.
 
@@ -260,7 +259,7 @@ Files:
   - Enter → `broker.submit(id, buffer.take())`, `arm.release(false)`.
   - Escape → the buffer clears (PasswordBuffer does it), `arm.release(true)`.
   - Cancel button → `broker.cancel(id)`.
-- Paddings, radii, fonts and colours follow CLAUDE.md's design language; themed
+- Paddings, radii, fonts and colours follow the [design language](../design.md); themed
   tokens only.
 
 **AuthOwner:**

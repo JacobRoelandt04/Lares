@@ -800,7 +800,7 @@ class Planner:
         out = []
         q = self.m.q
         for ob in q.objects():
-            if ob.group or q.in_component(ob) or not self.repo.type_file(ob.type):
+            if ob.group or q.in_component(ob) or not self.repo.type_file(ob.type, self.m.rel):
                 continue
             for st in ob.stmts():
                 if st.kind != "assign" or "." in st.name or not is_font_prop(st.name) or st.vstart is None:

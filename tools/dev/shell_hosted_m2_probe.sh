@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Stream M2 of the shell assembly: the launcher, clipboard, notifications and OSD owners in
-# SHELL-HOSTED mode (CONTRACT section 4) -- two screens (two windows, two engines) on ONE set of
+# the shell's way (docs/contracts/popup_owner.md) -- two screens (two windows, two engines) on ONE set of
 # services, as the shell runs them -- through the REAL engine, owners, popups and services, offscreen.
 # Probe: tools/dev/qml/shell_hosted_m2_probe.qml (its header says what each check H1..H9 proves).
 #
@@ -12,14 +12,14 @@
 #   SMOKE=1 tools/dev/shell_hosted_m2_probe.sh          tools/dev/smoke.sh on the probe (the QML alone, not armed)
 #
 # The arms (each an exact-once anchored patch of the copy):
-#   twostores       a hosted launcher owner builds its own service anyway               (H1: not one)
-#   shortcutalways  a hosted owner registers its GlobalShortcut                         (H1: a shortcut)
-#   flagwrite       the clipboard owner writes service.hostOpen when hosted             (H3 clipboard)
-#   mgrwrite        the manager owner writes service.managerOpen when hosted            (H3 manager)
+#   twostores       a launcher owner builds a service of its own                       (H1: not one)
+#   shortcutalways  an owner registers a GlobalShortcut                                (H1: a shortcut)
+#   flagwrite       the clipboard owner writes service.hostOpen itself                  (H3 clipboard)
+#   mgrwrite        the manager owner writes service.managerOpen itself                 (H3 manager)
 #   openall         an unaddressed openManagerRequested opens on every screen          (H4)
 #   nocatch         the exclusive manager asks for no catch-all                         (H5)
 #   norelease       outsidePress does nothing                                           (H5)
-#   alongy          _alongOf reads y on a side bar (the old rule)                       (H6)
+#   alongy          the anchor reads y on a side bar (the old rule)                      (H6)
 #   osdeverywhere   an inactive OsdOwner presents anyway                                (H7)
 #   noflip          an OsdOwner going inactive keeps what it had out                    (H7)
 #   noreport        a hosted manager owner does not report its lane's unseen state     (H8)
@@ -129,7 +129,7 @@ ARMS="twostores shortcutalways flagwrite mgrwrite openall nocatch norelease alon
 needle() {
     case "$1" in
         twostores) echo "H1 one LauncherService in the whole shell" ;;
-        shortcutalways) echo "H1 a hosted owner registers no GlobalShortcut" ;;
+        shortcutalways) echo "H1 an owner registers no GlobalShortcut" ;;
         flagwrite) echo "H3 clipboard: open on a screen" ;;
         mgrwrite) echo "H3 manager: open on a screen" ;;
         openall) echo "H4 openManagerRequested" ;;
@@ -138,7 +138,7 @@ needle() {
         alongy) echo "H6 " ;;
         osdeverywhere) echo "H7 the active screen presents the OSD" ;;
         noflip) echo "H7 a screen that goes inactive" ;;
-        noreport) echo "H8 a hosted owner reports it itself" ;;
+        noreport) echo "H8 an owner reports it itself" ;;
         nopass) echo "H9 OsdService hands the shell's backends" ;;
         instant) echo "H9 BatterySource whose adapter arrives" ;;
         sourcesbuild) echo "H9 static guard" ;;
@@ -152,23 +152,36 @@ needle() {
 apply_arm() {  # name cfg
     local m="$2/modules" f
     case "$1" in
+        # each puts back what no owner may do
         twostores) notif_arm "$m/launcher/LauncherBarOwner.qml" \
-            '        id: own
-        active: !owner.shellHosted
-' '        id: own
-        active: true
+            '    ownerId: "launcher"
+' '    ownerId: "launcher"
+    LauncherService { dryRun: true; configPath: ""; favoritesPath: ""; favoritesLegacyPath: ""; statePath: ""; scriptsRootOverride: "/nonexistent-m2" }
+' && notif_arm "$m/launcher/LauncherBarOwner.qml" 'import "../common/popup"
+' 'import "../common/popup"
+import "data"
 ' ;;
         shortcutalways) notif_arm "$m/launcher/LauncherBarOwner.qml" \
-            '        active: owner.shortcutEnabled && !owner.shellHosted' \
-            '        active: owner.shortcutEnabled' ;;
+            '    ownerId: "launcher"
+' '    ownerId: "launcher"
+    GlobalShortcut { appid: "lares"; name: "launcher" }
+' && notif_arm "$m/launcher/LauncherBarOwner.qml" 'import "../common/popup"
+' 'import "../common/popup"
+import Quickshell.Hyprland
+' ;;
         flagwrite) notif_arm "$m/clipboard/ClipboardBarOwner.qml" \
-            '        when: !!owner.service && !owner.shellHosted' '        when: !!owner.service' ;;
+            '    ownerId: "clipboard"
+' '    ownerId: "clipboard"
+    Binding { target: owner.service; property: "hostOpen"; value: owner.popupMine; when: owner.popupMine }
+' ;;
         mgrwrite) notif_arm "$m/notifications/NotificationsBarOwner.qml" \
-            '        when: !owner.shellHosted && !!owner.service && owner.popupMine' \
-            '        when: !!owner.service && owner.popupMine' ;;
+            '    ownerId: "notifications"
+' '    ownerId: "notifications"
+    Binding { target: owner.service; property: "managerOpen"; value: true; when: owner.popupMine }
+' ;;
         openall) notif_arm "$m/notifications/NotificationsBarOwner.qml" \
-            '(screenName === "" ? owner.service.laneScreen === owner.screenName : screenName === owner.screenName)' \
-            '(screenName === "" ? true : screenName === owner.screenName)' ;;
+            '(screenName === "" ? owner.service.managerScreen : screenName) === owner.screenName' \
+            '(screenName === "" ? owner.screenName : screenName) === owner.screenName' ;;
         nocatch) notif_arm "$m/notifications/NotificationManagerPopup.qml" \
             'readonly property bool maskCatchAll: root.openedByKeyboard' 'readonly property bool maskCatchAll: false' ;;
         norelease) notif_arm "$m/notifications/NotificationManagerPopup.qml" \
@@ -177,10 +190,9 @@ apply_arm() {  # name cfg
             root.service.closeManagerRequested();
     }' '    function outsidePress() {
     }' ;;
-        alongy) notif_arm "$m/notifications/NotificationsBarOwner.qml" \
-            '        return item.mapToItem(owner.bar, item.width / 2, item.height / 2).x;' \
-            '        const p = item.mapToItem(owner.bar, item.width / 2, item.height / 2);
-        return owner.bar && (owner.bar.edge === "left" || owner.bar.edge === "right") ? p.y : p.x;' ;;
+        alongy) notif_arm "$m/common/popup/PopupOwner.qml" \
+            ': from.mapToItem(base.bar, from.width / 2, from.height / 2).x;' \
+            ': from.mapToItem(base.bar, from.width / 2, from.height / 2)[base.bar.edge === "left" || base.bar.edge === "right" ? "y" : "x"];' ;;
         osdeverywhere) notif_arm "$m/osd/OsdOwner.qml" \
             '        if (!owner.active || !req || req.kind === undefined)' '        if (!req || req.kind === undefined)' ;;
         noflip) notif_arm "$m/osd/OsdOwner.qml" \
@@ -188,7 +200,7 @@ apply_arm() {  # name cfg
             owner.dismiss();' '        if (false)
             owner.dismiss();' ;;
         noreport) notif_arm "$m/notifications/NotificationsBarOwner.qml" \
-            '        if (owner.shellHosted && owner.service && owner.useLane)' '        if (false)' ;;
+            '        if (owner.service && owner.useLane)' '        if (false)' ;;
         nopass) notif_arm "$m/osd/data/OsdService.qml" \
             '        backend: root.audioBackend
 ' '' ;;

@@ -49,10 +49,6 @@ function beginUnlock() {
     return true;
 }
 
-function isUnlocking() {
-    return unlockSent;
-}
-
 function thaw() {
     frozen = false;
 }

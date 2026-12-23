@@ -1,0 +1,11 @@
+# Lares: attach the Wi-Fi driver to its card anew before a cast (tools/shell/root/lares-wifi-renew says why). Never enabled: the cast tool starts it.
+[Unit]
+Description=Lares: attach the Intel Wi-Fi driver anew before a cast
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/lares-wifi-renew
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes

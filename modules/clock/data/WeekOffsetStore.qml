@@ -34,10 +34,6 @@ Item {
 
     signal changed()
 
-    Component.onCompleted: {
-        Quickshell.execDetached(["mkdir", "-p", root.stateDir]);
-    }
-
     FileView {
         id: fv
         path: root.statePath
@@ -88,15 +84,6 @@ Item {
         } else {
             next[y] = isoWeek;
         }
-        root.offsets = next;
-        root.changed();
-        _save();
-    }
-
-    function clearOffset(year) {
-        let y = String(year);
-        let next = Object.assign({}, root.offsets);
-        delete next[y];
         root.offsets = next;
         root.changed();
         _save();

@@ -119,9 +119,6 @@ Item {
     function showView(i) {
         cycler.currentIndex = i;
     }
-    function pinTransition(t) {
-        blend.pin(t);
-    }
 
     // ---- Geometry every view shares ---------------------------------------
     readonly property real cx: Math.round(card.width / 2)

@@ -8,7 +8,7 @@ import Quickshell.Hyprland
 // =============================================================================
 // DictationShortcuts.qml -- the dictation's four keys, Hyprland global shortcuts of the appid "lares" (registered once per
 // shell: ShellServices builds one, beside OsdShortcuts). Each press toggles a take (DictationService.toggleMode); any of them stops
-// whatever take runs. With shell.jsonc dictation.key "hold" the first two take while they are held (DictationService, HOLD):
+// whatever take runs. With lares.jsonc dictation.key "hold" the first two take while they are held (DictationService, HOLD):
 //
 //   dictate          fn+F10 (XF86Launch5, the laptop's microphone key)   into the focused field, English or Dutch detected
 //                                                                        (dictation.language forces one)
@@ -22,7 +22,7 @@ import Quickshell.Hyprland
 //   hl.bind("SHIFT + XF86Launch5", hl.dsp.global("lares:dictate-nl"))
 //   hl.bind("CTRL + XF86Launch5", hl.dsp.global("lares:dictate-source"))
 //   hl.bind("ALT + XF86Launch5", hl.dsp.global("lares:dictate-ask"))
-// Not `locked`: no dictation over the lock screen. A global bind gives one press and one release and never repeats (CLAUDE.md);
+// Not `locked`: no dictation over the lock screen. A global bind gives one press and one release and never repeats;
 // `hyprctl dispatch` of one gives no release (a held take then lasts until the next press). With the switch off a press does nothing but one toast a session (DictationService).
 //
 // The linter cannot resolve GlobalShortcut (Quickshell's _GlobalShortcuts qmldir: OsdShortcuts has the note); it resolves at run time.

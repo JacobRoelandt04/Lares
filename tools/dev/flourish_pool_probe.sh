@@ -89,7 +89,7 @@ if [ -n "${ARM:-}" ]; then
     if [ "$ARM" = all ]; then
         bad=0
         # every arm patches the copy in place: put the armed files back before each one, or a later arm is judged on a tree that
-        # still carries the earlier arms' faults (CLAUDE.md, the arm laws)
+        # still carries the earlier arms' faults (the arm laws)
         ARMED=(modules/shell/ShellFrame.qml modules/bar/reel/ReelFlourishes.qml modules/common/flourish/FlourishRegistry.qml
             modules/common/flourish/FlourishScheduler.qml)
         ORIG="$(mktemp -d "${TMPDIR:-/tmp}/flpool-orig.XXXXXX")"

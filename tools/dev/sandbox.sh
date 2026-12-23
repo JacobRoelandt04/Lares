@@ -81,14 +81,7 @@ SANDBOX="${SANDBOX:-${SCRATCH:-/tmp}/lares-sandbox}"
 LARES_RT="$ROOT/tools/dev/lares_runtime.py"
 
 mkdir -p "$SANDBOX"
-# Not `.claude/`: it holds every stream's git worktree (git ignores them, rsync does not), and a copy that carried them
-# was 1.3 GB and minutes of rsync (2026-10-22).
-rsync -a --delete \
-      --exclude '.git' \
-      --exclude '.qmlls.ini' \
-      --exclude 'screenshots/' \
-      --exclude 'helpers/' \
-      --exclude '.claude/' \
+rsync -a --delete --exclude-from "$ROOT/tools/dev/copy_excludes.txt" --exclude 'helpers/' \
       "$ROOT/" "$SANDBOX/" || exit 1
 
 cd "$SANDBOX" || exit 1

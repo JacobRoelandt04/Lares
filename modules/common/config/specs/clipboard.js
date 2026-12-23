@@ -34,7 +34,7 @@ var SPEC = {
     joiner: ["text", "\n"],
     copyOnClose: ["bool", true],
     restoreAtStart: ["bool", true],
-    pinnedFirst: ["bool", true],
+    pinnedFirst: ["bool", false],
     openOn: ["word", "all", ["all", "text", "image", "link", "pinned"]],
     undoSec: ["num", 8, 1, 120]
 };

@@ -8,7 +8,7 @@ import "../../common/components"
 
 // =============================================================================
 // SleepCapture.qml -- one capture of an output for the sleep veil (SleepVeil): a ScreencopyView asked for ONE frame (`live: false`),
-// copied through a mipmapped ShaderEffectSource (a ScreencopyView fed straight into a shader reads black: CLAUDE.md, the lock's
+// copied through a mipmapped ShaderEffectSource (a ScreencopyView fed straight into a shader reads black: the lock's
 // DesktopLayer; the veil's defocus reads the mip chain). Built fresh for every capture and destroyed with the veil's fade, so the
 // output-sized texture and its mips (~25 MB at 2880 x 1620) are held only while a fade runs.
 //

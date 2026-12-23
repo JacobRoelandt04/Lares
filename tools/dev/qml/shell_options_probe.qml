@@ -120,6 +120,8 @@ ShellRoot {
             root.same("idle.jsonc start, autoTell", [root.s.idle.selectedMode, root.frame.idleFollow.cinematic], ["normal", false]);
             root.same("idle.jsonc download, packages: the waits and the folder", [root.s.downloadWatch.minAgeMs, root.s.downloadWatch.dir, root.s.packageJobs.minAgeMs],
                 [300000, (Quickshell.env("HOME") || "~") + "/Inbox", 0]);
+            root.same("idle.jsonc autoClasses", root.s.idle.classes.rules,
+                { factorio: "normal", steam_app_1: { mode: "hard", when: "focused" } });
             root.same("shell.jsonc shadow.auraEvents", root.s.shellConfig.auraEvents, { llm: 20, update: false, timer: true, screencast: true });
             const u = root.s.updates;
             root.same("system_update.jsonc check, run.flags", [u.pollIntervalMs, u.avail.aurEnabled, u.avail.flatpakEnabled, u.runCommand], [0, false, true, "yay -Syu --devel"]);

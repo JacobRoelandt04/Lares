@@ -14,7 +14,7 @@
 
 var MEMBERS = {
     props: ["live", "popupOpen", "serial", "helper", "wifi", "wired", "hotspot", "bt", "proton", "catalog", "health", "rates",
-            "usage", "speed", "airplane", "errors", "config"],
+            "usage", "speed", "airplane", "errors", "config", "watch"],
     signals: ["osd", "secret", "failed", "cue"],
     intents: ["scan", "connect", "disconnect", "forget", "setRadio", "setAutoconnect", "setPriority", "revealSecret",
               "updateProfile", "mergeDoubles", "addNetwork", "setTrusted", "setPowersave",
@@ -22,7 +22,7 @@ var MEMBERS = {
               "setBtPowered", "btSearch", "btVisible", "btConnect", "btDisconnect", "btPair", "btCancelPair", "btTrust", "btBlock",
               "btForget", "btRename", "btSetProfile", "btAnswer",
               "vpnConnect", "vpnDisconnect", "vpnSet", "setAutoTunnel", "refreshCatalog",
-              "testPad", "openPortal", "armSpeedTest", "runSpeedTest", "cancelSpeedTest", "setAirplane", "dismissError", "touch", "refresh"]
+              "testPad", "openPortal", "armSpeedTest", "runSpeedTest", "cancelSpeedTest", "setAirplane", "dismissError", "touch", "refresh", "startWatch", "stopWatch", "openWatchReport"]
 };
 
 // The members a probe wants and an object lacks (`name in obj` is true for a QML property, signal and function alike).
@@ -90,7 +90,7 @@ function configFrom(raw, warn) {
 
 // ------------------------------------------------------------------------------------------------ small helpers
 function _arr(x) {
-    // A list wrapper handed over by QML is not an Array.isArray array (CLAUDE.md): copy by length.
+    // A list wrapper handed over by QML is not an Array.isArray array: copy by length.
     if (!x || typeof x.length !== "number" || typeof x === "string")
         return [];
     var out = [];
@@ -980,6 +980,7 @@ function partOf(intent, arg) {
     case "vpnConnect": case "vpnDisconnect": case "vpnSet": case "setAutoTunnel": case "refreshCatalog": return "globe";
     case "testPad": return arg !== "" && arg !== "all" ? "pad." + arg : "pad.net";
     case "openPortal": return "pad.net";
+    case "startWatch": case "stopWatch": case "openWatchReport": return "pad.net";
     case "armSpeedTest": case "runSpeedTest": case "cancelSpeedTest": return "rates";
     case "setAirplane": return "screw";
     }

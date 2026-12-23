@@ -4,7 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-import "modules/lockscreen/veil"
+import "modules/lockscreen/veil"   // qmllint disable import
 
 // =============================================================================
 // paper_shell.qml -- the PAPER veil and the shell's silhouette, frame by frame, for paper_shell_probe.sh (offscreen,
@@ -64,9 +64,9 @@ ShellRoot {
                 fillMode: Image.Stretch
                 asynchronous: false
             }
-            LockVeil {
+            LockVeil {   // qmllint disable import
                 id: host
-                anchors.fill: stage
+                anchors.fill: stage   // qmllint disable unqualified unresolved-type
                 proposal: win.proposal
                 presence: win.presence
                 running: false

@@ -6,9 +6,9 @@ Speech to text, on this laptop, into whatever text field has the keyboard. Press
 sentence you are saying appear underlined in the field and correct themselves as you go; a pause writes the sentence for good. Press
 again to stop. English or Dutch, one language per take, detected from your first words (Shift+fn+F10 forces Dutch). Fillers ("uh",
 "um") are never written, and a pause right after one is thinking, not the end of the sentence. With the NVIDIA card on the bus (Hybrid
-or Smart mode) a take runs there; otherwise on the Arc iGPU. The tidy pass (off) removes false starts, repeats and stutters. Two more
+or Smart mode) a take runs there; otherwise on the Arc iGPU. The tidy pass (on by default) removes false starts, repeats and stutters. Two more
 keys (round 5): Ctrl+fn+F10 transcribes the sound of the focused window (a video, a call) onto the clipboard, and Alt+fn+F10 asks the
-local model a spoken question. A PROTOTYPE, OFF until `shell.jsonc` says `"dictation": { "enabled": true }`. The research and the design behind it:
+local model a spoken question. A PROTOTYPE, ON by default since December 2026 (`"dictation": { "enabled": false }` in `lares.jsonc` turns it off; it needs the setup below). The research and the design behind it:
 `docs/agent_added_files_and_folders/stt/research.md` (the bench's numbers are its section 11).
 
 ## Where it lives
@@ -95,16 +95,16 @@ local model a spoken question. A PROTOTYPE, OFF until `shell.jsonc` says `"dicta
   `start` | `stop` | `forced` | `loop` | `silent`, with the beat's `loopMs`), `fallbacks` (each GPU failure: `from`, `to`, `why` in words,
   `detail` the exception's first lines, `ms`), and per sentence `cut` (`pause` | `think` | `hard` | `stop`), `atMs`, `audioMs`, `lang`.
   One record per line, always (the writer ends the file with a newline before it appends).
-- The first take after a shell start or a rest (`keepWarmMin`, 10 min) loads the model while it listens: ~5 s on the iGPU (the very
+- The first take after a shell start or a rest (`keepWarmMin`, 5 min) loads the model while it listens: ~5 s on the iGPU (the very
   first after setup ~13 s: the iGPU compiles it once), the tidy model beside it; the small aura says so. `"preload": true` keeps the
   model loaded after the first take.
 
-## Settings (`shell.jsonc` `dictation`, read hot; `.examples/shell.jsonc` documents each)
+## Settings (`lares.jsonc` `dictation`, read hot; `.examples/lares.jsonc` documents each)
 
-`enabled` (false), `model` ("auto": the bench's pick), `device` ("auto": the NVIDIA card when it is on the bus, else the iGPU; "cuda",
-"gpu" (the iGPU), "cpu"), `tidy` (false), `endSilenceMs` (700), `thinkSilenceMs` (3000), `hopMs` (700), `keepWarmMin` (10), `dgpuKeepMin`
+`enabled` (true since December 2026; `false` turns it off), `model` ("auto": the bench's pick), `device` ("auto": the NVIDIA card when it is on the bus, else the iGPU; "cuda",
+"gpu" (the iGPU), "cpu"), `tidy` (true), `endSilenceMs` (700), `thinkSilenceMs` (3500), `hopMs` (700), `keepWarmMin` (5), `dgpuKeepMin`
 (2), `preload` (false: the model is let go `keepWarmMin` after the last take; true: only a take on the NVIDIA card is), `typeInto` ([]),
-`micVolume` (-1: the last volume), `logTakes` (true), `logKeep` (100), `text` (the text rules' object, handed to the helper verbatim: "The
+`micVolume` (-1: the last volume), `logTakes` (true), `logKeep` (300), `text` (the text rules' object, handed to the helper verbatim: "The
 text rules" below), `askEndMs` (2500: a voice ask ends this long after its last sentence; 0 = only the key ends it), and how a take goes:
 
 | Key | Meaning | Default |
@@ -122,7 +122,7 @@ text rules" below), `askEndMs` (2500: a voice ask ends this long after its last 
    models for the iGPU and the NVIDIA card, the tidy model, lares-ime; no root, nothing system-wide; CUDA's own libraries are Arch's
    `cuda` package, already installed).
 2. `lares deploy` (the keys).
-3. `"dictation": { "enabled": true }` in `~/.config/quickshell/config/shell.jsonc`.
+3. Nothing: dictation is on by default (`"dictation": { "enabled": false }` in `~/.config/quickshell/config/lares.jsonc` turns it off).
 4. Check on the desktop (only the desktop can prove these): VS Code shows the underlined words (if not: `--enable-wayland-ime` in
    `~/.config/code-flags.conf`); Shift+fn+F10 really arrives as `SHIFT + XF86Launch5` (`wev`); your Flemish is heard well enough (the take log
    shows what was heard).
@@ -134,7 +134,7 @@ text rules" below), `askEndMs` (2500: a voice ask ends this long after its last 
   are its stable prefix, which only grows; the field shows the stable words and the newest decode's words after them, so any word of the
   sentence may still change. After `endSilenceMs` of silence the sentence is decoded once more and committed: committed text is never
   touched again, so nothing has to be deleted from an app's text.
-- **The protocol** between the shell and the helper is JSON lines (research 8.6): `start` (with `text`, shell.jsonc's `dictation.text`) /
+- **The protocol** between the shell and the helper is JSON lines (research 8.6): `start` (with `text`, lares.jsonc's `dictation.text`) /
   `stop` / `cancel` / `unload` / `quit` / `ping` / `trace` in; `ready`, `capture`, `listening`, `device`, `loading`, `loaded`, `running`,
   `lang`, `hyp` (the whole sentence, idempotent), `seg` (final: `raw`, `text`, `rules`, `cut`), `stats`, `ended`, `error`, `pong`, `trace`,
   and (round 8) `beat` (once a second while a take is live, from a thread of its own: `loopMs`, how long ago the main loop turned, and its
@@ -158,7 +158,7 @@ text rules" below), `askEndMs` (2500: a voice ask ends this long after its last 
 - **The script mask** (round 5). Parakeet cannot be told the language and now and then wrote English in Cyrillic ("Эндэ мочул." for "in
   the module"). In an English or Dutch decode every vocabulary token holding a letter of another script (Cyrillic, Greek: 1720 of 8193)
   is masked out of the transducer's greedy decode (`sttlib/decoders.py`; `LARES_STT_SCRIPT_MASK=0` turns it off for a comparison).
-- **The text rules** (round 5; `sttlib/textrules.py`, shell.jsonc `dictation.text`, documented in `.examples/shell.jsonc`; a missing key is
+- **The text rules** (round 5; `sttlib/textrules.py`, lares.jsonc `dictation.text`, documented in `.examples/lares.jsonc`; a missing key is
   its default, every one on). A final goes through one chain (`textrules.finish`): a repeat across a filler or a held pause said once
   ("X uh X" -> "X": `fillerRepeat`, `pauseRepeat`; a repeat with nothing between is kept), the fillers (`filler`), the tidy pass when on
   (`tidy`), your own spellings (`words`: whole words, any case, `"Hyperland": "Hyprland"`; never for pairs that are both real words),

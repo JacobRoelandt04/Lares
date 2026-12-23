@@ -150,10 +150,11 @@ Item {
     function gestureEnded(): void {
         self.service.tick(self.row);
     }
+    function _slotAt(i: int): var { return sliders.itemAt(i); }
     // Which slider stands at this point of the row: its channel, -1 when one slider serves them all, -2 for none.
     function channelAt(x: real, y: real): int {
         for (let i = 0; i < sliders.count; i++) {
-            const slot = sliders.itemAt(i);
+            const slot = self._slotAt(i);
             const it = slot ? slot.line : null;
             if (!it || !slot.shown)
                 continue;
@@ -250,7 +251,7 @@ Item {
     }
 
     // ---- the pointer on the row -----------------------------------------------------------------------------------------------------
-    // On the root: an ancestor of every control in the row, so it takes no hover from them (CLAUDE.md, "A HOVER HANDLER ON AN ITEM STACKED OVER A LINK").
+    // On the root: an ancestor of every control in the row, so it takes no hover from them.
     HoverHandler {
         id: rowHover
     }

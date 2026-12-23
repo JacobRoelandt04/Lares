@@ -34,7 +34,7 @@ import QtQuick
 // opened or re-keyed (`remember`) and when the popup goes with it still open
 // (`seen`), so the minutes count from the last moment it was shown, not from
 // the click that first opened it. `restorable()` is a call, read once when a
-// popup is built: a binding on `Date.now()` captures nothing (CLAUDE.md).
+// popup is built: a binding on `Date.now()` captures nothing.
 // =============================================================================
 Item {
     id: root

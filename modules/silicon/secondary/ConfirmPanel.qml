@@ -129,10 +129,7 @@ Item {
         }
     }
 
-    // for the probes: the centres of the two buttons in this panel's own coordinates
-    function confirmCentre() {
-        return confirmBtn.mapToItem(panel, confirmBtn.width / 2, confirmBtn.height / 2);
-    }
+    // for the probes: the button's centre in this panel's own coordinates
     function cancelCentre() {
         return cancelBtn.mapToItem(panel, cancelBtn.width / 2, cancelBtn.height / 2);
     }

@@ -67,6 +67,7 @@ ARMS = {
     "jsorder": ("rule", "modules/bar/system_update/snapshots/SnapshotRules.js",
                 '    uniq.sort(function (a, b) { return a < b ? -1 : a > b ? 1 : 0 })', ''),
     "jsdefault": ("rule", "modules/bar/system_update/snapshots/SnapshotRules.js", "var DEFAULT_MIN_PACKAGES = 40", "var DEFAULT_MIN_PACKAGES = 41"),
+    "btrfswants": ("rule", "tools/snapshot/root/snaprules.py", '    if settings.get("backend") == "btrfs":', "    if False:"),
     "clampoff": ("config", "tools/snapshot/root/snaprules.py", "                s[key] = max(lo, min(hi, v))", "                s[key] = v"),
     "followlink": ("config", "tools/snapshot/root/snaprules.py", "os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK", "os.O_RDONLY | os.O_NONBLOCK"),
     "ownerskip": ("config", "tools/snapshot/root/snaprules.py", "            if st.st_uid != uid:", "            if False:"),
@@ -75,15 +76,15 @@ ARMS = {
     "toplevel": ("run", "tools/snapshot/root/snaprules.py", '        if comm in RUN_PROGRAMS:\n            found =',
                  '        if comm in RUN_PROGRAMS and found is None:\n            found ='),
     "commparen": ("run", "tools/snapshot/root/snaprules.py", 'left, right = raw.index("("), raw.rindex(")")', 'left, right = raw.index("("), raw.index(")")'),
-    "norun": ("run", "tools/snapshot/root/lares-snapshot-root", 'if run and any(r.get("run") == run for r in read_records(ctx)):', "if False:"),
-    "lastfrom": ("record", "tools/snapshot/root/lares-snapshot-root", '    rec["state"] = "done"\n    write_record(ctx, rec)\n    write_index(ctx)\n    spawn_tidy',
+    "norun": ("run", "tools/snapshot/root/backend_restic.py", 'if run and any(r.get("run") == run for r in read_records(ctx)):', "if False:"),
+    "lastfrom": ("record", "tools/snapshot/root/backend_restic.py", '    rec["state"] = "done"\n    write_record(ctx, rec)\n    write_index(ctx)\n    spawn_tidy',
                  '    rec["state"] = "done"\n    rec["before"] = snaprules.installed(ctx.root)\n    write_record(ctx, rec)\n    write_index(ctx)\n    spawn_tidy'),
-    "tidychild": ("record", "tools/snapshot/root/lares-snapshot-root", 'cmd = [exe, "--no-block", "--quiet",', 'cmd = [exe, "--quiet",'),
-    "firstminutes": ("guards", "tools/snapshot/root/lares-snapshot-root", "FIRST_MINUTES = 60", "FIRST_MINUTES = 15"),
-    "firstadded": ("guards", "tools/snapshot/root/lares-snapshot-root", 'if not first and added > settings["maxAddedGB"] * ctx.unit:', 'if added > settings["maxAddedGB"] * ctx.unit:'),
-    "nounlockstop": ("guards", "tools/snapshot/root/lares-snapshot-root", '    stop_group(proc)\n    restic_call(ctx, ["unlock"], timeout=60)', '    stop_group(proc)'),
-    "noratelimit": ("lines", "tools/snapshot/root/lares-snapshot-root", "if step <= self.pct or (self.last_at is not None and now - self.last_at < 1.0):", "if step <= self.pct:"),
-    "limit25": ("lines", "tools/snapshot/root/lares-snapshot-root", "def __init__(self, out=None, limit=25, clock=time.monotonic):", "def __init__(self, out=None, limit=2500, clock=time.monotonic):"),
+    "tidychild": ("record", "tools/snapshot/root/common.py", 'cmd = [exe, "--no-block", "--quiet",', 'cmd = [exe, "--quiet",'),
+    "firstminutes": ("guards", "tools/snapshot/root/backend_restic.py", "FIRST_MINUTES = 60", "FIRST_MINUTES = 15"),
+    "firstadded": ("guards", "tools/snapshot/root/backend_restic.py", 'if not first and added > settings["maxAddedGB"] * ctx.unit:', 'if added > settings["maxAddedGB"] * ctx.unit:'),
+    "nounlockstop": ("guards", "tools/snapshot/root/backend_restic.py", '    stop_group(proc)\n    restic_call(ctx, ["unlock"], timeout=60)', '    stop_group(proc)'),
+    "noratelimit": ("lines", "tools/snapshot/root/common.py", "if step <= self.pct or (self.last_at is not None and now - self.last_at < 1.0):", "if step <= self.pct:"),
+    "limit25": ("lines", "tools/snapshot/root/common.py", "def __init__(self, out=None, limit=25, clock=time.monotonic):", "def __init__(self, out=None, limit=2500, clock=time.monotonic):"),
     "loosematch": ("undo", "tools/snapshot/lares-snapshot", '        if os.path.isfile(p):\n            return "pacman", p',
                    '        if glob.glob(os.path.join(CACHE_DIR, "%s-%s*" % (name, version))):\n            return "pacman", sorted(glob.glob(os.path.join(CACHE_DIR, "%s-%s*" % (name, version))))[0]'),
     "archiveall": ("undo", "tools/snapshot/lares-snapshot", "    if name in official:", "    if True:"),
@@ -94,24 +95,24 @@ ARMS = {
     "nosigint": ("undo", "tools/snapshot/lares-snapshot", "    signal.signal(signal.SIGINT, signal.SIG_IGN)", "    pass"),
     "execundo": ("undo", "tools/snapshot/lares-snapshot", "    child = subprocess.Popen(cmd)", "    os.execvp(cmd[0], cmd)"),
     "noundorun": ("record", "tools/snapshot/root/snaprules.py", '            if base == "lares-snapshot" and argv[i + 1:i + 2] == ["undo"]:', "            if False:"),
-    "createlock": ("locks", "tools/snapshot/root/lares-snapshot-root", '    with operation(ctx, "create", preempt=True,', '    with repo_lock(ctx), operation(ctx, "create", preempt=True,'),
-    "nowait": ("locks", "tools/snapshot/root/lares-snapshot-root", "WAIT_OTHER = 120 ", "WAIT_OTHER = 0 "),
-    "dirlock": ("locks", "tools/snapshot/root/lares-snapshot-root", '    fd = os.open(ctx.oplock, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)', '    fd = os.open(ctx.state, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)'),
-    "walkstatus": ("record", "tools/snapshot/root/lares-snapshot-root", '"repoBytes": state.get("repoBytes", 0),', '"repoBytes": sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(ctx.repo) for f in fs),'),
-    "nomaxunused": ("retention", "tools/snapshot/root/lares-snapshot-root", '["forget", "--prune", "--max-unused", "20%"]', '["forget", "--prune"]'),
+    "createlock": ("locks", "tools/snapshot/root/backend_restic.py", '    with operation(ctx, "create", preempt=True,', '    with repo_lock(ctx), operation(ctx, "create", preempt=True,'),
+    "nowait": ("locks", "tools/snapshot/root/common.py", "WAIT_OTHER = 120 ", "WAIT_OTHER = 0 "),
+    "dirlock": ("locks", "tools/snapshot/root/backend_restic.py", '    fd = os.open(ctx.oplock, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)', '    fd = os.open(ctx.state, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)'),
+    "walkstatus": ("record", "tools/snapshot/root/backend_restic.py", '"repoBytes": state.get("repoBytes", 0),', '"repoBytes": sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(ctx.repo) for f in fs),'),
+    "nomaxunused": ("retention", "tools/snapshot/root/backend_restic.py", '["forget", "--prune", "--max-unused", "20%"]', '["forget", "--prune"]'),
     "yayfirst": ("undo", "tools/snapshot/lares-snapshot", '    for fn in file_names(name, version):\n        p = os.path.join(CACHE_DIR, fn)',
                  '    for fn in file_names(name, version):\n        hits = sorted(glob.glob(os.path.join(home, ".cache", "yay", "*", fn)))\n        if hits:\n            return "yay", hits[0]\n    for fn in file_names(name, version):\n        p = os.path.join(CACHE_DIR, fn)'),
-    "forgetkept": ("retention", "tools/snapshot/root/lares-snapshot-root", "ids = [r[\"id\"] for r in recs[settings[\"keep\"]:] if not r[\"keep\"]]",
+    "forgetkept": ("retention", "tools/snapshot/root/backend_restic.py", "ids = [r[\"id\"] for r in recs[settings[\"keep\"]:] if not r[\"keep\"]]",
                    "ids = [r[\"id\"] for r in recs[settings[\"keep\"]:]]"),
-    "deletekept": ("retention", "tools/snapshot/root/lares-snapshot-root", '    if rec["keep"]:\n        print(json.dumps({"ok": False, "error": "this snapshot is kept', '    if False:\n        print(json.dumps({"ok": False, "error": "this snapshot is kept'),
-    "nomonthly": ("retention", "tools/snapshot/root/lares-snapshot-root", "if not check or time.time() - check.get(\"time\", 0) > CHECK_EVERY:", "if True:"),
-    "primeinlist": ("prime", "tools/snapshot/root/lares-snapshot-root", "backup_args(ctx, settings, PRIME_TAG)", 'backup_args(ctx, settings, "lares", PRIME_TAG)'),
-    "keepoldprimes": ("prime", "tools/snapshot/root/lares-snapshot-root", "    stale = primes[:-1] if primes and unix_of(primes[-1][\"time\"]) > newest_real else primes",
+    "deletekept": ("retention", "tools/snapshot/root/backend_restic.py", '    if rec["keep"]:\n        print(json.dumps({"ok": False, "error": "this snapshot is kept', '    if False:\n        print(json.dumps({"ok": False, "error": "this snapshot is kept'),
+    "nomonthly": ("retention", "tools/snapshot/root/backend_restic.py", "if not check or time.time() - check.get(\"time\", 0) > CHECK_EVERY:", "if True:"),
+    "primeinlist": ("prime", "tools/snapshot/root/backend_restic.py", "backup_args(ctx, settings, PRIME_TAG)", 'backup_args(ctx, settings, "lares", PRIME_TAG)'),
+    "keepoldprimes": ("prime", "tools/snapshot/root/backend_restic.py", "    stale = primes[:-1] if primes and unix_of(primes[-1][\"time\"]) > newest_real else primes",
                       "    stale = []"),
-    "preemptall": ("prime", "tools/snapshot/root/lares-snapshot-root", 'if not (state.get("preemptible") and busy_now(ctx)):', 'if not busy_now(ctx):'),
-    "primeoff": ("prime", "tools/snapshot/root/lares-snapshot-root", 'if not settings["prime"] or not read_records(ctx):', "if not read_records(ctx):"),
-    "norepair": ("prime", "tools/snapshot/root/lares-snapshot-root", '    if read_state(ctx).get("unindexed"):', "    if False:"),
-    "primenoguard": ("prime", "tools/snapshot/root/lares-snapshot-root", "run_backup(ctx, args + paths, settings, Lines(open(os.devnull, \"w\")), 0, False, 0, settings[\"maxMinutes\"])",
+    "preemptall": ("prime", "tools/snapshot/root/backend_restic.py", 'if not (state.get("preemptible") and busy_now(ctx)):', 'if not busy_now(ctx):'),
+    "primeoff": ("prime", "tools/snapshot/root/backend_restic.py", 'if not settings["prime"] or not read_records(ctx):', "if not read_records(ctx):"),
+    "norepair": ("prime", "tools/snapshot/root/backend_restic.py", '    if read_state(ctx).get("unindexed"):', "    if False:"),
+    "primenoguard": ("prime", "tools/snapshot/root/backend_restic.py", "run_backup(ctx, args + paths, settings, Lines(open(os.devnull, \"w\")), 0, False, 0, settings[\"maxMinutes\"])",
                      "run_backup(ctx, args + paths, settings, Lines(open(os.devnull, \"w\")), 0, True, 0, settings[\"maxMinutes\"])"),
 }
 
@@ -171,6 +172,7 @@ def load_script(rel, name):
     loader = importlib.machinery.SourceFileLoader(name, os.path.join(TREE, rel))
     spec = importlib.util.spec_from_loader(name, loader)
     mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
     loader.exec_module(mod)
     return mod
 
@@ -359,7 +361,8 @@ def added_event(item, n):
 
 
 # ---- rule ------------------------------------------------------------------------------------------------------------------------
-UNDO_TITLES = ["Manual", "Before the restore of 2023-11-14", "Before undoing the update of 2023-11-14", "Before an undo"]
+UNDO_TITLES = ["Manual", "Before the restore of 2023-11-14", "Before undoing the update of 2023-11-14", "Before an undo",
+               "Before rolling back to 2023-11-14", "Before rolling back"]
 NODE_RUNNER = r'''
 const fs = require("fs");
 const src = fs.readFileSync(process.argv[1], "utf8").replace(".pragma library", "");
@@ -370,7 +373,8 @@ const out = table.cases.map(c => {
     return { want: w.want, count: w.count, critical: w.critical, notable: lib.notable(w.critical),
              title: lib.title({ reason: "update", count: w.count, critical: w.critical }) };
 });
-out.push({ title: [lib.title({ reason: "manual" }), lib.title({ reason: "rescue", time: 1700000000 }), lib.title({ reason: "undo", time: 1, undoneTime: 1700000000 }), lib.title({ reason: "undo", time: 1 })],
+out.push({ title: [lib.title({ reason: "manual" }), lib.title({ reason: "rescue", time: 1700000000 }), lib.title({ reason: "undo", time: 1, undoneTime: 1700000000 }), lib.title({ reason: "undo", time: 1 }),
+                   lib.title({ reason: "rollback", time: 1, undoneTime: 1700000000 }), lib.title({ reason: "rollback", time: 1 })],
            defaults: { minPackages: lib.DEFAULT_MIN_PACKAGES, critical: lib.DEFAULT_CRITICAL } });
 console.log(JSON.stringify(out));
 '''
@@ -394,6 +398,8 @@ def g_rule():
         st = json.loads(json.dumps(d))
         for k, v in (c.get("settings") or {}).get("rule", {}).items():
             st["rule"][k] = v
+        if "backend" in (c.get("settings") or {}):
+            st["backend"] = c["settings"]["backend"]
         w = snaprules.wants(c["names"], st)
         got = {"want": w["want"], "count": w["count"], "critical": w["critical"], "notable": snaprules.notable(w["critical"]),
                "title": snaprules.title({"reason": "update", "count": w["count"], "critical": w["critical"]})}
@@ -409,8 +415,9 @@ def g_rule():
         check("rule", "the JS default list is defaults.json's", node_out[-1]["defaults"] == {"minPackages": d["rule"]["minPackages"], "critical": d["rule"]["critical"]},
               node_out[-1]["defaults"])
         check("rule", "titles of manual, restore, undo (node)", node_out[-1]["title"] == UNDO_TITLES, node_out[-1]["title"])
-    check("rule", "titles of manual, restore, undo (python)", [snaprules.title({"reason": "manual"}), snaprules.title({"reason": "rescue", "time": 1700000000}),
-                                                               snaprules.title({"reason": "undo", "time": 1, "undoneTime": 1700000000}), snaprules.title({"reason": "undo", "time": 1})]
+    check("rule", "titles of manual, restore, undo, rollback (python)", [snaprules.title({"reason": "manual"}), snaprules.title({"reason": "rescue", "time": 1700000000}),
+                                                                         snaprules.title({"reason": "undo", "time": 1, "undoneTime": 1700000000}), snaprules.title({"reason": "undo", "time": 1}),
+                                                                         snaprules.title({"reason": "rollback", "time": 1, "undoneTime": 1700000000}), snaprules.title({"reason": "rollback", "time": 1})]
           == UNDO_TITLES)
     for g, n, want in (("a*b*c", "a-b-c", True), ("a*b*c", "ac", False), ("*", "", True), ("**", "x", True), ("ab", "ab", True), ("a*", "a", True), ("a*a", "a", False),
                        ("lib*-dev", "lib-dev", True), ("c++", "c++", True), ("a.b", "axb", False)):
@@ -424,7 +431,7 @@ def g_config():
     s, p = sf(None, d)
     check("config", "no file = defaults, no problem", p == [] and s["keep"] == 5 and s["prime"] is True and s["rule"]["minPackages"] == 40, (s, p))
     check("config", "settings hold only what the user can set", "paths" not in s and "excludes" not in s)
-    for key, lo, hi in (("keep", 1, 50), ("minFreeGB", 1, 500), ("maxAddedGB", 1, 500), ("maxMinutes", 1, 120)):
+    for key, lo, hi in (("keep", 1, 50), ("keepImportant", 1, 50), ("minFreeGB", 1, 500), ("maxAddedGB", 1, 500), ("maxMinutes", 1, 120)):
         s, p = sf({key: hi + 1}, d)
         check("config", key + " above the range", s[key] == hi and len(p) == 1, (s[key], p))
         s, p = sf({key: lo - 1}, d)
@@ -444,8 +451,18 @@ def g_config():
           and s["rule"]["critical"] == d["rule"]["critical"] and s["rule"]["criticalAlso"] == [] and s["offsite"] == d["offsite"] and len(p) == 8, (len(p), p))
     s, p = sf([1], d)
     check("config", "a list at the top = defaults + problem", s["keep"] == 5 and len(p) == 1)
-    s, p = sf({"prime": False, "onFail": "continue", "enabled": False}, d)
-    check("config", "right values are taken", s["prime"] is False and s["onFail"] == "continue" and s["enabled"] is False and not p)
+    s, p = sf({"prime": False, "onFail": "continue", "enabled": False, "backend": "btrfs", "keepImportant": 8}, d)
+    check("config", "right values are taken", s["prime"] is False and s["onFail"] == "continue" and s["enabled"] is False and s["backend"] == "btrfs" and s["keepImportant"] == 8 and not p)
+    s, p = sf({"backend": "zfs"}, d)
+    check("config", "unknown backend = auto + problem", s["backend"] == "auto" and len(p) == 1, (s["backend"], p))
+    bp = snaprules.backend_problems({"rule": {"minPackages": 20}, "prime": False}, "btrfs")
+    check("config", "btrfs lists restic-only keys in problems", len(bp) == 2 and "minPackages" in bp[0] and "prime" in bp[1], bp)
+    rp = snaprules.backend_problems({"keepImportant": 10, "offsite": {"keep": {"daily": 14}}}, "restic")
+    check("config", "restic lists keepImportant and offsite.keep in problems", len(rp) == 1 and "keepImportant" in rp[0] and "offsite.keep" in rp[0], rp)
+    s, p = sf({"offsite": {"keep": {"daily": 0, "weekly": 100, "monthly": "x"}}}, d)
+    check("config", "offsite.keep clamps and validates types", s["offsite"]["keep"] == {"daily": 1, "weekly": 52, "monthly": 6} and len(p) == 3, (s["offsite"]["keep"], p))
+    s, p = sf({"offsite": {"keep": 5}}, d)
+    check("config", "offsite.keep wrong container = default + problem", s["offsite"]["keep"] == d["offsite"]["keep"] and len(p) == 1, (s["offsite"]["keep"], p))
     # excludes
     bad = ["relative/path", "/var/lib/foo/", "/var/lib/foo/../pacman", "/var/lib/pacman", "/var/lib/pacman/local", "/var/lib", "/etc", "/usr", "/usr/share", "/home/x",
            "/var/lib/*", "/var/lib/foo?", "/var/lib/[a]", "/var/lib/a\\b", "", "/var/lib/a\nb", "/var/lib//x", "/opt", 5, None]
@@ -945,7 +962,7 @@ def g_undo():
     out = io.StringIO()
     err = io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        rc = cli.cmd_undo(argparse.Namespace(short="t", print=False))
+        rc = cli.cmd_undo(argparse.Namespace(short="t", print=True))
     check("undo", "the CLI refuses it (4), says who owns what and names the rescue", rc == 4 and "ssl-3, installed since, now owns /usr/lib/libcrypto.so.3" in err.getvalue()
           and "rescue" in err.getvalue(), (rc, err.getvalue()))
     cli.current_plan = lambda short: plan2

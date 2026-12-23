@@ -13,13 +13,13 @@ import "../../common/theme"
 // opened in full. A resize eases (260 ms OutCubic, the design language), so
 // the room follows a step on one clock -- as an offset from the card's height
 // that decays, `off * (1 - t)^3` -- and a second step while the first eases
-// starts from what is drawn (CLAUDE.md: sum two eased values, never a Behavior
+// starts from what is drawn (sum two eased values, never a Behavior
 // restarted per change). Without it the head swapping 102 -> 92 and a
 // bundle's footnote 70 -> 82 each move the popup's foot in one frame.
 //
 // Growing, the card is revealed from its top by the room: the room clips it,
 // with the bevel's slack on its top and sides (a carved box draws its bevel
-// outside itself: a clip on its edge would shear it, CLAUDE.md) -- the edge
+// outside itself: a clip on its edge would shear it) -- the edge
 // that moves is the reveal. Shrinking, the room closes under the card and
 // nothing is clipped. At rest nothing is clipped. The first height a card
 // reports (its creation and first layout) is taken as it is.
@@ -71,7 +71,7 @@ Item {
     // A step: drawn from where it stands (k = 1 on either clock), and the
     // clock chosen once the change that made it is over -- the driver is a
     // binding of the host's, and inside that change it may still be the
-    // previous generation's (CLAUDE.md).
+    // previous generation's.
     onTargetChanged: {
         if (box._armed && box.ms > 0) {
             const shown = box._last + box._off * box._k;

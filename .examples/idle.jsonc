@@ -90,5 +90,14 @@
     // SDL client (the Windows VM's window) included. Exact names, any case, never a substring; matched against a D-Bus holder's application
     // name (the shell's log says `LARES idle content holds: <name>` / `ignored: <name>`), a window's class and logind's `who`. Your list
     // REPLACES this one: keep the entries you still want. [] ignores nothing.
-    "contentIgnore": ["sdl-freerdp3", "sdl-freerdp", "com.freerdp.client.sdl3", "com.freerdp.client.sdl", "org.kdeconnect.daemon"]
+    "contentIgnore": ["sdl-freerdp3", "sdl-freerdp", "com.freerdp.client.sdl3", "com.freerdp.client.sdl", "org.kdeconnect.daemon"],
+
+    // PER-CLASS AUTO RULES: raise the idle mode automatically for specific programs (such as games) by Hyprland window class (`hyprctl -j clients`
+    // lists `class` and `initialClass`). Exact class names, trimmed, any case, never a substring. Each entry is either a mode word
+    // ("off" | "soft" | "normal" | "hard", defaulting to active while any mapped window of that class is open) or an object
+    // { "mode": "soft" | "normal" | "hard" | "off", "when": "open" | "focused" } ("open": any mapped window; "focused": only while focused).
+    // When several entries match at once, the highest mode wins. Examples:
+    //   "factorio": "normal",
+    //   "steam_app_1091500": { "mode": "normal", "when": "focused" }
+    "autoClasses": {}
 }

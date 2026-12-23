@@ -997,7 +997,7 @@ MockupWindow {
         source: win.live ? Qt.resolvedUrl("modules/silicon/data/SiliconService.qml") : ""
     }
     readonly property var liveService: win.live ? liveLoader.item : null
-    // what the owner is fed: never null (a null `service` would make the owner start a SiliconService of its own)
+    // what the owner is fed: never null
     readonly property var activeService: win.liveService ?? mock
     Timer {
         id: liveArmTimer
@@ -1134,7 +1134,7 @@ MockupWindow {
     // The mock never reboots: this is the next shell's start. The watcher looks at the guard's last word again, tells an
     // outcome nobody was told (once), and puts the keep prompt up again when one is due.
     function restartShell() {
-        owner.muxWatcher.lookAgain();
+        muxWatcher.lookAgain();
     }
     // The shell's notification service as a probe sees it: the stage's own, registered for the run (nothing reaches the user's
     // bus) and emptied; `win.notes(key)` are the records the watcher posted under a key (the stored outcome, the keep prompt).
@@ -1244,13 +1244,26 @@ MockupWindow {
             id: owner
             engine: engine
             bar: bar
-            barId: "bar"
             anchorItem: siliconButton
             service: win.activeService
             familyOverride: tun.family
             secondarySideOverride: win.sideNames[Math.max(0, Math.min(2, Math.round(tun.secondarySide)))]
             sizeScale: tun.sizeScale
             fontFamily: tun.dressAudiowide ? "Audiowide" : "Inter"
+        }
+
+        // the shell's part (ShellServices): what the owner says goes to the service, and the two once-per-shell watchers
+        Binding {
+            target: win.activeService
+            property: "popupOpen"
+            value: owner.popupMine
+        }
+        SiliconMuxWatcher {
+            id: muxWatcher
+            vm: win.activeService
+        }
+        BlockedAppNotifier {
+            vm: win.activeService
         }
 
         // The toasts' lane, stood in: the stack the scheduler shows, newest first, in the top right corner above the engine.
@@ -2122,7 +2135,7 @@ MockupWindow {
             label: "popup scale",
             prop: "sizeScale",
             group: "Size",
-            blurb: "How large the popup is drawn, on top of its popup ratio (shell.jsonc scale.popups.silicon, 1.35: the user's size). The module's own constant (SiliconBarOwner.sizeScale): Save writes it there.",
+            blurb: "How large the popup is drawn, on top of its popup ratio (lares.jsonc scale.popups.silicon, 1.35: the user's size). The module's own constant (SiliconBarOwner.sizeScale): Save writes it there.",
             tip: "1 is the shell's own popup size; 1.2 draws the whole popup a fifth larger -- the board, the plates and the text with it -- and asks the engine for that much more room. The layers are made at the size they are shown at, so nothing goes soft. The CPU and GPU panels it opens keep the shell's popup size. 0.5 to 2, the shell's own range for a ratio.",
             val: 1,
             from: 0.5,
@@ -2572,7 +2585,7 @@ MockupWindow {
             prop: "dressAudiowide",
             group: "Type",
             blurb: "The face the button and the popup are dressed in.",
-            tip: "Dress the button's figure and the popup's text in Audiowide instead of Inter. Inter is the module default (CLAUDE.md); Audiowide has no tabular figures, so every figure sits in a slot sized by its template either way.",
+            tip: "Dress the button's figure and the popup's text in Audiowide instead of Inter. Inter is the module default; Audiowide has no tabular figures, so every figure sits in a slot sized by its template either way.",
             val: false
         }
     ]
@@ -4062,10 +4075,9 @@ MockupWindow {
         let content = null;
         return [
             ["setup: the mock, no real service", next => {
-                win.check("O1", "the owner runs on the injected mock", owner.svc === mock);
-                win.check("O1", "the owner started no service of its own", owner.ownsService === false);
+                win.check("O1", "the owner runs on the injected mock", owner.service === mock);
                 win.check("O1", "the data is the mock and the Live switch is off: no real service was built", win.siliconSource === "mock" && win.live === false
-                          && win.liveArmed === false && win.liveService === null && liveLoader.item === null && owner.svc === win.activeService);
+                          && win.liveArmed === false && win.liveService === null && liveLoader.item === null && owner.service === win.activeService);
                 win.check("O1", "the popup starts closed", !owner.popupMine && !mock.popupOpen && !siliconButton.active);
                 mock.playing = false;
                 const c = win.buttonCentre();
@@ -4682,9 +4694,9 @@ MockupWindow {
                     ["arm", "one click arms the switch and goes no further: still the mock, no real service built, the owner on the mock", () => {
                         win.armRealService();
                     }, () => win.liveArmed === true && win.siliconSource === "mock" && win.live === false && win.liveService === null && liveLoader.item === null
-                             && owner.svc === mock && owner.ownsService === false, 0, () => win.liveArmed + " / " + win.siliconSource + " / " + win.liveService],
+                             && owner.service === mock, 0, () => win.liveArmed + " / " + win.siliconSource + " / " + win.liveService],
                     ["timeout", "the arming runs out after " + win.liveArmMs + " ms: disarmed, still the mock", null,
-                     () => win.liveArmed === false && win.siliconSource === "mock" && win.liveService === null && owner.svc === mock, win.liveArmMs + 600,
+                     () => win.liveArmed === false && win.siliconSource === "mock" && win.liveService === null && owner.service === mock, win.liveArmMs + 600,
                      () => win.liveArmed + " / " + win.siliconSource + " / " + win.liveService]
                 ], next);
             }],
@@ -4808,19 +4820,19 @@ MockupWindow {
                         return !!r && r.fixed === true && r.deadlineMs > 0 && Math.abs(r.deadlineMs - mock.gpu.mux.deadlineMs) < 2500 && r.deadlineTotalMs > 0
                                && !toastSvc.remove(r.uid) && !toastSvc.activate(r.uid);
                     }, 0, () => JSON.stringify(win.keepToast())],
-                    ["login", "the figure is the guard's clock", null, () => /^\d:\d\d$/.test(owner.muxWatcher.prompt.countdownText) && owner.muxWatcher.prompt.figureShown,
-                     0, () => owner.muxWatcher.prompt.countdownText],
+                    ["login", "the figure is the guard's clock", null, () => /^\d:\d\d$/.test(muxWatcher.prompt.countdownText) && muxWatcher.prompt.figureShown,
+                     0, () => muxWatcher.prompt.countdownText],
                     ["login", "Keep is the toast's action: the record is kept and the toast goes, nothing else is said", () => {
                         toastSvc.invoke(win.keepToast().uid, "keep");
                     }, () => mock.gpu.mux.state === "kept" && win.keepToast() === null && !win.keepToastShown(), 0, () => mock.gpu.mux.state],
                     ["login", "the lock comes while a prompt is due: nothing is posted under it, and the unlock brings the toast", () => {
                         mock._status = TL.defaultStatus();
                         mock._compute();
-                        owner.muxWatcher.locked = true;
+                        muxWatcher.locked = true;
                         win.showDialog("keep-login");
                     }, () => win.keepToast() === null && mock.gpu.mux.state === "awaiting-keep", 300, () => JSON.stringify(win.keepToast())],
                     ["login", "... the unlock", () => {
-                        owner.muxWatcher.locked = false;
+                        muxWatcher.locked = false;
                     }, () => win.keepToastShown(), 0, () => JSON.stringify(win.keepToast())],
                     ["login", "Go back now: Hybrid is asked for and the restart follows (the mock restarts at once)", () => {
                         toastSvc.invoke(win.keepToast().uid, "back");

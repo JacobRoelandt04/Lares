@@ -1,7 +1,7 @@
 /* egl_nvidia_shim.c -- LD_PRELOAD that makes Mesa answer "NVIDIA Corporation" to eglQueryString(dpy, EGL_VENDOR).
  *
  * WHY. In dGPU-only mode Qt takes OpenGL ES on purpose when the EGL vendor says NVIDIA (qeglconvenience.cpp), and Qt 6.12 then links a
- * ShaderEffect with no vertex shader of its own at GLSL ES 1.00 (CLAUDE.md "Shaders and the GPU"). On the Intel desktop Qt takes desktop GL
+ * ShaderEffect with no vertex shader of its own at GLSL ES 1.00. On the Intel desktop Qt takes desktop GL
  * and never runs those variants, so no gate sees what NVIDIA's driver is handed. With this shim Mesa runs the same ES path:
  *   cc -shared -fPIC -O2 -o egl_nvidia_shim.so tools/dev/egl_nvidia_shim.c -ldl
  *   LD_PRELOAD=$PWD/egl_nvidia_shim.so ...

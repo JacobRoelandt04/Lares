@@ -16,10 +16,9 @@ import "../../common/components"
 //                  swaps its words unseen (the engine's slide and fade), never under the reader's eyes
 //   owner          the ReelFollow that opened it: told when the pointer is on it (the reading pause holds while it is)
 //
-// ITS SIZE IS ITS OWN, from TextMetrics of the words it shows (never read back from the box the engine gives it: CLAUDE.md, a
+// ITS SIZE IS ITS OWN, from TextMetrics of the words it shows (never read back from the box the engine gives it: a
 // width read back into what sizes it loops through the engine). ITS HEIGHT IS EVEN: the engine centres it on the 3rd icon's middle,
-// a whole pixel, so an even height puts both edges -- and the line inside -- on whole pixels (CLAUDE.md, a box's edges must be whole
-// pixels, not its centre). The line sits at the rounded middle: the padding above and below is `padY` within the line box's own
+// a whole pixel, so an even height puts both edges -- and the line inside -- on whole pixels (docs/laws/layout.md, Whole pixels). The line sits at the rounded middle: the padding above and below is `padY` within the line box's own
 // fraction (7 and 6.5 at Inter 12, against 7 and 7.5 for the odd height the plain sum would give).
 // =============================================================================
 Item {

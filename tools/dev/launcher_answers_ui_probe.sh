@@ -70,7 +70,7 @@ case "${ARM:-}" in
             popup._copiedFlash = true;' 'if (false) {
             popup._copiedFlash = true;' ;;
     nocopied)    NEEDLE="shift+enter: the expr slot says Copied"
-                 armadd modules/launcher/browse/AnswerRow.qml 'row.copied ? "Copied" : (row._a ? row._a.expr : "")' '(row._a ? row._a.expr : "")' ;;
+                 armadd modules/launcher/browse/AnswerRow.qml '_expr: row.copied ? "Copied"' '_expr: false ? "Copied"' ;;
     altmain)     NEEDLE="alt: a click on an alt copies that alt"
                  armadd modules/launcher/browse/AnswerRow.qml 'row.copyAlt(alt.d.copy,' 'row.copyAlt(row._a.copy,' ;;
     nohistory)   NEEDLE="recall: Up on an empty query brings back"

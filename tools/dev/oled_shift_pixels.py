@@ -12,9 +12,7 @@ centre, in window px (a device px here). Every free end steps with the content, 
           - ODD   p1 / p5 are p0 moved by exactly the step, but for the one antialiased pixel per end where the sky fillet meets the
                   end's face: the field takes its antialiasing width from derivatives of a composed distance, which run over 2 x 2
                   pixel quads fixed to the screen, so an odd move pairs that pixel with another neighbour and it comes out a few levels
-                  off (CLAUDE.md "A SHADER THAT TAKES ITS PIXEL SIZE FROM dFdx/dFdy OF A COMPOSED DISTANCE RE-RASTERISES WHEN THE ITEM
-                  MOVES ONE PIXEL"; measured 2026-11-10: 2 levels in night-owl dark, 4 in eva light, one pixel per end, and an even move
-                  is exact -- which is what proves the cause). So at most one pixel per end (two per void) more than two levels off,
+                  off (docs/laws/drawing.md, Antialiasing in a shader). So at most one pixel per end (two per void) more than two levels off,
                   none more than 16; an end that does not follow leaves hundreds of pixels 50-100 levels off.
   joints  the corners where the outer islands meet the slim bars (72 px square under the islands) are the centre's picture, unmoved
   rest    p9 (the centre again, after the ring) is p0: no pixel more than one level off anywhere in the bands

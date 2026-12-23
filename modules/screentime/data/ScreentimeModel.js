@@ -160,10 +160,6 @@ function dayOf(ms, cfg) {
     return _dateOfUtc(ms + tz(ms) - h * HOUR_MS);
 }
 
-function isFuture(date, nowMs, cfg) {
-    return date > dayOf(nowMs, cfg);
-}
-
 function hourIndex(ms, cfg) {
     var tz = _tz(cfg), h = cfg && cfg.dayStartHour !== undefined ? cfg.dayStartHour : 4;
     var wallHour = Math.floor(_mod(ms + tz(ms), DAY_MS) / HOUR_MS);

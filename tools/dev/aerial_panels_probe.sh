@@ -12,20 +12,22 @@
 #     wrongintent   Disconnect calls another intent (disconnectWired)           -> net.disconnect FAILS
 #     forgetnow     Forget acts on the first click (no arm), saved AND Bluetooth -> saved.forget.arm + bt.forget.arm FAIL
 #     forgetstays   a Forget arm never falls back                                -> saved.forget.fallback + bt.forget.fallback FAIL
+#     wrongwatch    the pad card's Start ignores the length chosen               -> pad.watch.start FAILS
+#     noband        the strips draw no band (an empty path)                      -> watch.band.ink FAILS
 #
 # Nothing here touches the machine: the mock has no process, file or bus; private XDG dirs; `echo` / `true` stand in for the file picker and
 # nm-connection-editor.
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 NAME=AERIAL_PANELS
-declare -A NEEDLE=([nofocus]='net.pw.focus' [keepsecret]='net.share.close.keeps.nothing' [wrongintent]='net.disconnect' [nosearchesc]='saved.search.esc.clears' [forgetnow]='saved.forget.arm bt.forget.arm' [forgetstays]='saved.forget.fallback bt.forget.fallback')
+declare -A NEEDLE=([nofocus]='net.pw.focus' [keepsecret]='net.share.close.keeps.nothing' [wrongintent]='net.disconnect' [nosearchesc]='saved.search.esc.clears' [forgetnow]='saved.forget.arm bt.forget.arm' [forgetstays]='saved.forget.fallback bt.forget.fallback' [wrongwatch]='pad.watch.start' [noband]='watch.band.ink')
 if [ "${ARM:-}" = all ] && [ -z "${AP_INNER:-}" ]; then
     . tools/dev/result_lib.sh
     bad=0
-    for a in ${ONLY_ARMS:-nofocus keepsecret wrongintent nosearchesc forgetnow forgetstays}; do
+    for a in ${ONLY_ARMS:-nofocus keepsecret wrongintent nosearchesc forgetnow forgetstays wrongwatch noband}; do
         sb="/tmp/lares-sbx-aerial-p-arm-$a"
         # each arm in a FRESH copy of the tree this stands in -- also inside a gate's box copy, which has no .git, so the runner would
-        # not re-exec and every arm would patch the same copy (CLAUDE.md: an ARM=all loop in one copy carries every earlier arm's patch)
+        # not re-exec and every arm would patch the same copy (an ARM=all loop in one copy carries every earlier arm's patch)
         res=$(SANDBOX="$sb" tools/dev/sandbox.sh QT_QPA_PLATFORM=offscreen AP_INNER=1 ARM=$a SCRATCH="${SCRATCH:-}" bash tools/dev/aerial_panels_probe.sh 2>&1)
         rm -rf "$sb"
         if rl_isnoresult "$res"; then echo "  ARM $a: the armed copy did not load -- it proves nothing"; bad=1
@@ -79,6 +81,8 @@ PY
             return true;
         }' ;;
         forgetnow) arm modules/aerial/secondary/ForgetButton.qml '        if (!btn.armed) {' '        if (false) {' ;;
+        wrongwatch) arm modules/aerial/secondary/PadPanel.qml 'onClicked: if (panel.vm) panel.vm.startWatch(parseInt(panel.watchFor))' 'onClicked: if (panel.vm) panel.vm.startWatch(3600)' ;;
+        noband) arm modules/aerial/secondary/WatchStrip.qml '        const b = Fold.bands(' '        const b = ({ ok: "", slow: "", fail: "" }) || Fold.bands(' ;;
         forgetstays) arm modules/aerial/secondary/ForgetButton.qml '        onTriggered: btn.armed = false' '        onTriggered: void 0' ;;
         *) echo "unknown ARM $ARM"; exit 2 ;;
     esac

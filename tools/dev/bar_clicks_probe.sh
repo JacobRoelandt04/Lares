@@ -47,7 +47,7 @@ esac
 # every word the spec knows is one BarClicks handles, and the other way round
 cat > "$D/words.js" <<'JS'
 const C = require(process.argv[2] + "/tools/dev/config_node.js"), fs = require("fs");
-const src = fs.readFileSync("modules/shell/BarClicks.qml", "utf8"), T = C.specs.shell.clicks;
+const src = fs.readFileSync("modules/shell/BarClicks.qml", "utf8"), T = C.specs.lares.clicks;
 const want = [].concat(...Object.keys(T).map(id => T[id][2].right[2][2].filter(w => w !== "none" && w !== "popup").map(w => id + "." + w)));
 const have = [...src.matchAll(/case "([a-z]+\.[A-Za-z]+)"/g)].map(m => m[1]);
 const bad = want.filter(w => !have.includes(w)).map(w => w + " is not handled").concat(have.filter(w => !want.includes(w)).map(w => w + " is no word of the spec"));

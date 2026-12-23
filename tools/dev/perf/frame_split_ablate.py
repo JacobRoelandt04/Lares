@@ -23,6 +23,10 @@ PATCHES = {
                  "        S.clipOn = on;\n")],
     # the engine's start-up prewarm (ShellFrame builds every recyclable popup content once, ~6 s after the start)
     "noprewarm": [("modules/shell/ShellFrame.qml", "    property bool prewarm: true\n", "    property bool prewarm: false\n")],
+    # the bar clock's seconds under a parked pointer (`clockhover:<s>`): `clockidle3` is the real rule with 3 s for its 300 s and its idle
+    # monitor on; a run without it is the shell with no rule (a mock shell reads no idleness)
+    "clockidle3": [("modules/shell/ShellFrame.qml", "                readonly property int secondsIdleS: 300\n", "                readonly property int secondsIdleS: 3\n"),
+                   ("modules/shell/ShellFrame.qml", "                    enabled: frame.services.live && (clockButton.hovered", "                    enabled: (clockButton.hovered")],
     # OSD first-frame ablations (perf2 stream CONTENT): ONE build each left out of the run's copy, priced by the first frames of `osd:<n>`
     "osdnosparks": [("modules/osd/kinds/OsdLevel.qml", "    OsdSparks {\n        id: sparks\n",
                      "    Item {\n        id: sparks\n        property var style\n        property color color\n        function shed(x, y, dx, dy) {}\n")],

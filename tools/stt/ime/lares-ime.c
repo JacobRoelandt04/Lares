@@ -35,7 +35,7 @@
 // listener leaves the focused text input: the app disables) and bound again (onNewIME enters it: the app enables, `activate`
 // comes), ONCE. With no field focused it costs one more bind and changes nothing.
 // THE VIRTUAL KEYBOARD types with keycodes that carry NO symbol in the seat's keymap nor in the stock us one (kb_keymap), so a bind
-// resolved through the user's layout can never fire from it (wtype's first key is keycode 9, read as Escape: CLAUDE.md). One
+// resolved through the user's layout can never fire from it (wtype's first key is keycode 9, read as Escape). One
 // device per run; the keymap is uploaded per run of text (type_text).
 #define _GNU_SOURCE
 #include <errno.h>

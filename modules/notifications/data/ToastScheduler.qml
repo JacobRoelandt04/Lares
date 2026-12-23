@@ -110,14 +110,6 @@ Item {
         root._setReplies(m);
     }
 
-    // Expire a toast now, as its timer would have.
-    function expireNow(uid) {
-        if (!root._t[uid])
-            return;
-        root._expire(uid);
-        root._arm();
-    }
-
     // The service's side ---------------------------------------------------------
 
     // A toast for `rec`: "shown", or "flooded" (filed silently, counted).

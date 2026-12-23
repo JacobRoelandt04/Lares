@@ -10,6 +10,7 @@
     ring <dev>   clip <dev>   key <dev> power|volup|voldown   pair|accept|reject|unpair <dev>   refresh   wifipair <dev> [cancel]   castprep <dev> [--unlock] [--hold]   castend <dev> [--sleep] | --all
     arm <dev>   disarm <dev>  set <dev> <pref> <json value>   select <dev>   facts <dev>   ack <job id>
     usbcalm <dev> [off|on]   (off: the phone keeps USB as it is at an unlock; on: File transfer at every unlock, the phone's own default)
+    rotate <dev> 0|1|2|3   (the phone draws at Android's quarter turn, auto-rotate off; castend gives the phone's own setting back)
     lockstate <dev>   pin <dev> set (the PIN as one line on stdin) | forget   unlock <dev> [--auto]   (the PIN lives in the login keyring)
     doctor [--plain]
 

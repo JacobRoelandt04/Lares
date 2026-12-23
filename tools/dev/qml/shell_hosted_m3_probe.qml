@@ -18,7 +18,7 @@ import "modules/aerial/data"
 // here as the shell writes it: the service's `popupOpen` driven by the OR of the screens' owners' `sharedFlags`.
 //
 //   h0 no service built   a hosted owner builds no service of its own -- handed the mock it uses it, handed none it has none (a second launch,
-//                         NSHM_PHASE=own, where the runner's stubs would log the helper / nmcli a real service starts); its Bindings are off
+//                         NSHM_PHASE=own, where the runner's stubs would log the helper / nmcli a real service starts); it holds no Binding
 //   h1 the flags          a hosted owner WRITES no service property: with the host's aggregation off, an open popup leaves the service's
 //                         popupOpen false; its `sharedFlags` say what it wants (the popup, the traffic figures), down on close; with the host's
 //                         OR on, two screens drive the service together and neither overrules the other
@@ -68,7 +68,6 @@ Window {
         Item {
             AerialBarOwner {
                 id: bare
-                shellHosted: true
             }
 
             Timer {
@@ -76,28 +75,29 @@ Window {
                 running: true
                 onTriggered: {
                     const fails = [];
-                    if (bare.svc !== null)
-                        fails.push("svc is " + String(bare.svc).split("(")[0]);
-                    let loaders = 0, binds = 0;
+                    if (bare.service !== null)
+                        fails.push("service is " + String(bare.service).split("(")[0]);
+                    let built = [], binds = 0;
                     for (let i = 0; i < bare.data.length; i++) {
                         const o = bare.data[i];
-                        if (o && o.sourceComponent !== undefined && o.item !== undefined)
-                            loaders++;
+                        // the base's two Loaders hold its keys and its hover; anything else would be a thing the owner built
+                        if (o && o.sourceComponent !== undefined && o.item && !/^(HoverIntent|PopupKeys)_/.test(String(o.item)))
+                            built.push(String(o.item).split("_")[0]);
                         if (String(o).indexOf("QQmlBind") === 0) {
                             binds++;
                             if (o.when)
                                 fails.push("a Binding on " + String(o.target).split("(")[0] + " is switched on");
                         }
                     }
-                    if (loaders !== 0)
-                        fails.push(loaders + " Loader(s) in the owner (it builds nothing)");
-                    if (bare.sharedFlags.aerialPopupOpen !== false || bare.sharedFlags.aerialRatesWatch !== true)
+                    if (built.length !== 0)
+                        fails.push("the owner built " + built.join(", "));
+                    if (bare.sharedFlags.popupOpen !== false || bare.sharedFlags.ratesWatch !== true)
                         fails.push("sharedFlags " + JSON.stringify(bare.sharedFlags) + " with no popup");
                     bare.open();
                     if (bare.popupMine)
                         fails.push("open() with no service / engine opened something");
                     console.log(fails.length === 0
-                        ? "PASS h0 own services: no service built (svc " + bare.svc + "), " + loaders + " Loaders, " + binds + " Bindings off"
+                        ? "PASS h0 own services: no service built (service " + bare.service + "), " + binds + " Bindings"
                         : "FAIL h0 own services: " + fails.join("; "));
                     console.log("SHELL-HOSTED-M3 OWN RESULT " + (fails.length === 0 ? "PASS" : "FAIL"));
                     Qt.quit();
@@ -179,7 +179,6 @@ Window {
                             engine: eng
                             bar: topBar
                             barId: "top"
-                            shellHosted: true
                             service: scr.service
                         }
                     }
@@ -206,7 +205,7 @@ Window {
                 target: svc
                 property: "popupOpen"
                 when: rig.aggregate
-                value: sa.owner.sharedFlags.aerialPopupOpen || sb.owner.sharedFlags.aerialPopupOpen
+                value: sa.owner.sharedFlags.popupOpen || sb.owner.sharedFlags.popupOpen
             }
 
             TestCase {
@@ -250,7 +249,7 @@ Window {
             }
 
             // ---- the run: steps polled on the WALL clock ---------------------------
-            // (offscreen, a Timer runs on the animation clock, ~3x fast -- CLAUDE.md)
+            // (offscreen, a Timer runs on the animation clock, ~3x fast)
             property var steps: []
             property int si: 0
             property real at: Date.now()
@@ -338,12 +337,12 @@ Window {
                 const step = (name, vid, run, opts) => S.push(Object.assign({ name: name, vid: vid, run: run }, opts || {}));
                 const pause = ms => S.push({ name: "pause", wait: ms });
                 const until = (name, vid, cond, ms) => S.push({ name: name, vid: vid, until: cond, timeout: ms || 6000 });
-                // aerialRatesWatch: a horizontal owner always asks for the bar's traffic figures (the host ORs it, the service reads once)
-                const FLAGS = open => ({ aerialPopupOpen: open, aerialRatesWatch: true });
+                // ratesWatch: a horizontal owner always asks for the bar's traffic figures (the host ORs it, the service reads once)
+                const FLAGS = open => ({ popupOpen: open, ratesWatch: true });
 
                 pause(900);
                 step("setup", "h0", () => {
-                    rig.sub("h0", "uses-the-mock", sa.owner.svc === svc && sb.owner.svc === svc, "owners on " + String(sa.owner.svc).split("(")[0]);
+                    rig.sub("h0", "uses-the-mock", sa.owner.service === svc && sb.owner.service === svc, "owners on " + String(sa.owner.service).split("(")[0]);
                     for (const s of [sa, sb]) {
                         const built = rig.realBuilt(s);
                         rig.sub("h0", "builds-none", built.length === 0, built.length ? "built " + built.join(", ") : "no real service in the owner");
@@ -356,12 +355,12 @@ Window {
                                 if (s.owner.data[i].when)
                                     on++;
                             }
-                    rig.sub("h0", "bindings-off", n === 4 && on === 0, n + " Bindings, " + on + " switched on");
+                    rig.sub("h0", "no-bindings", n === 0, n + " Bindings, " + on + " switched on");
                     // the owner contract's members (CONTRACT section 4, point 6)
                     for (const s of [sa, sb])
                         rig.sub("h0", "owner-members", typeof s.owner.toggle === "function" && typeof s.owner.open === "function"
                                 && typeof s.owner.close === "function" && typeof s.owner.popupMine === "boolean"
-                                && typeof s.owner.sharedFlags === "object" && s.owner.shellHosted === true,
+                                && typeof s.owner.sharedFlags === "object",
                                 "toggle " + typeof s.owner.toggle + ", open " + typeof s.owner.open + ", close " + typeof s.owner.close
                                 + ", popupMine " + typeof s.owner.popupMine + ", sharedFlags " + typeof s.owner.sharedFlags);
                     rig.fact("h0", "two owners on one mock, none built");
@@ -407,7 +406,7 @@ Window {
                 });
                 until("all closed", "h1", () => rig.isClosed(sb) && rig.isClosed(sa));
                 step("all down", "h1", () => {
-                    rig.sub("h1", "host-on.all-down", svc.popupOpen === false && !sa.owner.sharedFlags.aerialPopupOpen && !sb.owner.sharedFlags.aerialPopupOpen,
+                    rig.sub("h1", "host-on.all-down", svc.popupOpen === false && !sa.owner.sharedFlags.popupOpen && !sb.owner.sharedFlags.popupOpen,
                             "popupOpen=" + svc.popupOpen);
                     rig.fact("h1", "the flags OR over two screens");
                 });

@@ -29,8 +29,11 @@ Scope {
             style: root.controller && root.controller.curtainStyleNow !== "" ? root.controller.curtainStyleNow : "radial"
             progress: root.controller ? root.controller.curtainProgress : 0
             seed: root.controller ? root.controller.curtainSeed : 0
-            originX: root.controller && root.controller.curtainCursor ? root.controller.curtainCursor.x - modelData.x : NaN
-            originY: root.controller && root.controller.curtainCursor ? root.controller.curtainCursor.y - modelData.y : NaN
+            // the run's share of the output (theme.curtainOrigin static / dynamic), else the pointer, else NaN: the middle
+            originX: !root.controller ? NaN : root.controller.curtainOriginFrac ? root.controller.curtainOriginFrac.x * modelData.width
+                : root.controller.curtainCursor ? root.controller.curtainCursor.x - modelData.x : NaN
+            originY: !root.controller ? NaN : root.controller.curtainOriginFrac ? root.controller.curtainOriginFrac.y * modelData.height
+                : root.controller.curtainCursor ? root.controller.curtainCursor.y - modelData.y : NaN
             onReadyChanged: if (root.controller) root.controller.curtainsChanged()
             onFailedChanged: if (root.controller) root.controller.curtainsChanged()
             onFailedCapture: if (root.controller) root.controller.curtainsChanged()

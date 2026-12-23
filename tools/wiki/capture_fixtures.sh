@@ -4,7 +4,7 @@
 #   tools/wiki/capture_fixtures.sh [outdir]     default tools/dev/fixtures/wiki
 #
 # Every request shape wiki.py sends is captured here ONCE, live, before it goes into a stub's
-# expectations (CLAUDE.md: "a stubbed API only proves the request you expected"). Files are
+# expectations (docs/laws/testing.md, Mocks). Files are
 # named by what they answer. `urls.tsv` maps each file to the exact URL it came from
 # (file<TAB>http_code<TAB>url); the stub serves by it. Two URLs that answer with the same bytes
 # (an alias) are two rows on one file. `captured.json` holds `capturedAtMs` (the mock pins its

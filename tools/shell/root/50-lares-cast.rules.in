@@ -1,0 +1,11 @@
+// Lares: @USER@, and only on the active local session, may START lares-wifi-renew.service without a password (`lares setup` R9). No other unit, no
+// other verb. What it hands over: the laptop's Wi-Fi goes for some 5 s and comes back.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") == "lares-wifi-renew.service" &&
+        action.lookup("verb") == "start" &&
+        subject.user == "@USER@" &&
+        subject.active && subject.local) {
+        return polkit.Result.YES;
+    }
+});

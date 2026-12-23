@@ -31,7 +31,7 @@ import "../common/theme"
 // replaced whole with fresh facts (a price tick) re-points both in place --
 // an instant text swap, no roll.
 //
-// A ROLL IS PRESENCE, NOT A CROSSFADE (CLAUDE.md motion rules): the shown
+// A ROLL IS PRESENCE, NOT A CROSSFADE (docs/design.md): the shown
 // instance rises and fades out over the first half of the cell's clock, the
 // next one rises into place and fades in over the second half, so the two are
 // never on screen together. Opacity is tied to displacement -- 1 at rest, 0 at
@@ -47,7 +47,7 @@ import "../common/theme"
 //
 // HELD STILL while `paused` or `Theme.crossfading`: a theme crossfade is a
 // still picture of the frame before, and anything moving under it is a second
-// copy of itself (CLAUDE.md). A roll in flight freezes where it is and resumes;
+// copy of itself. A roll in flight freezes where it is and resumes;
 // the cycle waits and starts over when the hold ends.
 //
 // Sizing: cells split the width (whole-pixel edges, `spacing` between them);

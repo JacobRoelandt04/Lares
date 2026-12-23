@@ -10,7 +10,7 @@
 #            itself, travels the long way, the REASON pops out beside the strip for its reading pause (ReelReason), both fold, the reel keeps
 #            its colour; the frames take in the reason's place right of the strip
 #     ctrl   while the auto layer holds the idle reel: a plain wheel under its floor does nothing; with Ctrl held (wtype) it picks one
-#     scroll the power reel turned by the two-finger wheel, three steps a third of a second apart: each icon plays its flourish as it
+#     scroll the power reel turned by the wheel, three steps a third of a second apart: each icon plays its flourish as it
 #            arrives in the cell, the one turned out plays on in the strip; the reel landed three on and no command ran (the mock
 #            runner's record), the frames of the cell and the strip from the first wheel on
 # Frames: <outdir>/<what>/<ms>.png (crops, stamped ms after the act) and <outdir>/<what>.png (a strip, x2 nearest). Nothing shows on the
@@ -37,7 +37,7 @@ say() { echo "REELFILM $1 $2${3:+  ($3)}"; [ "$1" = FAIL ] && fails=$((fails + 1
 # ---- the tree: a whole copy, the lock's PAM pointed at a stub, a hook to stand a video up -------------------------------------
 a1_build_pam || { echo "REEL_FILM RESULT FAIL (the PAM stub did not build)"; exit 1; }
 rm -rf "$T"; mkdir -p "$T"
-rsync -a --exclude '.git' --exclude 'feedback' --exclude 'docs' "$ROOT/" "$T/" || exit 1
+rsync -a --exclude-from "$ROOT/tools/dev/copy_excludes.txt" --exclude 'feedback' --exclude 'docs' "$ROOT/" "$T/" || exit 1
 sed -i "s|property string pamDirectory: \"/etc/pam.d\"|property string pamDirectory: \"$W/pam.d\"|" "$T/modules/lockscreen/lock/AuthController.qml"
 grep -q "$W/pam.d" "$T/modules/lockscreen/lock/AuthController.qml" || { echo "REEL_FILM RESULT FAIL (the PAM anchor moved)"; exit 1; }
 printf '{}\n' > "$T/lockscreen.json"
@@ -185,9 +185,9 @@ if [[ " $WHAT " == *" ctrl "* ]]; then
     cx=$((IX + IW / 2)); cy=$((IY + IH / 2))
     read -r BW BH <<< "$BBOX"
     "$E" point "abs $((cx - 3)) $cy $BW $BH" "sleep 100" "abs $cx $cy $BW $BH"; sleep 1
-    # the nested pointer's wheel is a two-finger kind (pixel 15 a unit): six of them cross the reel's swipe threshold, which turns an
+    # two fingers (`finger`; the nested `wheel` is a mouse's notch, one step each): six moves cross the reel's swipe threshold, which turns an
     # unheld reel by at least one item; a negative wheel turns it toward soft, under the floor a video asks for (normal)
-    "$E" point "wheel -15" "wheel -15" "wheel -15" "wheel -15" "wheel -15" "wheel -15" "wheel 0"; sleep 1.2
+    "$E" point "finger 0 -15" "finger 0 -15" "finger 0 -15" "finger 0 -15" "finger 0 -15" "finger 0 -15" "lift"; sleep 1.2
     st=$(probe)
     sel=$(printf '%s' "$st" | jget "d['idle']['selected']")
     shown=$(printf '%s' "$st" | jget "d['screens']['$SCREEN']['reels']['idle']")
@@ -195,7 +195,7 @@ if [[ " $WHAT " == *" ctrl "* ]]; then
     # Ctrl held by a virtual keyboard while the wheel turns (F24 first: wtype's first key is keycode 9, which the binds read as Escape)
     ( "$E" run wtype -P F24 -p F24 -M ctrl -s 1500 -m ctrl > /dev/null 2>&1 & )
     sleep 0.4
-    "$E" point "wheel -15" "wheel -15" "wheel -15" "wheel -15" "wheel -15" "wheel -15" "wheel 0"; sleep 2.0
+    "$E" point "finger 0 -15" "finger 0 -15" "finger 0 -15" "finger 0 -15" "finger 0 -15" "finger 0 -15" "lift"; sleep 2.0
     st=$(probe)
     sel=$(printf '%s' "$st" | jget "d['idle']['selected']")
     auto=$(printf '%s' "$st" | jget "d['idle']['auto']")
@@ -212,11 +212,11 @@ if [[ " $WHAT " == *" scroll "* ]]; then
     st=$(probe)
     from=$(printf '%s' "$st" | jget "d['screens']['$SCREEN']['reels']['power']")
     calls0=$(printf '%s' "$st" | jget "len(d['calls'])")
-    # six of the nested pointer's wheel units cross the swipe threshold: one step each, a third of a second apart, then the lift
+    # a mouse's notch is one step at once (a finger's travel per step has a detent and a cooldown): three, a third of a second apart
     turn3() {
-        "$E" point "wheel 15" "wheel 15" "wheel 15" "wheel 15" "wheel 15" "wheel 15"; sleep 0.33
-        "$E" point "wheel 15" "wheel 15" "wheel 15" "wheel 15" "wheel 15" "wheel 15"; sleep 0.33
-        "$E" point "wheel 15" "wheel 15" "wheel 15" "wheel 15" "wheel 15" "wheel 15" "wheel 0"
+        "$E" point "notch 1"; sleep 0.33
+        "$E" point "notch 1"; sleep 0.33
+        "$E" point "notch 1"
     }
     n=$(film scroll $((PX - 30)) 0 $((PW + 60)) 280 3 turn3 | tail -1)
     echo "scroll: $n"

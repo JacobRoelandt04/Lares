@@ -53,13 +53,14 @@ Item {
     implicitHeight: Math.ceil(2 * root.style.padding + root._rowsH)
 
     // ---- the engine's contract --------------------------------------------------------------------------------------------------------------------
-    HoverArm {
-        id: arm
+    PopupKeys {
+        id: popupKeys
+        mode: "armed"
         target: root
-        active: root.visible && !root.parked
+        live: root.visible && !root.parked
     }
-    readonly property bool keysArmed: arm.armed
-    readonly property string keyboardFocusRequest: arm.armed ? "exclusive" : "none"
+    readonly property bool keysArmed: popupKeys.armed
+    readonly property string keyboardFocusRequest: popupKeys.request
     onKeysArmedChanged: if (root.keysArmed) root.forceActiveFocus()
 
     // ---- the clock ---------------------------------------------------------------------------------------------------------------------------------

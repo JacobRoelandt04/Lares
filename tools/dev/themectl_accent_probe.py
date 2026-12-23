@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""themectl_accent_probe.py -- libadwaita's accent, read back by the REAL libadwaita (CLAUDE.md: A TARGET'S `ok` COUNTS ONLY IF THE REAL PROGRAM REACTS).
+"""themectl_accent_probe.py -- libadwaita's accent, read back by the REAL libadwaita.
 
     tools/dev/notifications_bus.sh python3 tools/dev/themectl_accent_probe.py      last line THEMECTL_ACCENT RESULT PASS|FAIL
     ARM=skip ...                                                                 the gnome-accent target is not run: the pairs that are not blue must FAIL

@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Stub journalctl: the kernel's log of the world.
+cat "$CAST_WORLD/klog"

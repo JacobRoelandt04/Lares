@@ -230,7 +230,7 @@ def run_cases(say):
     for family, (n, wrong) in fams.items():
         say(not wrong, "cases " + family, "%d of %d rows as written%s" % (n - len(wrong), n, ("; " + " | ".join(wrong[:2]))
                                                                             if wrong else ""))
-    # every switch off (shell.jsonc dictation.text): each row is written as round 4 wrote it -- the fillers gone, nothing else --
+    # every switch off (lares.jsonc dictation.text): each row is written as round 4 wrote it -- the fillers gone, nothing else --
     # and no pause is held for unfinished words
     off = textrules.TextRules({"symbols": {"fkeys": False, "signs": False, "leadingQuote": False, "codes": False}, "words": {}, "repeats": False,
                                "unfinished": False})

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# The clock, stocks, silicon and notes owners in SHELL-HOSTED mode (docs/contracts/shell.md
-# section 4): two screens, one set of services (tools/dev/qml/shell_hosted_m1_probe.qml; H1..H11 are
+# The clock, stocks, silicon and notes owners as the shell mounts them (docs/contracts/popup_owner.md): two screens, one set of services (tools/dev/qml/shell_hosted_m1_probe.qml; H1..H11 are
 # listed in its header). Ends in `SHELL_HOSTED_M1 RESULT PASS|FAIL`.
 #
 #   tools/dev/shell_hosted_m1_probe.sh                 the probe: expect SHELL_HOSTED_M1 RESULT PASS
@@ -17,25 +16,20 @@
 # state seeded: nothing of the user's is read or written.
 #
 # The arms (each breaks the snapshot's copy of one owner and must FAIL on its own check):
-#   selfbuild    a hosted clock builds its TimerService when handed none            H7a
-#   writeback    a hosted stocks owner binds svc.popupOpen                          H2
-#   writeclock   a hosted clock binds timers.attended                               H2
-#   writewiki    a hosted clock binds wiki.popupOpen                                H2
-#   route        a hosted clock still answers wiki.openRequested                    H6a
-#   routestocks  a hosted stocks owner still answers alertOpenRequested             H6a
+#   selfbuild    a clock owner builds a TimerService                               H1
+#   writeback    a stocks owner writes service.popupOpen                            H2
+#   writeclock   a clock owner writes timers.attended                               H2
+#   writewiki    a clock owner writes wiki.popupOpen                                H2
+#   route        a clock owner answers wiki.openRequested itself                    H6a
+#   routestocks  a stocks owner answers alertOpenRequested itself                   H6a
 #   flags        sharedFlags.timersAttended is always false                         H3c
-#   silicon      a hosted silicon owner builds its service when handed none          H7a
-#   muxwatcher   a hosted silicon owner makes its own MuxWatcher                     H1
-#   store        a hosted notes owner builds a store when handed none                H7a
-#   keyopen      shortcutPressed() does not open key-opened                         H9b
+#   keyopen      toggleByKey() does not open key-opened                             H9b
 #   pulse        a key-opened popup keeps the pulse                                  H9c
 #   cleared      a cleared grab does not close                                       H9d
 #   nodecay      a remembered stocks detail comes back however long ago it was shown H10
-#   prewarm      the prewarm ignores prewarmArmed                                     H11c
-#   nowrite      an owner that is not hosted stops writing the service's flag        H8g
-#   noguard      a hosted stocks owner with no service opens a popup anyway          H7c
+#   noguard      an owner with no service opens a popup anyway                       H7c
 #   holdall      one popup closing stops the store for every screen                    H12
-#   nograb       the key-opened popup's HyprlandFocusGrab is never active               S1
+#   nograb       PopupKeys' HyprlandFocusGrab (notes' "keyGrab", holdKeys off) is never active S1
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 
@@ -136,38 +130,44 @@ PY
 
 apply_arm() {  # name tree
     local t="$2" c="$2/modules/clock/ClockBarOwner.qml" s="$2/modules/stocks/StocksBarOwner.qml" \
-          l="$2/modules/silicon/SiliconBarOwner.qml" n="$2/modules/notes/NotesBarOwner.qml"
+          n="$2/modules/notes/NotesBarOwner.qml" b="$2/modules/common/popup/PopupOwner.qml"
     case "$1" in
-        selfbuild)   arm "$c" '        id: ownTimers
-        active: owner.timerService === null && !owner.shellHosted' '        id: ownTimers
-        active: owner.timerService === null' ;;
-        writeback)   arm "$s" '        when: !owner.shellHosted && !!owner.svc' '        when: !!owner.svc' ;;
-        writeclock)  arm "$c" '        when: !owner.shellHosted && !!owner.timers' '        when: !!owner.timers' ;;
-        writewiki)   arm "$c" '        when: !owner.shellHosted && !!owner.wiki' '        when: !!owner.wiki' ;;
-        route)       arm "$c" '        target: owner.wiki
-        enabled: !owner.shellHosted' '        target: owner.wiki
-        enabled: true' ;;
-        routestocks) arm "$s" '        target: owner.svc
-        enabled: !owner.shellHosted' '        target: owner.svc
-        enabled: true' ;;
-        flags)       arm "$c" '            timersAttended: owner.popupMine && owner.currentTab === "timers"' '            timersAttended: false' ;;
-        silicon)     arm "$l" '        active: barOwner.service === null && !barOwner.shellHosted
-        source: barOwner.service === null && !barOwner.shellHosted ? Qt.resolvedUrl("data/SiliconService.qml") : ""' '        active: barOwner.service === null
-        source: barOwner.service === null ? Qt.resolvedUrl("data/SiliconService.qml") : ""' ;;
-        muxwatcher)  arm "$l" '        id: muxWatcherLoader
-        active: !barOwner.shellHosted' '        id: muxWatcherLoader
-        active: true' ;;
-        store)       arm "$n" '        active: owner.store === null && !owner.shellHosted' '        active: owner.store === null' ;;
-        keyopen)     arm "$n" '        owner._keyOpened = true;
-        owner.open();' '        owner.open();' ;;
-        pulse)       arm "$n" '            grabKeyboard: !owner._keyOpened' '            grabKeyboard: true' ;;
-        cleared)     arm "$n" '        onCleared: owner.close()' '        onCleared: {}' ;;
+        # each puts back what no owner may do
+        selfbuild)   arm "$c" '    ownerId: "clock"
+' '    ownerId: "clock"
+    TimerService { persist: false }
+' && arm "$c" 'import "../common/popup"
+' 'import "../common/popup"
+import "data"
+' ;;
+        writeback)   arm "$s" '    ownerId: "stocks"
+' '    ownerId: "stocks"
+    Binding { target: owner.service; property: "popupOpen"; value: owner.popupMine; when: !!owner.service }
+' ;;
+        writeclock)  arm "$c" '    ownerId: "clock"
+' '    ownerId: "clock"
+    Binding { target: owner.timers; property: "attended"; value: owner.sharedFlags.timersAttended; when: !!owner.timers }
+' ;;
+        writewiki)   arm "$c" '    ownerId: "clock"
+' '    ownerId: "clock"
+    Binding { target: owner.wiki; property: "popupOpen"; value: owner.popupMine; when: !!owner.wiki }
+' ;;
+        route)       arm "$c" '    ownerId: "clock"
+' '    ownerId: "clock"
+    Connections { target: owner.wiki; function onOpenRequested(tab: string) { owner.openWiki(tab); } }
+' ;;
+        routestocks) arm "$s" '    ownerId: "stocks"
+' '    ownerId: "stocks"
+    Connections { target: owner.service; function onAlertOpenRequested(sym: string) { owner.openSymbol(sym); } }
+' ;;
+        flags)       arm "$c" 'timersAttended: owner.popupMine && owner.currentTab === "timers"' 'timersAttended: false' ;;
+        keyopen)     arm "$b" '        base._ask(true);' '        base._ask(false);' ;;
+        pulse)       arm "$n" 'keyMode: owner.holdKeys ? "held" : "keyGrab"' 'keyMode: owner.holdKeys ? "held" : "hoverPulse"' ;;
+        cleared)     arm "$n" '    onGrabCleared: owner.close()' '    onGrabCleared: {}' ;;
         nodecay)     arm "$t/modules/stocks/SecondaryMemory.qml" '            && (root.decayMs <= 0 || Date.now() - root._seenMs < root.decayMs);' '            && true;' ;;
-        prewarm)     arm "$l" '        armed: barOwner._wired && barOwner.prewarmArmed' '        armed: barOwner._wired && barOwner.ownsService' ;;
-        nowrite)     arm "$s" '        when: !owner.shellHosted && !!owner.svc' '        when: false' ;;
-        noguard)     arm "$s" ' || owner.popupMine || (owner.shellHosted && !owner.svc))' ' || owner.popupMine)' ;;
+        noguard)     arm "$b" ' || !base.ready || base.popupMine' ' || base.popupMine' ;;
         holdall)     arm "$t/modules/notes/NotesStore.qml" '        store.holders = Math.max(0, store.holders - 1);' '        store.holders = 0;' ;;
-        nograb)      arm "$n" '        active: owner.keyOpened && owner.grabWindows.length > 0' '        active: false' ;;
+        nograb)      arm "$t/modules/common/components/PopupKeys.qml" '        active: keys.live && keys.behaviour === "keyGrab" && keys.grabWindows.length > 0' '        active: false' ;;
         *) echo "unknown ARM=$1"; return 2 ;;
     esac
 }
@@ -175,17 +175,14 @@ apply_arm() {  # name tree
 # The check an arm must fail on (its id starts the probe's FAIL line).
 needle() {
     case "$1" in
-        selfbuild|silicon|store) echo "H7a" ;;
+        selfbuild) echo "H1" ;;
         writeback|writeclock|writewiki) echo "H2" ;;
         route|routestocks) echo "H6a" ;;
         flags) echo "H3c" ;;
-        muxwatcher) echo "H1" ;;
         keyopen) echo "H9b" ;;
         pulse) echo "H9c" ;;
         cleared) echo "H9d" ;;
         nodecay) echo "H10" ;;
-        prewarm) echo "H11c" ;;
-        nowrite) echo "H8g" ;;
         noguard) echo "H7c" ;;
         holdall) echo "H12" ;;
         nograb) echo "S1" ;;
@@ -209,11 +206,15 @@ clean() { sed -r 's/\x1b\[[0-9;]*m//g' "$1" | sed 's/^ *DEBUG qml: //; s/^ *INFO
 # the host's windows, and a click outside closes it -- is read from the owner. The compositor half is F2's shell probe
 # (hl.get_layers interactivity, a real key).
 static_s1() {  # tree
-    python3 - "$1/modules/notes/NotesBarOwner.qml" <<'PYS1'
+    python3 - "$1/modules/notes/NotesBarOwner.qml" "$1/modules/common/components/PopupKeys.qml" "$1/modules/common/popup/PopupOwner.qml" <<'PYS1'
 import re, sys
 s = open(sys.argv[1], encoding="utf-8").read()
-ok = re.search(r"HyprlandFocusGrab \{\s*id: keyGrab\s*active: owner\.keyOpened && owner\.grabWindows\.length > 0\s*windows: owner\.grabWindows\s*onCleared: owner\.close\(\)\s*\}", s)
-print(("SHM PASS " if ok else "SHM FAIL ") + "S1 a key-opened notes popup's HyprlandFocusGrab is active over the host's windows and a click outside closes it (static: offscreen cannot read a grab)")
+k = open(sys.argv[2], encoding="utf-8").read()
+b = open(sys.argv[3], encoding="utf-8").read()
+ok = (re.search(r'keyMode: owner\.holdKeys \? "held" : "keyGrab"', s) and re.search(r"grabWindows: base\.grabWindows", b) and re.search(r"onGrabCleared: base\.grabCleared\(\)", b)
+      and re.search(r"onGrabCleared: owner\.close\(\)", s)
+      and re.search(r'HyprlandFocusGrab \{\s*active: keys\.live && keys\.behaviour === "keyGrab" && keys\.grabWindows\.length > 0\s*windows: keys\.grabWindows\s*onCleared: keys\.grabCleared\(\)\s*\}', k))
+print(("SHM PASS " if ok else "SHM FAIL ") + "S1 with holdKeys off a key-opened notes popup's HyprlandFocusGrab is active over the host's windows and a click outside closes it (static: offscreen cannot read a grab; holdKeys on holds the keys with no grab: notes_keys_env_probe.sh)")
 PYS1
 }
 
@@ -251,7 +252,7 @@ one_arm() {
 ARM="${ARM:-}"
 if [ "$ARM" = "all" ]; then
     fail=0
-    for a in ${ONLY_ARMS:-selfbuild writeback writeclock writewiki route routestocks flags silicon muxwatcher store keyopen pulse cleared nodecay prewarm nowrite noguard holdall nograb}; do
+    for a in ${ONLY_ARMS:-selfbuild writeback writeclock writewiki route routestocks flags keyopen pulse cleared nodecay noguard holdall nograb}; do
         one_arm "$a" || fail=1
     done
     if [ "$fail" = 0 ]; then echo "SHELL_HOSTED_M1 ARMS PASS (every arm failed where it must)"; else echo "SHELL_HOSTED_M1 ARMS FAIL"; fi

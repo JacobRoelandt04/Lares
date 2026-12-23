@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Stub systemctl: the root step's unit is there when the world has `unit` ("refuse": the policy says no); its start attaches the fake card anew.
+echo "$*" >> "$CAST_WORLD/systemctl.log"
+[ -e "$CAST_WORLD/unit" ] || exit 1
+[ "$1" = cat ] && exit 0
+[ "$(cat "$CAST_WORLD/unit")" = refuse ] && { echo "Access denied" >&2; exit 4; }
+touch "$CAST_WORLD/renew"; sleep 0.3

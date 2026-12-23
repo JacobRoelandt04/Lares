@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
+import "CastParse.js" as CP
 import "PanoramaModel.js" as Model
 import "PanoramaStaging.js" as Staging
 
@@ -9,18 +10,24 @@ import "PanoramaStaging.js" as Staging
 // CastKeeper.qml -- the glue between a cast (CastService / CastMock), the displays and the engine (docs/contracts/panorama.md section 10).
 // ONE per PanoramaService and one per PanoramaMock (the same rules, so the mock cannot differ). It owns the ORDER of a cast and nothing else:
 //
-//   start(deviceId)   EXTENDED: openOutput(identity) -> the engine makes LARES-CAST-<n> -> the output is LISTED and the resolved setup has
-//                     LANDED (liveDiff of the plan against the output says "") -> cast.start(device, output, quality)
-//                     MIRRORED (the TV's stored setup says so: `mirrorWanted`): NO OUTPUT AT ALL -> cast.start(device, the internal one,
-//                     quality). `virtual` is true and the host shows the TV as a display that mirrors (a stand-in record).
+//   start(deviceId)   cast.start(device, quality) FIRST: finding the TV, pairing and the dialogue touch no display, so workspaces 3 and 4 stay on
+//                     the laptop through every try that fails.
+//                     EXTENDED: the tool says the TV wants its picture (`outputWanted`) -> openOutput(identity) -> the engine makes
+//                     LARES-CAST-<n> -> the output is LISTED and the resolved setup has LANDED (liveDiff of the plan against it says "") ->
+//                     cast.show(output).
+//                     MIRRORED (the TV's stored setup says so: `storedFor`): NO OUTPUT AT ALL, the stream takes the internal one. `virtual`
+//                     is true and the host shows the TV as a display that mirrors (a stand-in record).
 //                     A MIRRORING OR DISABLED OUTPUT CANNOT BE REMOVED AND ONE DISABLED AS IT IS BORN KILLS THE CLIENTS BINDING IT (the
 //                     2026-11-23 session: hyprpaper, the browser, the terminals and the shell died at 13:38:38), so a cast output only
 //                     ever exists on and extended.
+//   no picture        for `pictureMs` while a cast is made or made again: it is stopped (the tool's own end comes sooner: this is for a tool that
+//                     hangs). A stop the tool does not end within `stopMs` closes the output all the same: the workspaces come back
 //   the stream ends   (any reason: stopped / failed / peer-gone) -> closeOutput(name) ONCE and keepNames([]) -> idle; a failure leaves a
 //                     `notice` for 6 s (the chip says why), then the cast service's failure is cleared
-//   stop()            cast.stop(); before the stream is up it closes the output at once
-//   restart()         ONE stop and ONE start (quality changed, the mirror moved); the stop keeps the Wi-Fi hold. Between the two the cast
-//                     takes the shape now wanted: to a mirror the output is closed, from a mirror it is opened and waited for
+//   applyQuality(q)   another bitrate goes to the running stream; another size, rate or sound is agreed with the TV anew: ONE stop, ONE start
+//                     (a change during that start: once more). A start that fails is the end, with its notice, like any other cast's
+//   the mirror moves  while it streams: the stream is given its other output, no pairing. To a mirror the cast's own output is closed, from a
+//                     mirror it is made and waited for
 //   scanIfDue()       cast.scan() at most once per `scanEveryMs`, never while a cast or a scan runs
 //
 // There is no keep trial: a cast display is the user's click, and stopping it is the revert. The engine sweeps a LARES-CAST output no
@@ -43,16 +50,18 @@ Item {
     property var castMap: ({})
     property var plan: null
     property int scanEveryMs: 30000
-    property int openWaitMs: 12000
+    property int openWaitMs: 10000         // under the tool's own wait for it (12 s), so the reason said is this one
+    property int pictureMs: 150000         // over the tool's own end of the way to a picture (120 s)
+    property int stopMs: 5000
     property int noticeMs: 6000
-    // function(identity): bool -- the TV's stored setup says it mirrors the laptop (the host asks its store; null: never)
-    property var mirrorWanted: null
+    // function(identity): {mirror, quality|null} -- the TV's stored setup (the host asks its store; null: none)
+    property var storedFor: null
 
     signal openOutput(string identity)
     signal closeOutput(string name)
     signal keepNames(var names)
 
-    // idle | opening | starting | streaming | stopping | restarting
+    // idle | opening (held by a scan) | starting | streaming | stopping | restarting
     readonly property string phase: root._phase
     readonly property string device: root._device
     readonly property string identity: root._ident
@@ -82,13 +91,9 @@ Item {
         // the tool lost the link of a stream that was up and makes it again
         if (root._phase === "streaming" && (st === "connecting" || st === "negotiating"))
             return "Reconnecting…";
-        if (st === "negotiating")
-            return "Negotiating…";
         if (st === "streaming")
             return "Casting";
-        if (st === "connecting")
-            return root.cast.retried ? "Retrying…" : "Connecting…";
-        return "Connecting…";
+        return (root.cast && CP.stepText(root.cast.step, root.cast.retried)) || "Preparing…";
     }
 
     function noticeFor(deviceId: string): string {
@@ -117,7 +122,6 @@ Item {
         root._ident = "cast:" + deviceId;
         root._name = "";
         root._closed = true;
-        root._virtual = false;
         root._phase = "opening";
         root._enter();
         return true;
@@ -126,22 +130,37 @@ Item {
     function stop(): void {
         if (root._phase === "idle" || root._phase === "stopping")
             return;
-        // nothing is streaming yet (the output or the scan is waited for): there is no end to wait for
-        if (root._waiting || root._held) {
+        // nothing runs yet, held by the scan: there is no end to wait for
+        if (!root._running()) {
             root._finish();
             return;
         }
         root._phase = "stopping";
-        root.cast.stop(false);
+        root._waiting = false;
+        openWait.stop();
+        stopWait.restart();
+        root.cast.stop();
     }
 
-    // ONE stop and ONE start: `q` (optional) is the quality the new run takes, else the plan's
-    function restart(q: var): void {
-        if (root._phase !== "streaming" && root._phase !== "starting")
+    function applyQuality(q: var): void {
+        if (root._phase !== "streaming" && root._phase !== "starting" && root._phase !== "restarting")
             return;
-        root._override = q || null;
+        const want = Staging.castQuality(q, root.defaultQuality), now = root._quality;
+        if (root._phase === "streaming" && now !== null && want.res === now.res && want.fps === now.fps && want.audio === now.audio) {
+            if (want.bitrate !== now.bitrate)
+                root.cast.setBitrate(want.bitrate);
+            root._quality = want;
+            return;
+        }
+        root._wanted = want;
         root._phase = "restarting";
-        root.cast.stop(true);
+        // (between the two runs: the one to come takes it)
+        if (!root._running())
+            return;
+        root._again = true;
+        root._waiting = false;
+        openWait.stop();
+        root.cast.stop();
     }
 
     // the chip was clicked while its notice stood: the notice goes, the click counts
@@ -174,11 +193,18 @@ Item {
     property string _name: ""
     property bool _closed: true              // no output of this cast is open (never opened, or closed already)
     property bool _virtual: false            // the cast mirrors: no output, the stream takes the internal one
-    property bool _waiting: false            // the output is asked for and not there (or its setup has not landed) yet
+    property bool _waiting: false            // the output is wanted and not there (or its setup has not landed) yet
     property bool _held: false               // ready to begin, held by the popup's scan
-    property var _override: null
+    property var _quality: null              // what the running stream was started with
+    property var _wanted: null               // the quality a restart takes (null: the stored one)
+    property bool _again: false              // the run that is ending is followed by another
     property var _notice: null
     property real _lastScan: 0
+
+    // the cast service has a run of its tool
+    function _running(): bool {
+        return !root._held && root.cast.state !== "idle" && root.cast.state !== "failed";
+    }
 
     function _castBusy(): bool {
         const st = root.cast.state;
@@ -199,50 +225,64 @@ Item {
         return "";
     }
 
-    function _specOf(): var {
-        // (while it mirrors, the TV's spec is the stand-in's)
-        const n = root._virtual ? Staging.CAST_STANDIN : root._name;
-        return root.plan && root.plan.specs && n !== "" ? (root.plan.specs[n] || null) : null;
+    function _stored(): var {
+        return (typeof root.storedFor === "function" && root.storedFor(root._ident)) || { mirror: false, quality: null };
     }
 
     function _wantMirror(): bool {
-        return root._internalName() !== "" && typeof root.mirrorWanted === "function" && root.mirrorWanted(root._ident) === true;
+        return root._internalName() !== "" && root._stored().mirror === true;
     }
 
-    // the stream's target: the cast's own output, or the internal one while the cast mirrors it
-    function _target(): string {
-        return root._virtual ? root._internalName() : root._name;
-    }
-
-    // The cast takes the shape now wanted and begins: a mirror has no output (one it still has is closed), an extended cast has its
-    // output listed with its setup landed.
+    // The cast begins (or begins again: a restart), in the shape now wanted. An extended one has no output yet; a restart's is there, and the new
+    // setup is to have landed on it.
     function _enter(): void {
-        root._held = false;
-        if (root._wantMirror()) {
-            root._waiting = false;
-            openWait.stop();
-            root._closeOutput();
-            root._virtual = true;
-            root._name = "";
-            root._ready();
+        root._held = root.cast.scanning;
+        if (root._held)
             return;
+        root._virtual = root._wantMirror();
+        if (root._virtual) {
+            root._closeOutput();
+            root._begin(root._internalName());
+        } else if (!root._closed) {
+            root._await();
+        } else {
+            root._begin("");
         }
+    }
+
+    // the TV wants its picture (or the mirror was switched off): the cast's own output is made, and shown once it is ready
+    function _open(): void {
         root._virtual = false;
         root._closed = false;
-        root._waiting = true;
-        openWait.interval = root.openWaitMs;
-        openWait.restart();
         root.openOutput(root._ident);
+        root._await();
+    }
+
+    function _await(): void {
+        root._waiting = true;
+        openWait.restart();
         root._look();
     }
 
-    function _ready(): void {
-        if (root.cast.scanning) {
-            root._held = true;
+    // while it streams the stored setup may have changed its mind
+    function _follow(): void {
+        if (root._phase !== "streaming" || root._wantMirror() === root._virtual)
+            return;
+        if (root._virtual) {
+            root._open();
             return;
         }
-        root._held = false;
-        root._begin();
+        root._toMirror();
+    }
+
+    // the stream takes the laptop's output first, then the cast's own one goes
+    function _toMirror(): void {
+        root._waiting = false;
+        openWait.stop();
+        root._virtual = true;
+        root.cast.show(root._internalName());
+        root._closeOutput();
+        root._name = "";
     }
 
     function _closeOutput(): void {
@@ -263,15 +303,13 @@ Item {
     }
 
     function _opts(): var {
-        const sp = root._specOf();
-        const q = Staging.castQuality(root._override || (sp && sp.cast) || {}, root.defaultQuality);
-        const o = { res: q.res, fps: q.fps, bitrate: q.bitrate };
+        const q = root._quality, o = { res: q.res, fps: q.fps, bitrate: q.bitrate };
         if (q.audio === false)
             o.audio = false;
         return o;
     }
 
-    // the output is listed and the resolved setup has landed: the stream may start
+    // the output is listed and the resolved setup has landed: it is shown
     function _look(): void {
         if (!root._waiting)
             return;
@@ -283,35 +321,47 @@ Item {
         openWait.stop();
         root._name = out.name;
         root.keepNames([root._name]);
-        root._ready();
+        if (root._running())
+            root.cast.show(root._name);
+        else
+            root._begin(root._name);
     }
 
-    function _begin(): void {
+    // `output`: what to show, "" when the cast's own one is made later (the tool's trial takes an output there is)
+    function _begin(output: string): void {
         if (root._phase !== "restarting")
             root._phase = "starting";
-        if (!root.cast.start(root._device, root._target(), root._opts())) {
-            root._fail("The cast could not start");
-            return;
+        root._quality = root._wanted || Staging.castQuality(root._stored().quality || {}, root.defaultQuality);
+        root._wanted = null;
+        const o = root._opts();
+        if (output === "")
+            o.standIn = root._internalName() || root._anyName();
+        if (!root.cast.start(root._device, output, o)) {
+            root._setNotice("The cast could not start");
+            root._finish();
         }
+    }
+
+    function _anyName(): string {
+        const o = root.outputs.find(x => x.enabled !== false && !Model.isIgnored(x.name) && x.standIn !== true && x.castId !== root._ident);
+        return o ? o.name : "";
     }
 
     function _fail(text: string): void {
         root._setNotice(text);
-        root._finish();
+        root.stop();
     }
 
     // the one exit: the output goes (once), the engine is told nothing is live, and the cast service's failure outlives it only as the notice
     function _finish(): void {
         openWait.stop();
+        stopWait.stop();
         root._waiting = false;
-        root._held = false;
+        root._held = root._again = false;
         root._closeOutput();
         root._virtual = false;
         root._phase = "idle";
-        root._override = null;
-        // a hold a restart handed over and no start took is given back
-        if (root.cast !== null && typeof root.cast.restore === "function")
-            root.cast.restore();
+        root._quality = root._wanted = null;
     }
 
     function _nameOf(ident: string): string {
@@ -319,19 +369,6 @@ Item {
             if (root.castMap[n] === ident)
                 return n;
         return "";
-    }
-
-    function _noticeText(f: var, reason: string): string {
-        const r = f && f.reason ? f.reason : reason;
-        if (r === "activation")
-            return "The TV did not answer";
-        if (r === "cancelled")
-            return "Cancelled on the TV";
-        if (r === "link")
-            return "The Wi-Fi link to the TV broke";
-        if (r === "peer-gone")
-            return "The TV ended the stream";
-        return "fluxcast failed: " + String((f && f.detail) || "").slice(0, 60);
     }
 
     function _setNotice(text: string): void {
@@ -348,25 +385,36 @@ Item {
     function _onEnded(reason: string): void {
         if (root._phase === "idle")
             return;
-        if (root._phase === "restarting") {
+        if (root._phase === "restarting" && root._again) {
+            root._again = false;
             root._enter();
             return;
         }
         if (reason !== "stopped")
-            root._setNotice(root._noticeText(root.cast.failure, reason));
+            root._setNotice(CP.failureText(root.cast.failure, reason));
         root._finish();
     }
 
     Connections {
         target: root.cast
         ignoreUnknownSignals: true
+        function onOutputWanted() {
+            if (root._phase !== "starting" && root._phase !== "restarting")
+                return;
+            if (root._wantMirror())
+                root._toMirror();
+            else
+                root._open();
+        }
         function onStarted() {
-            if (root._phase === "starting" || (root._phase === "restarting" && !root._waiting && !root._held))
-                root._phase = "streaming";
+            if (root._phase !== "starting" && root._phase !== "restarting")
+                return;
+            root._phase = "streaming";
+            root._follow();
         }
         function onScanningChanged() {
             if (root._held && !root.cast.scanning)
-                root._ready();
+                root._enter();
         }
         function onEnded(reason: string) {
             root._onEnded(reason);
@@ -377,9 +425,8 @@ Item {
     onOutputsChanged: root._look()
     onPlanChanged: {
         root._look();
-        // the mirror moved while streaming: the stream follows (one restart, the cast taking its other shape in between)
-        if (root._phase === "streaming" && root._wantMirror() !== root._virtual)
-            root.restart(null);
+        // (not inside the plan's own change: what it does changes the outputs, and with them the plan)
+        Qt.callLater(root._follow);
     }
     onArmedChanged: {
         if (!root.armed) {
@@ -398,7 +445,18 @@ Item {
     }
 
     Timer {
+        interval: root.pictureMs
+        running: root.active && root.working
+        onTriggered: root._fail("No picture came through")
+    }
+    Timer {
+        id: stopWait
+        interval: root.stopMs
+        onTriggered: root._closeOutput()
+    }
+    Timer {
         id: openWait
+        interval: root.openWaitMs
         onTriggered: {
             if (root._waiting)
                 root._fail("The display could not be made");

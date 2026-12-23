@@ -173,6 +173,3 @@ function crossings(fn, fromMs, toMs, level, stepMin) {
     }
     return out;
 }
-
-// The sunrise/sunset convention: the geometric centre at -0.833 degrees.
-var SUN_HORIZON_DEG = -0.833;

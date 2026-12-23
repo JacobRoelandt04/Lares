@@ -110,6 +110,20 @@ function configPaths(path) {
     return { jsonc: jsonc, json: json, oldJsonc: oldJsonc, oldJson: oldJson };
 }
 
+// A FILE THAT WAS RENAMED (tools/lib/jsonc.py FORMER's twin): name -> the name it had. The shell's own file is lares.jsonc since
+// 2026-12 (shell.jsonc before); a reader of it reads the former name's candidates after its own (ShellConfig: a second ConfigFile).
+var FORMER = { "lares": "shell" };
+// `.../config/lares.jsonc` -> `.../config/shell.jsonc`; "" for a name that was never another.
+function formerOf(path) {
+    const p = (path === undefined || path === null) ? "" : String(path);
+    const slash = p.lastIndexOf("/");
+    const file = p.substring(slash + 1);
+    const m = /^(.*)\.jsonc?$/.exec(file);
+    if (!m || !Object.prototype.hasOwnProperty.call(FORMER, m[1]))
+        return "";
+    return p.substring(0, slash + 1) + FORMER[m[1]] + ".jsonc";
+}
+
 // The file in force, in the order configPaths gives: "jsonc", "json", "oldJsonc", "oldJson" -- the first that exists -- or ""
 // (none: the defaults; a loader that must create the file creates the .jsonc, in config/).
 function pickFile(hasJsonc, hasJson, hasOldJsonc, hasOldJson) {

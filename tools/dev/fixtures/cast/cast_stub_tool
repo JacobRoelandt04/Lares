@@ -17,10 +17,7 @@ def h(*_):
     raise Stop()
 signal.signal(signal.SIGTERM, h)
 signal.signal(signal.SIGINT, h)
-signal.signal(signal.SIGUSR1, h)       # the stop of a restart (the real tool keeps its Wi-Fi hold)
 
-if a[:1] == ["restore"]:
-    sys.exit(0)
 if a[:1] == ["scan"]:
     secs = arg("--seconds", "8")
     if secs == "7":
@@ -29,15 +26,24 @@ if a[:1] == ["scan"]:
         time.sleep(1.5)
     out({"devices": [{"id": "wfd:02:AE:00:00:0A:01", "index": 0, "mac": "02:AE:00:00:0A:01", "name": "[TV] Living Room OLED 65", "protocol": "wfd", "capable": True, "note": ""},
                      {"id": "wfd:6E:11:22:33:44:55", "index": 1, "mac": "6E:11:22:33:44:55", "name": "Pixel 9", "protocol": "wfd", "capable": False, "note": "not advertising Wi-Fi Display"}],
-         "fluxcast": "0.3.0", "shim": True, "protocols": ["wfd"]})
+        })
     sys.exit(0)
 
 sc = int(arg("--device").split(":")[-1], 16)
 def st(s): out({"event": "state", "state": s})
 def stats(n):              # the tool's own form (lares-cast, class Figures)
     out({"event": "stats", "age": n, "reconnects": 0, "fps": 30.0, "dropped": n, "repeated": 2 * n, "behindMs": 12, "kbps": 8312, "rttMs": 4.1, "signalDbm": -52, "linkMbps": 866.7})
+def wanted():              # the real tool's word for a cast whose output is made late, and its wait for the answer
+    if "--stand-in" in a:
+        out({"event": "step", "step": "display"}); out({"event": "want-output"})
+        for line in iter(sys.stdin.readline, ""):
+            if "output" in json.loads(line):
+                break
+        else:                                  # nobody to answer: the real tool waits too
+            time.sleep(300)
+    out({"event": "step", "step": "picture"})
 def stream(count=None):
-    st("negotiating"); out({"event": "mode", "width": 1920, "height": 1080, "fps": 30}); st("streaming")
+    st("negotiating"); out({"event": "mode", "width": 1920, "height": 1080, "fps": 30}); wanted(); st("streaming")
     n = 0
     while count is None or n < count:
         n += 1; stats(n); time.sleep(0.15)
@@ -47,7 +53,7 @@ try:
     if sc == 1:
         stream()
     elif sc == 2:
-        st("negotiating"); raw('{"event":"mode","width":1920,'); time.sleep(0.4); raw('"height":1080,"fps":30}\n'); st("streaming")
+        st("negotiating"); raw('{"event":"mode","width":1920,'); time.sleep(0.4); raw('"height":1080,"fps":30}\n'); wanted(); st("streaming")
         while True:
             stats(1); time.sleep(0.15)
     elif sc == 3:

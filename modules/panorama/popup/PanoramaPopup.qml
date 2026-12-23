@@ -3,6 +3,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 
 import "../../common/theme"
+import "../../common/components"
+import "../../common/popup"
 import "../secondary"
 import ".."
 
@@ -86,21 +88,25 @@ Item {
                               + root._p)
 
     // ---- the engine's contract -----------------------------------------------------------------------------------------------------------
-    readonly property string keyboardFocusRequest: "none"
+    // nothing here is typed into (PopupKeys "none"; the tabbed popup forwards its Presets tab's request: PanoramaTabs)
+    PopupKeys {
+        id: popupKeys
+        mode: "none"
+    }
+    readonly property string keyboardFocusRequest: popupKeys.request
 
-    // Escape: an open menu of the detail goes first (DisplaySettings' own handleEscape); else false, and the engine's rule closes the
-    // popup with its detail, or puts the detail away first (`stepBack`, under shell.jsonc `"escape": "detail"`)
+    // Escape: a cast chip in its confirm step, an open menu of the detail, the detail.
+    EscapeLayers {
+        id: escapes
+        EscapeLayer { tries: () => canvas.cancelCast() }
+        EscapeLayer { active: root.secondaryOpen && !!root._liveSettings; tries: () => root._liveSettings.handleEscape() }
+        EscapeLayer { detail: true; active: root.selected !== ""; onBack: root.selected = "" }
+    }
     function handleEscape(): bool {
-        // a cast chip in its confirm step is left first (casting); then the shell's one Escape rule for a detail
-        if (canvas.cancelCast())
-            return true;
-        return root.secondaryOpen && !!root._liveSettings && root._liveSettings.handleEscape() === true;
+        return escapes.handleEscape();
     }
     function stepBack(): bool {
-        if (root.selected === "")
-            return false;
-        root.selected = "";
-        return true;
+        return escapes.stepBack();
     }
     // the detail's content on show (the engine builds one per open; the newest is the one Escape reaches)
     property DisplaySettings _liveSettings: null

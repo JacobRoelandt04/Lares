@@ -143,7 +143,7 @@ def main():
     if os.environ.get("CR_MODE") == "long":
         H.check("every step had the 60 frames asked (a run past the old fixed 4 s)", fl != [] and all(f == 60 for f in fl), str(fl))
     else:
-        # the runner's shell.jsonc: { "K3B": 30 } -- the step that shows that kitty 30 frames, every other the default 3
+        # the runner's shell.jsonc: { "K3B": 30 } and curtainRepaintFrames 3 -- the step that shows that kitty 30 frames, every other 3
         H.check("the class table reached the tool: K3B's step 30 frames, the others 3", fl.count(30) == 1 and all(f == 3 for f in fl if f != 30),
                 str(fl))
     # (the probe's windows turn black BEFORE the click, so the curtain's picture is black there too: no W is expected)

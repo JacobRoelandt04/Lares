@@ -100,8 +100,8 @@ Window {
             }
         }
     }
-    readonly property var svc: stage.item ? stage.item.service : null
-    readonly property var popup: stage.item ? stage.item.popup : null
+    readonly property var svc: stage.item ? stage.item.service : null   // qmllint disable missing-property
+    readonly property var popup: stage.item ? stage.item.popup : null   // qmllint disable missing-property
 
     // A second service whose child's script is missing (nothing is typed into a popup there).
     readonly property alias missingSvc: missingSvc
@@ -415,7 +415,8 @@ Window {
         win.addStep("", () => {
             const free = (c, t) => barOwner._freeKeysFor({ "class": c, title: t });
             win.check("file: keysFree's default is kitty with yazi in its title", free("Kitty", "Yazi: ~/x") && !free("kitty", "bash") && !free("foot", "yazi"), "");
-            win.check("file: a click outside keeps the launcher by default", (barOwner._grabCleared(), fakeEngine.closes === 0), "closes=" + fakeEngine.closes);
+            barOwner.grabCleared();
+            win.check("file: a click outside keeps the launcher by default", fakeEngine.closes === 0, "closes=" + fakeEngine.closes);
             win.svc.config._ingest('{ "keysFree": [{ "class": "foot" }, {}, { "title": "pick a file" }], "clickOutsideCloses": true, "keepQuerySec": 60, '
                 + '"answers": { "takesEnter": false, "history": 1, "homeCurrency": "USD", "currencies": ["JPY", "GBP"], "kinds": ["math", "unit"] } }');
             win.check("file: keysFree is a list of classes and titles, an empty one matches nothing", free("foot", "x") && free("x", "Pick a file") && !free("kitty", "yazi"), "");
@@ -436,26 +437,26 @@ Window {
         win.addStep("", () => {
             win.check("file: takesEnter false: the answer is shown and not highlighted", win.row() && win.row().visible && !win.grid().answerSel, "sel=" + win.grid().answerSel);
             // the owner's session over the same service
-            barOwner.open("shortcut");
+            barOwner.toggleByKey();
             win.svc.setQuery("7*6");
             barOwner.close();
             barOwner._endSession();
             win.check("file: a closed launcher has no query", win.svc.query === "", win.svc.query);
-            barOwner.open("shortcut");
+            barOwner.toggleByKey();
             win.check("file: keepQuerySec: opened again it has the query it was left with", win.svc.query === "7*6", win.svc.query);
             win.svc.launched("x", false);
             barOwner.close();
             barOwner._endSession();
-            barOwner.open("shortcut");
+            barOwner.toggleByKey();
             win.check("file: keepQuerySec: a launch leaves none", win.svc.query === "", win.svc.query);
             win.svc.setQuery("7*7");
             win.svc.config._ingest("{}");
             barOwner.close();
             barOwner._endSession();
-            barOwner.open("shortcut");
+            barOwner.toggleByKey();
             win.check("file: keepQuerySec 0: it opens empty", win.svc.query === "", win.svc.query);
             win.svc.config._ingest('{ "clickOutsideCloses": true }');
-            barOwner._grabCleared();
+            barOwner.grabCleared();
             win.check("file: clickOutsideCloses closes it", !fakeEngine.popupOpen, "");
         });
     }
@@ -533,8 +534,6 @@ Window {
         id: barOwner
         engine: fakeEngine
         bar: fakeBar
-        shellHosted: true
-        shortcutEnabled: false
         liveWindow: false
         service: win.svc
     }

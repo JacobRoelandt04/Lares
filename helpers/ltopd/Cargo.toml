@@ -1,0 +1,36 @@
+[package]
+name = "ltopd"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+description = "Collector daemon of ltop, Lares' system monitor: btop's Linux collector logic in Rust (Apache-2.0, see NOTICE), run as root, read over a unix socket"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "ltopd"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ltopd"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+serde_json = "1"
+lares-pam = { path = "../lares-pam" }
+
+# ARMs: faults armed on purpose, built only by the probes (a gate never seen failing proves nothing).
+# Never enabled in the installed binary.
+[features]
+arm-pollasleep = []   # the GPU guard reads a sleeping discrete card (cargo test, cost probe)
+arm-plumbing = []     # the session's plumbing counts as a user of the dGPU (cargo test)
+arm-alwaysprocs = []  # the per-process scan runs with nobody listening (cost probe)
+arm-keepnvml = []     # a let-go keeps NVML (its process, the fake card nodes) after ltop closes (cargo test)
+
+[profile.release]
+opt-level = 2
+codegen-units = 1
+lto = true
+strip = "symbols"
+overflow-checks = true

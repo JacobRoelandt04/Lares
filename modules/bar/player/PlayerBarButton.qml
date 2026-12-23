@@ -35,7 +35,7 @@ import "../../audio/airplay"
 // An album is a symmetric disc, so a spin can only be seen in its lines: they differ in length and radius on purpose.
 //
 // NOTHING RUNS AT REST. The flourish is the bar glyphs' one flourish clock (GlyphFlourish), which runs only while it plays;
-// there is no FrameAnimation and no timer (CLAUDE.md: a FrameAnimation behind a shared service wakes every window). The spin
+// there is no FrameAnimation and no timer (docs/laws/performance.md, Clocks in services). The spin
 // and the lines are functions of that clock (the windup's and the coast's easings, each on its share of it), and the clock
 // holds still while the theme crossfades (a still picture of the old palette must not have a second copy of the lines moving
 // under it).

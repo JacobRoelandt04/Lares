@@ -73,7 +73,7 @@ def main():
         rc, out = vm.ssh(f"cd {QS}/tools/snapshot/root && printf 'yes\\n' | SUDO_USER=vmuser bash install.sh", check=False, timeout=900)
         step("install", rc == 0 and "Installed." in out, out[-800:])
         ok = all(vm.ssh(f"test -e {p}", check=False)[0] == 0 for p in
-                 ["/etc/pacman.d/hooks/00-lares-snapshot.hook", "/etc/pacman.d/hooks/zz-lares-snapshot-done.hook", "/boot/lares/rescue.img",
+                 ["/etc/pacman.d/hooks/00-lares-snapshot.hook", "/etc/pacman.d/hooks/zzz-lares-snapshot-done.hook", "/boot/lares/rescue.img",
                   "/etc/grub.d/45_lares_rescue", f"{LIB}/rescue/built.json", "/.lares-snapshots/key"])
         _, st = vm.ssh(f"python3 -I {LIB}/lares-snapshot-root status", check=False)
         step("install_rescue_and_status", ok and '"kernel"' in st and '"rescue": {' in st, st[-400:])
@@ -222,7 +222,7 @@ def main():
         # ---- uninstall
         rc, out = vm.ssh(f"bash {QS}/tools/snapshot/root/uninstall.sh", check=False)
         gone = all(vm.ssh(f"test ! -e {p}", check=False)[0] == 0 for p in
-                   ["/etc/pacman.d/hooks/00-lares-snapshot.hook", "/etc/pacman.d/hooks/zz-lares-snapshot-done.hook", "/etc/grub.d/45_lares_rescue", "/boot/lares", LIB])
+                   ["/etc/pacman.d/hooks/00-lares-snapshot.hook", "/etc/pacman.d/hooks/zzz-lares-snapshot-done.hook", "/etc/grub.d/45_lares_rescue", "/boot/lares", LIB])
         kept = vm.ssh("test -d /.lares-snapshots/repo", check=False)[0] == 0
         gc = vm.ssh("grep -c 'Lares rescue' /boot/grub/grub.cfg", check=False)[1].strip()
         step("uninstall", rc == 0 and gone and kept and gc == "0", f"{out[-300:]} grub entries left: {gc}")

@@ -394,8 +394,4 @@ Item {
         if (cy !== flick.contentY)
             flick.contentY = cy;
     }
-
-    function scrollToTop() {
-        flick.contentY = 0;
-    }
 }

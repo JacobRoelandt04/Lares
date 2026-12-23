@@ -63,10 +63,10 @@ import "data"
 // SIZES ARE FACTS. The label's size is the words' measured advance and line
 // heights; a menu's is its rows' kinds. TraySide takes its size from here and
 // the anchors are computed from the same numbers -- never from the box the
-// engine writes back (CLAUDE.md: a content placing its secondary from the
+// engine writes back (a content placing its secondary from the
 // secondary's live size loops through the engine).
 //
-// TWO RATIOS (shell.jsonc `scale.bar` / `scale.popup`). The strip CONTINUES
+// TWO RATIOS (lares.jsonc `scale.bar` / `scale.popup`). The strip CONTINUES
 // the bar's cell, so the engine hosts it in the BAR's units (GooeyBody.ratio); the label and the
 // menus are the secondary and the tertiary, in the POPUP's. Every number in here is in the units
 // of what it is about -- the strip's (a distance from the bar face, an anchor), a label's or a
@@ -93,17 +93,6 @@ Item {
     property IconReelStyle reelStyle: IconReelStyle {}
     // Holds the strip open without the pointer (a render, a still).
     property bool pinnedOpen: false
-
-    // THE SHELL HOSTS THIS OWNER (docs/contracts/shell.md section 4). Every rule
-    // of that section already holds here, which is why the flag changes nothing
-    // and exists for the host's symmetry with the owners it does change: every
-    // service is injected (the owner builds only its own menu models), it
-    // registers no shortcut, it WRITES no property of a service (a click on an
-    // item is a call -- activate, scroll -- not a write), it connects to no
-    // request signal of one and hosts no once-per-shell watcher. There is no scan
-    // flag to share either: `sharedFlags` is empty.
-    property bool shellHosted: false
-    readonly property var sharedFlags: ({})
 
     // Set by the button, the strip and level 0 of the chain themselves.
     property var button: null
@@ -157,7 +146,7 @@ Item {
     readonly property string labelStatus: root.labelRec ? root.labelRec.statusText : ""
     // The extent ALONG the strip is EVEN: the engine centres the label on its icon's middle, a whole pixel (the strip's
     // pitch and thickness are whole), so an odd extent (29 for one line) puts both edges, and the text in them, on half
-    // pixels (CLAUDE.md: a box's edges must be whole pixels, not its centre). The nearest even number to padding + the
+    // pixels (docs/laws/layout.md, Whole pixels). The nearest even number to padding + the
     // lines, as the idle reel's reason (ReelReason); the text takes the rounded middle (TraySide).
     readonly property real _labelTextW: Math.ceil(Math.max(nameMetrics.advanceWidth + 1,
         root.labelStatus !== "" ? statusMetrics.advanceWidth : 0)) + 2 * root.style.labelPadX

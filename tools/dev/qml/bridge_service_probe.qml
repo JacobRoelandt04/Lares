@@ -722,16 +722,62 @@ Item {
             root.cBefore = root.endedOf("c", "castprep").length;
             root.svcC.castStart(root.rm, "mirror", false);
         }, 30000);
+        // ---- the turn: the toggle asks (rotate), the SHAPE of the phone's picture is the fact, an ask it does not follow is refused ----
         root.step("k: live again", () => root.svcC.castPhase === "live", () => {
-            root.svcC.castStop();
-            root.tmark = Date.now();
+            root.rotRefused = 0;
+            root.svcC.rotateWaitMs = 500;
+            root.cRot = root.endedOf("c", "rotate").length;
+            root.check("c19: a cast starts portrait with no ask out", root.svcC.castRotation === 0 && root.svcC.castRotationAsked === -1, root.svcC.castRotation + " " + root.svcC.castRotationAsked);
+            root.check("c19b: the toggle from portrait asks for landscape", root.svcC.castToggleTurn() === true && root.svcC.castRotationAsked === 1);
         });
+        root.step("k: rotate asked", () => root.endedOf("c", "rotate").length === root.cRot + 1, () => {
+            const r = root.endedOf("c", "rotate");
+            root.check("c19c: landscape with the port to the right (the default) is the tool's `rotate <dev> 1`", root.j(r[r.length - 1]) === root.j(["rotate", root.rm, "1"]), root.j(r));
+            // the phone turned: its picture comes the other way round
+            root.feed("c", "{\"event\":\"size\",\"width\":800,\"height\":400}", "cast.out");
+        });
+        root.step("k: rotated", () => root.svcC.castRotation === 1, () => {
+            root.check("c19d: a lying picture lands as castRotation 1 and the ask is settled", root.svcC.castRotationAsked === -1 && root.rotRefused === 0);
+            root.tmark = Date.now();
+            // the next ask is never followed (an app held sideways): refused after rotateWaitMs, with a reason
+            root.svcC.castToggleTurn();
+        });
+        root.step("k: refused", () => root.rotRefused > 0 || Date.now() - root.tmark > 4000, () => {
+            const r = root.endedOf("c", "rotate");
+            root.check("c19e: an ask the phone does not follow is refused once with its reason (castRotateRefused), and the fact stays",
+                       root.rotRefused === 1 && root.rotWhy !== "" && root.svcC.castRotation === 1 && root.svcC.castRotationAsked === -1 && root.j(r[r.length - 1]) === root.j(["rotate", root.rm, "0"]),
+                       root.rotRefused + " '" + root.rotWhy + "' " + root.svcC.castRotation + " " + root.j(r));
+            // the phone stands up by itself (the user turned it, an app did): the shape is the fact
+            root.feed("c", "{\"event\":\"size\",\"width\":400,\"height\":800}", "cast.out");
+        }, 6000);
+        root.step("k: upright by itself", () => root.svcC.castRotation === 0, () => {
+            root.check("c19h: a picture that stands up by itself stands the body up", root.svcC.castRotationAsked === -1);
+            root.cRot = root.endedOf("c", "rotate").length;
+            root.svcC.config.apply({ cast: { landscapePort: "left" } });
+            root.svcC.castToggleTurn();
+        });
+        root.step("k: rotate left asked", () => root.endedOf("c", "rotate").length === root.cRot + 1, () => {
+            const r = root.endedOf("c", "rotate");
+            root.check("c19i: bridge.jsonc cast.landscapePort left: landscape asks the tool for rotation 3 (the port to the left)", root.j(r[r.length - 1]) === root.j(["rotate", root.rm, "3"]), root.j(r));
+            root.svcC.config.apply({});
+            // the phone lies down; the session keeps that shape after the stop
+            root.feed("c", "{\"event\":\"size\",\"width\":800,\"height\":400}", "cast.out");
+        });
+        root.step("k: lying for the stop", () => root.svcC.castRotation === 1, () => {
+            root.svcC.castStop();
+            root.check("c19f: a stopped cast is portrait again", root.svcC.castRotation === 0);
+            root.tmark = Date.now();
+        }, 6000);
         root.step("k: stopped", () => Date.now() - root.tmark > 1500, () => {
             root.check("c4: a cast that is stopped is not brought back", root.svcC.castPhase === "idle" && root.endedOf("c", "castprep").length === root.cBefore + 1 && root.svcC.castHolding === false);
             const ce = root.endedOf("c", "castend");
             root.check("c4b: a stopped cast gives the hold back (castend, no --sleep: the phone was awake when it began and nothing woke it); one per stop",
                        ce.length === 3 && root.j(ce[2]) === root.j(["castend", root.rm]), root.j(ce));
             root.svcC.castStart(root.rm, "mirror", false);
+            // the session object still holds the LAST cast's lying picture until the new one starts: none of it may show
+            root.check("c19g: a new cast is portrait from its start, whatever the last one's picture was",
+                       root.svcC.castRotation === 0 && root.svcC.castSession.videoWidth > root.svcC.castSession.videoHeight,
+                       "session " + root.svcC.castSession.videoWidth + "x" + root.svcC.castSession.videoHeight + ", castRotation " + root.svcC.castRotation);
         });
         root.step("k: live for the unlock", () => root.svcC.castPhase === "live", () => {
             root.cBefore = root.endedOf("c", "unlock").length;
@@ -978,6 +1024,16 @@ Item {
         });
     }
     property int cBefore: 0
+    property int cRot: 0
+    property int rotRefused: 0
+    property string rotWhy: ""
+    Connections {
+        target: root.svcC
+        function onCastRotateRefused(why: string): void {
+            root.rotRefused++;
+            root.rotWhy = why;
+        }
+    }
     property bool cRecToast: false
     property int cUnl: 0
     property int cEnd: 0

@@ -61,7 +61,6 @@ Window {
                 engine: eng
                 bar: topBar
                 barId: "top"
-                shellHosted: true
                 service: aerialMock
             }
         }

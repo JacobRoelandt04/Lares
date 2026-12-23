@@ -14,7 +14,7 @@
 // the joint's outline moved DOWN by gaps_out, the same circle, so the crescent between them is `gaps_out` thick measured straight down along
 // the whole arc and tapers to nothing at the side bar. The fit is the RADII being equal, and the radius of a window's outline is rounding + border_size.
 //
-// THE SHELL'S OWN BORDER (shell.jsonc `border`, a ring OUTSIDE the surface) sits between the joint and the window: the ring's outer edge is the
+// THE SHELL'S OWN BORDER (lares.jsonc `border`, a ring OUTSIDE the surface) sits between the joint and the window: the ring's outer edge is the
 // joint's arc offset by its width w, so the window's corner nests against a circle of radius (joint - w), concentric with the joint when the
 // window touches the ring (Hyprland's gaps_out 0 with the bars reserving their border: HyprReserve) and the same circle moved down by
 // gaps_out when it does not. The joint is therefore
@@ -41,7 +41,7 @@
 //
 //   parseOption(text)                       one `hyprctl -j getoption <name>` answer -> { value, kind } | null
 //                                           {"int": 14}, {"float": 2.000000}, {"css": "6 6 6 6"} (a list's first number), {"custom": "6"}
-//   read(rounding, border, power, over)     the three answers' texts (or null) and the shell.jsonc overrides -> the numbers
+//   read(rounding, border, power, over)     the three answers' texts (or null) and the lares.jsonc overrides -> the numbers
 //   blendFor(outer, frameScale, ring, border)   the blendRadius, in the frame's px, whose joint nests a window outline of `outer` behind a ring of
 //                                           `ring` (overlapFor(outer, border) px past it along the arc: THE OVERLAP, below)
 //   overlapFor(outer, border)               THE OVERLAP for an outline of `outer` whose border is `border` wide, compositor px
@@ -57,14 +57,14 @@
 //   `decoration:rounding_power` is read for the record: the joint is a circle (power 2, Hyprland's default and the user's), and a squircle
 //       (3 and up) is not followed -- the field's fillet is a circle, so following one is the engine's work (a superellipse joint in
 //       GooeyGeometry and the field shader), not a number here.
-//   nothing else: the islands' and popups' corners (maxR) are the shell's own; the optional edge ring (shell.jsonc `border`, 3 px) is the waybar's inset, not
+//   nothing else: the islands' and popups' corners (maxR) are the shell's own; the optional edge ring (lares.jsonc `border`, 3 px) is the waybar's inset, not
 //   Hyprland's border; hyprlock's rounding (the lock's pill) meets no window.
 // =============================================================================
 
 var DEFAULT_ROUNDING = 14;
 var DEFAULT_BORDER = 3;
 var DEFAULT_POWER = 2;
-// A number out of 0 .. MAX_PX is not a corner (a typo, an option that is not what it says): the default. ShellLayout.jointOf clamps shell.jsonc's to the same.
+// A number out of 0 .. MAX_PX is not a corner (a typo, an option that is not what it says): the default. ShellLayout.jointOf clamps lares.jsonc's to the same.
 var MAX_PX = 64;
 
 function _num(v) {
@@ -111,7 +111,7 @@ function _px(v, d) {
     return n !== null && n >= 0 && n <= MAX_PX ? n : d;
 }
 
-// The numbers from the texts of the three answers (null where hyprctl said nothing) and shell.jsonc's overrides ({ rounding, border }: a number
+// The numbers from the texts of the three answers (null where hyprctl said nothing) and lares.jsonc's overrides ({ rounding, border }: a number
 // wins over what Hyprland says, null or missing asks it). `read` is true when Hyprland told us at least one of the two numbers.
 function read(rounding, border, power, over) {
     const r = parseOption(rounding), b = parseOption(border), p = parseOption(power);

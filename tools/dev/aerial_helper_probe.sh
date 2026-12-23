@@ -61,8 +61,8 @@ arm_patch() {   # arm_patch <tools/aerial copy> <arm>: a lost anchor stops the r
     python3 -I - "$1" "$2" << 'PY'
 import sys
 d, arm = sys.argv[1:3]
-def patch(old, new):
-    p = d + "/aerial-helper"
+def patch(old, new, f="aerial-helper"):
+    p = d + "/" + f
     s = open(p).read()
     if s.count(old) != 1:
         print("ARM anchor FAIL (%d matches): %r" % (s.count(old), old[:80])); sys.exit(3)
@@ -76,7 +76,7 @@ elif arm == "blockcall":
 elif arm == "dupprofile":
     patch('    if existing and not msg.get("new"):', '    if False and existing:')
 elif arm == "follow302":
-    patch('            return ("portal", "", r.getheader("Location", "") or "")', '            return http_check(r.getheader("Location", ""))')
+    patch('            return ("portal", "", r.getheader("Location", "") or "")', '            return http_check(r.getheader("Location", ""))', "aeriallib.py")
 elif arm == "printsecret":
     patch('    try:\n        msg = json.loads(line)', '    log("debug", "cmd: " + line)\n    try:\n        msg = json.loads(line)')
 elif arm == "onetry":

@@ -8,7 +8,7 @@ wallpaper" (= add to the list and show it now) on every other image.
 
 | where | what |
 |---|---|
-| the linemode column (right end of a row, after the size) | `󰸉` in blue beside every picture of the current theme and mode's list (`theme.wallpapers.<theme>.<mode>` in `shell.jsonc`). The list is the one `Set` adds to and `Remove` takes from |
+| the linemode column (right end of a row, after the size) | `󰸉` in blue beside every picture of the current theme and mode's list (`theme.wallpapers.<theme>.<mode>` in `lares.jsonc`). The list is the one `Set` adds to and `Remove` takes from |
 | Enter on any image | your viewer (the first entry of your `[opener] image`) |
 | `O` (open with) on a listed picture | "view image", "Remove from wallpapers" |
 | `O` on any other image | "view image", "Set as wallpaper" |

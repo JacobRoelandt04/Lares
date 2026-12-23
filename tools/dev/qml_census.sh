@@ -15,7 +15,7 @@
 #
 # The report lands in /tmp/qml-census-<uid>/report.txt (LIVECENSUS_OUT in the TARGET's environment names another file).
 # RISK, said to the user with the command: gdb stops the process for ~0.3 s; stopped at a bad instant (inside malloc) the load can
-# hang or crash it. Used 2026-11-14 on the user's shell (171 dead helpers): CLAUDE.md "A GC CYCLE THAT STARTS INSIDE A COMPONENT'S BUILD".
+# hang or crash it. Used 2026-11-14 on the user's shell (171 dead helpers): tools/dev/qt_gc_attach/probe.cpp has the mechanism.
 set -u
 cd "$(dirname "$0")/../.." || exit 2
 ROOT=$(pwd)

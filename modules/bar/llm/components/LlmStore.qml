@@ -168,11 +168,9 @@ Item {
     // we owe ourselves closes that window. An external edit that lands inside
     // it is ignored rather than applied, which is the safe way round.
     property int    _pendingEchoes: 0
-    property bool   _dirReady: false
     property bool   _ingesting: false
 
     readonly property string _path: root.path.length > 0 ? root.path : root._defaultPath()
-    readonly property string _dir: root._path.substring(0, root._path.lastIndexOf("/"))
 
     function _defaultPath() {
         const state = Quickshell.env("XDG_STATE_HOME")
@@ -487,19 +485,11 @@ Item {
     }
 
     function _writeCtx() {
-        if (!root._dirReady) { _ctxRetryTimer.restart(); return; }
         const txt = JSON.stringify({ version: 1, models: root._ctx }, null, 1) + "\n";
         if (txt === root._ctxSelfText) return;
         root._ctxSelfText = txt;
         root._ctxEchoes += 1;
         _ctxFile.setText(txt);
-    }
-
-    Timer {
-        id: _ctxRetryTimer
-        interval: 250
-        repeat: false
-        onTriggered: root._writeCtx()
     }
 
     // =========================================================================
@@ -567,19 +557,11 @@ Item {
     }
 
     function _writeTool() {
-        if (!root._dirReady) { _toolRetryTimer.restart(); return; }
         const txt = JSON.stringify(root._toolState, null, 1) + "\n";
         if (txt === root._toolSelfText) return;
         root._toolSelfText = txt;
         root._toolEchoes += 1;
         _toolFile.setText(txt);
-    }
-
-    Timer {
-        id: _toolRetryTimer
-        interval: 250
-        repeat: false
-        onTriggered: root._writeTool()
     }
 
     // =========================================================================
@@ -662,7 +644,7 @@ Item {
     }
 
     function _writeQueue() {
-        if (!root._dirReady || !(root._queueLoaded || root._queueGrace)) { _queueRetryTimer.restart(); return; }
+        if (!(root._queueLoaded || root._queueGrace)) { _queueRetryTimer.restart(); return; }
         const keep = [];
         for (let i = 0; i < root._queue.length; i++)
             if (!root._queue[i].incognito) keep.push(root._queue[i]);
@@ -811,19 +793,11 @@ Item {
     }
 
     function _writePrefs() {
-        if (!root._dirReady) { _prefsRetryTimer.restart(); return; }
         const txt = JSON.stringify(Object.assign({}, root._prefs, { drafts: root._persistedDrafts() }), null, 1) + "\n";
         if (txt === root._prefsSelfText) return;
         root._prefsSelfText = txt;
         root._prefsEchoes += 1;
         _prefsFile.setText(txt);
-    }
-
-    Timer {
-        id: _prefsRetryTimer
-        interval: 250
-        repeat: false
-        onTriggered: root._writePrefs()
     }
 
     // =========================================================================
@@ -1160,12 +1134,6 @@ Item {
     }
 
     function _write() {
-        if (!root._dirReady) {
-            // mkdir is still in flight. Come back rather than writing into a
-            // directory that does not exist.
-            _writeTimer.restart();
-            return;
-        }
         root._trim();
         const txt = root._serialize();
         if (txt === root._selfWriteText) return;
@@ -1174,23 +1142,7 @@ Item {
         _file.setText(txt);
     }
 
-    Process {
-        id: _mkdir
-        command: ["mkdir", "-p", root._dir]
-        running: false
-    }
-    Connections {
-        target: _mkdir
-        // A Connections handler rather than an inline onExited, for the reason
-        // Theme.qml records: qmllint cannot see QProcess::ExitStatus and
-        // warns on every inline one. The exit code is not interesting — mkdir
-        // -p on an existing directory succeeds, and a real failure surfaces on
-        // the write.
-        function onExited() { root._dirReady = true; }
-    }
-
     Component.onCompleted: {
-        _mkdir.running = true;
         // FileView loads asynchronously; `loaded` flips in _onText. A file that
         // does not exist yet never fires onLoaded, so an empty history is
         // declared usable here and corrected if a read does arrive.

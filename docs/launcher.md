@@ -55,7 +55,7 @@ by hand.
   is replaced in place by its landed reply. No python3 or no script: one log line and no answers. A copy goes through `wl-copy`.
 
 - Apps: every desktop entry the system lists (not hidden, `OnlyShowIn` / `NotShowIn` honoured for the running desktop), minus `hidden`. Icons are the
-  icon theme's (the theme the supervisor read at start); one app can take another picture through `shell.jsonc` `icons.overrides`.
+  icon theme's (the theme the supervisor read at start); one app can take another picture through `lares.jsonc` `icons.overrides`.
 - Scripts and folders: `scriptsRoot` (default `~/.config/quickshell/launcher/`), one level of folders deep: executable files (header lines `# name:`,
   `# icon:`, `# terminal: yes`, `# description:`), `.desktop` files and links to either. A link to an app's `.desktop` IS that app: it moves out of the main list
   into its folder. Hidden names, nested folders and broken links are not listed.
@@ -83,7 +83,7 @@ by hand.
 | `keepQuerySec` | seconds the query outlives a close (a launch ends it) | 0 |
 | `hidden` | desktop ids not listed | `[]` |
 
-The terminal a terminal app or script runs in is `shell.jsonc` `terminal` (`["kitty", "-e"]`; the command is added at its end). A change of an `answers` option
+The terminal a terminal app or script runs in is `lares.jsonc` `terminal` (`["kitty", "-e"]`; the command is added at its end). A change of an `answers` option
 restarts the answers child.
 
 The throw is one parabola on one gravity: the row detaches, shoots up, hangs at its apex, falls into the bar and splashes; the presets differ in how thick the
@@ -94,7 +94,7 @@ strand and how heavy the beads are. Everything else about look and motion (sizes
 
 | Path | Role |
 |---|---|
-| `modules/launcher/LauncherBarOwner.qml` | bar side: how it opens (`shortcutPressed()`, keyboard grab, keys-free over the file browser), the ConfirmFlourish it holds, the session reset |
+| `modules/launcher/LauncherBarOwner.qml` | bar side: how it opens (its key, keyboard grab, keys-free over the file browser), the ConfirmFlourish it holds, the session reset |
 | `modules/launcher/LauncherPopup.qml`, `LauncherHeader.qml`, `LauncherTune.qml` | the popup, its header and sort control, every tunable number |
 | `modules/launcher/browse/` | `LauncherGrid` (rows, highlight, keys, drag, flights), `AppRow`, `FolderRow`, `FlightClone`, `RowGeometry.js`, `RowText.js`, `CategoryHue.js` |
 | `modules/launcher/ConfirmFlourish.qml`, `FlourishFrame.qml`, `FlourishFrame.js`, `FlourishFace.qml`, `FlourishPose.js`, `FlourishPresets.js` | the throw: the engine's flourish slot driven from one parabola; the presets |

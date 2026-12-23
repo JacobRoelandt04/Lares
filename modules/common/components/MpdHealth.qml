@@ -59,7 +59,7 @@ Item {
     property bool stalled: false
     readonly property string errorText: root.service ? root.service.statusError : ""
     // READ THROUGH A FUNCTION, never a binding: a change handler runs before the bindings on the same
-    // property have followed it (CLAUDE.md), and `_evaluate` is called from those handlers.
+    // property have followed it, and `_evaluate` is called from those handlers.
     function currentSignals() {
         return { down: root.down, stuck: root.client ? root.client.stuck === true : false,
                  error: root._errorNow(), stalled: root.stalled };

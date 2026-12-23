@@ -5,6 +5,7 @@ import QtQuick.Window
 
 import "../common/theme"
 import "../common/components"
+import "../common/popup"
 import "../common/components/Mix.js" as Mix
 import "../common/components/LevelMorph.js" as LM
 import "../common/components/EditKeys.js" as EK
@@ -171,34 +172,10 @@ Item {
             sides: [r[0] === 0 && r[3] === 0 ? 1 : 0, r[0] === 0 && r[1] === 0 ? 1 : 0, r[1] === 0 && r[2] === 0 ? 1 : 0, r[2] === 0 && r[3] === 0 ? 1 : 0]
         };
     }
-    // Typing needs the layer surface to have the keyboard. OnDemand gives it on
-    // a click; to type straight after opening (a search, the open note) and
-    // when the pointer comes back to the popup -- as windows behave under
-    // Hyprland's follow_mouse -- the request is Exclusive for a moment, then
-    // OnDemand again, so a click elsewhere still takes the keyboard away.
-    // UNVERIFIED on the layer surface (the mockup is a toplevel window).
-    // `grabKeyboard: false` turns
-    // it off.
-    property bool grabKeyboard: true
-    property bool _focusPulse: false
-    readonly property string keyboardFocusRequest: popup._focusPulse ? "exclusive" : "onDemand"
-    function pulseKeyboard() {
-        if (!popup.grabKeyboard || popup.Window.active)
-            return;
-        popup._focusPulse = true;
-        focusPulse.restart();
-    }
-    Timer {
-        id: focusPulse
-        interval: 120
-        onTriggered: popup._focusPulse = false
-    }
-    HoverHandler {
-        onHoveredChanged: {
-            if (hovered)
-                popup.pulseKeyboard();
-        }
-    }
+    // The keyboard is the owner's PopupKeys (NotesBarOwner: "held" with notes.jsonc `holdKeys`, else "hoverPulse" and, opened
+    // by its key, "keyGrab"; docs/contracts/popup_keys.md). Hosted without one (a harness) it takes typing on demand.
+    property PopupKeys keys: null
+    readonly property string keyboardFocusRequest: popup.keys ? popup.keys.request : "onDemand"
     property color surfaceTint: popup.tintF > 0.001 ? Mix.c(Theme.surface, popup._tintColor, popup.tintF) : "transparent"
     signal closeRequested
     // "Send to LLM" (the right-click menu of a note): the file's real path, for the host to hand to the chat.
@@ -738,7 +715,9 @@ Item {
     }
 
     Component.onCompleted: {
-        popup.pulseKeyboard();
+        // the pulse of a popup opened under the pointer (PopupKeys "hoverPulse"; nothing for any other behaviour)
+        if (popup.keys)
+            popup.keys.pulse();
         if (popup.store) {
             popup.store.hold();
             if (popup.store.service.ready)
@@ -1204,17 +1183,19 @@ Item {
         onStep: popup.store.setQuery("")
     }
 
-    // Escape only closes (the engine closes the popup unless this returns true): it goes back nowhere, so
-    // the popup reopens on the note or folder it was left on. A typed search is the one thing it takes
-    // with it: a filter nobody sees on reopening would read as missing notes. With `escapeBack` an open note goes back to
-    // its grid, search and all, and Escape there closes; a note already on its way back closes too.
-    function handleEscape() {
-        if (popup.escapeBack && popup.store.view === "editor" && !(popup._m && popup._m.dir === "back")) {
-            popup.goBack();
-            return true;
-        }
-        if (popup.store.query !== "")
-            popup.store.setQuery("");
+    // Escape only closes: it goes back nowhere, so the popup reopens on the note or folder it was left on. A typed search is the one
+    // thing it takes with it (that layer takes nothing: a filter nobody sees on reopening would read as missing notes). With
+    // `escapeBack` an open note goes back to its grid, search and all, and Escape there closes; a note already on its way back closes too.
+    EscapeLayers {
+        id: escapes
+        EscapeLayer { active: popup.escapeBack && !!popup.store && popup.store.view === "editor" && !(popup._m && popup._m.dir === "back"); onBack: popup.goBack() }
+        EscapeLayer { active: !!popup.store && popup.store.query !== ""; tries: () => popup._clearSearch() }
+    }
+    function handleEscape(): bool {
+        return escapes.handleEscape();
+    }
+    function _clearSearch(): bool {
+        popup.store.setQuery("");
         return false;
     }
     // Escape pressed in the popup's own keys.

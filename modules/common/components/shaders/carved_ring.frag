@@ -41,7 +41,7 @@
 // last notch before the switch.
 //
 // Uniforms are all named; nothing is an array indexed by a loop counter (an
-// indexed local array spills on this GPU -- CLAUDE.md, the gooey field).
+// indexed local array spills on this GPU, as in the gooey field).
 // The pixel size is taken from a LINEAR coordinate. Edges antialias the way
 // the canvas groove's strokes do, centred on the edge -- that is the carve
 // this has to match, and the outermost colour

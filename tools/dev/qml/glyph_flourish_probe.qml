@@ -287,7 +287,7 @@ ShellRoot {
             readonly property var daySpark: ({ v: [10, 10.4, 10.2, 10.9, 11.3, 11.1, 11.8, 12.0, 11.7, 12.3, 12.1, 12.6], base: 10 })
         }
         component StkOwner: QtObject {
-            property var svc: null
+            property var service: null
             property bool popupMine: false
             function toggle() {}
         }
@@ -304,15 +304,15 @@ ShellRoot {
         }
         StkOwner {
             id: gainOwner
-            svc: gainSvc
+            service: gainSvc
         }
         StkOwner {
             id: lossOwner
-            svc: lossSvc
+            service: lossSvc
         }
         StkOwner {
             id: closedOwner
-            svc: closedSvc
+            service: closedSvc
         }
         Item {
             x: 10

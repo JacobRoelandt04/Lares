@@ -48,7 +48,7 @@ Item {
     property int killAfterMs: 3000
     property int recordKillAfterMs: 60000
 
-    readonly property string state: root._state
+    readonly property string state: root._state   // qmllint disable property-override
     readonly property string url: root._url
     readonly property int videoWidth: root._w
     readonly property int videoHeight: root._h
@@ -239,7 +239,7 @@ Item {
         id: cast
         stdinEnabled: true
         stdout: SplitParser {
-            // a slice is not always a line (CLAUDE.md, SplitParser): split it again
+            // a slice is not always a line (SplitParser): split it again
             onRead: data => {
                 const p = String(data).split("\n");
                 for (let i = 0; i < p.length; i++)

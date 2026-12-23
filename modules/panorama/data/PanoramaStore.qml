@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
 import Quickshell.Io
 
 // =============================================================================
@@ -38,7 +37,6 @@ Item {
         root._serial++;
         if (!root.live || !root._fv)
             return;
-        root._mkdir();
         root._fv.setText(JSON.stringify(n, null, 1) + "\n");
         root._present = true;
     }
@@ -48,7 +46,6 @@ Item {
     property bool _present: false
     property string _lastError: ""
     property int _serial: 0
-    property bool _dirMade: false
     readonly property var _fv: fvLoader.item
 
     function _normal(d: var): var {
@@ -74,15 +71,6 @@ Item {
             root._lastError = "setups.json does not parse (" + e.message + "): the previous setups are kept";
             console.warn("PanoramaStore: " + root._lastError);
         }
-    }
-
-    function _mkdir(): void {
-        if (root._dirMade)
-            return;
-        root._dirMade = true;
-        const dir = root.path.substring(0, root.path.lastIndexOf("/"));
-        if (dir !== "")
-            Quickshell.execDetached(["mkdir", "-p", dir]);
     }
 
     Loader {

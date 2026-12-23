@@ -62,10 +62,6 @@ Item {
         }
     }
 
-    function simulateModel(model) {
-        root._observe(model);
-    }
-
     // A source with no backend and no request is absent. SHELL-HOSTED (CONTRACT section 4): the backend is the shell's one service,
     // injected, and a null one means the feature is ABSENT, said once in the log, because it is a wiring fault, not a state.
     property bool shellHosted: false

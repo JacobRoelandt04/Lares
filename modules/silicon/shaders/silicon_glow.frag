@@ -15,7 +15,7 @@
 // One sample a pixel: everything here is soft (a glow has no hard edge to alias), and the cast
 // only has to say WHICH face the pixel sees -- the same boxes and move groups as the board, so a
 // core's light lifts and turns with the package and a dissolving card's light goes with it. Premultiplied, a
-// TINT over the board (CLAUDE.md: an additive glow blows a light ground out to white).
+// TINT over the board (an additive glow blows a light ground out to white).
 // The look of the light per family is glow_materials.glsl's.
 // =============================================================================
 

@@ -1,8 +1,8 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
-import Quickshell.Io
+
+import "../../common/components"
 import "Interest.js" as Interest
 
 // =============================================================================
@@ -26,26 +26,17 @@ import "Interest.js" as Interest
 // `opened` is an addition to the contract's shape (the batch's `recent` titles
 // come from it: the interest events carry a family and a topic, not a title).
 //
-// Read once, synchronously, at completion or on the first `ensureLoaded()`
-// (blockLoading: no waiting for onLoaded). Every change is written 300 ms after the last one, atomically,
-// into a directory made first; a write equal to the last one we made is
-// skipped (the self-echo guard: the bytes we just wrote are never re-read as
-// news). `persist: false` keeps it in memory. A file that is not a version-1
-// state is ignored -- every part is normalised, a bad part takes its default
-// -- and the first change replaces it. The pending write is flushed when the
-// object is destroyed (a shell reload), with waitForJob() so it is on disk
-// when the process goes.
+// How it is read and written (ensureLoaded, flush, persist): StateFile. A file
+// that is not a version-1 state is ignored -- every part is normalised, a bad
+// part takes its default -- and the first change replaces it.
 //
 // Every change is a NEW object (assign, never mutate): the holder of a part
-// compares it by identity, and the write timer starts only through `_save`.
+// compares it by identity, and the write starts only through `_save`.
 // =============================================================================
-Item {
+StateFile {
     id: root
 
-    property bool persist: true
-    property string statePath:
-        (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state"))
-        + "/lares/wiki/state.json"
+    statePath: root.stateHome + "/wiki/state.json"
 
     readonly property var tabs: ["discover", "deepen"]
     property int seenCap: 4000
@@ -60,8 +51,6 @@ Item {
     property var opened: []
     property var choices: ({})
 
-    // True once the file has been read (or found missing).
-    readonly property bool loaded: root._loaded
     signal changed()
 
     // ---- changes (each one replaces its part) ----------------------------------------
@@ -130,43 +119,25 @@ Item {
         root._save();
     }
 
-    function flush() {
-        if (!root.persist || !root._loaded) return;
-        if (!root._dirReady) { writeTimer.restart(); return; }
-        writeTimer.stop();
-        const txt = root._serialize();
-        if (txt === root._selfWrite) return;
-        root._selfWrite = txt;
-        file.setText(txt);
-    }
-
     // ---- Private ---------------------------------------------------------------------
-    property bool _loaded: false
-    property bool _dirReady: false
-    property string _selfWrite: ""
-
     function _noAsk() { return { latchedAt: null, at: 0, answered: false, later: false }; }
 
     function _save() {
         root.changed();
-        if (!root.persist || !root._loaded) return;
-        writeTimer.restart();
+        root.save();
     }
 
-    function _serialize() {
-        return JSON.stringify({
+    function toState(): var {
+        return {
             v: 1, seen: root.seen, slots: root.slots, interest: root.interest,
             ask: root.ask, batch: root.batch, jev: root.jev, opened: root.opened, choices: root.choices
-        }, null, 1) + "\n";
+        };
     }
 
     function _num(v, dflt) { return typeof v === "number" && isFinite(v) ? v : dflt; }
 
-    function _ingest(txt) {
-        if (!txt || txt.trim().length === 0) return;
-        let o = null;
-        try { o = JSON.parse(txt); } catch (e) { return; }
-        if (!o || typeof o !== "object" || Array.isArray(o) || o.v !== 1) return;
+    function fromState(o: var): var {
+        if (o.v !== 1) return false;
 
         const seen = {};
         if (o.seen && typeof o.seen === "object" && !Array.isArray(o.seen))
@@ -219,52 +190,6 @@ Item {
                 if (typeof c.band === "number" && isFinite(c.band)) ch[k].band = c.band;
             }
         root.choices = ch;
-        root._selfWrite = root._serialize();
-    }
-
-    Timer {
-        id: writeTimer
-        interval: 300
-        onTriggered: root.flush()
-    }
-
-    FileView {
-        id: file
-        path: root.persist ? root.statePath : ""
-        blockLoading: true
-        atomicWrites: true
-        printErrors: false
-        watchChanges: false
-    }
-
-    Process {
-        id: mkdir
-        command: ["mkdir", "-p", "--", root.statePath.substring(0, root.statePath.lastIndexOf("/"))]
-        running: false
-    }
-    Connections {
-        target: mkdir
-        function onExited(exitCode) {
-            root._dirReady = exitCode === 0;
-            if (root._dirReady && writeTimer.running) root.flush();
-        }
-    }
-
-    // Read once, by whichever comes first: the completion or the owner that needs
-    // the state at ITS completion (a parent's onCompleted runs before its child's).
-    property bool _read: false
-    function ensureLoaded() {
-        if (root._read) return;
-        root._read = true;
-        if (root.persist) root._ingest(file.text());
-        root._loaded = true;
-        if (root.persist) mkdir.running = true;
-        else root._dirReady = true;
-    }
-    Component.onCompleted: root.ensureLoaded()
-    Component.onDestruction: {
-        if (!root.persist || !root._loaded || !root._dirReady) return;
-        if (writeTimer.running) root.flush();
-        file.waitForJob();
+        return true;
     }
 }

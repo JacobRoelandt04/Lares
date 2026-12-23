@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""lares-cast -- the phone's screen as an FLV stream on a local port (a client of scrcpy's phone-side server, v5.0.1).
+"""lares-cast -- the phone's screen as an FLV stream on a local port (a client of scrcpy's phone-side server, v5.0.1 / 5.1).
 
   lares-cast <serial> [--max-size N] [--bit-rate R] [--max-fps F] [--audio] [--port P] [--new-display WxH[/DPI] [--flex]] [--record PATH]
 
 Pushes the server jar, forwards a local port to its abstract socket, starts it with app_process, connects the video (audio) and
 control sockets and serves ONE listener on 127.0.0.1 that QtMultimedia opens as tcp://127.0.0.1:<port>. Each client gets a fresh FLV
 stream that starts on a key frame (RESET_VIDEO is sent when one connects). stdout: one JSON event per line (ready, size, client, record,
-flow, ended, error). `--new-display` shows a NEW virtual display on the phone instead of the main one (scrcpy server 5.0.1:
+flow, ended, error; the phone's way up is the `size`'s shape). `--new-display` shows a NEW virtual display on the phone instead of the main one (scrcpy server 5.0.1:
 new_display=WxH/dpi, vd_destroy_content=false so its apps move to the phone's screen when the cast ends; no max_size: the display's own
 size is the stream's); without a DPI it is worked out from the phone's own `wm size` / `wm density` so it lays out like that screen.
 `flow` {"on": bool}: video frames are arriving from the phone / none for FLOW_GAP_S (the phone's display gives no picture: asleep, off,
@@ -28,6 +28,7 @@ import json
 import os
 import queue
 import random
+import re
 import signal
 import socket
 import struct
@@ -41,7 +42,32 @@ from castlib import flv, lock, proto, wm  # noqa: E402
 from bridgelib import state as bstate, trace  # noqa: E402
 
 JAR = os.environ.get("LARES_CAST_JAR") or "/usr/share/scrcpy/scrcpy-server"
-VERSION = "5.0.1"
+KNOWN_VERSIONS = ("5.0.1", "5.1")     # the wire formats this client was written against (5.1: the same packets; a config packet
+                                      #   now comes before EVERY key frame, which the readers below take as "no change")
+
+
+def server_version(jar):
+    """The version the server in `jar` demands of its client: it refuses any other ("The server version (5.1) does not match the
+    client (5.0.1)", the 2026-12-13 scrcpy update). The jar names it in that very message; else `scrcpy --version` (the package
+    ships both); else the last known."""
+    try:
+        import zipfile
+        with zipfile.ZipFile(jar) as z:
+            m = re.search(rb"The server version \(([0-9][0-9A-Za-z.\-]*)\)", z.read("classes.dex"))
+        if m:
+            return m.group(1).decode()
+    except Exception:  # noqa: BLE001 -- not a jar (a test's stand-in), unreadable: ask the client binary
+        pass
+    try:
+        r = subprocess.run(["scrcpy", "--version"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=3)
+        m = re.match(r"scrcpy ([0-9][0-9A-Za-z.\-]*)", r.stdout)
+        if m:
+            return m.group(1)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return KNOWN_VERSIONS[-1]
+
+
 REMOTE_JAR = "/data/local/tmp/scrcpy-server.jar"
 CLIENT_QUEUE = 600
 RECORD_QUEUE = 3000             # ~100 s of picture the disk may fall behind before the recorder skips to a key frame
@@ -433,7 +459,7 @@ class Cast:
         self.watchdog()
         a = self.a
         vd = self.virtual_display()
-        args = ["CLASSPATH=" + REMOTE_JAR, "app_process", "/", "com.genymobile.scrcpy.Server", VERSION,
+        args = ["CLASSPATH=" + REMOTE_JAR, "app_process", "/", "com.genymobile.scrcpy.Server", server_version(JAR),
                 "scid=%08x" % self.scid, "log_level=info", "tunnel_forward=true", "video_codec=h264",
                 "audio=" + ("true" if a.audio else "false")]
         if a.audio:
@@ -518,7 +544,9 @@ class Cast:
                 s = None
             time.sleep(0.1)
         if s is None:
-            tail = " | ".join(self.child_out[-3:])
+            # the server's own words first (a version refusal is ONE line above a stack trace whose tail says nothing)
+            said = [x for x in self.child_out if "ERROR" in x or "Exception" in x or "does not match" in x][:2]
+            tail = " | ".join(said or self.child_out[-3:])
             raise Done("could not reach the scrcpy server" + (": " + tail if tail else ""))
         self.socks.append(s)
         self.vsock = s
@@ -624,8 +652,9 @@ class Cast:
                     return
                 data = recv_exact(s, size)
                 if config:
-                    self.asc = data
-                    self.broadcast(("asc", data))
+                    if data != self.asc:            # scrcpy 5.1 repeats the config: a header per packet is no news
+                        self.asc = data
+                        self.broadcast(("asc", data))
                 else:
                     self.broadcast(("a", pts, data))
         except (Done, OSError):

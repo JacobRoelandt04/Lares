@@ -109,7 +109,7 @@ case "${ARM:-}" in
                 ARMCMD="sed -i 's|        const auto = follow.cinematic \&\& (|        const auto = (|' modules/bar/reel/ReelFollow.qml" ;;
     *) echo "unknown ARM=$ARM"; exit 2 ;;
 esac
-# A private config home with the theme seeded (THEME / MODE, default eva light: CLAUDE.md, a quickshell without one reads -- and a
+# A private config home with the theme seeded (THEME / MODE, default eva light: a quickshell without one reads -- and a
 # mode switch would write -- the user's theme state), and a private state home.
 mkdir -p "$D/cfg/theme" "$D/state"
 printf '{"theme":"%s","mode":"%s"}\n' "${THEME:-eva}" "${MODE:-light}" > "$D/cfg/theme/state.json"

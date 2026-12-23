@@ -19,7 +19,7 @@ import "LauncherModel.js" as M
 // else $HOME). The scope is its own cgroup, so the app is not the shell's
 // child in anything systemd sees and outlives a shell restart. The app must
 // not be in the session of a terminal quickshell was started from (it would
-// inherit that terminal and its sudo cache, CLAUDE.md): execDetached already
+// inherit that terminal and its sudo cache): execDetached already
 // starts a new session with no controlling terminal (measured), and `setsid -f` keeps that true whatever starts
 // the scope -- an attached Process does not.
 // `--expand-environment=no`: without it systemd-run rewrites `${x}` and `$$`
@@ -171,7 +171,7 @@ Scope {
     }
 
     function _report(key, name, code, line) {
-        // the program's own last line when it left one, else the plain fact (CLAUDE.md, Wording)
+        // the program's own last line when it left one, else the plain fact (docs/design.md)
         const body = line.length > 0 ? line : "It stopped with exit code " + code;
         if (runner.notifier)
             runner.notifier.notify(runner.notifyKey, {

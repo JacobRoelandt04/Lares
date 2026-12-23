@@ -24,7 +24,7 @@ if [ "${ARM:-}" = all ] && [ -z "${AHD_INNER:-}" ]; then
     for a in ${ONLY_ARMS:-nolabel nopopupfeed nopillfault nobuttonfeed noglyphwarn}; do
         sb="/tmp/lares-sbx-ahd-arm-$a"
         # each arm in a FRESH copy of the tree this stands in -- also inside a gate's box copy, which has no .git, so the runner would
-        # not re-exec and every arm would patch the same copy (CLAUDE.md: an ARM=all loop in one copy carries every earlier arm's patch)
+        # not re-exec and every arm would patch the same copy (an ARM=all loop in one copy carries every earlier arm's patch)
         res=$(SANDBOX="$sb" tools/dev/sandbox.sh QT_QPA_PLATFORM=offscreen AHD_INNER=1 ARM=$a SCRATCH="${SCRATCH:-}" bash tools/dev/aerial_helper_dead_probe.sh 2>&1)
         rm -rf "$sb"
         if rl_isnoresult "$res"; then echo "  ARM $a: the armed copy did not load -- it proves nothing"; bad=1
@@ -44,7 +44,7 @@ fi
 ARM="${ARM:-}"
 SCR="${SCRATCH:-/tmp}"
 WORK=$(mktemp -d "$SCR/ahd.XXXXXX")
-KEEP_W=0   # a run with no result keeps its log: the verdict names it (CLAUDE.md, "A RUNNER WHOSE WORK DIR HOLDS ITS LOG")
+KEEP_W=0   # a run with no result keeps its log: the verdict names it (docs/laws/testing.md, The verdict)
 trap '[ "$KEEP_W" = 1 ] || rm -rf "$WORK"' EXIT
 if [ -n "$ARM" ]; then
     [ -e .git ] && { echo "refusing to arm the real tree"; exit 2; }
@@ -62,7 +62,7 @@ PY
         nolabel) arm $FACTS 'helperWord !== "" ? helperWord :' 'false ? helperWord :' ;;
         nopopupfeed) arm modules/aerial/popup/AerialPopup.qml 'airplane: s.airplane, helper: s.helper, config' 'airplane: s.airplane, config' ;;
         nopillfault) arm modules/aerial/bar/AerialPill.js 'fault: helperFailed ? "warn" : netOn ? worst : "",' 'fault: netOn ? worst : "",' ;;
-        nobuttonfeed) arm modules/aerial/bar/AerialBarButton.qml 'rates: s.rates, helper: s.helper }' 'rates: s.rates }' ;;
+        nobuttonfeed) arm modules/aerial/bar/AerialBarButton.qml ', helper: s.helper };' ' };' ;;
         noglyphwarn) arm modules/aerial/bar/AerialBarButton.qml '(root.netOn || root.pill.helperFailed) && root.pill.fault' 'root.netOn && root.pill.fault' ;;
         *) echo "unknown ARM $ARM"; exit 2 ;;
     esac

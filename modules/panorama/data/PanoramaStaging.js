@@ -25,7 +25,7 @@
 //   CAST_STANDIN, castStandIn(ident, internal), withStandIn(outs, ident)
 //                                           a cast that MIRRORS has no output (CastKeeper): the display record that stands in for the TV, so
 //                                           the canvas, the detail and the set's key know it. Never a real name (the engine counts from 1)
-//   castMirrorStored(outs, doc, ident)      the TV's stored setup, for the displays there are, says it mirrors the laptop
+//   castStored(outs, doc, ident)            {mirror, quality|null}: the TV's stored setup for the displays there are, before it is one of them
 //   castSetup(doc, plan, ident, autoName, nowS, change)   a copy of `doc` whose setup of the live set (made from the plan when there is none)
 //                                           has `change(spec)` applied to the TV's spec; null when the TV is not in the set
 // =============================================================================
@@ -196,10 +196,11 @@ function withStandIn(outs, ident) {
     if (ident && internal !== "") res.push(castStandIn(ident, internal));
     return res;
 }
-function castMirrorStored(outs, doc, ident) {
-    var all = withStandIn(outs, ident);
+function castStored(outs, doc, ident) {
+    var all = withStandIn(outs, "").filter(function (o) { return o.castId !== ident; });
+    all.push(castStandIn(ident, internalName(all)));
     var sp = M.resolve(all, doc).specs[CAST_STANDIN];
-    return !!sp && sp.mirror !== "";
+    return { mirror: !!sp && sp.mirror !== "", quality: sp && sp.cast ? sp.cast : null };
 }
 function castSetup(doc, plan, ident, autoName, nowS, change) {
     var d = copy(doc || {});

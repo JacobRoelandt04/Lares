@@ -1,0 +1,60 @@
+// theme.jsonc -- the theme's settings: the theme button, the programs themectl touches, the pairs, the curtain and the wallpapers. The
+// template of ~/.config/quickshell/config/theme.jsonc (until 2026-12 the "theme" object of shell.jsonc, where they are still read while
+// this file does not exist: `lares config migrate` moves them). Read by the shell (hot) and by tools/theme/themectl. Every key is
+// optional and every value below IS the default; keep only what you change. `//` and `/* */` comments are allowed.
+// THE THEME BUTTON (left click: the theme popup, one card per pair and mode; right click: light <-> dark), the curtain and the
+// wallpaper.
+{
+    // "shell": the shell alone (Theme.toggleMode): kitty, btop, the window borders, GTK and the wallpaper keep their mode.
+    // "themectl": the whole desktop: tools/theme/themectl toggle / set <pair> <mode>, a child of the shell (its ok / FAIL lines go to
+    // the shell's log, a failed run is one notification). The shell follows ~/.config/theme/state.json as ever. Before switching, run
+    // `tools/theme/themectl doctor` and add the include lines it asks for to the apps' own configs.
+    "apply": "themectl",
+    // THE PROGRAMS a switch by themectl touches: every one unless it is false here: vscode wallpaper yazi hyprland kitty btop starship libadwaita gtk
+    // nwg-look gnome-accent evince gtk3-ini gtk4-ini fastfetch hyprlock windows-vm. { "evince": false } leaves evince as it is.
+    "targets": {},
+    // THE PAIRS that are offered and cycled through, in this order, by file name ("eva", "catppuccin" ...). [] = all of them, by name.
+    "pairs": [],
+    // THE CURTAIN (a prototype): a picture of every screen is shown over the desktop while the switch runs behind it, and a shader
+    // takes the picture away when the desktop has settled, so the windows, the bars and the apps change together instead of one after
+    // the other. The curtain takes NO input: clicks, keys and the wheel reach the windows under it. Whatever would make the picture a
+    // lie ends the run at once (a workspace switch, a window opening, closing, moving, going fullscreen or floating, an output plugged
+    // or unplugged, the session locking, another click on the button). It is never used while the session is locked. A key or a click
+    // INSIDE the focused window shows when the curtain goes, 1.2 s at most. true | false.
+    "curtain": true,
+    // With the curtain: the windows nobody is looking at (other workspaces, the special workspace, a group's hidden tabs) are
+    // shown for a few frames each UNDER the picture, so none comes back in the old colours later, and everything is put back
+    // (workspaces, tabs, focus, pointer). On unless exactly false.
+    "curtainRepaint": true,
+    // The frames a window stays on show (1-60), counted on the slowest monitor: its class's entry below, else this. A step that
+    // shows several windows stays as long as the one that needs most. If a window still comes back in the old colours, give its
+    // class more frames (the class as `hyprctl clients` says it, or as the debug run names it; any case, never a part of it).
+    "curtainRepaintFrames": 2,
+    "curtainRepaintClassFrames": { "com.microsoft.VSCode": 18, "zen": 26 },
+    // To WATCH it: true runs a switch without the curtain and the repaint slowed to curtainRepaintDebugMs a step (200-5000),
+    // each step named in a notice at the top of the screen. Set it back to false afterwards.
+    "curtainRepaintDebug": false,
+    "curtainRepaintDebugMs": 900,
+    // "radial" (opens from the pointer: the theme button) | "peel" (travels from it across the screen) | "louvres" (strips) |
+    // "herringbone" (parquet planks fold flat) | "hexes" (a honeycomb shrinks away) | "argyle" (diamonds collapse) |
+    // "chevron" (zig-zag bands retract) | "truchet" (quarter-arc tiles open along their arcs) | "cycle" (the next one each time).
+    "curtainStyle": "cycle",
+    // Where the line of every style starts: "cursor" (the pointer: the theme button) | "static" (the middle of each screen) |
+    // "dynamic" (a new place each switch, drawn near the middle; it does not move while the curtain runs).
+    "curtainOrigin": "cursor",
+    // A second prototype, and nothing without "curtain": the shell is NOT in the picture. It stays live through the switch (the
+    // vinyl and the board move, the theme OSD opens, a popup opens and closes) and changes palette by the same line as the windows,
+    // in the same frame. An output with a fullscreen window over the shell keeps the plain curtain. true | false.
+    "curtainLive": true,
+    // THE WALLPAPERS PER THEME (applied by tools/theme/themectl): for each theme -- a light/dark pair, by its file name -- the pictures
+    // of each mode, a path or a list of paths. Of a list, one is drawn on every switch to that theme or mode and at the first apply of
+    // a session, from a shuffle bag (each picture once per round, never the same twice in a row; `themectl wallpaper list` shows it).
+    // themectl writes ~/.config/hypr/hyprpaper.conf with the picture and tells a running hyprpaper. A theme and mode with no entry
+    // keep the wallpaper that is up. A path takes ~ and must be absolute otherwise. yazi's "Set as wallpaper" adds a picture to the
+    // current theme and mode's list and "Remove from wallpapers" takes one out (tools/theme/yazi/CHEATSHEET.md). Example:
+    //   "wallpapers": { "eva": { "light": ["~/Pictures/wallpapers/light/dunes.jpeg", "~/Pictures/wallpapers/light/sky.png"],
+    //                            "dark": "~/Pictures/wallpapers/dark/amoled-flower.png" } }
+    "wallpapers": {},
+    // How the picture fills the output: "cover" | "contain" | "tile" | "fill".
+    "wallpaperFit": "cover"
+}

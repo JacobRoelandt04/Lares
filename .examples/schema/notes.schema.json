@@ -53,6 +53,12 @@
    "default": "ctrl",
    "x-wants": "\"ctrl\" or \"click\"",
    "description": "A link is opened by \"ctrl\" (Ctrl+click; a plain click puts the cursor there) | \"click\".\n\nTakes \"ctrl\" or \"click\". Default: \"ctrl\"."
+  },
+  "holdKeys": {
+   "type": "boolean",
+   "default": true,
+   "x-wants": "true or false",
+   "description": "While the popup is out, everything you type is the note's, without hovering it first, and the pointer stays the other\nwindows' (scroll and click beside it; the popup stays). Keybinds still work; a window that OPENS takes the keys, and the\npointer moving back into the note gives them back. false: the keys follow the pointer, and a popup opened by Alt+N holds\nthem until a click outside closes it. true | false.\n\nTakes true or false. Default: true."
   }
  }
 }

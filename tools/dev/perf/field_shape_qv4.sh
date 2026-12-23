@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # field_shape_qv4.sh -- the field-shape differential in QV4, the engine the shell runs GooeyGeometry.js in (node is V8: it gives an
-# algorithm's share, never its cost -- CLAUDE.md). tools/dev/perf/field_shape_qv4.qml.in is copied (as field_shape_qv4.qml) into a scratch dir beside the two
+# algorithm's share, never its cost). tools/dev/perf/field_shape_qv4.qml.in is copied (as field_shape_qv4.qml) into a scratch dir beside the two
 # GooeyGeometry.js it compares (A.js, B.js) and field_shape_lib.js, and run in /usr/lib/qt6/bin/qml on the offscreen platform (no
 # window anywhere, no quickshell, nothing of the desktop's touched).
 #

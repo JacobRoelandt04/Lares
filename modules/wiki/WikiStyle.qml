@@ -10,7 +10,7 @@ import QtQuick
 // contract), and every colour (a colour is a Theme token; the parts resolve
 // them, and the category hue is `Theme[card.hueToken]`).
 //
-// The defaults are CLAUDE.md's layout numbers: popup padding 12 (the popup's),
+// The defaults are the shell's layout numbers (docs/design.md): popup padding 12 (the popup's),
 // container radius 14 (the hero well takes it), figures 11, body 12, title 16.
 // Every length is a whole pixel unless a comment says why.
 // =============================================================================

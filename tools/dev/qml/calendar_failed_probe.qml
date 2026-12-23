@@ -16,8 +16,10 @@ import "modules/clock/data"
 // "CF RESULT PASS|FAIL". A bare smoke (no CAL_FEEDS) quits at once.
 //
 //   healthy   both feeds good: no "Could not load" shown, failedFeeds empty, both calendars' rows on show
-//   gone      Work's feed vanishes (curl exit 37): "Could not load Work (no connection)" in Theme.warn; Home's row stays
-//   unread    Work's feed is empty: "Could not load Work (the feed could not be read)"
+//   zero      an event with no duration: its row has its time and title and no pill (one with an hour has its pill); one at
+//             midnight is on its own day
+//   gone      Work's feed vanishes (curl exit 37): "Could not load Work (no such file)" in Theme.warn; Home's row stays
+//   unread    Work's feed is empty: "Could not load Work (the feed is empty)"
 //   recovered Work's feed good again: the words go and failedFeeds clears
 // =============================================================================
 Scope {
@@ -70,6 +72,12 @@ Scope {
     }
     function failedText(): var {
         return root.find(list, it => it.text !== undefined && String(it.text).indexOf("Could not load") === 0 && it.visible);
+    }
+    function rowOf(title: string): var {
+        return root.find(list, it => it._pillVisible !== undefined && it.ev && it.ev.title === title);
+    }
+    function part(row: var, name: string): var {
+        return row ? root.find(row, it => it.objectName === name) : null;
     }
     function shown(tag: string): bool {
         return !!root.find(list, it => it.text !== undefined && String(it.text) === tag && it.visible);
@@ -144,13 +152,19 @@ Scope {
                 return root.finish();
             root.check("healthy: no failed feed published", svc.failedFeeds.length === 0, JSON.stringify(svc.failedFeeds));
             root.check("healthy: no 'Could not load' words on show", root.failedText() === null, root.failedText() ? root.failedText().text : "");
+            const z = root.rowOf("Zero afternoon"), h = root.rowOf("Home dentist");
+            const zp = root.part(z, "apptPill"), hp = root.part(h, "apptPill"), zs = root.part(z, "apptStart");
+            root.check("zero: no pill on an event with no duration", !!zp && !zp.visible, zp ? "visible, " + zp.width : "no row");
+            root.check("zero: its time stands", !!zs && zs.visible && zs.text === "14:00", zs ? zs.text + " " + zs.visible : "no row");
+            root.check("zero: an hour's event keeps its pill", !!hp && hp.visible && hp.width > 12, hp ? String(hp.visible) : "no row");
+            root.check("zero: the midnight event is on its own day", root.shown("Zero midnight"), "not listed");
             root.shell("rm -f '" + root.feeds + "/work.ics'", () => root.gone());
         });
     }
     function gone(): void {
         root.until("gone: the words appear", () => !!root.failedText(), ok => {
             const t = root.failedText();
-            root.check("gone: 'Could not load Work (no connection)'", !!t && t.text === "Could not load Work (no connection)", t ? t.text : "none");
+            root.check("gone: 'Could not load Work (no such file)'", !!t && t.text === "Could not load Work (no such file)", t ? t.text : "none");
             root.check("gone: the words are the theme's warn colour", !!t && Qt.colorEqual(t.color, Theme.warn), t ? String(t.color) : "none");
             root.check("gone: failedFeeds names Work only", svc.failedFeeds.length === 1 && svc.failedFeeds[0].name === "Work", JSON.stringify(svc.failedFeeds));
             root.check("gone: Home's row stays on show", root.shown("Home dentist"), "");
@@ -158,10 +172,10 @@ Scope {
         });
     }
     function unread(): void {
-        root.until("unread: the words change to the unreadable form", () => !!root.failedText() && root.failedText().text.indexOf("could not be read") > 0, ok => {
+        root.until("unread: the words change to the empty feed's", () => !!root.failedText() && root.failedText().text.indexOf("is empty") > 0, ok => {
             const t = root.failedText();
-            root.check("unread: 'Could not load Work (the feed could not be read)' in warn",
-                       !!t && t.text === "Could not load Work (the feed could not be read)" && Qt.colorEqual(t.color, Theme.warn), t ? t.text : "none");
+            root.check("unread: 'Could not load Work (the feed is empty)' in warn",
+                       !!t && t.text === "Could not load Work (the feed is empty)" && Qt.colorEqual(t.color, Theme.warn), t ? t.text : "none");
             root.shell("cp '" + root.feeds + "/work.good' '" + root.feeds + "/work.ics'", () => root.recovered());
         });
     }

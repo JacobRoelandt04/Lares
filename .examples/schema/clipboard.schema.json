@@ -197,9 +197,9 @@
   },
   "pinnedFirst": {
    "type": "boolean",
-   "default": true,
+   "default": false,
    "x-wants": "true or false",
-   "description": "---- the list ------------------------------------------------------------------------------------------\nPinned entries stand first. false: every entry where its time puts it. Default true.\n\nTakes true or false. Default: true."
+   "description": "---- the list ------------------------------------------------------------------------------------------\nfalse: every entry where its time puts it, pinned or not (the Pinned chip lists them). true: pinned entries stand first. Default false.\n\nTakes true or false. Default: false."
   },
   "openOn": {
    "enum": [

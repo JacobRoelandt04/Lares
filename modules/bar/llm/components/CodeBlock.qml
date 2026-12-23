@@ -544,7 +544,7 @@ Item {
     // body's document was baked with, "" while it holds nothing current.
     // Only the shown body follows the width: the two side anchors change on
     // one flag, and there is no `width:` binding here for the two-sided
-    // instant to destroy (CLAUDE.md, the opposing-anchors law).
+    // instant to destroy (the opposing-anchors law).
     component Body: TextEdit {
         id: doc
         property string key: ""

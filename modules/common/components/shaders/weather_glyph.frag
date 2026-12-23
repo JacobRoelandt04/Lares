@@ -569,7 +569,7 @@ vec4 over(vec4 back, vec4 front) {
 }
 
 // The slot's uniforms, by name: an if-chain, never an array, so nothing is
-// copied to scratch (CLAUDE.md, the gooey field's lesson).
+// copied to scratch (the gooey field's lesson).
 vec4 slotA(int i) {
     if (i == 0) return pa0;
     if (i == 1) return pa1;

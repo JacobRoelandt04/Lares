@@ -4,7 +4,7 @@ import QtQuick
 import Quickshell
 
 // =============================================================================
-// GooeyInk.qml -- where a gooey engine's window has ink: the window's VISIBLE REGION (shell.jsonc `workarounds.visibleInk`).
+// GooeyInk.qml -- where a gooey engine's window has ink: the window's VISIBLE REGION (lares.jsonc `workarounds.visibleInk`).
 //
 //     PanelWindow { HyprlandWindow.visibleMask: ink.ready ? ink : null;  GooeyInk { id: ink; engine: e; on: true } }
 //

@@ -287,29 +287,62 @@ PanelWindow {
     // Frames keep coming for `floatSettleMs` after a close, for its last frame and the input region that follows it: both are only sent in a frame.
     property int floatSettleMs: 120
     property bool _floatSettling: false
-    readonly property bool _frozen: win._covered && !win.locked && win._drawn && !screenFrame.engine.floatOverlay && !win._floatSettling
+    readonly property bool _frozen: win._covered && !win.locked && win._drawn && !screenFrame.engine.floatOverlay && !win._floatSettling && !(win.overlayWanted && riseWatch.running) && !win.remapping
     updatesEnabled: !win._frozen
     // COVERED IS FROZEN IN THE TURN IT IS HEARD, AND THEN ASKED: the shell's own reaction to the fullscreen is a frame in the air, so the freeze cannot wait for an answer. But
     // `fullscreenHere` is "the workspace has a fullscreen window", which a MAXIMIZED window is too, and over that the bars stay on screen: frozen, they would stand
     // still. So one read: anything but a real fullscreen thaws again. (A stale window only costs the remap below.)
     property bool _covered: false
+    property int _coverSeq: 0
+    property int _coverReadSeq: 0
+    property bool _coverPending: false
     readonly property bool _fullscreenHere: screenFrame.fullscreenHere
     on_FullscreenHereChanged: {
-        win._covered = win._fullscreenHere;
+        win._coverSeq++;
         if (win._fullscreenHere) {
-            win._parkIfInTheAir();
-            coverRead.running = true;
+            win._covered = true;
+            if (!coverRead.running) {
+                win._coverPending = false;
+                win._coverReadSeq = win._coverSeq;
+                coverRead.running = true;
+            } else {
+                win._coverPending = true;
+            }
+        } else {
+            win._coverPending = false;
+            win._leaveCovered();
         }
     }
-    function _notCovered() {
+    // Hold osd-pill mapped BEFORE _covered drops so QUnifiedTimer stays off single-window vsync until a thawed frame runs.
+    function _leaveCovered() {
+        if (win._covered && win._drawn)
+            win._thawHold = true;
         win._covered = false;
+        floatSettle.stop();
+        win._floatSettling = false;
+        if (!win._frozen && win._thawHold && !win.remapping && !win.overlayWanted && !riseWatch.running)
+            win._armWatch(true);
+    }
+    function _notCovered() {
+        win._leaveCovered();
         screenFrame.parkFloat(false);
     }
     Process {
         id: coverRead
         command: ["hyprctl", "-j", "activewindow"]
+        onExited: {
+            if (win._coverPending && win._fullscreenHere) {
+                win._coverPending = false;
+                win._coverReadSeq = win._coverSeq;
+                coverRead.running = true;
+            } else {
+                win._coverPending = false;
+            }
+        }
         stdout: StdioCollector {
             onStreamFinished: {
+                if (win._coverReadSeq !== win._coverSeq || win._coverPending || !win._fullscreenHere)
+                    return;
                 try {
                     if (JSON.parse(text).fullscreen !== 2)
                         win._notCovered();
@@ -319,31 +352,13 @@ PanelWindow {
             }
         }
     }
-    // A FRAME IN THE AIR AS THE COVER CAME (a workspace switch's own animation, a title's) is never answered, and 100 ms later the window is stale. It still has
-    // those 100 ms: it goes up now, parked and empty, where frames are answered, instead of freezing under the film and paying the remap at the first key.
-    property int staleSwapMs: 36
-    property real _lastSwap: 0
-    Connections {
-        target: body.Window.window
-        function onFrameSwapped() {
-            win._lastSwap = Date.now();
-        }
-    }
-    function _parkIfInTheAir() {
-        // (not with a docked popup out: it stays where it is, under the window, and must not take clicks over the film)
-        if (Date.now() - win._lastSwap < win.staleSwapMs && !win.locked && !screenFrame.engine.popupOpen) {
-            win._floatSettling = true;
-            floatSettle.restart();
-            screenFrame.parkFloat(true);
-        }
-    }
     // Parked it shows nothing, and the compositor is told so: a surface on Overlay is otherwise blended over every frame of the film.
     Region {
         id: nothingVisible
     }
     HyprlandWindow.visibleMask: screenFrame.floatParked && !screenFrame.engine.floatOverlay ? nothingVisible
         : inkRegion.ready && !win._inkWhole ? inkRegion : null
-    // THE INK (shell.jsonc `workarounds.visibleInk`, off by default; GooeyInk): Hyprland blends this surface under every frame of
+    // THE INK (lares.jsonc `workarounds.visibleInk`, off by default; GooeyInk): Hyprland blends this surface under every frame of
     // the shell, all of the output; told where the ink can be -- the bands of the edges with bars, the popups, toasts and OSD that are
     // out, and any field tile outside those -- it blends only that. Ink outside the region would be CUT, so the whole window is
     // visible again (null: as without the switch) whenever anything draws outside the engine: the first frame not shown yet, the
@@ -376,27 +391,41 @@ PanelWindow {
     property bool remapping: false
     property bool _frameAsked: false
     property bool _skipLogged: false
+    property bool _watchingThaw: false
+    property bool _thawHold: false
     property real _lastRemapMs: -1e12
     visible: !win.remapping
     Timer {
         id: riseWatch
         interval: win.riseStallMs
         onTriggered: {
-            const what = RemapRule.decide(win._frameAsked, Date.now() - win._lastRemapMs, win.remapCooldownMs);
+            const elapsed = Date.now() - win._lastRemapMs;
+            const what = RemapRule.decide(win._frameAsked, elapsed, win.remapCooldownMs);
             if (what === "ask") {
                 win._frameAsked = true;
                 const w = body.Window.window;
                 if (w)
                     w.update();
+                riseWatch.interval = Math.max(1, win.riseStallMs);
                 riseWatch.restart();
             } else if (what === "skip") {
                 if (!win._skipLogged)
                     console.log("LARES remap " + win.outputName + " skipped (no frame, but one remap already in the last " + win.remapCooldownMs + " ms)");
                 win._skipLogged = true;
+                if (win._watchingThaw || win.overlayWanted) {
+                    win._frameAsked = false;
+                    riseWatch.interval = Math.max(win.riseStallMs, Math.ceil(win.remapCooldownMs - elapsed) + 16);
+                    riseWatch.restart();
+                }
             } else {
                 console.log("LARES remap " + win.outputName + " (no frame " + win.riseStallMs + " ms after the rise, none " + win.riseStallMs + " ms after asking)");
                 win._lastRemapMs = Date.now();
                 win._frameAsked = false;
+                win._watchingThaw = false;
+                if (win._covered) {
+                    win._floatSettling = true;
+                    floatSettle.restart();
+                }
                 win.remapping = true;
                 Qt.callLater(() => {
                     win.remapping = false;
@@ -404,10 +433,36 @@ PanelWindow {
             }
         }
     }
+    function _armWatch(forThaw: bool) {
+        if (win._drawn && (forThaw || !win._covered))
+            win._thawHold = true;
+        win._watchingThaw = forThaw;
+        win._frameAsked = false;
+        riseWatch.interval = Math.max(1, win.riseStallMs);
+        riseWatch.restart();
+    }
+    function _stopWatch() {
+        riseWatch.stop();
+        win._frameAsked = false;
+        win._watchingThaw = false;
+    }
     onOverlayWantedChanged: {
-        if (win.overlayWanted) {
-            win._frameAsked = false;
-            riseWatch.restart();
+        if (win.overlayWanted)
+            win._armWatch(false);
+        else if (!win._watchingThaw) {
+            if (win._thawHold)
+                win._armWatch(true);
+            else
+                win._stopWatch();
+        }
+    }
+    on_FrozenChanged: {
+        if (win._frozen) {
+            win._thawHold = false;
+            if (win._watchingThaw)
+                win._stopWatch();
+        } else if (win._drawn && !win.remapping && !win.overlayWanted) {
+            win._armWatch(true);
         }
     }
     Connections {
@@ -426,13 +481,19 @@ PanelWindow {
         target: body.Window.window
         enabled: riseWatch.running
         function onAfterAnimating() {
-            riseWatch.stop();
-            win._frameAsked = false;
+            win._stopWatch();
             win._skipLogged = false;
         }
     }
+    Connections {
+        target: body.Window.window
+        enabled: win._thawHold && !win._frozen && !win.remapping
+        function onAfterAnimating() {
+            win._thawHold = false;
+        }
+    }
 
-    // THE LIVE CURTAIN (ThemeWipe.qml; shell.jsonc `theme.curtainLive`): the still under the shell and the old shell over it, for the length of a run. Nothing of it
+    // THE LIVE CURTAIN (ThemeWipe.qml; theme.jsonc `curtainLive`): the still under the shell and the old shell over it, for the length of a run. Nothing of it
     // exists at rest. `wipeCan`: the shell is on view here (a window under a fullscreen one keeps the stand-alone curtain, on Overlay).
     readonly property bool wipeCan: !win._covered && !win.locked && win._drawn
     readonly property var wipeItem: wipeLoader.item
@@ -446,13 +507,12 @@ PanelWindow {
         return slots.some(s => s !== "closed" && s !== "open") || (q.showing && q.moving);
     }
     // THE COLLECTOR'S CYCLE IN FLIGHT ENDS HERE, WHILE THIS WINDOW HAS NO PARENT YET. Qt 6.12's incremental collector loses live objects
-    // when one of its cycles STARTS inside a component's build and the new root gets its parent before the cycle resumes (CLAUDE.md "A GC
-    // CYCLE THAT STARTS INSIDE A COMPONENT'S BUILD"; tools/dev/qt_gc_attach_probe.sh). Variants builds this window in one synchronous call
+    // when one of its cycles STARTS inside a component's build and the new root gets its parent before the cycle resumes. Variants builds this window in one synchronous call
     // and parents it right after; on 2026-11-14 a cycle began in that build twice in a row, and every non-visual helper of the bar that no
     // JS value held (171: Connections, Timers, PosedGlyph's paths, the reels' HoverArm and styles) lived on with its storage collected --
     // the idle reel stuck open, flourishes blank. gc() here finishes a cycle in flight (or runs one) inside that call: this window is
     // still the top of its tree, so its wrapper's rescue walk marks everything below it. One collection per screen, before its first frame.
-    // THE SWITCH: shell.jsonc `"workarounds": { "gcAtScreenBuild": false }` (ShellConfig.gcAtScreenBuild(), read from the file: the
+    // THE SWITCH: lares.jsonc `"workarounds": { "gcAtScreenBuild": false }` (ShellConfig.gcAtScreenBuild(), read from the file: the
     // config's first load lands after this window is built; on unless exactly false), for
     // the day Qt has lost the fault (tools/dev/qt_gc_attach_probe.sh says so). The log says which way each screen was built.
     Component.onCompleted: {
@@ -492,7 +552,7 @@ PanelWindow {
                 toastPill: toastPillWindow.pill
                 renderScale: ShellScale.renderScale(win.outputName, "frame")
                 frameScale: win.frameScale
-                // the bar's and the popups' ratios on the frame (shell.jsonc `scale.bar` / `scale.popup`): the frame lays the bar out under
+                // the bar's and the popups' ratios on the frame (lares.jsonc `scale.bar` / `scale.popup`): the frame lays the bar out under
                 // the first and hands the engine both (ShellFrame, GooeyEngine: THE RATIOS)
                 barRatio: ShellScale.ratio(win.outputName, "bar")
                 popupRatio: ShellScale.ratio(win.outputName, "popup")
@@ -531,6 +591,19 @@ PanelWindow {
                     dir: String(Quickshell.env("LARES_INK_PROBE"))
                 }
             }
+        }
+    }
+    // ltop's total power: the internal panel's mean luminance (an OLED's draw follows the light it shows), one tiny still every few
+    // seconds while ltop's estimate asks -- never while locked or frozen under a fullscreen window. Nothing exists between stills.
+    ScreenLuma {
+        anchors.fill: parent
+        output: win.screen
+        outputName: win.outputName
+        wanted: !!win.services.ltop && win.services.ltop.lumaWanted && win._drawn && !win.locked && !win._frozen
+        intervalMs: win.services.ltop ? win.services.ltop.lumaIntervalMs : 20000
+        onSampled: luma => {
+            if (win.services.ltop)
+                win.services.ltop.takeLuma(luma);
         }
     }
     // One host per window with themed content: Theme waits for every one and commits once.
@@ -572,7 +645,7 @@ PanelWindow {
         holds: win.services.live === true && !win.locked
         onPointer: (what, dx, dy) => Hyprland.dispatch(Held.expr(what, dx, dy))
     }
-    // The pointer's shape over the whole window (shell.jsonc `hoverCursor`), and what hides it (the bridge's free look, a side-button swipe).
+    // The pointer's shape over the whole window (lares.jsonc `hoverCursor`), and what hides it (the bridge's free look, a side-button swipe).
     CursorCover {
         anchors.fill: parent
         hidden: screenFrame.engine.pointerHidden || sideSwipe.hiding
@@ -622,7 +695,7 @@ PanelWindow {
     OsdPillWindow {
         id: pillWindow
         screen: win.screen
-        keepMapped: win._covered
+        keepMapped: win._covered || win._thawHold
         style: win.services.osdStyle
         lineWipe: wipeLoader.item
     }

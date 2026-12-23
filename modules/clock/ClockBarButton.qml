@@ -76,8 +76,12 @@ Item {
     // The seconds tick only while this is true (a host says false while its bar is out of sight): held out, they keep their room and
     // stand at the second they last showed, and the clock asks for the minute.
     property bool secondsTick: true
+    // NOBODY IS THERE (the host's word: no input for minutes). A second's roll is 41 frames of the whole output, and a pointer left on the
+    // clock held them out for hours: the hovered seconds go in, the ones held out stand still, and the first input brings both back.
+    // The hover itself stays on (`hover` is what hears that input).
+    property bool unattended: false
     readonly property bool hovered: hover.hovered
-    readonly property bool _wantSeconds: root.secondsEnabled && !root._vertical && (root.hovered || root.forceSeconds)
+    readonly property bool _wantSeconds: root.secondsEnabled && !root._vertical && ((root.hovered && !root.unattended) || root.forceSeconds)
     // 0 -> 1: the geometry (the slot widening, hh:mm giving way). 260 ms OutCubic, the shell's resize.
     property real secondsFraction: root._wantSeconds ? 1 : 0
     Behavior on secondsFraction {
@@ -119,7 +123,8 @@ Item {
     // only when the minute changes -- a clock shown after it was built hidden publishes the wall once, inside the same minute, and a
     // reader that waited for its minute to change would never ask again: the bar's clock would stand still from the shell's start.
     // The unit asked for is the second while the seconds are on show (or on their way in or out), the minute otherwise.
-    readonly property bool _ticksSeconds: (root._wantSeconds || root.secondsFraction > 0) && root.secondsTick
+    readonly property bool _ticksSeconds: (root._wantSeconds || root.secondsFraction > 0) && root._mayTick
+    readonly property bool _mayTick: root.secondsTick && !root.unattended
     function _ask() {
         const unit = root._ticksSeconds ? 1000 : 60000;
         tick.request(Math.floor(tick.now / unit) * unit + unit);
@@ -127,11 +132,11 @@ Item {
     // The seconds are wanted: publish the wall at once (the figures must not wait up to a second on a stale reading); the
     // reading's change asks for the next second.
     on_WantSecondsChanged: {
-        if (root._wantSeconds && root.secondsTick)
+        if (root._wantSeconds && root._mayTick)
             tick.request(0);
     }
-    onSecondsTickChanged: {
-        if (root.secondsTick && root._wantSeconds)
+    on_MayTickChanged: {
+        if (root._mayTick && root._wantSeconds)
             tick.request(0);
     }
     Connections {

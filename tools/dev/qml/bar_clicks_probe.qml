@@ -75,7 +75,7 @@ Window {
         function moduleOn(id: string): bool { return true; }
         BarClicks {
             id: clicks
-            frame: fakeFrame
+            host: fakeFrame
             volume: pill
         }
         component Button: MouseArea {

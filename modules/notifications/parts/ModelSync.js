@@ -2,7 +2,7 @@
 
 // Mirror an ordered list of KEYS into a ListModel without regenerating what
 // is already there. A Repeater whose model is a derived JS array is cleared
-// and rebuilt on every reassignment (CLAUDE.md) -- every card re-created,
+// and rebuilt on every reassignment -- every card re-created,
 // every fade-in replayed -- so the manager's lists are ListModels kept in step
 // with the service by key: a new key is inserted where it belongs, a gone one
 // removed (or marked `leaving`, for a delegate that animates out and removes
@@ -10,7 +10,7 @@
 // returns (plain facts, never a colour: a Repeater model may not hold one).
 //
 // Returns true when anything changed. A move emits nothing a binding can
-// watch (CLAUDE.md), so a caller that reads the order bumps its own serial.
+// watch, so a caller that reads the order bumps its own serial.
 
 function sync(model, keys, fill, markLeaving) {
     let changed = false;

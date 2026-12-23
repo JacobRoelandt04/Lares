@@ -7,10 +7,12 @@ import Quickshell
 import Quickshell.Io
 
 import "modules/common/mockup"
+import "modules/common/components"
 import "modules/common/system"
 import "modules/common/theme"
 import "modules/bar/gooey"
 import "modules/launcher"
+import "modules/launcher/data"
 import "modules/launcher/FlourishFrame.js" as FF
 
 // =============================================================================
@@ -224,28 +226,40 @@ MockupWindow {
             sourceComponent: LauncherBarOwner {
                 engine: gooeyEngine
                 bar: launcherBar
-                barId: "launcherBar"
-                // qmllint sees this type twice -- once through the mockup's `modules` link, once at its real path -- and calls the two
+                liveWindow: false
+                // The linter sees this type twice -- once through the mockup's `modules` link, once at its real path -- and calls the two
                 // incompatible; the engine follows the link and sees one (mockups/modules: RepoRoot.qml).
                 // qmllint disable incompatible-type
                 tune: tun
                 // qmllint enable incompatible-type
-                configPath: win.stateDir + "/launcher.json"
-                favoritesPath: win.stateDir + "/launcher_favorites.json"
-                favoritesLegacyPath: ""
-                statePath: win.stateDir + "/state.json"
-                scriptsRootOverride: win.scratchScripts
-                dryRun: !win.launchForReal
-                // The answers come from the stand-in child (canned replies, one per kind; LAUNCHER_ANSWERS=real asks the real one) and a
-                // copy goes to a file, not the clipboard, unless "Launch for real" is armed.
-                answerCommand: Quickshell.env("LAUNCHER_ANSWERS") === "real" ? [] : ["python3", RepoRoot.dir + "/tools/dev/fixtures/launcher_answers_stub.py"]
-                copyCommand: win.launchForReal ? ["wl-copy", "--"] : ["sh", "-c", 'mkdir -p -- "$(dirname -- "$1")" && printf "%s" "$2" > "$1"', "sh", win.lastCopyPath]
-                // A mockup never registers the desktop's shortcut.
-                shortcutEnabled: false
+                service: launcherService
+                LauncherService {
+                    id: launcherService
+                    configPath: win.stateDir + "/launcher.json"
+                    favoritesPath: win.stateDir + "/launcher_favorites.json"
+                    favoritesLegacyPath: ""
+                    statePath: win.stateDir + "/state.json"
+                    scriptsRootOverride: win.scratchScripts
+                    dryRun: !win.launchForReal
+                    // The answers come from the stand-in child (canned replies, one per kind; LAUNCHER_ANSWERS=real asks the real one) and a
+                    // copy goes to a file, not the clipboard, unless "Launch for real" is armed.
+                    answerCommand: Quickshell.env("LAUNCHER_ANSWERS") === "real" ? [] : ["python3", RepoRoot.dir + "/tools/dev/fixtures/launcher_answers_stub.py"]
+                    copyCommand: win.launchForReal ? ["wl-copy", "--"] : ["sh", "-c", 'mkdir -p -- "$(dirname -- "$1")" && printf "%s" "$2" > "$1"', "sh", win.lastCopyPath]
+                    notifier: launcherNotifier
+                    // the panel's rows and columns
+                    rowsOverride: tun.rows
+                    columnsOverride: tun.columns
+                }
+                // a script that fails says so (its own last line), one slot per key
+                DesktopNotifier {
+                    id: launcherNotifier
+                    appName: "Launcher"
+                    keys: launcherService.notifyKeys
+                }
             }
             onLoaded: Qt.callLater(() => {
                 if (win._owner && Quickshell.env("LAUNCHER_NO_OPEN") !== "1")
-                    win._owner.open(Quickshell.env("LAUNCHER_OPEN_BY") || "shortcut");
+                    win._owner.openWhenClear(Quickshell.env("LAUNCHER_OPEN_BY") !== "hover");
             })
         }
     }
@@ -291,7 +305,7 @@ MockupWindow {
     Connections {
         target: win._fl
         function onOpenLauncherRequested() {
-            win._owner.open("shortcut");
+            win._owner.openWhenClear(true);
         }
     }
     // The audio player's recorder on the flourish's frame (FlourishFrame.js): the
@@ -714,13 +728,13 @@ MockupWindow {
                     text: win._owner && win._owner.popupMine ? "Close" : "Open (shortcut)"
                     onClicked: {
                         if (win._owner)
-                            win._owner.toggle();
+                            win._owner.toggleByKey();
                     }
                 }
                 Button {
                     text: "Open (hover)"
                     enabled: !!win._owner && !win._owner.popupMine
-                    onClicked: win._owner.open("hover")
+                    onClicked: win._owner.openWhenClear(false)
                 }
                 Item {
                     Layout.fillWidth: true
@@ -885,7 +899,7 @@ MockupWindow {
                     const lines = [];
                     lines.push("apps: " + s.appCount + (s.ready ? "" : "   (scanning)") + "   scripts: " + s.scriptsRoot.replace(Quickshell.env("HOME") || "~", "~"));
                     lines.push("sort: " + s.sortMode + (s.sortAscending ? "" : " desc") + "   layout: " + s.layout + (s.folder ? "   folder: " + s.folder : "") + (s.query ? "   query: " + s.query : ""));
-                    lines.push("open: " + (o.popupMine ? o.openedBy : "no") + (o.engaged ? "   engaged" : "") + (o.barHovered ? "   bar hovered" : "") + (o.popupHovered ? "   popup hovered" : "") + "   keyboard: " + gooeyEngine.popupKeyboard);
+                    lines.push("open: " + (o.popupMine ? (o.keyOpened ? "by its key" : "by a hover") : "no") + (o.engaged ? "   engaged" : "") + (o.barHovered ? "   bar hovered" : "") + (o.popupHovered ? "   popup hovered" : "") + "   keyboard: " + gooeyEngine.popupKeyboard);
                     if (p && p.implicitWidth !== undefined)
                         lines.push("size: " + Math.round(p.implicitWidth) + " x " + Math.round(p.implicitHeight));
                     lines.push("last launch: " + (s.lastCommand || "-") + (s.dryRun ? "   (dry)" : ""));

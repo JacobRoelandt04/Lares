@@ -71,7 +71,6 @@ QtObject {
 
     function expire() { root._close(1); }
     function dismiss() { root._close(2); }
-    function closeFromSender() { root._close(3); }
 
     function sendInlineReply(text) {
         if (!root._alive || !root.hasInlineReply)

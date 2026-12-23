@@ -65,8 +65,7 @@ Item {
     readonly property real _bodySize: row.look ? row.look.bodySize : 12
     readonly property real _figureSize: row.look ? row.look.figureSize : 11
     // How far the groove's box reaches up into the title's row. The box carries ~15 px of room above
-    // the groove for a bent ball, so the title can stand over its own slider (CLAUDE.md "gap text to
-    // rail" 6-8 px of ink) and further from the one above it (the card's gap plus the ink under it).
+    // the groove for a bent ball, so the title can stand over its own slider (docs/design.md) and further from the one above it (the card's gap plus the ink under it).
     readonly property real titleOverlap: 7
 
     // The slider's box carries room above and below the groove for a bent, squished ball; at rest the
@@ -78,7 +77,7 @@ Item {
     implicitHeight: Math.ceil(slider.y + slider.height / 2 + row.inkBelow)
 
     // ---- the figure's slot: as wide as the widest value it can hold, never as wide as the one it
-    // holds (CLAUDE.md "Figures never jitter"; Audiowide has no tabular digits) -------------------
+    // holds (docs/design.md) -------------------
     FontMetrics {
         id: figureMetrics
         font.family: row._family

@@ -1,0 +1,11 @@
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <!-- Lares' cast tool (`lares setup` R9) reads and sets properties of wpa_supplicant: this machine's name for the TV, who leads the direct link, and the
+       access point the Wi-Fi stays on while a cast lives. D-Bus cannot name single properties, so the grant is to one user. wpa_supplicant has no
+       polkit: this file is all there is. -->
+  <policy user="@USER@">
+    <allow send_destination="fi.w1.wpa_supplicant1" send_interface="org.freedesktop.DBus.Properties" send_member="Get"/>
+    <allow send_destination="fi.w1.wpa_supplicant1" send_interface="org.freedesktop.DBus.Properties" send_member="Set"/>
+    <allow receive_sender="fi.w1.wpa_supplicant1"/>
+  </policy>
+</busconfig>

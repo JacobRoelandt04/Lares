@@ -16,8 +16,7 @@ import "Mix.js" as Mix
 // is the model of a host (keys, confirm, keepOpen, dismissal).
 //
 // Rows are FACTS, never colours (a Repeater's model is compared by value: a
-// themed colour in it rebuilds every delegate on every frame of a theme fade --
-// CLAUDE.md):
+// themed colour in it rebuilds every delegate on every frame of a theme fade):
 //   { id, label, danger: bool, confirm: "Delete?" }  a row that asks first
 //   { id: "swatches" }                                a row of colour dots
 //   { separator: true }
@@ -56,7 +55,7 @@ import "Mix.js" as Mix
 //
 // THE RAIL OUTLIVES THE ROWS' FACTS. The delegates are made per row of a COUNT, not
 // per value of the array: a Repeater on an array rebuilds every delegate when one
-// `checked` changes (CLAUDE.md), and a row under the pointer would lose its hover with it.
+// `checked` changes, and a row under the pointer would lose its hover with it.
 // A new array of the same length re-reads its rows in place. The rails stand beside
 // the rows, one per run, and read their stops from the rows' KINDS, so a pick moves
 // a ball and rebuilds nothing. `pickedId` puts the ball on a row before the row's
@@ -123,7 +122,7 @@ Item {
     // menu by its height must not wait for (the engine's secondary writes the
     // size back). Equal to implicitHeight.
     readonly property real naturalHeight: {
-        list._serial;
+        void list._serial;
         const n = rep.count;
         let h = 0;
         for (let i = 0; i < n; i++) {
@@ -139,7 +138,7 @@ Item {
         return !!it && !!it[prop];
     }
     function _any(prop) {
-        list._serial;
+        void list._serial;
         const n = rep.count;
         for (let i = 0; i < n; i++) {
             const it = rep.itemAt(i);
@@ -158,10 +157,11 @@ Item {
 
     // ---- the rows, an array or a model ----------------------------------------------
     readonly property bool _isModel: !!list.rows && list.rows.length === undefined
+    function _itemAt(i: int): var { return rep.itemAt(i); }
     function _rowAt(i: int): var {
         if (!list._isModel)
             return list.rows[i];
-        const it = rep.itemAt(i);
+        const it = list._itemAt(i);
         return it ? it.row : null;
     }
 

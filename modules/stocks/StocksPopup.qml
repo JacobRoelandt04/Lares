@@ -4,6 +4,7 @@ import QtQuick
 
 import "../common/theme"
 import "../common/components"
+import "../common/popup"
 
 // =============================================================================
 // StocksPopup.qml -- the stocks module's content for thePopup.
@@ -101,15 +102,19 @@ Item {
     property real detailChartHeight: 180
     property real detailLogoSize: 56
 
-    // The search field wants the keyboard only when it is clicked.
-    property string keyboardFocusRequest: "onDemand"
+    // The search field wants the keyboard only when it is clicked (PopupKeys "hover").
+    PopupKeys {
+        id: popupKeys
+        mode: "hover"
+    }
+    readonly property string keyboardFocusRequest: popupKeys.request
 
     implicitWidth: root.popupWidth
     implicitHeight: Math.round(root.padding + summary.implicitHeight + root.padding + root.tabRowHeight
                                + root.padding + list.implicitHeight + root.padding)
 
     // Laid out at the width the content ASKED for, not the host's easing box
-    // (CLAUDE.md: a page laid out at the easing box re-lays out while it opens).
+    // (a page laid out at the easing box re-lays out while it opens).
     readonly property real _innerW: root.popupWidth - 2 * root.padding
 
     readonly property bool searching: !!root.service && (root.service.searchQuery || "").length > 0
@@ -219,11 +224,12 @@ Item {
     function closeDetail() {
         root.secondaryOpen = false;
     }
-    // Escape's step back (GooeyEngine.stepBack, asked only under shell.jsonc `"escape": "detail"`): the detail goes; true when one was open
+    EscapeLayers {
+        id: escapes
+        EscapeLayer { detail: true; active: root.secondaryOpen; onBack: root.closeDetail() }
+    }
     function stepBack(): bool {
-        const was = root.secondaryOpen;
-        root.closeDetail();
-        return was;
+        return escapes.stepBack();
     }
     function linkItem(key) {
         if (!key)
@@ -342,7 +348,7 @@ Item {
             }
         }
         // The selector writes its own currentTab on a click, which would cut
-        // a plain binding for good (CLAUDE.md): the truth is a Binding element.
+        // a plain binding for good: the truth is a Binding element.
         Binding {
             target: tabs
             property: "currentTab"

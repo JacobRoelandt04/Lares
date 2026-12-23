@@ -4,6 +4,7 @@ import QtQuick
 
 import "../common/board"
 import "../common/components"
+import "../common/popup"
 import "scene"
 import "secondary"
 import "popup"
@@ -252,11 +253,12 @@ PopupStage {
         root._confirmOpen = false;
         root._muxOpen = false;
     }
-    // Escape's step back (GooeyEngine.stepBack, asked only under shell.jsonc `"escape": "detail"`): the detail goes; true when one was open
+    EscapeLayers {
+        id: escapes
+        EscapeLayer { detail: true; active: root.secondaryOpen; onBack: root.closeSecondary() }
+    }
     function stepBack(): bool {
-        const was = root.secondaryOpen;
-        root.closeSecondary();
-        return was;
+        return escapes.stepBack();
     }
     function _partPoint(intent) {
         return Layout.partAnchor(boardScene.geo, boardScene.cam, intent);

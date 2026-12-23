@@ -40,7 +40,7 @@
 // rim would be dimmed by it. And an activity lamp blinks: a uniform that
 // changes several times a second would re-upload this whole block and repaint
 // every pixel the socket covers, where an 8 px lamp quad repaints 64
-// (CLAUDE.md, the weather backdrop's lesson). The socket draws the dead lens;
+// (the weather backdrop's lesson). The socket draws the dead lens;
 // SocketLamp draws the light.
 //
 // PARTS. Up to eight, as named vec4 pairs (QML arrays do not bind to uniform
@@ -200,7 +200,7 @@ float sdSeg(vec2 p, vec2 a, vec2 b, float r) {
 // An RJ45 face: the body, with the latch tab standing off its top edge. The
 // tab's box is centred ON that edge, so half of it is inside the body and the
 // union is watertight -- two antialiased shapes that merely MEET on a line do
-// not sum to one (CLAUDE.md).
+// not sum to one.
 float sdKeystone(vec2 p, vec2 c, vec2 h, float r, float tabHw) {
     vec2 q = p - c;
     float body = sdBox(q, h, r);
@@ -440,7 +440,7 @@ vec4 over(vec4 back, vec4 front) {
 }
 
 // The slot's uniforms, by name: an if-chain, never an array, so nothing is
-// copied to scratch (CLAUDE.md, the gooey field's lesson).
+// copied to scratch (the gooey field's lesson).
 vec4 slotA(int i) {
     if (i == 0) return pa0;
     if (i == 1) return pa1;

@@ -48,7 +48,7 @@ ShellRoot {
 
     readonly property var frame: frameLoader.item
     readonly property var serviceOf: ({ weather: "weather", stocks: "stocks", player: "mpd", volume: "audio", aerial: "aerial", bridge: "bridge",
-            panorama: "panorama", silicon: "silicon", clipboard: "clipboard", picker: "picker", wiki: "wiki", screentime: "screentime" })
+            panorama: "panorama", silicon: "silicon", clipboard: "clipboard", picker: "picker", wiki: "wiki", screentime: "screentime", ltop: "ltop" })
 
     function facts(): var {
         const f = root.frame, out = { off: Object.keys(mockServices.shellConfig.modulesOff).sort(), modules: Layout.MODULES, placed: {}, shown: {}, built: {},
@@ -96,7 +96,7 @@ ShellRoot {
                     h.font = root.frame.cfg.font;
                     console.log("SMOD HOT " + JSON.stringify(h));
                     const keys = {};
-                    for (const k of ["notes", "clipboard", "picker", "launcher"]) {
+                    for (const k of ["notes", "clipboard", "picker", "launcher", "ltop"]) {
                         router.press(k);
                         const o = mockServices.focusedOwner(k);
                         keys[k] = !!o && o.popupMine === true;

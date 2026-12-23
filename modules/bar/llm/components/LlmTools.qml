@@ -99,17 +99,15 @@ import "../../../common/system"
 // against this job's own process (see its header for the security reasoning)
 // -- and waits for one line. A command may say `2>/dev/null`,
 // which is why the request does not travel on stderr. `authRequest` is the
-// server's verified request decorated with the job's fields; `answerAuth(id,
-// secret)` hands the secret on and keeps nothing. An empty answer is a cancel
-// (the helper exits 1 and sudo reports "no password was provided"). The
-// confirmation shows every command verbatim first.
+// server's verified request decorated with the job's fields. An empty answer
+// is a cancel (the helper exits 1 and sudo reports "no password was
+// provided"). The confirmation shows every command verbatim first.
 //
 // WHO ASKS THE USER. The popup draws no password field:
 // the server's requests go to the shell's AuthBroker (`AuthBus.broker`) through
 // an `AskpassSource`, and the user answers in the authentication toast -- face
 // or password, the face winning is read from the processes (AskpassServer's
-// settle watch), not from the helper. `answerAuth` / `cancelAuth` stay for
-// tests and go through the broker like the toast does. With no broker (an LLM
+// settle watch), not from the helper. With no broker (an LLM
 // mockup alone) the request is answered "" at once and `authNote` says why.
 //
 // A child that never STARTS (a cwd that does not exist, fork failure) gets no
@@ -213,7 +211,7 @@ Item {
     // sudo asking for a password inside the running job, verified (see the
     // header), or null: { id, callId, name, glyph, prompt, attempt, howdy,
     // detail, detailLang, detailLines, cwd, timeoutS, authS }. A new object
-    // per request; `answerAuth` / `cancelAuth` take its id.
+    // per request.
     readonly property var    authRequest: root._authPublic
     // One line for the reader while a request is being refused for want of
     // somewhere to ask (""), set when it happens and cleared with the next job.
@@ -1305,18 +1303,4 @@ Item {
             cwd: f.cwd, timeoutS: f.commandTimeoutS || f.timeoutS, authS: f.authS || 0
         };
     }
-
-    // answerAuth(id, secret): what the toast does -- through the broker, so
-    // its record follows (checking, failed, ok). "" is a cancel. Nothing keeps
-    // the secret: it is handed over and this function returns.
-    function answerAuth(id, secret) {
-        const p = root._authPublic;
-        const r = _askpass.request;
-        if (!p || !r || String(id) !== p.id) return;
-        const rid = _askSource.recordFor(r.id);
-        if (rid.length === 0) { _askpass.answer(r.id, secret); return; }
-        if (String(secret || "") === "") root.broker.cancel(rid);
-        else root.broker.submit(rid, secret);
-    }
-    function cancelAuth(id) { root.answerAuth(id, ""); }
 }

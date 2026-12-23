@@ -31,6 +31,7 @@
 --   nosilent       a connector the driver calls connected is believed though the display's own mode is gone
 --   castnoext    a cast display is no external for the split
 --   castfirst    a cast display picks its workspace before the real externals
+--   reopenatonce   a cast display is made again while the old one is still being removed (the look at the removal takes the new one)
 --   castopendup    the same identity gets a second output
 --   nofast         a never-seen display of a machine with no internal panel keeps the preferred refresh
 --   homeextern     with no internal panel the home display counts as an external too (it is handed workspace 3)
@@ -54,6 +55,17 @@ end
 
 -- the locale of a real Hyprland (en_US): `<` on strings is strcoll there, so the luastrcoll ARM can bite
 os.setlocale("en_US.utf8")
+
+-- the case world's own session: the engine trusts its state file only for the Hyprland instance that wrote it (seenLoad), and the gates
+-- run with HYPRLAND_INSTANCE_SIGNATURE taken away -- N3 ("a reload is no plug") passed from a terminal in a session and failed in every
+-- gate run. The world's signature is fixed here, whatever the caller's.
+do
+  local getenv = os.getenv
+  os.getenv = function(k)
+    if k == "HYPRLAND_INSTANCE_SIGNATURE" then return "panorama-cases-session" end
+    return getenv(k)
+  end
+end
 
 local function readFile(path)
   local f = assert(io.open(path, "rb"))
@@ -89,7 +101,7 @@ local ARMS = {
   { "plugforgets", "    if sp and sp.enabled == false then sp.enabled = true; rest[#rest + 1] = e end", "" },
   { "nohandover", "  if handOver(plan, outs) then waiting = true end", "" },
   { "handoverwin", " and (aw.windows or 0) == 0 and not m.focused then", " and not m.focused then" },
-  { "noverifyremove", "    castRemoveOutput(name, try + 1)", "" },
+  { "noverifyremove", "if there and try < CAST_REMOVE_TRIES then castRemoveOutput(name, try + 1); return end", "" },
   { "nooffwatch", "        P.dead[n] = nil      -- (back in the list", "        -- (back in the list" },
   { "nosilent", "  return \"silent\"\nend", "  return \"connected\"\nend" },
   { "resetkeepsoff", "        hl.monitor({ output = n, disabled = false, mirror = \"\", mode = \"preferred\", position = \"auto\", scale = \"auto\" })", "        hl.monitor({ output = n, mode = \"preferred\", position = \"auto\", scale = \"auto\" })" },
@@ -97,6 +109,7 @@ local ARMS = {
   { "homeextern", "  if not internal then\n    local rest = {}", "  if false then\n    local rest = {}" },
   { "castnoext", "    if o ~= internal then externals[#externals + 1] = o end", "    if o ~= internal and not M.isCast(o.name) then externals[#externals + 1] = o end" },
   { "castfirst", "return M.isCast(b.name) end", "return M.isCast(a.name) end" },
+  { "reopenatonce", "  if castGoing[name] then\n", "  if false then\n" },
   { "castopendup", "  for _, n in ipairs(keysOf(P.cast.map)) do if P.cast.map[n] == id then name = n; break end end", "" },
 }
 
@@ -358,7 +371,7 @@ local function run(arm, withGeneration)
     check("E1 never-seen plug: exactly one rule", #sent == 1 and sent[1].output == "HDMI-A-1", show(sent))
     check("E1 never-seen plug: none for the eDP", #rulesFor(w, "eDP-1") == 0, show(sent))
     local st = stateOf(P2)
-    check("E1 state lists it unknown", st.unknown[1] == "Acme Beamer 1000" and st.engine == 6 and st.serial >= 2, show(st))
+    check("E1 state lists it unknown", st.unknown[1] == "Acme Beamer 1000" and st.engine == 7 and st.serial >= 2, show(st))
     local nudged = false
     for _, d in ipairs(w.calls.dispatch) do if d.event and d.event:match("^lares%-panorama,%d+$") then nudged = true end end
     check("E1 nudge sent", nudged, show(w.calls.dispatch))
@@ -802,6 +815,16 @@ local function run(arm, withGeneration)
     w.clear()
     w.fireTimer(P2.timers["castgone:LARES-CAST-1"])
     check("N6 once it is gone nothing more is asked", #w.calls.exec == 0 and #calls(w) <= 1, show(w.calls.exec))
+    -- a cast that comes while the old output is on its way out: made once that is gone, and then left alone
+    P2.cast_open(CID)
+    w.add(out("castOut", { x = 0, y = 0 }))
+    P2.cast_close("LARES-CAST-1")
+    w.remove("LARES-CAST-1")
+    w.clear()
+    P2.cast_open(CID)
+    check("N6 a cast that comes meanwhile keeps the name and waits (ARM reopenatonce)", execs(w, "output create") == 0 and stateOf(P2).cast.outputs["LARES-CAST-1"] == CID, show(w.calls.exec))
+    w.fireTimer(P2.timers["castgone:LARES-CAST-1"])
+    check("N6 its output is made once the old one is gone", execs(w, "hyprctl output create headless LARES-CAST-1") == 1 and execs(w, "output remove") == 0, show(w.calls.exec))
   end)
   section(function()
     local w = newWorld(false)
@@ -836,7 +859,7 @@ local function run(arm, withGeneration)
               "python " .. #a .. " bytes, node " .. #b)
         check("E7 " .. case[1] .. ": the engine text is verbatim at the end", a:sub(-#ENGINE_TEXT) == ENGINE_TEXT)
         check("E7 " .. case[1] .. ": header says generated and the version",
-              a:find("Generated by Lares Panorama. Do not edit", 1, true) and a:find("engine version: 6", 1, true) and a:find("-- generated: ", 1, true))
+              a:find("Generated by Lares Panorama. Do not edit", 1, true) and a:find("engine version: 7", 1, true) and a:find("-- generated: ", 1, true))
         local w = newWorld(false)
         w.add(out("edp"))
         _G.hl = w.hl

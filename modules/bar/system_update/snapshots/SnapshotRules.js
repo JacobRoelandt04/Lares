@@ -15,10 +15,12 @@
 
 var DEFAULT_MIN_PACKAGES = 40
 var DEFAULT_CRITICAL = [
-    "linux", "linux-lts", "linux-zen", "linux-hardened", "linux-firmware", "nvidia*", "mesa", "glibc", "gcc-libs",
-    "systemd", "systemd-libs", "grub", "mkinitcpio", "pacman", "pam", "sudo", "polkit", "sddm", "hyprland",
-    "aquamarine", "quickshell*", "qt6-base", "qt6-declarative", "openssl", "util-linux", "e2fsprogs", "dbus",
-    "wayland", "bash", "coreutils", "python"
+    "linux", "linux-lts", "linux-zen", "linux-hardened", "linux-firmware", "intel-ucode", "amd-ucode",
+    "nvidia*", "mesa", "glibc", "gcc-libs", "systemd", "systemd-libs", "systemd-ukify",
+    "mkinitcpio", "cryptsetup", "sbctl", "btrfs-progs", "snapper",
+    "pacman", "pam", "sudo", "polkit", "sddm", "hyprland", "aquamarine",
+    "quickshell*", "qt6-base", "qt6-declarative", "openssl", "util-linux",
+    "dbus", "wayland", "bash", "coreutils", "python"
 ]
 var NOTABLE_MAX = 4
 var TITLE_MAX = 60
@@ -72,6 +74,8 @@ function wants(names, settings) {
             }
         }
     }
+    if (settings && settings.backend === "btrfs")
+        return { want: uniq.length >= 1, count: uniq.length, critical: crit }
     var rule = (settings && settings.rule) || {}
     var minPackages = rule.minPackages !== undefined ? rule.minPackages : DEFAULT_MIN_PACKAGES
     return { want: uniq.length >= minPackages || crit.length > 0, count: uniq.length, critical: crit }
@@ -97,6 +101,8 @@ function title(record) {
         // `undoneTime`: the date of the snapshot that was undone (the root tool's `list` fills it from the record's note)
         return record.undoneTime ? "Before undoing the update of " + _date(record.undoneTime) : "Before an undo"
     }
+    if (record.reason === "rollback")
+        return record.undoneTime ? "Before rolling back to " + _date(record.undoneTime) : "Before rolling back"
     if (record.reason === "rescue")
         return "Before the restore of " + _date(record.time || 0)
     var head = "Before " + (record.count || 0) + " packages"

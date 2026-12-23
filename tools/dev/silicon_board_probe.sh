@@ -17,7 +17,7 @@
 # WHAT IT DRAWS. The real SiliconScene's BoardLayers (the board, the CPU patch, the card's patch: the real textures, the scene's own uniforms at a rest
 # pose) on an opaque magenta ground, with every part of the scene that is not a BoardLayer hidden -- the glows and holograms draw on any context, and the
 # 2026-11-11 screenshot from dGPU-only mode showed exactly them without the board. One grab per variant; ink = the share of pixels that are not the
-# ground (a grab on an opaque ground: coverage reads as colour, CLAUDE.md).
+# ground (a grab on an opaque ground: coverage reads as colour).
 #   COUNTED (the verdict): cached (as the popup has it), uncached (no layer), forcecard (the card's patch over a seated card), patchoff (the board
 #     draws the package itself) -- each must show the board's solid body.
 #   DIAGNOSTIC (printed, never the verdict; the ladder that names the cause when a counted one is empty): nolod (the board pack with its two texture
@@ -102,7 +102,7 @@ for f in "$PACKS"/silicon_board_*.frag "$ROOT"/tools/dev/qml/board_probe_shaders
     b=$(basename "$f")
     per=""
     grep -q QSHADER_ "$f" && per=-p
-    "$QSB" $per --glsl "100 es,120,150,300 es" --hlsl 50 --msl 12 -o "$PACKS/$b.qsb" "$f" > "$PACKS/$b.bake.log" 2>&1 \
+    "$QSB" $per --glsl "100 es,120,150,300 es" -o "$PACKS/$b.qsb" "$f" > "$PACKS/$b.bake.log" 2>&1 \
         || { echo "bake of $b failed:"; head -5 "$PACKS/$b.bake.log"; echo "$NAME RESULT FAIL (bake $b)"; exit 1; }
 done
 mkdir -p "$OUT/cfg/theme"

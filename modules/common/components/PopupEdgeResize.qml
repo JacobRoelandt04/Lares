@@ -11,7 +11,7 @@ import "EdgeResize.js" as ER
 // far corners; the edge the popup hangs from is not. Each grip is its own
 // thin MouseArea inside the popup's padding, never one area over the whole
 // content: a hover area stacked over content takes the hover of the links and
-// tiles under it (CLAUDE.md). Nothing is drawn -- the pointer says
+// tiles under it. Nothing is drawn -- the pointer says
 // it: a resize cursor over a grip.
 //
 // The grabbed edge follows the pointer and the OPPOSITE edge stays put

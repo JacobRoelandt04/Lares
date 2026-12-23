@@ -1,0 +1,453 @@
+[
+ {
+  "name": "clean run",
+  "stats": {
+   "durationMs": 28800000,
+   "episodes": []
+  },
+  "verdict": "clean",
+  "words": [
+   "No fault in 8 h"
+  ],
+  "incidents": 0
+ },
+ {
+  "name": "router DNS alone",
+  "stats": {
+   "durationMs": 3600000,
+   "episodes": [
+    {
+     "l": "rdns",
+     "startMs": 100000,
+     "endMs": 400000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": -55,
+     "linkEvent": false
+    }
+   ]
+  },
+  "verdict": "routerdns",
+  "words": [
+   "router's DNS",
+   "1 of 1 fault"
+  ],
+  "incidents": 1
+ },
+ {
+  "name": "gateway loss drags DNS and net with it: one incident, the router",
+  "stats": {
+   "durationMs": 3600000,
+   "episodes": [
+    {
+     "l": "gateway",
+     "startMs": 100000,
+     "endMs": 200000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": -50,
+     "linkEvent": false
+    },
+    {
+     "l": "rdns",
+     "startMs": 110000,
+     "endMs": 210000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": null,
+     "linkEvent": false
+    },
+    {
+     "l": "pdns",
+     "startMs": 110000,
+     "endMs": 210000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": null,
+     "linkEvent": false
+    },
+    {
+     "l": "net",
+     "startMs": 115000,
+     "endMs": 215000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": null,
+     "linkEvent": false
+    }
+   ]
+  },
+  "verdict": "router",
+  "words": [
+   "router or its Wi-Fi"
+  ],
+  "incidents": 1
+ },
+ {
+  "name": "internet line: gateway fine, net + DNS fail",
+  "stats": {
+   "durationMs": 3600000,
+   "episodes": [
+    {
+     "l": "rdns",
+     "startMs": 100000,
+     "endMs": 300000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": null,
+     "linkEvent": false
+    },
+    {
+     "l": "pdns",
+     "startMs": 100000,
+     "endMs": 300000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": null,
+     "linkEvent": false
+    },
+    {
+     "l": "net",
+     "startMs": 105000,
+     "endMs": 300000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": null,
+     "linkEvent": false
+    }
+   ]
+  },
+  "verdict": "isp",
+  "words": [
+   "internet line"
+  ],
+  "incidents": 1
+ },
+ {
+  "name": "link fault wins over everything",
+  "stats": {
+   "durationMs": 3600000,
+   "episodes": [
+    {
+     "l": "link",
+     "startMs": 100000,
+     "endMs": 160000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": null,
+     "linkEvent": false
+    },
+    {
+     "l": "gateway",
+     "startMs": 100000,
+     "endMs": 170000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": null,
+     "linkEvent": false
+    },
+    {
+     "l": "net",
+     "startMs": 100000,
+     "endMs": 175000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": null,
+     "linkEvent": false
+    }
+   ]
+  },
+  "verdict": "wifi",
+  "words": [
+   "Wi-Fi"
+  ],
+  "incidents": 1
+ },
+ {
+  "name": "weak signal during a DNS fault is the Wi-Fi",
+  "stats": {
+   "durationMs": 3600000,
+   "episodes": [
+    {
+     "l": "rdns",
+     "startMs": 100000,
+     "endMs": 200000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": -80,
+     "linkEvent": false
+    }
+   ]
+  },
+  "verdict": "wifi",
+  "words": [
+   "Wi-Fi"
+  ],
+  "incidents": 1
+ },
+ {
+  "name": "a roam next to a fault is the Wi-Fi",
+  "stats": {
+   "durationMs": 3600000,
+   "episodes": [
+    {
+     "l": "gateway",
+     "startMs": 100000,
+     "endMs": 120000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": null,
+     "linkEvent": true
+    }
+   ]
+  },
+  "verdict": "wifi",
+  "words": [
+   "Wi-Fi"
+  ],
+  "incidents": 1
+ },
+ {
+  "name": "signal exactly -75 is not weak",
+  "stats": {
+   "durationMs": 3600000,
+   "episodes": [
+    {
+     "l": "rdns",
+     "startMs": 100000,
+     "endMs": 200000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": -75,
+     "linkEvent": false
+    }
+   ]
+  },
+  "verdict": "routerdns",
+  "words": [
+   "router's DNS"
+  ],
+  "incidents": 1
+ },
+ {
+  "name": "only slowdowns: congestion",
+  "stats": {
+   "durationMs": 3600000,
+   "episodes": [
+    {
+     "l": "gateway",
+     "startMs": 100000,
+     "endMs": 200000,
+     "kind": "slow",
+     "concurrent": [],
+     "minSignal": -50,
+     "linkEvent": false
+    },
+    {
+     "l": "net",
+     "startMs": 100000,
+     "endMs": 200000,
+     "kind": "slow",
+     "concurrent": [],
+     "minSignal": null,
+     "linkEvent": false
+    }
+   ]
+  },
+  "verdict": "congestion",
+  "words": [
+   "busy line",
+   "no loss"
+  ],
+  "incidents": 1
+ },
+ {
+  "name": "every DNS fails, TCP fine",
+  "stats": {
+   "durationMs": 3600000,
+   "episodes": [
+    {
+     "l": "rdns",
+     "startMs": 100000,
+     "endMs": 200000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": null,
+     "linkEvent": false
+    },
+    {
+     "l": "pdns",
+     "startMs": 100000,
+     "endMs": 200000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": null,
+     "linkEvent": false
+    }
+   ]
+  },
+  "verdict": "dns",
+  "words": [
+   "DNS everywhere"
+  ],
+  "incidents": 1
+ },
+ {
+  "name": "a public resolver alone",
+  "stats": {
+   "durationMs": 3600000,
+   "episodes": [
+    {
+     "l": "pdns",
+     "startMs": 100000,
+     "endMs": 200000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": null,
+     "linkEvent": false
+    }
+   ]
+  },
+  "verdict": "publicdns",
+  "words": [
+   "public resolver"
+  ],
+  "incidents": 1
+ },
+ {
+  "name": "two incidents far apart are two",
+  "stats": {
+   "durationMs": 3600000,
+   "episodes": [
+    {
+     "l": "rdns",
+     "startMs": 100000,
+     "endMs": 200000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": null,
+     "linkEvent": false
+    },
+    {
+     "l": "rdns",
+     "startMs": 1000000,
+     "endMs": 1100000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": null,
+     "linkEvent": false
+    }
+   ]
+  },
+  "verdict": "routerdns",
+  "words": [
+   "2 of 2 faults"
+  ],
+  "incidents": 2
+ },
+ {
+  "name": "mixed: dominant by fault time, the rest named with counts",
+  "stats": {
+   "durationMs": 3600000,
+   "episodes": [
+    {
+     "l": "rdns",
+     "startMs": 100000,
+     "endMs": 700000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": null,
+     "linkEvent": false
+    },
+    {
+     "l": "rdns",
+     "startMs": 2000000,
+     "endMs": 2300000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": null,
+     "linkEvent": false
+    },
+    {
+     "l": "link",
+     "startMs": 5000000,
+     "endMs": 5030000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": null,
+     "linkEvent": false
+    }
+   ]
+  },
+  "verdict": "routerdns",
+  "words": [
+   "router's DNS",
+   "2 of 3 faults",
+   "Also Wi-Fi (1)"
+  ],
+  "incidents": 3
+ },
+ {
+  "name": "mixed: a long Wi-Fi outage outweighs two short DNS faults",
+  "stats": {
+   "durationMs": 3600000,
+   "episodes": [
+    {
+     "l": "rdns",
+     "startMs": 100000,
+     "endMs": 130000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": null,
+     "linkEvent": false
+    },
+    {
+     "l": "rdns",
+     "startMs": 300000,
+     "endMs": 330000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": null,
+     "linkEvent": false
+    },
+    {
+     "l": "link",
+     "startMs": 1000000,
+     "endMs": 1600000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": null,
+     "linkEvent": false
+    }
+   ]
+  },
+  "verdict": "wifi",
+  "words": [
+   "1 of 3 faults",
+   "Also the router's DNS (2)"
+  ],
+  "incidents": 3
+ },
+ {
+  "name": "slow gateway with a failing net is still the line",
+  "stats": {
+   "durationMs": 3600000,
+   "episodes": [
+    {
+     "l": "net",
+     "startMs": 100000,
+     "endMs": 300000,
+     "kind": "fail",
+     "concurrent": [],
+     "minSignal": null,
+     "linkEvent": false
+    }
+   ]
+  },
+  "verdict": "isp",
+  "words": [
+   "internet line"
+  ],
+  "incidents": 1
+ }
+]

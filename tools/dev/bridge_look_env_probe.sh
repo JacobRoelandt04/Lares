@@ -16,7 +16,7 @@
 #   ARM=alwayscover the cover shows whatever the setting: "in the shell a button's hand shows" red
 #   ARM=all         all seven
 #
-# THE THIRD PHASE, `hoverCursor` OFF (shell.jsonc; its default): the same running shell, its file rewritten to false (so it is read hot),
+# THE THIRD PHASE, `hoverCursor` OFF (lares.jsonc; its default): the same running shell, its file rewritten to false (so it is read hot),
 # the same motions again. Judged by the requests (WAYLAND_DEBUG=client): no shape but the arrow over the same glyph and tiles that showed a
 # hand a moment before, the pointer hidden while Alt is held, shown again after.
 #
@@ -108,14 +108,14 @@ kill \$QP; wait \$QP 2> /dev/null
 # ---- the second phase: the real shell
 tools/dev/lock_env.sh hyprctl eval 'hl.layer_rule({ name = "lares_bar_noanim", match = { namespace = "^lares-bar\$" }, no_anim = true })' > /dev/null
 mkdir -p $D/state/lares-shell-mock/config
-printf '{ "hoverCursor": true }\n' > $D/state/lares-shell-mock/config/shell.jsonc
+printf '{ "hoverCursor": true, "scale": { "global": 1, "popups": {} }, "border": false }\n' > $D/state/lares-shell-mock/config/lares.jsonc
 tools/dev/lock_env.sh run env XDG_STATE_HOME=$D/state WAYLAND_DEBUG=client SHELL_SERVICES=mock QS_DISABLE_CRASH_HANDLER=1 QS_DISABLE_FILE_WATCHER=1 QT_LOGGING_RULES="qt.quick.hover.cursor.debug=true" quickshell -n -p \$PWD/shell.qml > $SL 2>&1 &
 SP=\$!
 for _ in \$(seq 1 400); do grep -aq "LARES settled" $SL && break; kill -0 \$SP 2> /dev/null || break; sleep 0.3; done
 grep -aq "LARES settled" $SL && timeout 150 python3 tools/dev/bridge_look_shell.py "\$PWD" "\$PWD/shell.qml" > $D/drive.log 2>&1
 # ---- the third phase: hoverCursor off, hot, in the same shell
 wc -c < $SL > $D/shell.split
-printf '{ "hoverCursor": false }\n' > $D/state/lares-shell-mock/config/shell.jsonc
+printf '{ "hoverCursor": false, "scale": { "global": 1, "popups": {} }, "border": false }\n' > $D/state/lares-shell-mock/config/lares.jsonc
 sleep 2
 grep -aq "DRV done" $D/drive.log && timeout 150 python3 tools/dev/bridge_look_shell.py "\$PWD" "\$PWD/shell.qml" > $D/drive3.log 2>&1
 kill \$SP; wait \$SP 2> /dev/null; true

@@ -121,8 +121,8 @@ Item {
     // a sticky anchor to re-seat, an auto-follow to stop.
     signal wheeled()
     // A glide or a coast is under way. A probe waits for this to fall before it
-    // reads a position: offscreen, a QML Timer's interval is not wall time
-    // (CLAUDE.md), and the motion runs on the wall clock.
+    // reads a position: offscreen, a QML Timer's interval is not wall time,
+    // and the motion runs on the wall clock.
     readonly property bool moving: engine.moving
 
     readonly property bool _horizontal: dressing.orientation === Qt.Horizontal
@@ -363,7 +363,7 @@ Item {
     // event to the nested control first, then hands it to `wheel(ev)`
     // (modules/stocks/StockDetail.qml). A MouseArea that takes no button and no
     // hover, not a WheelHandler: a WheelHandler never hears a purely sideways
-    // event (CLAUDE.md), and a coast starts from the lift event, which every
+    // event, and a coast starts from the lift event, which every
     // reader must see. A two-finger SWIPE across a surface is a gesture, not
     // this (docs/contracts/gestures.md).
     WheelArea {

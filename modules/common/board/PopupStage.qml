@@ -15,7 +15,7 @@ import "../components"
 //         BoardScene { width: 760; ... }      // every child declared in the deriving file lands in the stage, in DESIGN px
 //     }
 //
-// WHY NOT THE SHELL'S POPUP RATIO. `scale.popup` (shell.jsonc) is the one number of the SIZE STANDARD: every popup at once, text and lists
+// WHY NOT THE SHELL'S POPUP RATIO. `scale.popup` (lares.jsonc) is the one number of the SIZE STANDARD: every popup at once, text and lists
 // together, tuned for reading. A popup that is mostly a picture drawn per pixel by shaders has no reading size, so it is the
 // exception: its own number, on top of the standard, free. The engine's body already hosts a content in a ScaleRoot of the popup ratio
 // (GooeyEngine: THE RATIOS); this is a second ScaleRoot inside it, so a design pixel is `ratio x sizeScale` frame pixels and every

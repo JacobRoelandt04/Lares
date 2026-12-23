@@ -32,7 +32,8 @@ var SPEC = {
         unlock: ["word", "start+touch", ["start+touch", "start", "touch", "never"]],
         keys: { back: ["text", "Left"], home: ["text", "Down"], recents: ["text", "Right"] },
         sleepAtEnd: ["bool", true],
-        holdMin: ["num", 30, 1, 240]
+        holdMin: ["num", 30, 1, 240],
+        landscapePort: ["word", "right", ["right", "left"]]
     },
     relight: ["bool", true],
     lookKey: ["word", "alt", ["alt", "ctrl", "shift", "off"]],

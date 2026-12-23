@@ -4,8 +4,8 @@
 // and a node case file read the same rules. The model is plain data; every function returns a NEW object.
 //
 //   { state: "idle"|"connecting"|"negotiating"|"streaming"|"stopping"|"failed", device, monitor, mode: {width,height,fps}|null,
-//     failure: {reason, detail}|null, retried, started (latched when streaming was first reached), ended ("" until the
-//     tool's `ended`, then "stopped"|"failed"|"peer-gone") }
+//     failure: {reason, detail}|null, retried, step (the tool's own: "trial"|"card"|"find"|"pair"|"dialogue"|"display"|"picture", "" before
+//     the first), started (latched when streaming was first reached), ended ("" until the tool's `ended`, then "stopped"|"failed"|"peer-gone") }
 //
 // THE FIGURES (the tool's `stats`, one set a beat) are a reducer of their own (`figures`), so a beat touches nothing of the model above:
 //   null (none yet) | { age, reconnects, and of FIGURES those the cast has had: a number, or null when it is not known right now }
@@ -26,11 +26,11 @@ function parseLine(text) {
 }
 
 function initial() {
-    return { state: "idle", device: "", monitor: "", mode: null, failure: null, retried: false, started: false, ended: "" };
+    return { state: "idle", device: "", monitor: "", mode: null, failure: null, retried: false, step: "", started: false, ended: "" };
 }
 
 function _copy(m) {
-    return { state: m.state, device: m.device, monitor: m.monitor, mode: m.mode, failure: m.failure, retried: m.retried, started: m.started, ended: m.ended };
+    return { state: m.state, device: m.device, monitor: m.monitor, mode: m.mode, failure: m.failure, retried: m.retried, step: m.step, started: m.started, ended: m.ended };
 }
 
 // A new cast: connecting at once (the tool's scanning is part of connecting).
@@ -40,6 +40,13 @@ function begin(deviceId, monitorName) {
     m.device = deviceId;
     m.monitor = monitorName;
     return m;
+}
+
+// Another output is shown from now on (the one the tool asked for, or a mirror switched while it streams).
+function shown(m, monitorName) {
+    var n = _copy(m);
+    n.monitor = monitorName;
+    return n;
 }
 
 function active(m) {
@@ -83,6 +90,9 @@ function reduce(m, ev) {
         }
         n.retried = n.retried || ev.event === "retry";
         break;
+    case "step":
+        n.step = String(ev.step || "");
+        break;
     case "mode":
         n.mode = { width: ev.width | 0, height: ev.height | 0, fps: ev.fps | 0 };
         break;
@@ -107,6 +117,23 @@ function reduce(m, ev) {
         break;
     }
     return n;
+}
+
+// ---- the words ------------------------------------------------------------------------------------------------------------------------------
+// Why a cast ended, for its chip: the tool's reason (wfd/session.py), its own detail where that says more.
+var WHY = { "not-found": "The TV was not found", activation: "The TV did not answer", refused: "Refused by the TV", silent: "The TV stopped answering",
+    card: "The Wi-Fi card crashed while pairing", wifi: "The laptop's Wi-Fi did not come back", dialogue: "The TV did not take the stream",
+    display: "The display could not be made", link: "The Wi-Fi link to the TV broke", "peer-gone": "The TV ended the stream", late: "No picture came through" };
+function failureText(failure, reason) {
+    var r = failure && failure.reason ? failure.reason : reason, d = String((failure && failure.detail) || "").slice(0, 60);
+    return WHY[r] || (r === "capture" ? "The picture could not be made" : "Casting failed") + (d ? ": " + d : "");
+}
+
+// What a cast on its way is doing, by the tool's own step ("" when it has said none yet). After a second try began, the way to the TV reads as one.
+var DOING = { trial: "Preparing…", card: "Preparing…", find: "Looking for the TV…", pair: "Connecting…", dialogue: "Negotiating…", display: "Starting the picture…",
+    picture: "Starting the picture…" };
+function stepText(step, retried) {
+    return retried && (step === "card" || step === "find" || step === "pair") ? "Retrying…" : DOING[step] || "";
 }
 
 // ---- the figures ---------------------------------------------------------------------------------------------------------------------------
@@ -196,7 +223,7 @@ function ageText(f) {
     return n === 0 ? t : t + " · reconnected " + (n === 1 ? "once" : n === 2 ? "twice" : n + " times");
 }
 
-// The tool's `scan --json` object -> {devices: [facts], info: {fluxcast, shim, protocols}} or {error: "reason: detail"}.
+// The tool's `scan` object -> {devices: [facts]} or {error: "reason: detail"}.
 function parseScan(text) {
     var o = parseLine(String(text).split("\n")[0]);
     if (o === null) {
@@ -213,5 +240,5 @@ function parseScan(text) {
     var list = o.devices || [];
     for (var i = 0; i < list.length; i++)
         out.push({ id: String(list[i].id), name: String(list[i].name || ""), protocol: String(list[i].protocol || "wfd"), capable: list[i].capable === true, note: String(list[i].note || "") });
-    return { devices: out, info: { fluxcast: String(o.fluxcast || ""), shim: o.shim === true, protocols: o.protocols || [] } };
+    return { devices: out };
 }

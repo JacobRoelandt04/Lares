@@ -29,6 +29,13 @@
 //             tile's target cell moves on and the pointer is over the gap,
 //             which owns no intent, so the gap stays: stable by construction.
 //
+// A LIST is the same machine with two words of `o` (ltop's column options):
+// `vertical` judges before / after against the cell's middle in y, and
+// `reorderOnly` has no merge zone, so a row is reorder ground from edge to
+// edge and the drag never groups -- and with no merge zone to pass on the way
+// to, a proposal needs no dwell (REORDER_MS): over a list's target rows the
+// gap is stable by construction, and GAP_MS still paces a fast sweep.
+//
 // In a sort that is not Custom a drag can only group: reorder ground does
 // nothing. A group may be dropped on a group (nesting is
 // allowed) but never on itself.
@@ -95,7 +102,7 @@ function _set(st, intent, target) {
 //          (pos: index in the order without the dragged item); the + tile
 //          and the gap are not in it
 //   o      { now, customSort, dragged: {key, isGroup, descendants: {key:1}},
-//            exitRects: [{x,y,w,h}] }
+//            exitRects: [{x,y,w,h}], vertical, reorderOnly }
 function step(st, p, cells, o) {
     var now = o.now;
     var speed = _speed(st, now, p);
@@ -143,7 +150,7 @@ function step(st, p, cells, o) {
         st.armKey = null;
     }
 
-    var canGroup = hit && hit.key !== o.dragged.key && !(o.dragged.descendants && o.dragged.descendants[hit.key]);
+    var canGroup = !o.reorderOnly && hit && hit.key !== o.dragged.key && !(o.dragged.descendants && o.dragged.descendants[hit.key]);
     if (hit && canGroup && _inside(p, hit, MERGE_X, MERGE_Y)) {
         // In a merge zone: only grouping can happen here.
         if (speed <= ARM_SPEED) {
@@ -169,13 +176,13 @@ function step(st, p, cells, o) {
     // Reorder ground: over a tile outside its merge zone. Over the gap or a
     // gutter nothing changes.
     if (hit) {
-        var before = p.x < hit.x + hit.w / 2;
+        var before = o.vertical ? p.y < hit.y + hit.h / 2 : p.x < hit.x + hit.w / 2;
         var proposed = before ? hit.pos : hit.pos + 1;
         if (proposed !== st.proposal) {
             st.proposal = proposed;
             st.proposalSince = now;
         }
-        if (proposed !== st.gap && now - st.proposalSince >= REORDER_MS && now - st.lastGapMove >= GAP_MS) {
+        if (proposed !== st.gap && now - st.proposalSince >= (o.reorderOnly ? 0 : REORDER_MS) && now - st.lastGapMove >= GAP_MS) {
             st.gap = proposed;
             st.lastGapMove = now;
             st.transitions++;

@@ -6,7 +6,7 @@ mk() { # the protected files of the contract, at version v1
     mkdir -p /usr/local/lib/lares/snapshot /etc/pacman.d/hooks /etc/lares /usr/share/polkit-1/actions /etc/polkit-1/rules.d /etc/grub.d
     echo "tool v1" > /usr/local/lib/lares/snapshot/lares-snapshot-root
     # real pacman reads every file in hooks/, so the stand-ins are valid hooks that never fire (their trigger names no package)
-    for h in 00-lares-snapshot zz-lares-snapshot-done; do
+    for h in 00-lares-snapshot zzz-lares-snapshot-done; do
         printf '[Trigger]\nOperation = Install\nType = Package\nTarget = lares-no-such-package\n\n[Action]\nDescription = v1 %s\nWhen = PostTransaction\nExec = /usr/bin/true\n' "$h" > /etc/pacman.d/hooks/$h.hook
     done
     echo "v1" > /etc/lares/marker

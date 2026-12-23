@@ -74,8 +74,8 @@
   // At the shell's start, when the clipboard is empty, the newest entry is put back on it. Default true.
   "restoreAtStart": true,
   // ---- the list ------------------------------------------------------------------------------------------
-  // Pinned entries stand first. false: every entry where its time puts it. Default true.
-  "pinnedFirst": true,
+  // false: every entry where its time puts it, pinned or not (the Pinned chip lists them). true: pinned entries stand first. Default false.
+  "pinnedFirst": false,
   // The filter it opens on: "all" | "text" | "image" | "link" | "pinned".
   "openOn": "all",
   // How long a deletion can be undone, seconds. Default 8; 1 .. 120.

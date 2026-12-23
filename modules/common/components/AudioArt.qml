@@ -121,14 +121,6 @@ Item {
         root._pump();
     }
 
-    // Whether the answer for `path` is already known, picture or none. The
-    // distinction `urlFor` cannot make on its own: "" is both "no picture" and
-    // "not asked yet", and a caller that must not flash a placeholder needs to
-    // know which it is holding.
-    function isKnown(path) {
-        return path ? root._index[root.hashOf(String(path))] !== undefined : false;
-    }
-
     // The cache name of a path, without its extension. FNV-1a twice over the
     // same bytes with different offset bases -- 64 bits of hex, which for a
     // library of a few thousand files is a collision every never. Public

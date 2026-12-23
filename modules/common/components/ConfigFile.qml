@@ -14,7 +14,7 @@ import "ConfigTell.js" as ConfigTell
 // else `.../quickshell/osd.json` (JsonComments.configPaths / pickFile). The first that exists wins and any other that exists is
 // ignored; the log says so once. (VS Code takes comments in a `.jsonc` without a word, and flags every one in a `.json`.)
 //
-// ONE VIEW PER FILE, EACH ON A STATIC PATH (CLAUDE.md: a FileView is never repointed -- the second path's `text()` is the
+// ONE VIEW PER FILE, EACH ON A STATIC PATH (a FileView is never repointed -- the second path's `text()` is the
 // first file's bytes): every candidate has its own, and the active one is chosen by which exists, so a file created, moved
 // or removed later is followed in place.
 //
@@ -47,7 +47,7 @@ Item {
     readonly property string oldJsoncPath: root._pair.oldJsonc
     readonly property string oldJsonPath: root._pair.oldJson
     // Bindings on the views themselves (`loaded` flips when a view has read its file; `_prime()` makes that happen before any
-    // answer is given): a host's Component.onCompleted runs BEFORE its child's (CLAUDE.md), and its first `text()` must already
+    // answer is given): a host's Component.onCompleted runs BEFORE its child's, and its first `text()` must already
     // know which file is in force.
     readonly property bool jsoncExists: jsoncView.loaded
     readonly property bool jsonExists: root.jsonPath.length > 0 && jsonView.loaded
@@ -67,7 +67,7 @@ Item {
     }
 
     // The text of the file in force RIGHT NOW, for a caller that must decide before the first `loaded` arrives (a screen's window is
-    // built before it): `active` follows the views' `loaded`, which is still false right after a blocking read (CLAUDE.md "Right after
+    // built before it): `active` follows the views' `loaded`, which is still false right after a blocking read ("Right after
     // a blocking read `loaded` is false"), so text() says "" then. The candidates in their order, the first with text.
     function textNow(): string {
         root._prime();
@@ -96,16 +96,9 @@ Item {
             v.setText(t);
             return;
         }
-        // None exists: a new first candidate, in a folder that may not exist yet. A FileView makes no folder, and one made on a
-        // path whose folder was missing does not write there once it appears (measured): the folder and the file are made by one
-        // child, and the view then reads what it wrote.
-        const slash = root.jsoncPath.lastIndexOf("/");
-        if (slash <= 0) {
-            jsoncView.setText(t);
-            return;
-        }
-        firstWrite.command = ["sh", "-c", 'mkdir -p -- "$1" && printf "%s" "$2" > "$3"', "sh", root.jsoncPath.substring(0, slash), t, root.jsoncPath];
-        firstWrite.running = true;
+        // None exists: a new first candidate (a FileView makes a missing folder). A view that found no file stays "not loaded" after
+        // its own write: it reads what it wrote (onSaved).
+        jsoncView.setText(t);
     }
 
     function _pathOf(which: string): string {
@@ -191,6 +184,7 @@ Item {
         onFileChanged: if (root.watchChanges) settle.restart()
         onLoaded: root._settle("jsonc")
         onLoadFailed: root._settle("jsonc")
+        onSaved: if (!jsoncView.loaded) jsoncView.reload()
     }
 
     FileView {
@@ -231,13 +225,6 @@ Item {
         onFileChanged: if (root.watchChanges) settle.restart()
         onLoaded: root._settle("oldJson")
         onLoadFailed: root._settle("oldJson")
-    }
-
-    // A first write: its folder (config/) and the file, then the view reads it.
-    Process {
-        id: firstWrite
-        running: false
-        onExited: jsoncView.reload()
     }
 
     Timer {

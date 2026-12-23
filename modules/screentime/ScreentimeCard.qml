@@ -148,8 +148,8 @@ Item {
         id: colours
     }
     function hueOf(cls) {
-        card.apps.serial;
-        colours.serial;
+        void card.apps.serial;
+        void colours.serial;
         if (cls === "~desktop")
             return Theme.mdGray;
         const info = card.apps.app(cls);
@@ -169,7 +169,7 @@ Item {
     function _init() {
         // The service's own state, not `card.st`: a host that hands the service
         // in AFTER creation (the clock's Binding) runs onServiceChanged before
-        // the `st` binding has followed it (CLAUDE.md, two generations), and
+        // the `st` binding has followed it (two generations), and
         // the first week would then never be taken.
         const st = card.service ? card.service.state : null;
         if (card.weekKey !== "" || !st)
@@ -458,11 +458,11 @@ Item {
             font.pixelSize: 11
         }
         function _labelW() {
-            weekFm.font;
+            void weekFm.font;
             return Math.ceil(weekFm.advanceWidth("28 Sep – 30 Sep"));
         }
         function _sumW() {
-            sumFm.font;
+            void sumFm.font;
             return Math.ceil(sumFm.advanceWidth("188h 88m · avg 28h 88m"));
         }
         readonly property real _labelSlot: header._labelW()

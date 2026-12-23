@@ -19,7 +19,7 @@ words.
 
 THE FINAL'S MODEL may differ by language (`final_decoders`: Canary for Dutch, research 11.5). A final then goes through ONE chain
 (textrules.finish): a repeat across a filler or a held pause said once ("X uh X" -> "X"), the fillers, THE TIDY PASS (sttlib/tidy.py,
-off unless the shell asks: false starts, repeats and stutters), and the text rules (`text`, shell.jsonc `dictation.text`: the user's
+off unless the shell asks: false starts, repeats and stutters), and the text rules (`text`, lares.jsonc `dictation.text`: the user's
 words, F-keys, "<name> sign", the take's leading ">", and a sentence that continues one written unfinished begun in lower case --
 also in its live words). `seg` carries what was heard (`raw`) beside what is written (`text`) and the names of the rules that changed
 it (`rules`).
@@ -119,7 +119,7 @@ class Engine:
         self.final_decoder = final_decoder
         self.final_decoders = dict(final_decoders or {})
         self.tidier = tidier              # (text, lang) -> (text, info), or None
-        self.text = textrules.TextRules(text)   # shell.jsonc `dictation.text`, verbatim (None: the defaults)
+        self.text = textrules.TextRules(text)   # lares.jsonc `dictation.text`, verbatim (None: the defaults)
         self.vad = vad
         self.emit = emit
         self.cfg = dict(DEFAULTS, **(cfg or {}))

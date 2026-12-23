@@ -31,8 +31,7 @@
 #   - XDG_CONFIG_HOME is private, with the theme state SEEDED from the user's
 #     own (a copy; the light eva default when there is none): Theme persists a
 #     mode switch to $XDG_CONFIG_HOME/theme/state.json and the live shell
-#     follows that file (CLAUDE.md: a test that launches a quickshell without a
-#     private XDG_CONFIG_HOME flips the user's desktop).
+#     follows that file (docs/laws/testing.md, A private world).
 #   - the session bus is private (tools/dev/notifications_bus.sh: no activatable
 #     service): mockups/notifications.qml starts a NotificationServer, whose name
 #     on the user's bus is the notification daemon's (mako's), and a tray host

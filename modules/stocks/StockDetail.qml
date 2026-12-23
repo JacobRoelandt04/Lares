@@ -41,7 +41,7 @@ import "../common/scroll"
 // the band, and the band is ADDED to the implicit size, so the part the
 // primary does not cover is the detail at its own size.
 //
-// THE WHEEL HAS ONE READER (CLAUDE.md: two readers of one wheel event). The
+// THE WHEEL HAS ONE READER (two readers of one wheel event). The
 // body's ScrollDressing keeps its fade bands and its notch but reads no wheel;
 // a MouseArea over the body reads every event. It is offered to the range
 // chips first when it lands on the chips OR THE CHART -- one band from the
@@ -339,7 +339,7 @@ Item {
     // short of every edge, so a card scrolled to the foot ends 12 px above the
     // popup's rounded foot instead of running flat into its corners, and the
     // fade bands (the surface colour) stay well inside the corner curves
-    // (CLAUDE.md: content that scrolls to a rounded foot; a fade band over a
+    // (content that scrolls to a rounded foot; a fade band over a
     // clip rectangle pokes out of a rounded host). The clip keeps `_slack`
     // outside the cards on every side: a carved box draws its bevel outside
     // its rect, and a clip on that line would shear it.

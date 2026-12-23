@@ -11,7 +11,7 @@
 
 WHY A GENERATOR. A theme file holds ~185 colours per mode, and most of them are not free choices: the carved ladder (sunk, list box,
 header, border, shadow, bevel), the button plateau, the note tints, the highlight, the error tint, the starship ramp, the materials of
-the network and silicon popups. eva's values ARE the design (CLAUDE.md, "Design language"), so every pair takes eva's relationships and
+the network and silicon popups. eva's values ARE the design (docs/design.md), so every pair takes eva's relationships and
 applies them to its own surface and hues: a ladder step is eva's step in OKLab lightness, with the new surface's hue; a tint is eva's
 mix fraction of the new hue over the new surface; an illustration colour (a sun disc, a blueprint's ink) is eva's lightness and chroma
 in the new hue. What the source theme says itself (the surface, the text, the accent, the status colours, the hues, the terminal's 16

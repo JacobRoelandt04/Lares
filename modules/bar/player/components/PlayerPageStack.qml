@@ -124,8 +124,9 @@ Item {
         n[i] = e;
         stack._slots = n;
     }
+    function _slotAt(i: int): var { return pageSlots.itemAt(i); }
     function _pageIn(i) {
-        const it = pageSlots.itemAt(i);
+        const it = stack._slotAt(i);
         return it ? it.page : null;
     }
     readonly property var shownPage: {

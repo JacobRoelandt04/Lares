@@ -58,7 +58,7 @@ Item {
     property var launcher: ["setpriv", "--pdeathsig", "TERM", "--"]
 
     // ---- the config (read hot) ----------------------------------------------------------------------------
-    readonly property bool enabled: root._cfg.enabled === true
+    readonly property bool enabled: root._cfg.enabled === true   // qmllint disable property-override
     // A preset load that closes other windows asks first (the presets' card).
     readonly property bool confirmReplace: !root._cfg.presets || root._cfg.presets.confirmReplace !== false
     // The toast that closes a restore: "always" | "needs" (what needs the user alone) | "off".

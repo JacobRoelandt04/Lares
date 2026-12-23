@@ -51,25 +51,20 @@ Item {
     readonly property bool swipeGestureActive: root._gestureActive
     readonly property real gestureHoldWidth: root.width
     readonly property real gestureHoldHeight: root.height
-    // The keyboard is asked for only while a name is being typed.
-    property bool grabKeyboard: true
-    property bool _focusPulse: false
+    // The keyboard is asked for only while a name is being typed: PopupKeys "none", "hoverPulse" while renaming (pulsed as the
+    // rename starts, not on hover).
     property string renaming: ""
-    readonly property string keyboardFocusRequest: root.renaming === "" ? "none" : root._focusPulse ? "exclusive" : "onDemand"
-    function pulseKeyboard(): void {
-        if (!root.grabKeyboard)
-            return;
-        root._focusPulse = true;
-        focusPulse.restart();
+    PopupKeys {
+        id: popupKeys
+        mode: root.renaming === "" ? "none" : "hoverPulse"
+        pulseOnHover: false
+        target: root
+        live: true
     }
-    Timer {
-        id: focusPulse
-        interval: 120
-        onTriggered: root._focusPulse = false
-    }
+    readonly property string keyboardFocusRequest: popupKeys.request
     function beginRename(key: string): void {
         root.renaming = key;
-        root.pulseKeyboard();
+        popupKeys.pulse();
     }
     function endRename(): void {
         root.renaming = "";

@@ -9,7 +9,7 @@ import "modules/notes"
 // =============================================================================
 // tools/dev/qml/key_flourish_probe.qml -- a KEY that OPENS a popup plays its module's bar glyph, as a hover would (ShortcutRouter._keyFlourish).
 // tools/dev/idle_auto_causes_probe.sh runs it as its second harness. The router is the real one (its GlobalShortcuts off) over a stand-in `services`
-// (two screens' frames, an owner per key whose shortcutPressed() opens or closes), and each screen's glyph is the REAL NotesBarButton, so the entry
+// (two screens' frames, an owner per key whose toggleByKey() opens or closes), and each screen's glyph is the REAL NotesBarButton, so the entry
 // that plays is the one the OLED care sees (FlourishRegistry, group "notes"). Prints `KEYFL ok|FAIL <check>` and `KEYFL RESULT PASS|FAIL (<n>/<n> checks)`.
 //
 //   the key opens   the focused screen's notes glyph plays ONCE, the other screen's not at all; on the other screen when the focus is there
@@ -68,8 +68,7 @@ Window {
     // an owner per screen and key: what the real ones do at the router's level (open when closed, close when open)
     component FakeOwner: QtObject {
         property bool popupMine: false
-        function shortcutPressed(): void { popupMine = !popupMine; }
-        function toggle(): void { popupMine = !popupMine; }
+        function toggleByKey(): void { popupMine = !popupMine; }
     }
     FakeOwner { id: notesA }
     FakeOwner { id: notesB }

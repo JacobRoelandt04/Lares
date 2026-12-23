@@ -485,7 +485,7 @@ Singleton {
     readonly property color buttonBevel: root._c("buttonBevel")
     readonly property color buttonShadow: root._c("buttonShadow")
     readonly property color ballShadow: root._c("ballShadow")
-    // THE SHELL'S EDGE (GooeyField; shell.jsonc "shadow" / "border"). The ring just outside the surface is the waybar's: a line DARKER
+    // THE SHELL'S EDGE (GooeyField; lares.jsonc "shadow" / "border"). The ring just outside the surface is the waybar's: a line DARKER
     // than the surface in the light theme (border) and LIGHTER in the dark one (buttonBevel -- `border` is the dark theme's carved-inset
     // edge, darker than the surface, the wrong way round for a rim that has to stand out from a dark window). The shadow falls in the
     // ball's colour. Both are aliases and can part from them: a theme that wants waybar's own #454963 says it here.
@@ -797,7 +797,6 @@ Singleton {
     // Set true once the state file has told us what to load, so a late theme
     // discovery does not overwrite an explicit choice with pairs[0].
     property bool _stateLoaded: false
-    property bool _stateDirReady: false
     // The exact text we last handed to the theme FileView. The watcher fires on
     // our own write; without this the echo would re-parse (harmless) and, worse,
     // a slow echo arriving mid-drag would clobber what the user is typing.
@@ -1161,7 +1160,7 @@ Singleton {
     // constructed BY the first binding that reads it, so FileView.onLoaded is
     // always one frame too late.
     // One FileView per theme FILE, with a path that is set once and never changed: a FileView loads synchronously on its first
-    // path and NOT on later ones (assign a second path and text() hands back the previous file's bytes -- CLAUDE.md), so a switch
+    // path and NOT on later ones (assign a second path and text() hands back the previous file's bytes), so a switch
     // of pair, or a second place to look in, is another view and never a repointed one. The registry is an object mutated in
     // place on purpose: nothing binds to it.
     property var _views: ({})
@@ -1305,7 +1304,6 @@ Singleton {
             return;
 
         root._stateLoaded = true;
-        root._stateDirReady = true;      // the file exists, so the directory does
 
         const m = (obj.mode === "dark" || obj.mode === "light") ? obj.mode : root._mode;
         const n = (typeof obj.theme === "string" && obj.theme.length > 0) ? obj.theme : root._themeName;
@@ -1368,12 +1366,6 @@ Singleton {
     }
 
     function _flushStateWrite() {
-        if (!root._stateDirReady) {
-            // mkdir is still in flight; come back rather than writing into a
-            // directory that does not exist yet.
-            stateWriteTimer.restart();
-            return;
-        }
         stateFile.path = root.statePath;
         const txt = JSON.stringify({
             "theme": root._deferred ? root._deferred.theme : root._themeName,
@@ -1393,21 +1385,6 @@ Singleton {
     }
 
     // ---- Discovery ---------------------------------------------------------
-
-    Process {
-        id: mkdirProc
-        command: ["mkdir", "-p", root.stateDir]
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
-    }
-    Connections {
-        target: mkdirProc
-        // A Connections handler rather than an inline onExited: qmllint cannot
-        // see QProcess::ExitStatus and warns on every inline one.
-        function onExited() {
-            root._stateDirReady = true;
-        }
-    }
 
     // The pairs are the names in the user's directory and in the repo's, once each. (A directory that does not exist lists nothing.)
     Process {
@@ -1492,7 +1469,6 @@ Singleton {
         root._apply(false);
         root._started = true;
 
-        mkdirProc.running = true;
         lsHomeProc.running = true;
         lsRepoProc.running = true;
     }

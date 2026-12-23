@@ -149,7 +149,7 @@ Item {
     // level came from SoftIdle's saved value: SoftIdle forgets its dimming (SoftIdle.panelGivenBack).
     signal gaveBack
     readonly property int capMs: root._capMs
-    readonly property var veilWindows: veilLoader.item ? veilLoader.item.instances : []
+    readonly property var veilWindows: veilLoader.item ? veilLoader.item.instances : []   // qmllint disable missing-property
     // [{ event, at, result?, value? }], oldest first, the last 200
     readonly property var log: root._log
 

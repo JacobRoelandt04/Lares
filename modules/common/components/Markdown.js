@@ -583,13 +583,6 @@ function _attr(s) {
 
 function _isWordChar(c) { return c >= "a" && c <= "z" || c >= "A" && c <= "Z" || c >= "0" && c <= "9"; }
 
-// `opt` is optional everywhere: without it the fragment is plain <b>/<i>/
-// <code>/<a> and inherits whatever the document says.
-function inlineHtml(text, opt) {
-    try { return _inline(String(text === undefined || text === null ? "" : text), opt || {}); }
-    catch (e) { return escapeHtml(text); }
-}
-
 function _inline(t, opt) {
     var out = "";
     var i = 0;
@@ -1868,5 +1861,3 @@ function destOf(raw) { return _destOf(raw); }
 function isWordChar(c) { return _isWordChar(c); }
 function cellsOf(line) { return _cells(line); }
 function alignOf(cell) { return _alignOf(cell); }
-function runHtml(text, cls, palette) { return _runHtml(text, cls, palette); }
-function langKey(lang) { return _langKey(lang); }

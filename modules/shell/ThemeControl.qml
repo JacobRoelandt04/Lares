@@ -11,7 +11,7 @@ import "../theme/data"
 
 // =============================================================================
 // ThemeControl.qml -- the theme switch: the button's right click (`click()`: light <-> dark; ThemeBarButton draws it) and the theme popup's cards
-// (`pick(name, mode)`, modules/theme). `pairs` is what the popup shows. WHO switches is shell.jsonc's `"theme": { "apply": "shell" | "themectl" }`:
+// (`pick(name, mode)`, modules/theme). `pairs` is what the popup shows. WHO switches is theme.jsonc's `{ "apply": "shell" | "themectl" }`:
 //
 //   "shell"     (the default) the shell alone: `Theme.toggleMode()` / `Theme.setPair(name, mode)`. Nothing of the desktop moves --
 //               kitty, btop, the borders, GTK and the wallpaper keep the mode they had. This is the default; it stays until the
@@ -22,7 +22,7 @@ import "../theme/data"
 //               lines go to the shell's log as they arrive, and a run that failed -- a FAIL line, a refusal (exit 100), no
 //               themectl at all, a hang -- is ONE notification, never one per target.
 //
-// THE CHILD (CLAUDE.md, on children of a quickshell): `setpriv --pdeathsig TERM` so the kernel ends it when the shell dies (a
+// THE CHILD (on children of a quickshell): `setpriv --pdeathsig TERM` so the kernel ends it when the shell dies (a
 // quickshell that is killed destroys nothing), `setsid -w` so it has no controlling terminal and a session of its own (it runs
 // gsettings, pkill, hyprctl; a terminal-keyed credential cache must not follow it), a watchdog (`timeoutMs`) that signals a child
 // that hangs, one Process per click (two clicks are two children; themectl's own lock makes the second wait for the first). A
@@ -31,7 +31,7 @@ import "../theme/data"
 // `live: false` (a mock shell, a probe, a render) runs nothing: the argv goes to the CommandRunner, which records it.
 // `toggled` / `picks` count the switches that were asked for (a probe reads them).
 //
-// THE CURTAIN (a PROTOTYPE, off by default: shell.jsonc `"theme": { "curtain": true, "curtainStyle": "radial|peel|louvres|cycle" }`).
+// THE CURTAIN (a PROTOTYPE, off by default: theme.jsonc `{ "curtain": true, "curtainStyle": "radial|peel|louvres|herringbone|hexes|argyle|chevron|truchet|cycle" }`).
 // The switch above is the same either way; with the curtain on it runs BEHIND a picture of the screen:
 //
 //   arming      `hyprctl eval` installs the `no_anim` layer rule for the curtain's namespace (a runtime rule dies with a reload, so
@@ -68,7 +68,7 @@ import "../theme/data"
 //
 // Windows on a HIDDEN workspace, and a group's hidden tabs, do not repaint by themselves (Hyprland marks them suspended; a
 // `render_unfocused` window rule makes GTK repaint while hidden, not kitty or Qt). So while the curtain holds they are SHOWN by turns
-// under the picture: "THE HIDDEN WINDOWS" below, tools/theme/hidden_repaint.py, shell.jsonc `"curtainRepaint": false` turns it off.
+// under the picture: "THE HIDDEN WINDOWS" below, tools/theme/hidden_repaint.py, lares.jsonc `"curtainRepaint": false` turns it off.
 //
 // THE LIVE CURTAIN (a second prototype, off unless `"curtainLive": true` beside `"curtain": true`; ThemeWipe.qml has the design). The sequence above with four
 // differences. The picture is not a window but a part of each shell window (`_claims`: every screen whose shell is on view; a screen covered by a
@@ -87,7 +87,7 @@ Item {
     visible: false
 
     // ---- injected -----------------------------------------------------------------------------------------------
-    // ShellConfig (its `raw` is the user's shell.jsonc as written); null = the defaults.
+    // ShellConfig (its `raw` is the user's lares.jsonc as written); null = the defaults.
     property var config: null
     property bool live: false
     // CommandRunner: records every argv when not live.
@@ -121,7 +121,7 @@ Item {
         "closewindow", "movewindow", "movewindowv2", "fullscreen", "changefloatingmode", "monitoradded", "monitorremoved", "monitoraddedv2", "monitorremovedv2"]
 
     // ---- what it says -------------------------------------------------------------------------------------------
-    // "shell" | "themectl": shell.jsonc's theme.apply; anything else is "shell" and `problem` says so.
+    // "shell" | "themectl": theme.jsonc's apply; anything else is "shell" and `problem` says so.
     readonly property string applyMode: root._apply.mode
     readonly property string problem: root._apply.problem !== "" ? root._apply.problem : (root.config && root.config.curtainProblem ? root.config.curtainProblem : "")
     property int toggled: 0
@@ -138,14 +138,14 @@ Item {
         const raw = cfg ? cfg.raw : null;
         const t = raw && typeof raw === "object" ? raw.theme : undefined;
         if (t === undefined || t === null)
-            return { mode: "shell", problem: "" };
-        if (typeof t !== "object" || Array.isArray(t))
-            return { mode: "shell", problem: "shell.jsonc: theme must be an object" };
-        if (t.apply === undefined || t.apply === "shell")
-            return { mode: "shell", problem: "" };
-        if (t.apply === "themectl")
             return { mode: "themectl", problem: "" };
-        return { mode: "shell", problem: "shell.jsonc: theme.apply must be \"shell\" or \"themectl\", not " + JSON.stringify(t.apply) };
+        if (typeof t !== "object" || Array.isArray(t))
+            return { mode: "shell", problem: cfg.fileName + ": theme must be an object" };
+        if (t.apply === "shell")
+            return { mode: "shell", problem: "" };
+        if (t.apply === undefined || t.apply === "themectl")
+            return { mode: "themectl", problem: "" };
+        return { mode: "shell", problem: cfg.themeWhere + "apply must be \"shell\" or \"themectl\", not " + JSON.stringify(t.apply) };
     }
 
     function click(): void {
@@ -158,7 +158,7 @@ Item {
         });
     }
 
-    // The next pair of the list (the theme button's click when shell.jsonc's "clicks" says "next").
+    // The next pair of the list (the theme button's click when lares.jsonc's "clicks" says "next").
     function next(): void {
         root.picks++;
         root._switch(() => {
@@ -268,7 +268,10 @@ Item {
     // "idle" | "arming" | "capturing" | "switching" | "holding" | "committing" (a live curtain only) | "revealing"
     readonly property string curtainPhase: root._cs
     // The switch the config asks for AND this machine can do (a compositor to capture from, a screen).
+    // ShellConfig's `curtain` (on by default since 2026-12), and only where there is a compositor to capture from: offscreen (every mock
+    // render and probe, a smoke with the session's variables left in) has no layer shell and "ThemeCurtain unavailable" would be logged
     readonly property bool curtainWanted: !!root.config && root.config.curtain === true && (Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") || "") !== ""
+        && (Quickshell.env("QT_QPA_PLATFORM") || "") !== "offscreen"
     // THE LIVE CURTAIN: the switch, and the shell windows that have one. A ShellScreen registers itself; `wipeCan` is its own word (on view, not locked).
     readonly property bool curtainLive: !!root.config && root.config.curtainLive === true
     property var _wipeScreens: []
@@ -307,7 +310,7 @@ Item {
     // THE HIDDEN WINDOWS. A window on a hidden workspace, or a hidden tab of a group, is `suspended` and draws nothing (kitty, Qt):
     // it would come back in the old colours for a frame or two. While the curtain holds -- the apps have been signalled, the picture
     // covers the screen -- tools/theme/hidden_repaint.py shows each hidden workspace and tab for a few frames and puts the session
-    // back (the tool's header has the how). How many frames is the WINDOW's: its class's in shell.jsonc `curtainRepaintClassFrames`,
+    // back (the tool's header has the how). How many frames is the WINDOW's: its class's in theme.jsonc `curtainRepaintClassFrames`,
     // else `curtainRepaintFrames` (on the user's 120 Hz panel kitty needs 2, VS Code about 16, zen about 24). The run is as long as
     // its steps: the watchdog is armed from the length the tool plans. The run is INSIDE the hold: the reveal waits for it, a
     // fast-forward waits for it too (a reveal over workspaces still changing would show them), and its own workspace events are
@@ -318,7 +321,7 @@ Item {
     readonly property bool repaintWanted: !!root.config && root.config.curtainRepaint === true
         && (root.live || Quickshell.env("SHELL_REPAINT") === "live")
     readonly property bool repaintHeld: (root._repaintBusy && !root._debugRun) || repaintGrace.running
-    // THE DEBUG RUN (shell.jsonc "curtainRepaintDebug": true): the switch runs with NO curtain, then the same repaint slowed to
+    // THE DEBUG RUN (theme.jsonc "curtainRepaintDebug": true): the switch runs with NO curtain, then the same repaint slowed to
     // `curtainRepaintDebugMs` a step, each named in a Hyprland notice; the bar is not held (it shows where the run is).
     readonly property bool repaintDebug: root.repaintWanted && root.config.curtainRepaintDebug === true
     property bool _debugRun: false
@@ -371,12 +374,16 @@ Item {
     // what ThemeCurtains reads
     readonly property bool curtainArmed: root._armed
     readonly property var curtainCursor: root._cursor
+    // The origin as a share of each output ({ x, y } in 0..1), or null: the pointer (`curtainCursor`). lares.jsonc
+    // `theme.curtainOrigin`: "cursor" null, "static" the middle, "dynamic" drawn once per run near the middle (ThemeControl._originOf).
+    readonly property var curtainOriginFrac: root._originFrac
     readonly property real curtainSeed: root._seed
     property bool _ff: false
     property var _doIt: null
     property var _queued: null
     property real _t0: 0
     property var _cursor: null
+    property var _originFrac: null
     property int _cycle: 0
     property int _seedSerial: 0
     property real _seed: 0
@@ -386,7 +393,8 @@ Item {
     // the apply child: a themectl run is waited for; a shell switch is synchronous
     property bool _awaitProc: false
     property real _doneAt: 0
-    readonly property var _styles: ["radial", "peel", "louvres"]
+    // the order "cycle" walks: the three that sweep (a front), then the five tilings (curtain_reveal.glsl), plain ones between the busy ones
+    readonly property var _styles: ["radial", "hexes", "peel", "herringbone", "louvres", "argyle", "chevron", "truchet"]
 
     function _clog(msg: string): void {
         console.log("LARESCURTAIN ctl " + Date.now() + " " + msg);
@@ -422,16 +430,32 @@ Item {
         return root._styles.indexOf(want) >= 0 ? want : "radial";
     }
 
+    // The origin of one run: null (the pointer), the middle, or a place drawn from a cloud about the middle (a normal draw per axis, sigma
+    // 0.15 of the output, kept 0.12 .. 0.88 so the line never starts on an edge). Drawn ONCE, at the start: it does not move in the run.
+    function _originOf(mode: string): var {
+        if (mode === "static")
+            return { x: 0.5, y: 0.5 };
+        if (mode !== "dynamic")
+            return null;
+        const axis = () => {
+            const u = Math.max(1e-9, Math.random()), v = Math.random();
+            const z = Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+            return Math.max(0.12, Math.min(0.88, 0.5 + 0.15 * z));
+        };
+        return { x: axis(), y: axis() };
+    }
+
     function _begin(doIt: var): void {
         root.curtainRuns++;
         root._doIt = doIt;
         root._ff = false;
         root._t0 = Date.now();
         root._cursor = null;
+        root._originFrac = root._originOf(root.config && root.config.curtainOrigin ? root.config.curtainOrigin : "cursor");
         root._cs = "arming";
         root.curtainStyleNow = root._chooseStyle();
         root._seed = (++root._seedSerial * 0.6180339887) % 1.0;
-        root._clog("begin style=" + root.curtainStyleNow);
+        root._clog("begin style=" + root.curtainStyleNow + " origin=" + (root._originFrac ? root._originFrac.x.toFixed(3) + "," + root._originFrac.y.toFixed(3) : "cursor"));
         const lua = 'hl.layer_rule({ name = "lares_curtain_noanim", match = { namespace = "^lares-curtain$" }, no_anim = true })';
         prep.command = ["setpriv", "--pdeathsig", "TERM", "--", "sh", "-c", 'hyprctl eval "$1" > /dev/null 2>&1; hyprctl -j cursorpos 2> /dev/null', "sh", lua];
         prep.out = "";
@@ -796,10 +820,7 @@ Item {
         root._next();
     }
 
-    // Something is about to make the picture under the curtain a lie: finish the run now. Public, so a source of input can say so.
-    function interacted(reason: string): void {
-        root._fastForward(reason);
-    }
+    // Something is about to make the picture under the curtain a lie: finish the run now.
     function _fastForward(reason: string): void {
         if (root._cs === "idle")
             return;

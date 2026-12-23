@@ -7,7 +7,7 @@ import QtQuick
 // row for its module (the island it belongs to in the config, or the continuous bar's), the x the
 // layout gave it and the width. Moving a module to another zone, or switching between islands and
 // the continuous bar, is a change of `parent` and `x` -- the module is not rebuilt. A module that is
-// switched off (shell.jsonc `modules`) stands in no zone and is not shown.
+// switched off (lares.jsonc `modules`) stands in no zone and is not shown.
 // =============================================================================
 Item {
     id: slot
@@ -25,7 +25,7 @@ Item {
     // The part of the slot that is the button (a child of the slot): the slot itself, the clock's box in the workspaces' groove.
     property Item clickBox: slot
 
-    // The clicks shell.jsonc `clicks` names (BarClicks): a catcher over the button, for those buttons of the mouse alone. Everything else --
+    // The clicks lares.jsonc `clicks` names (BarClicks): a catcher over the button, for those buttons of the mouse alone. Everything else --
     // the left click, the hover, the wheel, a drop -- goes through to the button.
     MouseArea {
         id: catcher

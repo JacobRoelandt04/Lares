@@ -26,7 +26,7 @@ import "RowGeometry.js" as RG
 // `facts` is the service's record (LauncherService.entry): facts only, never
 // a colour. `hovered`, `starHovered` and `linkHovered` come from the grid,
 // which owns the one pointer layer and hit-tests the marks by RowGeometry's
-// numbers (a HoverHandler on a row would take the grid's hover, CLAUDE.md).
+// numbers (a HoverHandler on a row would take the grid's hover).
 // =============================================================================
 Item {
     id: row
@@ -149,7 +149,7 @@ Item {
 
     // The inline rename: the LLM sidebar's (LlmSidebar renameField). A bare
     // TextInput, not a Controls field, so no padding pushes the caret off the
-    // name's first letter (CLAUDE.md). Return or Enter commits, Escape or
+    // name's first letter. Return or Enter commits, Escape or
     // losing the focus cancels; keys it does not take stop here, so typing
     // never reaches the grid's search while it is open.
     TextInput {

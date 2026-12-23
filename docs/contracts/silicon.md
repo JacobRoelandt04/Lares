@@ -321,7 +321,7 @@ owns; a change needed elsewhere is a request in the stream's report.
 
 | Stream | Owns |
 |---|---|
-| W1 motion + frame budget | `SiliconPopup.qml` (not the internals of W2's / W3's components), `popup/` SceneInput, PopupLayout.js, ZoneBlock, ZoneChevron, ZoneReadouts, BatteryFigures, FigureSlot, ConfirmCard; `scene/**`; `shaders/**` + `tools/dev/silicon_shader_gen.js`; a new `SiliconPrewarm.qml` if it earns its place; tests `silicon_popup_probe.sh`, `silicon_render.sh`, `silicon_perf.sh`, `silicon_films.sh`, `silicon_flash_check.py`, `silicon_camera_parity.sh`, `silicon_geom_cases.js` and their QML, a new `silicon_idle_probe.sh` |
+| W1 motion + frame budget | `SiliconPopup.qml` (not the internals of W2's / W3's components), `popup/` SceneInput, PopupLayout.js, ZoneBlock, ZoneChevron, ZoneReadouts, BatteryFigures, FigureSlot, ConfirmCard; `scene/**`; `shaders/**` + `tools/dev/silicon_shader_gen.js`; tests `silicon_popup_probe.sh`, `silicon_render.sh`, `silicon_perf.sh`, `silicon_films.sh`, `silicon_flash_check.py`, `silicon_camera_parity.sh`, `silicon_geom_cases.js` and their QML, a new `silicon_idle_probe.sh` |
 | W2 sounds | `modules/common/components/SoundPlayer.qml`, `popup/SiliconSounds.qml`, `tools/silicon/make_clicks.py`, `assets/sounds/silicon/**`, a new `silicon_sounds_probe.sh` (+ QML) |
 | W3 flows | `popup/MuxCard.qml`, `popup/KeepCard.qml`, `SiliconMuxWatcher.qml`, `BlockedAppNotifier.qml`, a new `silicon_flows_probe.sh` (+ QML) and `silicon_flows_render.sh` (+ QML) |
 | W4 data + OSD | `modules/silicon/data/**`, `modules/osd/**`, `modules/common/osd/**`, `test_osd.qml`, `silicon.example.jsonc`, `tools/dev/silicon_service_probe.sh` (+ QML), `silicon_data_cases.js`, the OSD's own gates |
@@ -576,20 +576,14 @@ board ON with the card's live patch shown and no entrance: a DARK board draws no
 entry would compile them at the first real open, through the engine's clip layer, in the middle of its power-on -- the cold stutter and the 179 ms first
 close. Gates: `silicon_parked_probe.sh` (23 checks, 7 ARMs), `silicon_gates.sh parked`.
 
-**One prewarm, the engine's.** `SiliconPrewarm.qml` (stage 5: the whole popup drawn once, 6 s after start, in every window) and the engine's prewarm entry
-drew the same thing twice. Measured with `shell_open_timing.sh`, silicon alone, 3 passes, medians (open cold: show / longest gap / missed frames;
-first close cold: longest gap):
+**One prewarm, the engine's.** Silicon had a prewarm of its own beside the engine's entry (the whole popup drawn once, 6 s after start, in every
+window) and the two drew the same thing twice; it is gone. Measured with `shell_open_timing.sh`, silicon alone, 3 passes, medians (open cold:
+show / longest gap / missed frames; first close cold: longest gap):
 
     configuration              | open cold: show/gap/miss/end | first close: gap/end     | travel notes>si end/gap
-    both (as it was)           | 64 / 25 / 4 / 403            | 16 / 366                 | 422 / 17              
-    the engine's only          | 56 / 25 / 3 / 404            | 17 / 372                 | 423 / 17              
-    SiliconPrewarm only        | 144 / 108 / 14 / 480         | 193 / 537                | 423 / 24              
-    both, no hover prebuild    | 71 / 62 / 3 / 437            | 15 / 365                 | 413 / 17              
-    neither                    | 281 / 249 / 31 / 622         | 186 / 531                | 420 / 17              
-
-So the shell no longer arms `SiliconPrewarm` (`ShellFrame` passes no `prewarmArmed`; the owner's default is `ownsService`, false when hosted); it stays for
-an owner of the real service outside the shell (the Live mockup) and for `silicon_prewarm.sh`. The final tree measures the same (open cold 61 / 25 / 4 /
-411, first close 17 / 374), and `ABL=noprewarm` (silicon's engine entry off) reproduces `neither` (279 / 250 / 32 / 642; 201 / 548).
+    the engine's entry         | 56 / 25 / 3 / 404            | 17 / 372                 | 423 / 17
+    its own only               | 144 / 108 / 14 / 480         | 193 / 537                | 423 / 24
+    neither (ABL=noprewarm)    | 281 / 249 / 31 / 622         | 186 / 531                | 420 / 17
 
 A CAVEAT FOR THE HARNESS. A 180-210 ms frame gap shows in one `silicon open warm` or `close warm` row of most runs, at HEAD too, and is NOT silicon's: it sits at
 +22.0 to +22.7 s after `LARES ready` in every pass that has it, at the shell's own `LARES settled` (+22.0 to +23.0 s) -- the start's tails, which

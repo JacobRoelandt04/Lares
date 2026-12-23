@@ -20,7 +20,7 @@
     //   [ { "re": "(.*) - Visual Studio Code", "to": "$1" }, { "re": "(.*) — Zen Browser", "to": "$1" } ]
     "rewrites": [],
 
-    // A custom icon for one app is shell.jsonc's "icons": { "overrides": { "kitty": "~/path.png" } } (the class, the desktop
+    // A custom icon for one app is lares.jsonc's "icons": { "overrides": { "kitty": "~/path.png" } } (the class, the desktop
     // id or the icon name -> a path or a theme name): it holds for the launcher, the title and screentime alike.
     // (This file's "classIcons" is gone: a leftover key is ignored.)
 

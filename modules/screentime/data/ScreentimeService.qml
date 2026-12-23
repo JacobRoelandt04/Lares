@@ -29,7 +29,7 @@ import "ScreentimeModel.js" as Model
 //   serial          bumps on every cache change -- read it FIRST in a binding
 //   loadWeek/week, loadDay/day, loadRange/range, weekStartOf
 // Getters never ask (a getter in a binding that asked could answer inside the
-// binding, CLAUDE.md); `load*` asks, at most once per key while in flight.
+// binding); `load*` asks, at most once per key while in flight.
 //
 // THE CONNECTION is ShellLink.qml's (the lock's client), for its measured
 // reasons: a FRESH Socket per attempt (a Quickshell Socket whose first connect
@@ -39,7 +39,7 @@ import "ScreentimeModel.js" as Model
 // without the daemon pays one silent stat every ten seconds. A SplitParser
 // slice may hold several lines (Quickshell 0.3.1): each is split again. On the
 // daemon's `bye` THIS end closes first (whoever closes decides which log gets
-// the PeerClosedError, CLAUDE.md).
+// the PeerClosedError).
 // =============================================================================
 Scope {
     id: root

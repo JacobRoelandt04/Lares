@@ -259,6 +259,14 @@ Item {
     // and it is drawn blurred at 30% -- a themed grey would read as a grey
     // card behind the row on light and as nothing at all on dark.
     property color dropShadowColor: "#000000"
+    // THE WAY BACK (off by default: only the system update asks for it). A flight whose camera moved the list -- the row went
+    // to the top of its group, far above the place it was clicked in -- carries the list BACK to where it stood when the
+    // flight began, once the clone has landed: the same curve, the same blur, the scroll still locked, after `returnDelayMs`.
+    // The rows below the clicked one then stand exactly where they stood (the user goes on down the list), and nothing is
+    // re-measured: the place is the scroll position the flight started from, clamped to the list as it is now.
+    // (feedback/system_update.md "Favoriting tweak", solution 1.) `returning` is true from the landing to the arrival.
+    property bool returnAfterLanding: false
+    property int  returnDelayMs: 120
 
     // ---- Live -------------------------------------------------------------
     readonly property bool   active: flight._active
@@ -270,9 +278,12 @@ Item {
     // filled -- the space is made by the row arriving in it.
     readonly property real   reveal: flight._reveal
     readonly property bool   scrollLocked: flight._scrollLocked
+    readonly property bool   returning: flight._returning
     readonly property alias  cloneItem: cloneLoader.item
 
     signal ended()
+    // The way back has arrived (or was given up): the list stands where it stood when the flight began.
+    signal returned()
 
     // ---- Commands ---------------------------------------------------------
     //
@@ -283,11 +294,15 @@ Item {
     // drawn between them.
     function begin(key, rowItem, data, fromItem) {
         if (!rowItem || flight._active) return false;
+        // A new flight during a way back: the list stays where the way back has carried it, and that is the new home.
+        flight._stopReturn();
 
         const restPos = rowItem.mapToItem(cloneHost, 0, 0);
         const startPos = fromItem ? fromItem.mapToItem(cloneHost, 0, 0) : restPos;
         flight._flick = flight.flick ? flight.flick : flight._flickableFor(rowItem);
-        if (cloneLoader.item) cloneLoader.item.flightData = data;
+        flight._homeY = flight._flick ? flight._flick.contentY : NaN;
+        flight._willReturn = false;
+        if (cloneLoader.item) cloneLoader.item.flightData = data;   // qmllint disable missing-property
         flight._x = startPos.x;
         flight._colX = startPos.x;
         flight._y = startPos.y;
@@ -327,7 +342,11 @@ Item {
         _layoutSettle.restart();
     }
 
-    function cancel() { if (flight._active) flight._end(); }
+    function cancel() {
+        flight._willReturn = false;      // a flight called off does not carry the list back
+        flight._stopReturn();
+        if (flight._active) flight._end();
+    }
 
     // Belt and braces for the host: released only when nothing is airborne.
     // The lock is cleared by every path out of a flight already; this exists
@@ -349,6 +368,11 @@ Item {
     property real  _blur: 0
     property bool  _scrollLocked: false
     property var   _flick: null
+    // THE WAY BACK: where the list stood when the flight began, whether the camera moved it, and the leg itself.
+    property real  _homeY: NaN
+    property bool  _willReturn: false
+    property bool  _returning: false
+    property var   _backFlick: null
     property bool  _awaitingReconcile: false
     property bool  _blurPending: false
     property bool  _scrollPending: false
@@ -923,6 +947,7 @@ Item {
             _blurDown.duration = Math.round(dur * 0.6);
             flight._blurPending = true;
             flight._scrollPending = true;
+            flight._willReturn = flight.returnAfterLanding && !isNaN(flight._homeY);
         } else {
             flight._blurPending = false;
             flight._scrollPending = false;
@@ -967,6 +992,8 @@ Item {
     }
 
     function _end() {
+        // the list the way back will carry (the flight lets go of it below)
+        const flick = flight._flick;
         flight._trackSource = false;
         flight._awaitingReconcile = false;
         _layoutSettle.stop();
@@ -998,7 +1025,80 @@ Item {
         flight._flick = null;
         flight._scale = 1.0;
         flight._shadow = 0;
-        flight._scrollLocked = false;
+        // The way back holds the lock until it has arrived.
+        const back = flight._willReturn ? flick : null;
+        flight._willReturn = false;
+        flight._scrollLocked = back !== null;
         flight.ended();
+        if (back)
+            flight._startReturn(back);
+    }
+
+    // ---- THE WAY BACK ------------------------------------------------------------------------------------------
+    function _startReturn(flick) {
+        const maxY = Math.max(0, flick.contentHeight - flick.height);
+        const to = Math.max(0, Math.min(maxY, flight._homeY));
+        const dist = Math.abs(to - flick.contentY);
+        if (dist <= 0.5) {
+            flight._scrollLocked = false;
+            flight.returned();
+            return;
+        }
+        // The trip's own rule: the full travel for a long way, shortened for a short one; the blur by the distance.
+        const dur = dist >= flight.shortDistance
+            ? flight.travelMs
+            : Math.max(flight.minTravelMs, Math.round(flight.travelMs * dist / flight.shortDistance));
+        flight._backFlick = flick;
+        flight._returning = true;
+        _scrollBack.stop();
+        _scrollBack.target = flick;
+        _scrollBack.from = flick.contentY;
+        _scrollBack.to = to;
+        _scrollBack.duration = dur;
+        _blurUp.to = Math.min(1, dist / flight.blurRefDistance) * flight.blurMax;
+        _blurUp.duration = Math.round(dur * 0.4);
+        _blurDown.duration = Math.round(dur * 0.6);
+        _backDelay.interval = Math.max(1, flight.returnDelayMs);
+        _backDelay.restart();
+    }
+    Timer {
+        id: _backDelay
+        repeat: false
+        onTriggered: {
+            _scrollBack.start();
+            _blurSeq.restart();
+        }
+    }
+    NumberAnimation {
+        id: _scrollBack
+        property: "contentY"
+        easing.type: Easing.InOutCubic
+        onFinished: flight._finishReturn()
+    }
+    function _finishReturn() {
+        if (!flight._returning)
+            return;
+        flight._returning = false;
+        flight._backFlick = null;
+        if (!flight._active)
+            flight._scrollLocked = false;
+        flight.returned();
+    }
+    // A way back cut short (a new flight, the host gone): the list stays where it is.
+    function _stopReturn() {
+        if (!flight._returning && !_backDelay.running)
+            return;
+        _backDelay.stop();
+        _scrollBack.stop();
+        _blurSeq.stop();
+        flight._blur = 0;
+        flight._finishReturn();
+    }
+    // The watchdog's twin for the way back: a lock that outlives the leg is let go.
+    Timer {
+        running: flight._returning
+        interval: flight.returnDelayMs + flight.travelMs + 600
+        repeat: false
+        onTriggered: flight._stopReturn()
     }
 }

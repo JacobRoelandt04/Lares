@@ -46,7 +46,6 @@ Item {
     implicitWidth: root.size
     implicitHeight: root.size
 
-    readonly property bool _conditional: root.kind !== "moon" && root.kind !== "arrow"
     readonly property string _key: Ink.key(root.kind, root.intensity, root.night, root.shower)
     readonly property bool _hasDirection: typeof root.direction === "number" && isFinite(root.direction)
     readonly property var _paths: root.kind === "moon" ? Ink.moon(root.moonPhase)

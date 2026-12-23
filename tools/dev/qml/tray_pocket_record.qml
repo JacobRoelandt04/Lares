@@ -4,7 +4,7 @@ import QtQuick
 import Quickshell
 
 // Every directory mockups/shell.qml takes types from: a file built by URL finds a directory's types only while a file
-// quickshell scanned imports it (CLAUDE.md, Quickshell).
+// quickshell scanned imports it (docs/laws/quickshell.md, Types and directories).
 import "modules/common/components"
 import "modules/common/mockup"
 import "modules/common/theme"

@@ -9,7 +9,7 @@ over to show its back, which is the phone's own back and nothing more. Contract:
 
 ## Where it lives
 
-- A DRAWBRIDGE on the right island, after the network pill (`bridge` in `shell.jsonc`'s `zones`; the user's idea, 2026-11-21:
+- A DRAWBRIDGE on the right island, after the network pill (`bridge` in `lares.jsonc`'s `zones`; the user's idea, 2026-11-21:
   the icon font's bridge, the left tower this computer, the right one the phone). Its shape is the state: no phone around, both
   leaves stand raised and bare, faint: four strokes, a tower and its leaf, a leaf and its tower (the cable and its suspenders fold
   down onto a leaf as it comes up; kept as a chain they melted into each other at the bar's size); the phone in reach, the bridge is down in the plain bar ink, over Wi-Fi and on the
@@ -63,8 +63,23 @@ display, a launcher that is the phone's home takes the phone's one home task wit
 (Android keeps a new display usable; the lock screen is the phone's own screen's), so it never unlocks the phone: not at its start,
 not on a click, not when the popup opens over it.
 The size goes back WITH the page (a swipe back scrubs it with the fingers).
-Three icons above the phone, in the stage's own margin (never over the picture): Sound (the phone's sound on this computer, per
-phone), Window (into scrcpy's own window) and Stop. LATENCY: without sound every frame is shown as it is decoded (~12 ms past the
+Five icons above the phone, in the stage's own margin (never over the picture): **Turn anti-clockwise** and **Turn clockwise**
+(below), Sound (the phone's sound on this computer, per phone), Window (into scrcpy's own window) and Stop.
+
+**The turn** (round 7, your calls of 2026-12-15; one toggle since your review the same day). The body is portrait (port down) or
+landscape (port to the right), whichever way the phone itself lies: the toggle above the phone ASKS the phone to lie down or stand up
+(`lares-bridge rotate`: its auto-rotate off, its rotation set -- landscape with its port where `cast.landscapePort` says, right by
+default, left for a phone that stands right of the computer), and the body follows the SHAPE of the picture the phone sends, never the
+button, so an app that turns by itself (a game, a full-screen video) lays the body down too, and an app that keeps its way never
+turns -- the toggle then shakes and its tip says "The app on the phone keeps its own way up" for 4 s. A cast is portrait from its
+start until its own first picture (the last cast's shape is never shown), and keeps its shape through a restart for a new size or a
+reconnect. The body rolls on one clock while the popup's box eases to the other shape (664 x 342 lying, at zoom 1); the picture
+is turned in the glass the instant the phone turns and carried upright by the roll, live all the way; touch, scroll and the keys
+follow it. A Mirror is not restarted by a turn (its stream's size is the room's long side); a Desktop has no phone rotation of its
+own: its turn is the room's shape, resized live. Off the cast page the body stands upright (the phone itself stays turned while the
+cast runs): Back, Escape and Stop roll it upright first and the page goes after; a sideways swipe-back from a lying body is a whole
+step on the lift, never scrubbed. At the cast's end the phone's own rotation setting is given back, if it still reads what Lares set
+(you changed it: left alone). LATENCY: without sound every frame is shown as it is decoded (~12 ms past the
 phone's own on the fake phone); with Sound on the picture keeps the phone's timestamps to stay in step with the sound, and Qt's
 player then buffers it (~0.45 s). A player that shows nothing for 3 s while the phone sends pictures (or reports an error) is opened
 again by itself (`CASTVIEW reopen` in the shell's log). A cast that ENDS by itself (the phone closed the stream: Wi-Fi, an adb restart)
@@ -205,13 +220,14 @@ serial) is stored, never the address, and from then on the cable alone is enough
 | `cast.keys` | `Left`, `Down`, `Right` | the keys that are the phone's Back, Home and Recents (Qt's key names; `""`: none, and the arrow goes to the phone as an arrow) |
 | `cast.sleepAtEnd` | true | a phone the cast lit goes back to sleep when the cast ends |
 | `cast.holdMin` | 30 | how long a Mirror's hold keeps the phone's screen on without a touch (its screen timeout while the cast runs), minutes |
+| `cast.landscapePort` | `"right"` | where the phone's own port goes when the toggle lays it down: `"right"` (Android's rotation 1) or `"left"` (3); the popup draws the port to the right either way |
 | `relight` | true | the light on the glass follows the pointer |
 | `lookKey` | `alt` | the key held for the free look: `alt`, `ctrl`, `shift`, or `off` |
 | `devices.<name or key>` | | `skin` (`redmagic-10s-pro-moonlight`, `generic`), `hidden` |
 
 The look (the phone's size, the camera, the turn's times, the lamps, the screen's paddings and tiles) is tuned in
 `mockups/bridge.qml`; Save writes the module (`PhoneStage`, `BodyLayer`, `BridgeStyle`). The popup's own ratio is
-`scale.popups.bridge` in `shell.jsonc`.
+`scale.popups.bridge` in `lares.jsonc`.
 
 ## On this machine: your steps
 
@@ -310,6 +326,16 @@ from a record, so a popup closed or a shell restarted mid-mirror still shows it 
   calls itself "REDMAGIC 10 Pro" until it is renamed there; the portrait is chosen by that name or by `devices.<name>.skin`.
 - A phone's serial, addresses and KDE Connect id are never written into the repo; the state file holds links between ids, never
   an address.
+
+## A VPN on the phone
+
+With the phone's VPN on, the bridge does not find it over Wi-Fi: Android sends the phone's traffic into the tunnel, so KDE
+Connect's announcement (UDP 1716, then TCP) and adb over Wi-Fi (connections made TO the phone) never come back over the Wi-Fi. The
+cable is not affected. The fix is on the phone, in Proton VPN (Proton's page "LAN connections",
+https://protonvpn.com/support/lan-connections): Settings -> Connection (Advanced) -> **LAN connections** on, and on Android also
+**Allow direct device connections** (incoming connections from the local network: what KDE Connect and Wireless debugging need);
+reconnect the VPN after changing them. Not proven on your phone yet: one try with the VPN on settles which switch it needs. Lares
+cannot do it for you: the VPN's own app owns those settings.
 
 ## How to change it
 

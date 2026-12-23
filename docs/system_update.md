@@ -17,7 +17,7 @@ away.
   leaves) or a two-finger horizontal swipe anywhere on it.
   `quiet` is the status card alone (400 px of tabs plus padding); `normal` (700 px) adds the phase rail and the category list; `verbose`
   (1080 px) puts a terminal beside the list. It opens in `quiet` when nothing runs and in the run's own view while one does; the view is
-  remembered across a shell restart for that run. Its size can be set with `scale.popups.update` in `shell.jsonc`.
+  remembered across a shell restart for that run. Its size can be set with `scale.popups.update` in `lares.jsonc`.
 - No keyboard shortcut and no IPC verb. The notification source `update` (see `notifications.md`) can start a run from its card.
 
 ## What you can do

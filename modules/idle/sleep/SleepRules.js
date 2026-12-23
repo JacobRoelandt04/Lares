@@ -73,17 +73,6 @@ function veilDoneAt(state, leadMs) {
     return NaN;
 }
 
-// The suspend lab's campaign file (/var/lib/suspend-lab/campaign.json): a run is ACTIVE when its "status" is "running". Anything that
-// does not parse is no campaign.
-function campaignRunning(text) {
-    try {
-        var o = JSON.parse(String(text));
-        return o !== null && typeof o === "object" && o.status === "running";
-    } catch (e) {
-        return false;
-    }
-}
-
 // Does an output take part? `mode` "all" (a sleep: every output goes dark) or "panel" (the lid: the laptop panel only, an output whose
 // name starts with `panelPrefix`). LARESLOCK-HOP (the lock's own headless output) never does.
 function covers(mode, name, panelPrefix) {

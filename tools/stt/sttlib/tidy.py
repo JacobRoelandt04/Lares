@@ -1,9 +1,9 @@
-"""The tidy pass (shell.jsonc `"dictation": { "tidy": true }`, off by default): a sentence's final text without its false starts,
+"""The tidy pass (lares.jsonc `"dictation": { "tidy": true }`, off by default): a sentence's final text without its false starts,
 repeats, stutters and self-corrected words, the way Google's Rambler reads lazily spoken speech (research section 2.4).
 
 A small instruct model PROPOSES which words go; it cannot write a word of its own: its decoding is constrained to an in-order
 subsequence of the sentence's own words (whole words, each with its punctuation, so a word is kept or dropped, never cut). Then a
-deterministic GUARD decides (CLAUDE.md: a small local model asked to obey rules recites them -- check the output, never the prompt):
+deterministic GUARD decides (a small local model asked to obey rules recites them -- check the output, never the prompt):
 
   only removal    the output's words are an in-order subsequence of the input's (case and punctuation blind); a word that is not
                   the input's, or one out of order, refuses the WHOLE proposal ("added")

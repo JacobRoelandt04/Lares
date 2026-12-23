@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# configfile_probe.sh -- ConfigFile (modules/common/components): a hand-edited config is `<name>.jsonc` first, then `<name>.json`.
+# configfile_probe.sh -- ConfigFile (modules/common/components): a hand-edited config is `<name>.jsonc` first, then `<name>.json`;
+# and StateFile: what a module remembers between runs.
 #
 #   tools/dev/configfile_probe.sh                CONFIGFILE RESULT PASS | FAIL (<n>/<n> checks)
 #   ARM=nojsonc tools/dev/configfile_probe.sh    the .jsonc is never looked at (the old behaviour): the .jsonc cases go red
@@ -8,7 +9,8 @@
 #                                             "host's own onCompleted" case goes red
 #   ARM=noold    the old places are never read (a config not moved yet is lost): the f / g cases go red
 #   ARM=oldwins  the old place wins over config/: the h case goes red
-#   ARM=nomkdir  a first write does not make config/ first: the k write case goes red
+#   ARM=noread   a first write is not read back (the view stays "not loaded" on its own file): the c / k write cases go red
+#   ARM=lastlost StateFile makes no write as it goes: the "still waiting" case goes red
 #
 # Files in a private directory: a.json alone (a comment in it), b with both, c with neither, d named .jsonc with only the .json
 # there, plain.txt (no JSON name). Then a .jsonc created beside a.json, removed again, and writes with neither / only a .json.
@@ -23,6 +25,10 @@ printf '// from a.json\n{ "from": "a.json" }\n' > "$D/a.json"
 printf '{"from":"b.json"}' > "$D/b.json"
 printf '// b: the comment a .jsonc may have\n{"from":"b.jsonc"}\n' > "$D/b.jsonc"
 printf '{"from":"d.json"}' > "$D/d.json"
+printf '{"version":1,"n":5}' > "$D/s1.json"
+printf '{"n": ' > "$D/s3.json"
+printf '{"version":2,"n":3}' > "$D/s4.json"
+touch "$D/s1.mark"
 printf 'plain\n' > "$D/plain.txt"
 # the config/ folder: f only in the old place (.jsonc), g only in the old place (.json), h in both; fresh/ has no config/ yet
 mkdir -p "$D/config" "$D/fresh"
@@ -51,7 +57,8 @@ case "${ARM:-}" in
                   'JsonComments.pickFile(root.jsoncExists, root.jsonExists, false, false)' ;;
     oldwins)  arm 'JsonComments.pickFile(root.jsoncExists, root.jsonExists, root.oldJsoncExists, root.oldJsonExists)' \
                   'JsonComments.pickFile(root.oldJsoncExists || (root.jsoncExists && !root.oldJsoncExists), root.jsonExists, false, root.oldJsonExists)' ;;
-    nomkdir)  arm '        firstWrite.running = true;' '        jsoncView.setText(t);' ;;
+    noread)   arm '        onSaved: if (!jsoncView.loaded) jsoncView.reload()' '' ;;
+    lastlost) ARMCMD="sed -i 's|^        if (writeTimer.running)$|        if (false)|' modules/common/components/StateFile.qml" ;;
     lateflags) ARMCMD="sed -i -e 's|^    readonly property bool jsoncExists: jsoncView.loaded|    property bool jsoncExists: false|' -e 's|^    readonly property bool jsonExists: .*|    property bool jsonExists: false|' -e 's|^        root._was = root.active;|        root.jsoncExists = jsoncView.loaded; root.jsonExists = root.jsonPath.length > 0 \&\& jsonView.loaded; root._was = root.active;|' modules/common/components/ConfigFile.qml" ;;
     *) echo "unknown ARM=$ARM"; exit 2 ;;
 esac

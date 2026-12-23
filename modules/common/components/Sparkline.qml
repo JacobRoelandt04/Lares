@@ -50,7 +50,7 @@ import "../theme"
 //                 Baseline, level, emphasis and dot do not move.
 //
 // ONE RENDERER FOR THE CURVE. Qt's default Shape renderer tessellates a line
-// and its joins separately and they do not meet to the pixel (CLAUDE.md), so
+// and its joins separately and they do not meet to the pixel, so
 // the line is the CurveRenderer's. The baseline is a straight horizontal dash
 // on a pixel centre, which the default renderer draws exactly.
 // =============================================================================
@@ -280,7 +280,7 @@ Item {
         }
     }
 
-    // Straight-edged fills take the geometry renderer (CLAUDE.md).
+    // Straight-edged fills take the geometry renderer.
     Shape {
         id: areaShape
         anchors.fill: parent

@@ -33,7 +33,7 @@ PY
 run_once() {  # arm -> prints the verdict, returns its status
     local tree log out rc N=modules/notifications/sources/BatteryNotifier.qml
     tree=$(mktemp -d "$SCRATCH/bnp.XXXXXX") || return 1
-    rsync -a --exclude .git --exclude .qmlls.ini --exclude Screenshots ./ "$tree/" || return 1
+    rsync -a --exclude-from tools/dev/copy_excludes.txt ./ "$tree/" || return 1
     case "$1" in
         "") ;;
         ignorestall) arm "$tree/$N" 'const draining = b.status === "Discharging" || b.chargeStalled === true;' 'const draining = b.status === "Discharging";' || return 3 ;;

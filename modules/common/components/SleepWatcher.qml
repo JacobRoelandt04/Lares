@@ -62,7 +62,7 @@ import QtQuick
 // (false,)'>}, ...)` is a real gdbus rendering). `PreparingForSleep` has
 // EmitsChangedSignal("false"), so no PropertiesChanged ever reports a sleep.
 // Each slice is split on "\n" again (Quickshell 0.3.1's SplitParser can hand
-// over two lines in one slice, CLAUDE.md).
+// over two lines in one slice).
 //
 // LIFETIME. `setpriv --pdeathsig TERM` so the monitor dies with the shell,
 // however the shell dies. If the monitor

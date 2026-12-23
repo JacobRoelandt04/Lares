@@ -5,7 +5,7 @@
 // row's own coordinates, for the row that draws them (AppRow) and the grid
 // that hit-tests them (LauncherGrid: one pointer layer over every row, so a
 // mark is found by arithmetic -- a HoverHandler on a row would take the
-// grid's hover, CLAUDE.md). One set of numbers, so the two cannot drift.
+// grid's hover). One set of numbers, so the two cannot drift.
 //
 //   | icon  name ...  |gap| link |inset| star |inset|
 //

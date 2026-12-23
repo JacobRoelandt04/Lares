@@ -15,7 +15,7 @@ Each screen gets the same layout (`modules/shell/ShellFrame.qml`):
   (`topMode`). It holds every button.
 - **Three slim bars**, 6 px (right, bottom, left): the gap Hyprland leaves anyway. They hold no buttons; popups come out of them.
 
-| Zone | Modules, left to right (ids as `shell.jsonc` names them) |
+| Zone | Modules, left to right (ids as `lares.jsonc` names them) |
 |---|---|
 | left island | `power` `idle` `theme` `notes` `llm` `windowtray` |
 | centre island | `weather` `clock` `stocks` |
@@ -36,7 +36,7 @@ island under its button.
 | Alt+N | the notes ([notes.md](notes.md)) |
 | Super+F2 | hides or shows all the bars on every screen |
 | Super+L | locks the session, through the power reel's own path (the same command as the reel's lock: [power.md](power.md)) |
-| Escape | closes the open popup; bound only while a popup is open (`modules/shell/EscapeBind.qml`), so Escape reaches the windows otherwise. What a popup is in the middle of goes first (an open menu, a rename, a confirm, a typed search); a popup's DETAIL (its side popup) goes with it on one press, or first with `"escape": "detail"` in shell.jsonc (`GooeyEngine.escapeDetailFirst`, the contents' `stepBack()`) |
+| Escape | closes the open popup; bound only while a popup is open (`modules/shell/EscapeBind.qml`), so Escape reaches the windows otherwise. What a popup is in the middle of goes first (an open menu, a rename, a confirm, a typed search); a popup's DETAIL (its side popup) goes with it on one press, or first with `"escape": "detail"` in lares.jsonc (`GooeyEngine.escapeDetailFirst`, the contents' `stepBack()`) |
 | Super+Shift+S | a screenshot of a region (`tools/osd/shot.sh region`) |
 | Super+Shift+F12 | restarts the shell from its snapshot (`lares restart`): the rescue when it hangs |
 
@@ -85,14 +85,23 @@ below), `probe` and `census` (what the gates read).
   (`modules/shell/HyprReserve.qml`); the bars' rounded joints are drawn to nest the windows' corners, read from Hyprland's
   `rounding` and `border_size` (`modules/shell/HyprJoint.qml`); the touchpad's natural-scroll setting is read so a swipe goes the
   way the fingers do (`modules/shell/NaturalScroll.qml`).
-- **The aura** (a prototype, off by default): the halo round the shell lights up with a few flowing hues on some events
+- **The aura** (a prototype, on by default since December 2026; `"shadow": { "aura": false }` turns it off): the halo round the shell lights up with a few flowing hues on some events
   (`modules/shell/AuraEvents.qml`) or on `quickshell ipc call shell aura accent all`.
 
 ## Settings
 
-`~/.config/quickshell/config/shell.jsonc`, read by `modules/shell/ShellConfig.qml`. Every key is optional; the commented example
-`.examples/shell.jsonc` is the full list, and every value in it is the default. A file that does not parse keeps the last good
+`~/.config/quickshell/config/lares.jsonc`, read by `modules/shell/ShellConfig.qml`. Every key is optional; the commented example
+`.examples/lares.jsonc` is the full list, and every value in it is the default. A file that does not parse keeps the last good
 settings, and the shell's log says the line and column.
+
+**The file's name (December 2026).** The shell's own file was `config/shell.jsonc` and held the theme's settings as its `theme` block. It
+is `lares.jsonc` now, and the theme's settings are their own file, `config/theme.jsonc` (`docs/theme.md`, Settings). Nothing has to move
+at once: a `shell.jsonc` is read as long as there is no `lares.jsonc`, and its `theme` block as long as there is no `theme.jsonc` -- by the
+shell (hot), `lares`, themectl and the supervisor alike. **`lares config migrate`** moves both once: it shows the two new files as a diff
+(every comment kept; the values are checked to be exactly the old ones before anything is written), asks for a typed `yes`, copies the old
+file to `~/.local/state/lares/config-backup/` and removes it. `--dry-run` shows the diff alone. It refuses, writing nothing, a
+`shell.jsonc` that is a link, one that does not parse, and a `lares.jsonc` or `theme.jsonc` already beside what it would move; a second
+run has nothing to do. The shell follows the new files at once.
 
 | Key | Meaning | Default |
 |---|---|---|
@@ -102,9 +111,9 @@ settings, and the shell's log says the line and column.
 | `zones` | the modules of each island, in order; a module left out returns to its own zone | the table above |
 | `islands` | fixed island lengths per output (`"eDP-1"`, `"default"`); a length left out follows the modules | `{}` |
 | `outlets` | where notes and the LLM open: a bar and a place along it, 0 .. 1 | left bar, 0 |
-| `scale` | `global` (the whole shell's size, 0.5 .. 4), `bar` and `popup` ratios, `popups` per popup, `pills`, `outputs` per output | 1, with silicon and aerial 1.35 and the LLM 1.1 |
-| `shadow` | `mode` `"off"` or `"halo"`, `color`, `aura` | off |
-| `border` | a ring just outside the surface: `false`, `true` (3 px), a width, or `{ width, color }` | `false` |
+| `scale` | `global` (the whole shell's size, 0.5 .. 4), `bar` and `popup` ratios, `popups` per popup, `pills`, `outputs` per output | 1.25, with silicon and aerial 1.35 and the LLM 1.1 |
+| `shadow` | `mode` `"off"` or `"halo"`, `color`, `aura` | the halo, the aura on |
+| `border` | a ring just outside the surface: `false`, `true` (3 px), a width, or `{ width, color }` | `true` (3 px) |
 | `theme` | the theme button and the curtain ([theme.md](theme.md)) | the shell alone, no curtain |
 | `icons` | `overrides` (an app's own picture) and `fallback` (the icon for an app with none) | `{}`, `application-x-executable` |
 | `oled.enabled`, `oled.flourishes` | the OLED care's one switch (`enabled`: the pixel shift and the random flourishes, read hot) and the random flourishes: `idle` / `active` switches, their waits (`idleEveryS`, `activeEveryS`), and which glyphs take part (`glyphs`, by group or `group.glyph`) ([oledcare.md](oledcare.md)) | on, decorative glyphs only |
@@ -113,7 +122,7 @@ settings, and the shell's log says the line and column.
 | `hoverCursor` | the pointer changes over what it can act on (a hand, the beam on text, the resize arrows) in every window of the shell; `false` keeps the plain arrow everywhere (`modules/shell/cursor/`). The bridge's free look hides the pointer either way | `false` |
 | `dictation` | speech to text into the focused field: the key, the model, the rules ([dictation.md](dictation.md)) | off |
 | `modules` | a module that is off is not loaded: `{ "silicon": false }` means no service, no button, no popup, no key, no prewarm, no process. `power` `idle` `theme` `notes` `llm` `weather` `stocks` `player` `volume` `aerial` `bridge` `panorama` `silicon` `update` `clipboard` `picker` `wiki` `screentime`; the clock, the window title with the tray, the notifications and the launcher are always there; the picker goes with the clipboard. Read ONCE, at the shell's start (`lares restart`); only an exact `false` counts, anything else is said in the log (`tools/dev/shell_modules_probe.sh`) | all on |
-| `geoclueAgent` | `lares start` starts geoclue's demo agent at login for the weather's location, unless one runs (read by `tools/shell/lares` only) | `false` |
+| `geoclueAgent` | `lares start` starts geoclue's demo agent at login for the weather's location, unless one runs (read by `tools/shell/lares` only) | `true` |
 | `workarounds.fileRoot` | the shell's body is loaded from a `file:` URL and compiled QML is kept in `~/.cache/lares/qmlcache` (a warm start reaches its first QML line in ~1.2 s instead of ~5; Qt checks every unit by content, so a deploy recompiles only what changed). `false` is the old path (every file on Quickshell's `qs:` scheme, compiled at every start). Read by the supervisor at each start of the shell (`LARES_FILE_ROOT=0`), since the choice is made before any QML exists | `true` |
 | `workarounds.gcAtScreenBuild` | collect once as each screen's window is built: the cure for Qt 6.12's collector losing live objects when a cycle starts inside that build (`tools/dev/qt_gc_attach_probe.sh`); acts at the next start of the shell | `true` |
 | `workarounds.visibleInk` | each bar window tells Hyprland where it can have ink (hyprland_surface_v1's visible region: the bars' edges, the popups, toasts and OSD that are out, with their halo, ring and joints, and any field tile outside those), so the compositor blends that and not the whole output under every frame of the shell; the whole window while the theme switches, the lock holds, a glyph's flourish plays, a popup floats over a fullscreen window or Panorama identifies (`modules/bar/gooey/GooeyInk.qml`, `modules/common/system/InkWhole.qml`; gate `tools/dev/visible_ink_probe.sh`); hot | `false` |
@@ -156,7 +165,7 @@ The popup engine on its own is `mockups/bar.qml`.
 | `modules/shell/ShellScreen.qml` | one screen's window (layer `lares-bar`): the first frame (the content held out of sight until the bar is whole), the theme crossfade, the reserve, the OSD's and the toasts' pills, the idle inhibitor |
 | `modules/shell/ShellFrame.qml` | one screen's content: the engine, the bars, every module and its owner |
 | `modules/shell/ShellLayout.js` | the geometry as plain functions: zones, island lengths, the bars, the reserve |
-| `modules/shell/ShellConfig.qml`, `modules/shell/scale/` | `shell.jsonc` and the layout constants; the one scale |
+| `modules/shell/ShellConfig.qml`, `modules/shell/scale/` | `lares.jsonc` and the layout constants; the one scale |
 | `modules/shell/ShortcutRouter.qml`, `EscapeBind.qml`, `KeyRelease.qml` | the global keys; Escape while a popup is open; letting the keyboard go when a window takes the focus |
 | `modules/shell/HyprReserve.qml`, `HyprJoint.qml` (+ `.js`), `NaturalScroll.qml` | what the shell asks Hyprland or tells it |
 | `modules/shell/CommandRunner.qml` | the shell's one way to run a program (records instead of running in mock mode) |
@@ -195,7 +204,11 @@ working tree, so an edit in progress never reaches the desktop. `tools/shell/lar
 - `lares binds`: the lines the shell needs in your Hyprland config and how yours compare (missing, stale, conflicting); writes
   nothing. `lares setup` checks a whole machine the same way, the packages (`tools/shell/needs.tsv`), the portal drop-ins and the root steps
   included (printed, never run); on a terminal every command to run or line to paste is in bold blue (the terminal's palette slot 4), and
-  piped or with `NO_COLOR` it is the plain text. `lares init` writes what a new machine's hardware asks for, once ([new-machine.md](new-machine.md)).
+  piped or with `NO_COLOR` it is the plain text. A step that is done prints no text there: `lares setup R8 [R2 ...]` prints those
+  steps' commands and undo whatever the machine's state (a re-install, an undo). `lares init` writes what a new machine's hardware asks for, once ([new-machine.md](new-machine.md)).
+- `lares net watch start [--for 15m|1h|8h|0] | stop | status | report [run]`: the network watch ([aerial.md](aerial.md) "The network watch"):
+  `tools/aerial/lares-netwatch` of this tree, run as it is; it measures every layer of the connection for a while (a detached process) and
+  says where a slowdown was.
 - `lares snapshot <verb>`: the SYSTEM snapshots (restic copies of /usr, /etc and the rest, taken before large updates; not the shell's own
   deploy snapshots above): `status`, `list`, `show`, `create`, `keep`, `delete`, `undo-plan`, `files`, `undo`, `rescue status`, and
   `offsite status|sync|verify|fetch|try` for the Proton Drive copy. It runs the tool of this tree as it is. `lares setup` has the optional row
@@ -286,7 +299,7 @@ a minute or more, or seconds with the GUI thread free: frozen, covered, locked) 
 - The surface draws at most 12 shapes (bars and popups together); past that the OSD and the toasts lose their background first.
 - The app icon theme is read when the shell starts: a changed icon theme shows after `lares restart`.
 - The shell runs from its snapshot with `QS_DISABLE_FILE_WATCHER=1`: an edit to a `.qml` file reaches it with the next
-  `lares deploy` of a commit that holds it; a change to `scale` shows after `lares restart`. The other keys of `shell.jsonc`
+  `lares deploy` of a commit that holds it; a change to `scale` shows after `lares restart`. The other keys of `lares.jsonc`
   apply when the file is saved.
 
 ## Retention
@@ -323,7 +336,7 @@ mount (a read moves atime once a day); on a `noatime` mount the sweep skips the 
 
 ## How to change it
 
-- **Move a module** to another island or reorder one: edit `zones` in `~/.config/quickshell/config/shell.jsonc` and save.
+- **Move a module** to another island or reorder one: edit `zones` in `~/.config/quickshell/config/lares.jsonc` and save.
 - **Make everything bigger or smaller**: `scale.global` (1.25 is 25 % bigger), then `lares restart`.
 - **A key, a layer rule, an autostart line**: `lares binds` prints the line; it goes in your Hyprland config by your hand.
 - **One island or three**: `topMode`.

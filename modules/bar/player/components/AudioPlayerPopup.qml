@@ -5,6 +5,7 @@ import QtQuick.Layouts
 
 import "../../../common/theme"
 import "../../../common/components"
+import "../../../common/popup"
 import "../../../common/components/EditKeys.js" as EK
 
 // =============================================================================
@@ -1884,8 +1885,8 @@ Item {
                         // swipe over the sidebar is a swipe of the sidebar.
                     }
 
-                    // The selector tells the truth about every jump, and writes its own currentTab on a click, which would cut a plain binding for good
-                    // (CLAUDE.md): without the Binding the queue's Show album would leave the pill on "queue" over the library.
+                    // The selector tells the truth about every jump, and writes its own currentTab on a click, which would cut a plain binding for good:
+                    // without the Binding the queue's Show album would leave the pill on "queue" over the library.
                     Binding {
                         target: panelTabs
                         property: "currentTab"
@@ -2007,19 +2008,17 @@ Item {
             }
         }
     }
-    // Escape reaches the popup through the shell's bind (GooeyEngine.pressEscape), past any Shortcut of a menu: what is on top goes first,
-    // and the popup closes when nothing is left to go.
+    // Escape reaches the popup through the shell's bind (GooeyEngine.pressEscape), past any Shortcut of a menu.
+    EscapeLayers {
+        id: escapes
+        EscapeLayer { active: queueMenu.open; onBack: queueMenu.open = false }
+        EscapeLayer { active: root.browsing && root.browsePanel === "queue"; tries: () => queueList.handleEscape() }
+        EscapeLayer { active: root.browsing && root.browsePanel === "library"; tries: () => root._escapeLibrary() }
+    }
     function handleEscape(): bool {
-        if (queueMenu.open) {
-            queueMenu.open = false;
-            return true;
-        }
-        if (!root.browsing)
-            return false;
-        if (root.browsePanel === "queue")
-            return queueList.handleEscape();
-        if (root.browsePanel !== "library")
-            return false;
+        return escapes.handleEscape();
+    }
+    function _escapeLibrary(): bool {
         const searched = libraryList.searching;
         const used = libraryList.handleEscape();
         // A search that started somewhere else ends there.
@@ -2048,19 +2047,17 @@ Item {
     // "exclusive", not "onDemand": measured on Hyprland 0.56: on-demand
     // is click-only. The mockup's stage is no layer surface; nothing reads this there and
     // Space works through the Shortcut above, gated on the hover.
-    HoverArm {
-        id: spaceArm
+    PopupKeys {
+        id: popupKeys
+        mode: "armed"
         target: root
-        active: root.visible && root.player !== null
-    }
-    readonly property string keyboardFocusRequest: spaceArm.armed ? "exclusive" : "none"
-    Connections {
-        target: spaceArm
-        function onArmedChanged() {
-            if (spaceArm.armed)
+        live: root.visible && root.player !== null
+        onArmedChanged: {
+            if (popupKeys.armed)
                 keySink.forceActiveFocus();
         }
     }
+    readonly property string keyboardFocusRequest: popupKeys.request
 
     // The position is drawn here (the ball, the figures, the record's angle): while this popup
     // exists the player's elapsed clock runs, and only then (MpdService's header says why).

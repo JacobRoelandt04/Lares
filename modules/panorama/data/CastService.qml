@@ -8,19 +8,20 @@ import "../../common/system"
 import "CastParse.js" as CP
 
 // =============================================================================
-// CastService -- the cast to a display (Miracast through fluxcast): the tool's `scan` and `start` as a service. Contract: docs/contracts/panorama.md
+// CastService -- the cast to a display (Miracast): the tool's `scan` and `start` as a service. Contract: docs/contracts/panorama.md
 // "Cast"; the tool: tools/panorama/lares-cast (JSON lines); the rules of reading its lines: CastParse.js.
 //
-// The service never creates or removes a Hyprland output: the Panorama engine owns it, and `start()` is told its name.
+// The service never creates or removes a Hyprland output: the Panorama engine owns it. `start()` is told its name, or "" with `opts.standIn` (an
+// output there is now, for the tool's trial): then `outputWanted` comes once the TV has set up, and `show(name)` answers it.
 // `live` is false until a host says so (a host that forgets cannot reach the machine). A cast is NEVER restarted by backoff
 // (SupervisedStream would): one `start()` is one run of the tool, with its own bounded retries inside the tool.
-// At its start the service has the tool give back a Wi-Fi profile a dead cast still holds (`lares-cast restore`).
 //
-// Surface:  live, enabled, toolPath | devices, scanning, scanError, scanInfo, function scan() |
-//           state "idle"|"connecting"|"negotiating"|"streaming"|"stopping"|"failed", device, monitor, mode, failure, retried |
+// Surface:  live, enabled, toolPath | devices, scanning, scanError, function scan() |
+//           state "idle"|"connecting"|"negotiating"|"streaming"|"stopping"|"failed", device, monitor, mode, failure, retried, step |
 //           stats (the stream's figures, CastStats: null unless held), function holdStats(), function releaseStats() |
 //           function start(deviceId, monitorName, opts): bool, function stop(), function clearFailure() |
-//           signals started(deviceId, monitorName) (the stream is up), ended(reason) (exactly once per accepted start:
+//           function show(monitorName), function setBitrate(rate) (the cast goes on: no new pairing) |
+//           signals outputWanted(), started(deviceId, monitorName) (the stream is up), ended(reason) (exactly once per accepted start:
 //           "stopped" | "failed" | "peer-gone"), and the automatic stateChanged.
 // =============================================================================
 QtObject {
@@ -31,7 +32,7 @@ QtObject {
     property string toolPath: RepoRoot.dir + "/tools/panorama/lares-cast"
     // Seconds the tool scans for (its --seconds).
     property int scanSeconds: 8
-    // The tool stops fluxcast itself (INT, 5 s, KILL of its group) and gives the Wi-Fi profile back; this is the last resort on the tool.
+    // The tool's own way out takes 7 s at the longest; this is the last resort on it.
     property int killAfterMs: 15000
     // A process's exit can be heard before the last bytes of its stdout: an end is judged this long after the exit.
     property int exitGraceMs: 80
@@ -39,7 +40,6 @@ QtObject {
     property var devices: []
     readonly property bool scanning: root._scanning
     property string scanError: ""
-    property var scanInfo: ({ fluxcast: "", shim: false, protocols: [] })
 
     property var _m: CP.initial()
     readonly property string state: root._m.state
@@ -48,6 +48,7 @@ QtObject {
     readonly property var mode: root._m.mode
     readonly property var failure: root._m.failure
     readonly property bool retried: root._m.retried
+    readonly property string step: root._m.step
     // the stream's figures, once a beat while something shows them (CastStats)
     readonly property CastStats figures: CastStats {}
     readonly property var stats: root.figures.value
@@ -58,6 +59,7 @@ QtObject {
         root.figures.release();
     }
 
+    signal outputWanted
     signal started(string deviceId, string monitorName)
     signal ended(string reason)
 
@@ -82,10 +84,10 @@ QtObject {
     }
 
     function start(deviceId: string, monitorName: string, opts: var): bool {
-        if (!root.live || !root.enabled || root._scanning || CP.active(root._m) || deviceId === "" || monitorName === "")
+        if (!root.live || !root.enabled || root._scanning || CP.active(root._m) || deviceId === "" || (monitorName === "" && !(opts && opts.standIn)))
             return false;
         const o = opts || {};
-        let a = ["start", "--device", deviceId, "--monitor", monitorName];
+        let a = ["start", "--device", deviceId].concat(monitorName !== "" ? ["--monitor", monitorName] : ["--stand-in", String(o.standIn)]);
         if (o.res)
             a = a.concat(["--res", String(o.res)]);
         if (o.fps)
@@ -108,25 +110,32 @@ QtObject {
         return true;
     }
 
-    // keepHold: the stop of a restart -- the tool leaves the Wi-Fi profile locked for the start that follows (SIGUSR1; lares-cast)
-    function stop(keepHold: bool): void {
+    // what the tool shows from now on
+    function show(monitorName: string): void {
+        if (monitorName === "" || !CP.active(root._m) || root._m.state === "stopping")
+            return;
+        root._m = CP.shown(root._m, monitorName);
+        root._tell({ output: monitorName });
+    }
+    function setBitrate(rate: string): void {
+        root._tell({ bitrate: rate });
+    }
+    function _tell(words: var): void {
+        if (root._castProc !== null && root._castProc.running)
+            root._castProc.write(JSON.stringify(words) + "\n");
+    }
+
+    function stop(): void {
         if (!CP.active(root._m) || root._m.state === "stopping")
             return;
         root._m = CP.requestStop(root._m);
         if (root._castProc !== null && root._castProc.running) {
-            root._castProc.signal(keepHold ? 10 : 15);
+            root._castProc.signal(15);
             root._killTimer.restart();
         } else {
             // not started yet (the executable test is out): there is nothing to wait for
             root._finish({ event: "ended", code: 0 });
         }
-    }
-
-    // a cast has ended for good: a hold a restart handed over and nobody took is given back now
-    function restore(): void {
-        if (!root.live || !root.enabled || CP.active(root._m) || root._restoreNow.running)
-            return;
-        root._restoreNow.running = true;
     }
 
     function clearFailure(): void {
@@ -142,6 +151,8 @@ QtObject {
         const before = root._m;
         const next = CP.reduce(before, ev);
         root._m = next;
+        if (ev.event === "want-output" && next.ended === "" && next.state !== "stopping")
+            root.outputWanted();
         if (!before.started && next.started)
             root.started(next.device, next.monitor);
         if (next.ended !== "" && !root._endedSent) {
@@ -167,7 +178,7 @@ QtObject {
                 root.scanError = "tool: " + root.toolPath + " is not executable";
                 return;
             }
-            root._scan.command = root._tool(["scan", "--json", "--seconds", String(root.scanSeconds)]);
+            root._scan.command = root._tool(["scan", "--seconds", String(root.scanSeconds)]);
             root._scan.running = true;
             return;
         }
@@ -198,16 +209,8 @@ QtObject {
             return;
         }
         root.devices = r.devices;
-        root.scanInfo = r.info;
     }
 
-    property Process _restore: Process {
-        command: root._tool(["restore"])
-        running: root.live && root.enabled
-    }
-    property Process _restoreNow: Process {
-        command: root._tool(["restore", "--now"])
-    }
     property Process _probe: Process {
         onExited: code => root._probed(code)
     }
@@ -233,6 +236,7 @@ QtObject {
         Process {
             id: castProc
             property int gen: 0
+            stdinEnabled: true
             stdout: SplitParser {
                 onRead: data => {
                     if (castProc.gen === root._gen)

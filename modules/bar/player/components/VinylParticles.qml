@@ -73,11 +73,6 @@ Item {
     // false again within a second of the last burst.
     readonly property bool active: pool.hasParticles
 
-    // How many particles are actually in the air. Reaching into the pool's
-    // `_system` is what a probe needs and what `active` cannot give: a count
-    // that says the burst was the size it claims to be.
-    function liveCount() { return pool._system ? pool._system.getActiveParticles().length : 0; }
-
     // Fire a burst, in this item's own coordinates.
     function burst(x, y, strength) { root._emit(x, y, strength); }
 

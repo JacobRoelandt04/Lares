@@ -91,7 +91,7 @@ Item {
     property real buttonRadius: root.look ? root.look.buttonRadius : 7
 
     // ---- what it asks of its host ----------------------------------------------
-    readonly property string keyboardRequest: arm.armed ? "exclusive" : "none"
+    readonly property string keyboardRequest: arm.request
     readonly property bool catchAll: arm.sticky && !arm.hovered
     readonly property alias lockState: ls
     readonly property var record: root._find(root.broker ? root.broker.requests : null, root.requestId)
@@ -133,10 +133,12 @@ Item {
     }
 
     // ---- the keyboard --------------------------------------------------------------
-    HoverArm {
+    // PopupKeys "armed": the keys while the pointer has moved onto the card, held by a latch once typed into.
+    PopupKeys {
         id: arm
+        mode: "armed"
         target: root.armTarget ? root.armTarget : (root.hostCard ? root.hostCard : root)
-        active: root.visible && root.live
+        live: root.visible && root.live
     }
 
     Item {

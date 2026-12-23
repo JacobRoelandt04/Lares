@@ -115,7 +115,7 @@ Scope {
             // a write with neither file creates the .jsonc; a write with only a .json goes to the .json
             c.setText("{ \"v\": 1 }\n");
             a.setText("{ \"from\": \"a.json\", \"v\": 2 }\n");
-            // the first write of c is a child process (mkdir + the file), so the readback waits for its file (up to 3 s), and for a's write
+            // (the readback waits for both writes, up to 3 s)
             root.sh("i=0; while { [ ! -s '" + root.dir + "/c.jsonc' ] || ! grep -q '\"v\": 2' '" + root.dir + "/a.json'; } && [ $i -lt 60 ]; do sleep 0.05; i=$((i+1)); done; "
                     + "cat '" + root.dir + "/c.jsonc' > '" + root.dir + "/c.written'; test ! -e '" + root.dir + "/c.json'; echo $? > '" + root.dir + "/c.nojson'; cat '" + root.dir + "/a.json' > '" + root.dir + "/a.written'; test ! -e '" + root.dir + "/a.jsonc'; echo $? > '" + root.dir + "/a.nojsonc'; printf '{ \"v\": 2 }' > '" + root.dir + "/e.jsonc'");
             root.goto(3);
@@ -128,7 +128,14 @@ Scope {
             root.check("f: moved into config/ while read -> followed in place", f.active === "jsonc" && root.parsed(f.text()).from === "old f.jsonc"
                        && f.activePath === root.dir + "/config/f.jsonc", f.active + " " + f.activePath);
             root.check("k: a first write made config/ and landed in config/k.jsonc", k.jsoncExists && root.parsed(k.text()) && root.parsed(k.text()).from === "k", k.active + " " + k.text());
-            root.finish();
+            // StateFile: a change in a folder that is not there yet, one still waiting when its object goes, two files that are not a state
+            s2.n = 7;
+            s3.n = 8;
+            s4.n = 9;
+            const gone = stateComp.createObject(root, { statePath: root.dir + "/st/gone/state.json" }) as TinyState;
+            gone.n = 6;
+            gone.destroy();
+            stateRead.running = true;
             return;
         }
     }
@@ -145,6 +152,54 @@ Scope {
                 root.sh("mv '" + root.dir + "/f.jsonc' '" + root.dir + "/config/f.jsonc'");
                 k.setText("{ \"from\": \"k\" }\n");
                 root.goto(4);
+            }
+        }
+    }
+
+    // ---- StateFile: what a module remembers (s1 a file, s2 no folder, s3 broken JSON, s4 another version's) ----
+    component TinyState: StateFile {
+        id: tiny
+        property int n: 0
+        property int asked: 0
+        onNChanged: tiny.save()
+        function toState(): var { return { version: 1, n: tiny.n }; }
+        function fromState(o: var): var {
+            tiny.asked++;
+            if (o.version !== 1) return false;
+            if (typeof o.n === "number") tiny.n = o.n;
+            return true;
+        }
+    }
+    Component { id: stateComp; TinyState {} }
+    Item {
+        id: stateHost
+        property int seen: -1
+        TinyState { id: s1; statePath: root.dir + "/s1.json" }
+        TinyState { id: s2; statePath: root.dir + "/st/new/deep/state.json" }
+        TinyState { id: s3; statePath: root.dir + "/s3.json" }
+        TinyState { id: s4; statePath: root.dir + "/s4.json" }
+        TinyState { id: s5; statePath: root.dir + "/s1.json"; persist: false }
+        Component.onCompleted: {
+            s1.ensureLoaded();
+            stateHost.seen = s1.n;
+        }
+    }
+    Process {
+        id: stateRead
+        // (the last write is made 300 ms after its change)
+        command: ["sh", "-c", "cd '" + root.dir + "'; i=0; while ! grep -q 9 s4.json && [ $i -lt 60 ]; do sleep 0.05; i=$((i+1)); done; "
+                  + "for f in st/new/deep/state.json st/gone/state.json s3.json s4.json; do echo $f $(cat $f); done; [ s1.json -nt s1.mark ] && echo s1 rewritten"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const t = this.text;
+                root.check("state: read for a host that asks at its own completion, once", stateHost.seen === 5 && s1.asked === 1, stateHost.seen + " " + s1.asked);
+                root.check("state: persist false reads nothing", s5.n === 0 && s5.loaded, String(s5.n));
+                root.check("state: a change lands in a folder that was not there", t.indexOf("state.json { \"version\": 1, \"n\": 7 }") >= 0, t);
+                root.check("state: a change still waiting is written when the object goes", t.indexOf("gone/state.json { \"version\": 1, \"n\": 6 }") >= 0, t);
+                root.check("state: a broken file and another version's are replaced by the first change", t.indexOf("s3.json { \"version\": 1, \"n\": 8 }") >= 0
+                           && t.indexOf("s4.json { \"version\": 1, \"n\": 9 }") >= 0, t);
+                root.check("state: a file only read is not written", t.indexOf("s1 rewritten") < 0, t);
+                root.finish();
             }
         }
     }

@@ -302,13 +302,18 @@ MockupWindow {
             id: owner
             engine: engine
             bar: topBar
-            barId: "top"
             anchorItem: bell
             screenName: svc.laneScreen
             service: svc
             clock: clock
             style: style
             useLane: win.laneMode === "lane"
+        }
+        // the shell's part (ShellServices)
+        Binding {
+            target: svc
+            property: "managerOpen"
+            value: owner.popupMine
         }
 
         // ---- LANE=stage: the toast stack on a plain surface under the corner ----
@@ -1422,7 +1427,7 @@ MockupWindow {
             prop: "fontFamily",
             group: "Type",
             blurb: "The module's words: the card, the stack's foot, the manager's title row and headers.",
-            tip: "The face of every word the module draws: cards, the stack's foot, the manager's title, headers and buttons. Inter, the module's own default (CLAUDE.md Type); the user dresses mockups in Audiowide -- type it here. A family that is not installed falls back to the system face.",
+            tip: "The face of every word the module draws: cards, the stack's foot, the manager's title, headers and buttons. Inter, the module's own default (docs/design.md); the user dresses mockups in Audiowide -- type it here. A family that is not installed falls back to the system face.",
             val: "Inter",
             kind: "text"
         },
@@ -1481,7 +1486,7 @@ MockupWindow {
             prop: "cardBevelWidth",
             group: "Carve",
             blurb: "The card is carved into the popup (ShadowBox): an inset shadow inside the edge, a light bevel outside.",
-            tip: "The light rim outside the card's carved edge. 1, the containers' bevel (CLAUDE.md Material: 3 / 1 on containers).",
+            tip: "The light rim outside the card's carved edge. 1, the containers' bevel (docs/design.md).",
             val: 1,
             from: 0,
             to: 4,
@@ -1856,7 +1861,7 @@ MockupWindow {
             label: "row slack",
             prop: "toastRowSlack",
             group: "Toast",
-            tip: "How far the rows' clip reaches above and below the cards. 2: a carved card draws its bevel 1 px outside itself, and a clip on that line would shear it (CLAUDE.md).",
+            tip: "How far the rows' clip reaches above and below the cards. 2: a carved card draws its bevel 1 px outside itself, and a clip on that line would shear it.",
             val: 2,
             from: 0,
             to: 8,

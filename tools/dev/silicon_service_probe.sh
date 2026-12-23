@@ -36,6 +36,7 @@
 #     limitown     only a lone ask is recognised when the limit lands -> limit-flip-not-news FAILS
 #     resumelimit  a limit put back after a resume is announced when it lands -> resume-not-external FAILS
 #     resumewindow a limit the firmware reset in a suspend is announced as external -> resume-not-external FAILS
+#     noreassert   a limit that is on is not written again after a resume (the hibernate case) -> resume-limit-again FAILS
 #     fullopen     opening the popup asks cardwire for everything again (not mode, power, users) -> popup-open-light FAILS
 #     silentmux    a MUX request the helper refuses (the pre-checks, the unit not running) is not surfaced -> mux-precheck FAILS
 #     ignorestale  the service builds its facts without the ignored apps (the rows and gpu.ignoredApps stay as they were)
@@ -149,7 +150,7 @@ NAME=SILICON-SERVICE
 if [ "${ARM:-}" = all ] && [ -z "${SSP_INNER:-}" ]; then
     . tools/dev/result_lib.sh
     bad=0
-    for a in ${ONLY_ARMS:-noplug norebase nosmigate nosettle silentwrite noexternal statuspoll freebattery noknobs resumeapply holdstays nofallback smiasleep noacsignal nostall stallsticks stallnow cpustrand limitflip limitown resumelimit resumewindow fullopen silentmux ignorestale autokeep deafclick noprompt twice unmarked earlyopen noholdreal nomemory noafterapply afterguess afterlost noupower noevent noresumeup leaveedge upthrottle upsilent upnocheck upemptyweek dockcounts nomonitor eventscan norefreshdisplay nosession nosessionlogin afterreply afterreplymock nopower nopgap nopdebounce noignorecfg ownsmi rawcores noshutholders noboot bootapply noload nokick nobaseline kickmanual viashown cardwireonly noargv}; do
+    for a in ${ONLY_ARMS:-noplug norebase nosmigate nosettle silentwrite noexternal statuspoll freebattery noknobs resumeapply holdstays nofallback smiasleep noacsignal nostall stallsticks stallnow cpustrand limitflip limitown resumelimit resumewindow noreassert fullopen silentmux ignorestale autokeep deafclick noprompt twice unmarked earlyopen noholdreal nomemory noafterapply afterguess afterlost noupower noevent noresumeup leaveedge upthrottle upsilent upnocheck upemptyweek dockcounts nomonitor eventscan norefreshdisplay nosession nosessionlogin afterreply afterreplymock nopower nopgap nopdebounce noignorecfg ownsmi rawcores noshutholders noboot bootapply noload nokick nobaseline kickmanual viashown cardwireonly noargv}; do
         sb="/tmp/lares-sandbox-silicon-${SILICON_STREAM:-data}-arm-$a"
         case "$a" in autokeep | deafclick | noprompt | twice | unmarked | earlyopen | noafterapply | afterguess | afterlost | nosessionlogin | afterreply) ph=mux ;;
             afterreplymock) ph=mock ;; noholdreal) ph=update ;; noboot | bootapply) ph=boot ;; noload | nokick | nobaseline | kickmanual | viashown) ph=fan ;; *) ph=main ;; esac
@@ -249,6 +250,7 @@ PY
             limitown) arm $D/SiliconService.qml 'const own = root._limitAsked.indexOf(s.limitPct);' 'const own = root._limitAsked.length === 1 ? root._limitAsked.indexOf(s.limitPct) : -1;' ;;
             resumelimit) arm $D/SiliconService.qml '                    root._limitAsked = root._limitAsked.concat([v.chargeLimit]);     // landing again is not news' '                    // armed: not remembered' ;;
             fullopen) arm $D/SiliconService.qml '        cardwire.refreshLive();' '        cardwire.refresh();' ;;
+            noreassert) arm $D/SiliconService.qml '                    root._reassertLimit(status);' '                    ;' ;;
             resumewindow) arm $D/SiliconService.qml '            else if (!root._resuming())
                 root._osd(Model.osdLimit(s.limitPct));' '            else
                 root._osd(Model.osdLimit(s.limitPct));' ;;

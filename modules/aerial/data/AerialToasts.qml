@@ -54,6 +54,19 @@ Item {
             root.notifier.notify(w.key, spec);
     }
 
+    // The network watch ended: ONE toast that stays until it is dismissed, with the verdict; its click opens the watch panel on that run
+    // (`watchRequested(runFile)`). Its key is its own, so a repeat of the same run replaces it.
+    signal watchRequested(string runFile)
+    function postWatch(verdict: var, runFile: string): void {
+        const v = verdict || {};
+        const clean = v.verdict === "clean";
+        const spec = { title: clean ? "Network watch: no fault" : "Network watch: " + (v.headline || "a fault"), body: v.words || "", urgency: "normal",
+                       timeoutMs: 0, onDefault: () => root.watchRequested(runFile) };
+        root.log.posts.push({ key: "watch-verdict", title: spec.title, body: spec.body, action: "" });
+        if (root.notifier)
+            root.notifier.notify("watch-verdict", spec);
+    }
+
     function sync(errors: var): void {
         const have = {};
         const es = errors || [];

@@ -15,14 +15,14 @@ import "IconResolve.js" as R
 // from gsettings -- the one place GTK and themectl keep it); Papirus-Light and Papirus-Dark share every app icon (their apps/ are
 // links to Papirus'), so a light/dark switch moves no mark here.
 //
-// CONFIG. shell.jsonc "icons": { "overrides": { "<class | desktop id | icon name>": "<path | theme name>" }, "fallback": "<theme name>" }
+// CONFIG. lares.jsonc "icons": { "overrides": { "<class | desktop id | icon name>": "<path | theme name>" }, "fallback": "<theme name>" }
 // -- ShellServices binds the parsed file to `config` (hot, like the rest of the file); a mockup or a probe leaves the defaults, or sets
 // `config` (or `overrides` through setOverrides) itself.
 // =============================================================================
 QtObject {
     id: root
 
-    // The parsed shell.jsonc (ShellConfig.raw): its `icons` block is read, anything else ignored.
+    // The parsed lares.jsonc (ShellConfig.raw): its `icons` block is read, anything else ignored.
     property var config: null
     onConfigChanged: {
         const ic = root.config && typeof root.config === "object" ? root.config.icons : null;
@@ -45,7 +45,7 @@ QtObject {
 
     readonly property string _home: Quickshell.env("HOME") || ""
 
-    // Normalises what shell.jsonc wrote (any object) into the lower-cased map the rules read.
+    // Normalises what lares.jsonc wrote (any object) into the lower-cased map the rules read.
     function setOverrides(o: var): void {
         const out = {};
         if (o && typeof o === "object" && !Array.isArray(o)) {
@@ -94,7 +94,7 @@ QtObject {
     // -> { url, how }: the image source and the rule that answered ("arch" | "override" | "path" | "name" | "script" | "fallback" |
     // "asset"; probes and tips read the second). Cheap (a few string compares and a theme lookup Qt caches).
     function resolve(q: var): var {
-        root._serial;
+        void root._serial;
         return R.resolve(q, root._env());
     }
     function source(q: var): string {

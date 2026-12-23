@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stt_pw_fixture.sh -- a PRIVATE PipeWire with a virtual microphone that plays speech clips: the dictation's test audio, never the
-# user's microphone, graph or settings (CLAUDE.md: no test drives a daemon of the user's).
+# user's microphone, graph or settings (docs/laws/testing.md, The user's daemons).
 #
 #   stt_pw_fixture.sh up DIR        a pipewire daemon of its own (runtime DIR/rt, config DIR/cfg), no session manager; one node
 X

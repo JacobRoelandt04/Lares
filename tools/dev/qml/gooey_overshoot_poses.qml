@@ -4,7 +4,7 @@ import QtQuick
 import Quickshell
 
 // Every directory mockups/shell.qml takes types from: a file built by URL finds a directory's types only while a file
-// quickshell scanned imports it (CLAUDE.md, Quickshell).
+// quickshell scanned imports it (docs/laws/quickshell.md, Types and directories).
 import "modules/common/components"
 import "modules/common/mockup"
 import "modules/common/theme"
@@ -18,7 +18,7 @@ import "modules/shell"
 // mockups/shell.qml (the shell's own ShellFrame on its mock services, one 2880 x 1620 output at zoom 1) is built here
 // as a component -- the runner copies this file into the sandbox copy's mockups/ to run it --, and each spec is driven
 // through it: the popup is opened the way its button opens it, and the
-// moment its clock passes `t` the clock is STOPPED and written to exactly `t` (CLAUDE.md, Films: stop the clock and
+// moment its clock passes `t` the clock is STOPPED and written to exactly `t` (Films: stop the clock and
 // write t), the content at full opacity; the stage is grabbed and the boxes printed. Every spec is opened once
 // before (the shell prebuilds and parks contents; the user's opens are of a parked content). A secondary's opens
 // (`child`) freeze the SECONDARY's clock, with its popup at rest.

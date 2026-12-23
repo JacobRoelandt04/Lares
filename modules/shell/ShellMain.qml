@@ -10,7 +10,7 @@ import "."
 
 // =============================================================================
 // ShellMain.qml -- THE SHELL'S BODY. shell.qml is a stub (the ShellRoot Quickshell starts, with the Env pragmas) that creates this
-// object once, from a `file:` URL (shell.jsonc `"workarounds": { "fileRoot": true }`, the default) or, with that switch false, from
+// object once, from a `file:` URL (lares.jsonc `"workarounds": { "fileRoot": true }`, the default) or, with that switch false, from
 // the relative path on Quickshell's own `qs:` scheme as the shell always did. Why: Qt's QML disk cache refuses every unit that is not
 // a local file, and Quickshell serves every file on `qs:`, so all of the shell was parsed and compiled at every start; loaded from
 // `file:`, the tree is cached (docs: shell.qml's header).
@@ -90,7 +90,7 @@ Scope {
             FrameJournal.summaryNow();
             return FrameJournal.enabled ? "ok" : "off";
         }
-        // The theme button's click (light <-> dark, through whatever shell.jsonc theme.apply names): the tour switches it twice.
+        // The theme button's click (light <-> dark, through whatever theme.jsonc apply names): the tour switches it twice.
         function theme(): string {
             shellServices.themeControl.click();
             return "asked";
@@ -105,7 +105,7 @@ Scope {
                 shellServices.barsShown = !shellServices.barsShown;
             return shellServices.barsShown ? "1" : "0";
         }
-        // THE AURA (a prototype, shell.jsonc `shadow.aura` must be true): the shadow's halo lit with hues. palette: accent siri ok warn
+        // THE AURA (a prototype, on unless lares.jsonc `shadow.aura` is false): the shadow's halo lit with hues. palette: accent siri ok warn
         // error cool; group: all | island | side. Answers what plays or why not. `auraStop` lets go.
         function aura(palette: string, group: string): string {
             return shellServices.playAura(palette, group, 0);
@@ -115,7 +115,7 @@ Scope {
             return "ok";
         }
         // THE OLED CARE (OledShift; `lares oled shift|status|flourish`): the bars' content steps one device pixel every 240 s. `oledShift` takes
-        // the next step now (it waits for an open popup and says so), `oledStatus` is one line of JSON (the care's switch is shell.jsonc's `oled.enabled`).
+        // the next step now (it waits for an open popup and says so), `oledStatus` is one line of JSON (the care's switch is lares.jsonc's `oled.enabled`).
         function oledShift(): string {
             return shellServices.oled.shift();
         }
@@ -230,7 +230,7 @@ Scope {
         running: Quickshell.screens.length === 0
         onTriggered: root._maybeTell(false)
     }
-    // THE COLLECTION AT THE BUILD (CLAUDE.md "A GC CYCLE THAT STARTS INSIDE A COMPONENT'S BUILD LOSES LIVE OBJECTS"): shell.qml makes this
+    // THE COLLECTION AT THE BUILD (docs/laws/qml.md, Objects lost by the collector): shell.qml makes this
     // object with createObject(parent), which parents it after its completion, so here it is still the top of its own tree and a gc()
     // finishes any cycle that started inside the build. The same switch as the screens' (`"workarounds": { "gcAtScreenBuild": false }`).
     Component.onCompleted: {

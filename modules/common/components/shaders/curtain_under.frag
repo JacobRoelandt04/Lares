@@ -4,6 +4,17 @@
 // curtain_under.frag -- the live curtain's lower half: the desktop as it was, under the live shell (ThemeWipe.qml; the line is
 // curtain_reveal.glsl). What it does not draw shows the live desktop through the window, which is the whole reveal.
 // =============================================================================
+// ONE PACK PER STYLE (tools/dev/bake_shaders.sh VARIANTS): with every style behind a runtime `style` the pack compiled ~3.3x the instructions of the
+// three-style one (SIMD16: 238 -> 783, docs/agent_added_files_and_folders/curtains_compile_cost.md), so ThemeWipe & co. load curtain_under_<style>.frag.qsb,
+// the one style's function alone (curtain_reveal.glsl CURTAIN_ONLY_*). The plain pack keeps the dispatch on `style`.
+// QSB-VARIANT: curtain_under_radial CURTAIN_ONLY_RADIAL
+// QSB-VARIANT: curtain_under_peel CURTAIN_ONLY_PEEL
+// QSB-VARIANT: curtain_under_louvres CURTAIN_ONLY_LOUVRES
+// QSB-VARIANT: curtain_under_herringbone CURTAIN_ONLY_HERRINGBONE
+// QSB-VARIANT: curtain_under_hexes CURTAIN_ONLY_HEXES
+// QSB-VARIANT: curtain_under_argyle CURTAIN_ONLY_ARGYLE
+// QSB-VARIANT: curtain_under_chevron CURTAIN_ONLY_CHEVRON
+// QSB-VARIANT: curtain_under_truchet CURTAIN_ONLY_TRUCHET
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {

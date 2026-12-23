@@ -27,6 +27,11 @@ import "../OsdKinds.js" as Kinds
 // default flapping while Pipewire settles, a Bluetooth profile change) only
 // re-baselines.
 //
+// A NEW DEVICE'S CARD SHOWS ITS REAL VOLUME. A node that has just appeared reads volume 0 until it
+// is bound (a headset plugged in at 66 % showed 0 %, 2026-12): a node that is not `ready` is not read,
+// and inside the warm-up after a device card a reading of that device that moves (its params landing
+// after `ready`) says the card again, so it ends on the device's figure.
+//
 // OUR OWN WRITE ECHOES. Setting a node's volume comes back as a change
 // signal; the state is updated BEFORE the write, so the echo equals what is
 // held and says nothing, and a short quiet window after each write absorbs the
@@ -60,6 +65,8 @@ Item {
     property var _in: null
     property bool _boostOn: false
     property double _guardUntil: 0
+    // Until when a "device" card follows its device's readings (the warm-up after it was said).
+    property double _deviceUntil: 0
     property double _quietUntil: 0
     property var _gate: ({ out: Kinds.newBoostState(), inp: Kinds.newBoostState() })
     // The mute state of the last request said for each node (the first reading before any): a request whose `muted` differs says
@@ -87,13 +94,22 @@ Item {
         if (prev.id !== id) {
             const settling = now < root._guardUntil;
             root._guardUntil = now + root.warmupMs;
-            if (!settling)
+            root._deviceUntil = 0;
+            if (!settling) {
+                root._deviceUntil = root._guardUntil;
+                root._emit("out", "external", "device");
+            }
+            return;
+        }
+        const moved = Math.abs(prev.vol - vol) > 0.004 || prev.muted !== muted;
+        if (now < root._deviceUntil && now >= root._quietUntil) {
+            if (moved)
                 root._emit("out", "external", "device");
             return;
         }
         if (now < root._guardUntil || now < root._quietUntil)
             return;
-        if (Math.abs(prev.vol - vol) > 0.004 || prev.muted !== muted)
+        if (moved)
             root._emit("out", "external");
     }
 
@@ -249,10 +265,10 @@ Item {
         if (!root.live || !root._pw || !root._pw.ready)
             return;
         const sink = root._sinkNode, src = root._sourceNode;
-        if (sink && sink.audio && isFinite(sink.audio.volume))
+        if (sink && sink.ready !== false && sink.audio && isFinite(sink.audio.volume))
             root._observeOut(String(sink.id), sink.audio.volume, sink.audio.muted === true,
                              sink.description || sink.nickname || sink.name || "", glyphs.deviceType(sink));
-        if (src && src.audio && isFinite(src.audio.volume))
+        if (src && src.ready !== false && src.audio && isFinite(src.audio.volume))
             root._observeIn(String(src.id), src.audio.volume, src.audio.muted === true,
                             src.description || src.nickname || src.name || "");
     }
@@ -261,6 +277,17 @@ Item {
     on_SourceNodeChanged: root._sample()
     Connections {
         target: root._pw
+        ignoreUnknownSignals: true
+        function onReadyChanged() { root._sample(); }
+    }
+    // a node read before it is bound reads volume 0: it is read when it is ready
+    Connections {
+        target: root._sinkNode
+        ignoreUnknownSignals: true
+        function onReadyChanged() { root._sample(); }
+    }
+    Connections {
+        target: root._sourceNode
         ignoreUnknownSignals: true
         function onReadyChanged() { root._sample(); }
     }
@@ -287,10 +314,6 @@ Item {
     function simulateOut(vol, muted) {
         const s = root._out;
         root._observeOut(s.id, vol, muted, s.name, s.type);
-    }
-    function simulateIn(vol, muted) {
-        const s = root._in;
-        root._observeIn(s.id, vol, muted, s.name);
     }
     // The default sink switched to another device.
     function simulateSink(type, name, vol, muted) {

@@ -66,7 +66,7 @@ shell asks it again (`clip.py config`) when the file changes. `.examples/clipboa
 | `reofferOnClose`, `openOverFullscreen`, `pasteDelayMs` | put an entry back, open over a fullscreen window, ms before the paste key | true, true, 120 |
 | `enter`, `joiner` | what Enter and a double click do (`paste` or `copy`), what stands between entries pasted as one | `paste`, a line break |
 | `copyOnClose`, `restoreAtStart` | Escape copies the card you chose, an empty clipboard gets the newest entry at the start | true, true |
-| `pinnedFirst`, `openOn`, `undoSec` | pinned cards stand first, the chip it opens on, how long a delete can be undone | true, `all`, 8 |
+| `pinnedFirst`, `openOn`, `undoSec` | pinned cards stand first (off: where their time puts them; the Pinned chip lists them), the chip it opens on, how long a delete can be undone | false, `all`, 8 |
 
 The shelf's look (card size, gap, card count, the focus lift or well, fades) is `ClipStyle.qml`, tuned in `mockups/clipboard.qml`; Save writes the module.
 

@@ -72,16 +72,6 @@ function countdownResume(c, now) {
     return Object.assign({}, c, { state: "running", endsAt: endsAt, startedAt: endsAt - c.totalMs });
 }
 
-// +ms while it runs (or is paused): the end moves out and the total grows, so
-// the bar's fill steps back rather than jumping ahead.
-function countdownAdd(c, ms, now) {
-    if (c.state === "running")
-        return Object.assign({}, c, { endsAt: c.endsAt + ms, totalMs: c.totalMs + ms });
-    if (c.state === "paused")
-        return Object.assign({}, c, { remainMs: c.remainMs + ms, totalMs: c.totalMs + ms });
-    return c;
-}
-
 function countdownRemaining(c, now) {
     if (c.state === "running") return Math.max(0, c.endsAt - now);
     if (c.state === "paused") return c.remainMs;

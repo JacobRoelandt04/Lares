@@ -50,6 +50,24 @@ Item {
     // page's player and its size follow
     property bool shown: screen.visible
     property bool turning: false
+    // THE ROLL (the host's stage): the body lies as its phone does only on the cast page, and only once the page has landed; going
+    // back from a lying body rolls it upright FIRST and the page goes back after (`bodyUpright`: the stage is upright and still).
+    // `faceQuarter` is the way the stage has the face laid out (the cast page draws its picture turned by the phone's way against it).
+    property bool bodyUpright: true
+    property int faceQuarter: 0
+    // a back is waiting for the body to stand up (the host's target is upright meanwhile)
+    readonly property bool leavingCast: screen._backAfterUpright
+    property bool _backAfterUpright: false
+    onBodyUprightChanged: {
+        // the back's morph first, the flag last: cleared first, the host's target reads "the cast page, landed" for a step and the
+        // body is asked to lie down again inside its own change (a binding loop on the stage's `rolling`)
+        if (screen.bodyUpright && screen._backAfterUpright) {
+            if (screen.page === "cast")
+                screen._runBack();
+            screen._backAfterUpright = false;
+        }
+    }
+    onPageChanged: if (screen.page !== "cast") screen._backAfterUpright = false
 
     // a device menu is wanted at this item (the owner floats it in the overlay)
     signal menuRequested(Item anchor)
@@ -105,12 +123,16 @@ Item {
     }
 
     // ---- the morph --------------------------------------------------------------------------------------------------
-    // _m = { dir: "open" | "back", page, tile: {x, y, w, h}, scrub, cancelled }; null at rest
+    // _m = { dir: "open" | "back", page, from, scrub, cancelled }; null at rest. `from` is the screen the page grew out of.
     property var _m: null
+    // THE TILE IS WHERE THE SCREEN BEHIND DRAWS IT NOW, never a place measured when the morph began: the cast page carries the
+    // popup's size in and out with the same clock, so the display (and every tile on it) moves under a morph of a resized popup,
+    // and a rect kept from the start is the tile's place on the enlarged display.
+    readonly property var _tile: screen._m ? screen._tileOf(screen._m.page, screen._m.from) : { x: 0, y: 0, w: 0, h: 0 }
     readonly property bool morphing: screen._m !== null
     readonly property string shownPage: screen._m ? screen._m.page : screen.page
     // a back that was committed (lifted past the third, or asked outright) and is still playing out
-    readonly property bool backCommitted: screen._m !== null && screen._m.dir === "back" && !screen._m.scrub && !screen._m.cancelled
+    readonly property bool backCommitted: (screen._m !== null && screen._m.dir === "back" && !screen._m.scrub && !screen._m.cancelled) || screen._backAfterUpright
 
     MorphClock {
         id: clock
@@ -122,20 +144,21 @@ Item {
     readonly property var _tileNow: {
         if (!screen._m)
             return { x: 0, y: 0, w: 0, h: 0 };
-        const t = screen._m.tile;
+        const t = screen._tile;
         return LM.zoomRect(t, { x: t.x + t.w / 2, y: t.y + t.h / 2 }, screen._fr.zoom);
     }
     // at rest the page stands on its own room (the cast's is the whole display: placed at pageTop it hung out of the phone's foot)
     readonly property var _card: screen._m ? LM.cardRect(screen._tileNow, screen._full, screen._m.dir, clock.me) : { x: screen._full.x, y: screen._full.y, w: screen._full.w, h: screen._full.h, s: 1 }
 
-    // where a page's tile stands (the home screen knows); the details grow out of the device's name; with no tile the
-    // centre of the room
-    function _tileOf(p: string): var {
-        if (p === "device" && screen.nameItem) {
-            const c = screen.nameItem.mapToItem(screen, screen.nameItem.width / 2, screen.nameItem.height / 2);
-            return { x: c.x, y: c.y, w: 0, h: 0 };
+    // where a page's tile stands on the screen `from` (the home screen knows); the details grow out of the device's name; with no
+    // tile the centre of the room. Read in a binding: plain geometry only (the screens fill the face, so their coordinates are the
+    // face's; a mapToItem captures nothing and would count the receding zoom in).
+    function _tileOf(p: string, from: string): var {
+        if (p === "device") {
+            const n = from === "asleep" ? asleep.nameItem : home.nameItem;
+            return { x: n.x + n.width / 2, y: n.y + n.height / 2, w: 0, h: 0 };
         }
-        if (screen.kind === "home")
+        if (from === "home")
             return home.tileRect(p === "cast" ? "mirror" : p);
         return { x: screen.width / 2, y: screen.pageTop + screen.pageHeight / 2, w: 0, h: 0 };
     }
@@ -163,7 +186,7 @@ Item {
             return;
         if (screen._m)
             screen._finishNow();
-        screen._m = { dir: "open", page: name, tile: screen._tileOf(name), scrub: false, cancelled: false };
+        screen._m = { dir: "open", page: name, from: screen.kind, scrub: false, cancelled: false };
         clock.stop();
         clock.mt = 0;
         screen._setPage(name);
@@ -175,21 +198,29 @@ Item {
             return false;
         if (screen.backCommitted)
             return true;
+        if (screen.page === "cast" && !screen.bodyUpright && !screen._m) {
+            screen._backAfterUpright = true;
+            return true;
+        }
+        screen._runBack();
+        return true;
+    }
+    function _runBack(): void {
         if (screen._m)
             screen._finishNow();
-        screen._m = { dir: "back", page: screen.page, tile: screen._tileOf(screen.page), scrub: false, cancelled: false };
+        screen._m = { dir: "back", page: screen.page, from: screen.kind, scrub: false, cancelled: false };
         clock.stop();
         clock.mt = 0;
         clock.runTo(1);
-        return true;
     }
     // ---- the swipe's three calls ------------------------------------------------------------------------------------
     function beginBackScrub(): void {
-        if (!screen.pageOpen)
+        // a lying body is never scrubbed back: the lift is one whole step (the roll upright, then the back)
+        if (!screen.pageOpen || (screen.page === "cast" && !screen.bodyUpright))
             return;
         if (screen._m)
             screen._finishNow();
-        screen._m = { dir: "back", page: screen.page, tile: screen._tileOf(screen.page), scrub: true, cancelled: false };
+        screen._m = { dir: "back", page: screen.page, from: screen.kind, scrub: true, cancelled: false };
         clock.stop();
         clock.mt = 0;
     }
@@ -250,8 +281,8 @@ Item {
         visible: screen._m !== null || screen.page === ""
         opacity: (screen._m !== null ? screen._fr.recede : 1) * screen._kindF
         transform: Scale {
-            origin.x: screen._m ? screen._m.tile.x + screen._m.tile.w / 2 : 0
-            origin.y: screen._m ? screen._m.tile.y + screen._m.tile.h / 2 : 0
+            origin.x: screen._tile.x + screen._tile.w / 2
+            origin.y: screen._tile.y + screen._tile.h / 2
             xScale: screen._m ? screen._fr.zoom : 1
             yScale: screen._m ? screen._fr.zoom : 1
         }
@@ -309,8 +340,8 @@ Item {
         height: screen._card.h
         grow: screen._m ? (screen._m.dir === "open" ? clock.me : 1 - clock.me) : 1
         faceF: screen._fr.faceF
-        tileW: screen._m ? screen._m.tile.w : 0
-        tileH: screen._m ? screen._m.tile.h : 0
+        tileW: screen._tile.w
+        tileH: screen._tile.h
         tileRadius: screen.style.tileRadius
         raised: true
         tileColor: Theme.buttonPlateau
@@ -380,6 +411,7 @@ Item {
                     inputHeld: screen.castInputHeld
                     shown: screen.shown
                     turning: screen.turning
+                    faceQuarter: screen.faceQuarter
                     onBack: screen.goBack()
                 }
             }

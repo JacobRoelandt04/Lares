@@ -34,7 +34,7 @@ import "data/OsdKinds.js" as Kinds
 //               of numbers for it.
 //
 // The numbers are set by eye; padding is 12
-// on every side (CLAUDE.md), the pill's is wider because a capsule's corner
+// on every side, the pill's is wider because a capsule's corner
 // takes room from the content.
 // =============================================================================
 QtObject {

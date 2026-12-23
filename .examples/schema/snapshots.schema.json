@@ -7,6 +7,16 @@
   "$schema": {
    "type": "string"
   },
+  "backend": {
+   "enum": [
+    "auto",
+    "btrfs",
+    "restic"
+   ],
+   "default": "auto",
+   "x-wants": "\"auto\", \"btrfs\" or \"restic\"",
+   "description": "Which snapshot system: \"auto\" (btrfs when / is btrfs with a snapper config \"root\", else restic), \"btrfs\", \"restic\".\n\nTakes \"auto\", \"btrfs\" or \"restic\". Default: \"auto\"."
+  },
   "enabled": {
    "type": "boolean",
    "default": true,
@@ -53,6 +63,14 @@
    "default": 5,
    "x-wants": "a whole number 1 .. 50",
    "description": "How many of the newest snapshots stay (1 to 50). A snapshot you mark as kept stays on top of these.\n\nTakes a whole number 1 .. 50. Default: 5."
+  },
+  "keepImportant": {
+   "type": "integer",
+   "minimum": 1,
+   "maximum": 50,
+   "default": 5,
+   "x-wants": "a whole number 1 .. 50",
+   "description": "btrfs: how many snapshots marked important (a critical package changed) stay, on top of `keep` (1 to 50).\n\nTakes a whole number 1 .. 50. Default: 5."
   },
   "minFreeGB": {
    "type": "number",
@@ -151,6 +169,63 @@
      "default": true,
      "x-wants": "true or false",
      "description": "Takes true or false. Default: true."
+    },
+    "includeMedia": {
+     "type": "boolean",
+     "default": false,
+     "x-wants": "true or false",
+     "description": "btrfs: also include ~/Music and ~/Videos in the Proton Drive backup (false leaves them out for two-way drive sync).\n\nTakes true or false. Default: false."
+    },
+    "excludeHome": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "x-wants": "a text"
+     },
+     "default": [],
+     "x-wants": "a list of texts",
+     "description": "btrfs: more folders or files inside your home to leave out of Proton Drive (relative to ~/, e.g. \"Downloads/ISOs\"; caches and Steam are already left out).\n\nTakes a list of texts. Default: []."
+    },
+    "includeHome": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "x-wants": "a text"
+     },
+     "default": [],
+     "x-wants": "a list of texts",
+     "description": "btrfs: folders inside your home to include even when a built-in rule would leave them out (relative to ~/).\n\nTakes a list of texts. Default: []."
+    },
+    "keep": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "daily": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 90,
+       "default": 7,
+       "x-wants": "a whole number 1 .. 90",
+       "description": "Daily snapshots to keep (1 to 90).\n\nTakes a whole number 1 .. 90. Default: 7."
+      },
+      "weekly": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 52,
+       "default": 4,
+       "x-wants": "a whole number 0 .. 52",
+       "description": "Weekly snapshots to keep (0 to 52).\n\nTakes a whole number 0 .. 52. Default: 4."
+      },
+      "monthly": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 60,
+       "default": 6,
+       "x-wants": "a whole number 0 .. 60",
+       "description": "Monthly snapshots to keep (0 to 60).\n\nTakes a whole number 0 .. 60. Default: 6."
+      }
+     },
+     "description": "btrfs: how many offsite snapshots to keep on Proton Drive (restic forget --keep-daily / --keep-weekly / --keep-monthly)."
     }
    }
   }

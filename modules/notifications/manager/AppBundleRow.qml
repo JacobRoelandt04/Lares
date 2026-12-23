@@ -154,7 +154,7 @@ Column {
     // THE COLUMN (see the head): an open bundle whose head a flight has away.
     // The card under it stands at the foot of the pile's room. Handlers ask
     // `_isColumn()`, from the sources: inside the change that moves them the
-    // binding may still be the previous generation's (CLAUDE.md).
+    // binding may still be the previous generation's.
     readonly property bool _column: bundle.open && bundle._underUid !== ""
         && (bundle.suppressedUid !== "" || headRow.flownSign !== 0)
     function _isColumn() {
@@ -171,7 +171,7 @@ Column {
         // pile: it is flying off, or it is the flight's (pinned away). Read
         // from its sources, not from `_away`: this runs inside the change of
         // one of them, where that binding may still be the previous
-        // generation's (CLAUDE.md).
+        // generation's.
         const away = (bundle.suppressedUid !== "" && bundle._headUid === bundle.suppressedUid) || headRow.flownSign !== 0;
         if (away && bundle.uids.indexOf(bundle._headUid) < 0)
             return;
@@ -360,7 +360,7 @@ Column {
     // Where the card that will show `uid` RESTS in the bundle, its top: the
     // head at 0, a member under the pile and the members before it. Summed,
     // not read off the member: one opening from nothing has no place in the
-    // Column yet (a Column does not lay out a child of no height, CLAUDE.md),
+    // Column yet (a Column does not lay out a child of no height),
     // and a flight landing on it would measure the stale one (a card too high).
     function restTopOf(uid) {
         if (headRow.uid === uid && bundle.uids.indexOf(uid) >= 0)

@@ -3,7 +3,7 @@
 
 Hyprland marks a hidden window (a hidden workspace, a group's hidden tab) `suspended`, and kitty and Qt draw nothing while
 suspended: after a theme switch they show the old colours for a frame or two when they come back. Nothing but really showing
-a window cures that (CLAUDE.md, "HYPRLAND MARKS A HIDDEN WINDOW suspended"). So, while the theme curtain's picture covers the
+a window cures that. So, while the theme curtain's picture covers the
 screen, this tool shows every hidden workspace and every hidden tab for a few frames and puts everything back.
 
     hidden_repaint.py run   [--frames N] [--class CLASS=N ...] [--debug-ms MS] [--timeout MS] [--dry]
@@ -423,7 +423,7 @@ def main(argv):
         elif argv[i] == "--timeout":
             timeout_ms = int(argv[i + 1]); i += 2
         elif argv[i] == "--class":
-            # CLASS=N; a class may hold a comma (CLAUDE.md), so one flag per class
+            # CLASS=N; a class may hold a comma, so one flag per class
             name, _, n = argv[i + 1].rpartition("=")
             if not name or not n.isdigit() or int(n) < 1:
                 print("REPAINT FAIL --class wants CLASS=FRAMES, not " + argv[i + 1]); return 1

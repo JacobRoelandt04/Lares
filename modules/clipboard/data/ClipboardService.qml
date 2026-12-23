@@ -367,7 +367,7 @@ QtObject {
                     proc.write(proc.feedText);
                     proc.feedText = "";
                 }
-                proc.stdinEnabled = false;          // the EOF (CLAUDE.md: a child reading stdin hangs without it)
+                proc.stdinEnabled = false;          // the EOF (a child reading stdin hangs without it)
             }
             // A Connections handler rather than an inline onExited: qmllint cannot
             // see QProcess::ExitStatus (Theme.qml does the same).
@@ -913,7 +913,7 @@ QtObject {
     }
 
     function _start() {
-        // wl-paste is checked first: a Process whose program is missing emits nothing (CLAUDE.md).
+        // wl-paste is checked first: a Process whose program is missing emits nothing.
         root._spawn(["sh", "-c", "command -v wl-paste >/dev/null 2>&1 || { echo NOWLPASTE; exit 9; }; exec \"$0\" \"$1\" config",
                      root.python, root.toolPath], "", line => {
             if (line.trim() === "NOWLPASTE")

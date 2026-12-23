@@ -68,6 +68,7 @@ QtObject {
     property HoverHandler _hover: null
     property HoverHandler _window: null
     property PointHandler _press: null
+    property var _watchedWindow: null
 
     onActiveChanged: {
         root._baseline = root._motions;
@@ -78,7 +79,10 @@ QtObject {
     }
     onTargetChanged: root._attach()
     Component.onCompleted: root._attach()
-    Component.onDestruction: root._detach()
+    Component.onDestruction: {
+        root._detach();
+        root._unwatchWindow();
+    }
 
     property Component _handlerComp: Component {
         HoverHandler {}
@@ -87,6 +91,16 @@ QtObject {
         // passive: every item under the press still gets it
         PointHandler {
             acceptedButtons: Qt.AllButtons
+        }
+    }
+
+    function _unwatchWindow() {
+        // The window is an ATTACHED object of the target: a target destroyed under us (a popup content gone while an owner's
+        // PopupKeys still pointed at it) leaves a wrapper whose signals read null.
+        if (root._watchedWindow) {
+            if (root._watchedWindow.contentItemChanged)
+                root._watchedWindow.contentItemChanged.disconnect(root._attach);
+            root._watchedWindow = null;
         }
     }
 
@@ -110,18 +124,25 @@ QtObject {
     function _attach() {
         root._detach();
         const t = root.target;
-        if (!t)
+        if (!t) {
+            root._unwatchWindow();
             return;
-        root._hover = root._handlerComp.createObject(t);
-        const content = t.Window.contentItem;
+        }
+        const win = t.Window;
+        if (root._watchedWindow !== win) {
+            root._unwatchWindow();
+            if (win) {
+                win.contentItemChanged.connect(root._attach);
+                root._watchedWindow = win;
+            }
+        }
+        const content = win ? win.contentItem : null;
         if (content) {
+            root._hover = root._handlerComp.createObject(t);
             root._window = root._handlerComp.createObject(content);
             root._window.pointChanged.connect(root._onWindowPoint);
             root._press = root._pressComp.createObject(content);
             root._press.activeChanged.connect(root._onPress);
-        } else {
-            // not in a window yet: try again when it is
-            t.Window.contentItemChanged.connect(root._attach);
         }
     }
 

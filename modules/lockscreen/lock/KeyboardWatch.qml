@@ -64,8 +64,7 @@ Scope {
     property int hopSettleMs: 120
     property int hopSurfaceMs: 2500
     // A new output asked for right after a resume is a long compositor frame: on Hyprland 0.57.0-1, which ran realtime, it was the
-    // overrun its kernel budget killed it for, 0.9 s after a resume (CLAUDE.md, "HYPRLAND 0.57.0-0.57.1 RAN ITS MAIN THREAD
-    // REALTIME"). The output is made no sooner than this after the resume, out of the wake's busiest seconds; a second output needs
+    // overrun its kernel budget killed it for, 0.9 s after a resume. The output is made no sooner than this after the resume, out of the wake's busiest seconds; a second output needs
     // no new one and hops at once.
     property int hopCreateAfterResumeMs: 3000
     property double _resumedAt: 0

@@ -118,7 +118,7 @@ except Exception:
     pass
 os.execvp(sys.argv[1], sys.argv[1:])'   # handed to the child as an argument: no variable of ours leaks into the shell's environment
 
-# THE BODY ON `qs:` (shell.jsonc `"workarounds": { "fileRoot": false }`): shell.qml's stub loads its body from a `file:` URL, which Qt's
+# THE BODY ON `qs:` (lares.jsonc `"workarounds": { "fileRoot": false }`; shell.jsonc until it is moved: jsonc.main_path): shell.qml's stub loads its body from a `file:` URL, which Qt's
 # disk cache serves; false loads it on Quickshell's `qs:` scheme as before. The stub cannot read the file early enough for Quickshell's
 # scanner (the scan that `qs:` needs runs before any QML), so the supervisor reads the key at every start and says LARES_FILE_ROOT=0.
 # One python per START, none in the loop; anything unreadable leaves the default (file). Prints "0" or nothing.
@@ -126,9 +126,9 @@ file_root_off() {
     python3 -c 'import sys
 sys.path.insert(0, sys.argv[1])
 import jsonc
-w = jsonc.load(sys.argv[2]).get("workarounds")
+w = jsonc.load(jsonc.main_path(sys.argv[2])).get("workarounds")
 print("0" if isinstance(w, dict) and w.get("fileRoot") is False else "")' \
-        "${SELF%/*}/../lib" "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/config/shell.jsonc" 2> /dev/null
+        "${SELF%/*}/../lib" "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell" 2> /dev/null
 }
 
 start_shell() {   # `env` WITHOUT -i: the shell keeps XDG_RUNTIME_DIR (the system update's askpass socket lives in it)
@@ -181,6 +181,7 @@ pause_ms() {   # pause_ms <ms>: a wait that a stop -- or a restart asked by `lar
 
 crash_loop_notice() {   # crash_loop_notice <exits> : the one notice of a crash loop (2. above)
     local upd text
+    # shellcheck disable=SC2153   # TOOL is the settings file's (lares, write_supervise_env): the tool that started this supervisor
     upd=$("$TOOL" update-running 2> /dev/null)
     text="The shell keeps crashing ($1 exits in ${RESTART_WINDOW} s): it is tried again in $(( SLOW_BACKOFF_MS / 1000 )) s, then less often. lares log shows why; Super+Shift+F12 tries now."
     [ -z "$upd" ] || text="$text A SYSTEM UPDATE IS RUNNING (pid $upd): its next sudo has nobody to answer until the shell is back."
@@ -265,8 +266,8 @@ save_stall_evidence() {   # save_stall_evidence <pid>: what a post-mortem needs,
         [ -d "$f" ] || continue
         printf '%s comm=%s wchan=%s\n  stat: %s\n' "${f##*/}" "$(cat "$f/comm" 2> /dev/null)" "$(cat "$f/wchan" 2> /dev/null)" "$(cat "$f/stat" 2> /dev/null)"
     done > "$d/threads.txt" 2> /dev/null
-    if command -v eu-stack > /dev/null 2>&1; then DEBUGINFOD_URLS= timeout 20 eu-stack -p "$pid" > "$d/stack.txt" 2>&1 8>&- 9>&-
-    elif command -v gdb > /dev/null 2>&1; then DEBUGINFOD_URLS= timeout 30 gdb -batch -p "$pid" -ex 'thread apply all bt' > "$d/stack.txt" 2>&1 8>&- 9>&-
+    if command -v eu-stack > /dev/null 2>&1; then DEBUGINFOD_URLS='' timeout 20 eu-stack -p "$pid" > "$d/stack.txt" 2>&1 8>&- 9>&-
+    elif command -v gdb > /dev/null 2>&1; then DEBUGINFOD_URLS='' timeout 30 gdb -batch -p "$pid" -ex 'thread apply all bt' > "$d/stack.txt" 2>&1 8>&- 9>&-
     else echo "no eu-stack and no gdb installed" > "$d/stack.txt"; fi
     for f in layers clients activewindow; do timeout 2 "${HYPRCTL:-hyprctl}" -j "$f" > "$d/hypr-$f.json" 2>&1 8>&- 9>&-; done
     # shellcheck disable=SC2012

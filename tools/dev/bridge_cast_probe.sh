@@ -35,6 +35,7 @@
 #   hiddenhold a hold taken while the back shows waits for a frame that is never taken -> v7
 #   altwakes   Alt alone (the free look's key) wakes a dark phone             -> l9
 #   recordlate the session drops the tool's `record` event once it has asked it to quit -> g2
+#   unmapped   a turned picture takes its touches as if it were upright                -> e3
 # (g2 / p13: a recording session -- CastSession.record on the real lares-cast --record -- says where its file went after stop(), and the file
 # is an mp4 of the picture)
 # (v0-v8: the whole BridgePopup over a live BridgeService, its tool a stub and its session the real lares-cast on the fake phone: a free
@@ -68,7 +69,7 @@ PY
 run_once() {
     local tree log out rc w port port2
     tree=$(mktemp -d "$SCRATCH/bcp.XXXXXX") || return 1
-    rsync -a --exclude .git --exclude .qmlls.ini --exclude Screenshots ./ "$tree/" || return 1
+    rsync -a --exclude-from tools/dev/copy_excludes.txt ./ "$tree/" || return 1
     case "$1" in
         "") ;;
         noreset) arm "$tree/tools/bridge/lares-cast" '            emit(event="client", connected=True)
@@ -105,6 +106,9 @@ run_once() {
         hiddenhold) arm "$tree/modules/bridge/screen/CastPage.qml" 'if (page._holding && page._holdWhy !== "Unlocking"' 'if (page._holding && !page._asked && page._holdWhy !== "Unlocking"' || return 3 ;;
         altwakes) arm "$tree/modules/bridge/cast/CastView.qml" 'Qt.Key_Super_R].indexOf(k) >= 0)' 'Qt.Key_Super_R].indexOf(k) >= 99)' || return 3 ;;
         timed) arm "$tree/tools/bridge/lares-cast" '("pts" if self.cast.audio else "zero")' '"pts"' || return 3 ;;
+        unmapped) arm "$tree/modules/bridge/cast/CastView.qml" '        let a = u, b = v;
+        if (root._t === 1) {' '        let a = u, b = v;
+        if (false) {' || return 3 ;;
         recordlate) arm "$tree/modules/bridge/cast/CastSession.qml" '        if (ev && ev.event === "record") {' '        if (ev && ev.event === "record" && !root._quitSent) {' || return 3 ;;
         *) echo "unknown ARM $1"; return 3 ;;
     esac
@@ -171,9 +175,12 @@ for p in os.listdir("/proc"):
 print(n)
 PY
     : > "$w/forwards"
+    # the jar the tool pushes names the version its server demands (the 2026-12-13 scrcpy 5.1 update refused the hard-coded
+    # 5.0.1): a stand-in jar names one no scrcpy has, so p7 shows the version is the jar's, not the client binary's
+    python3 -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w"); z.writestr("classes.dex", b"\x00The server version (9.9.9) does not match the client (\x00"); z.close()' "$w/scrcpy-server"
     log="$tree/run.log"
     ( cd "$tree" && env -u WAYLAND_DISPLAY QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=rhi XDG_CONFIG_HOME="$tree/xdg/config" XDG_STATE_HOME="$tree/xdg/state" XDG_CACHE_HOME="$tree/xdg/cache" HOME="$tree/home" \
-        PATH="$w/bin:$PATH" CAST_W="$w" CAST_PORT="$port" CAST_FAKE="$tree/tools/dev/stubs/bridge/fake_scrcpy_server.py" LARES_CAST_JAR=/etc/hostname \
+        PATH="$w/bin:$PATH" CAST_W="$w" CAST_PORT="$port" CAST_FAKE="$tree/tools/dev/stubs/bridge/fake_scrcpy_server.py" LARES_CAST_JAR="$w/scrcpy-server" \
         BCP_WORK="$w" BCP_SERIAL="CAST-$(basename "$w")" \
         tools/dev/notifications_bus.sh timeout -k 2 200 quickshell -n -p tools/dev/qml/bridge_cast_probe.qml > "$log" 2>&1 )
     out=$(rl_result "$NAME" "$log" "BCP RESULT .*")
@@ -185,7 +192,7 @@ PY
     if ! rl_isnoresult "$out"; then
         # what the fake phone received, the picture, what is left, the tool with sound
         rl_clean "$log" > "$w/qml.log"
-        env PATH="$w/bin:$PATH" CAST_W="$w" CAST_PORT="$port2" CAST_FAKE="$tree/tools/dev/stubs/bridge/fake_scrcpy_server.py" LARES_CAST_JAR=/etc/hostname \
+        env XDG_CACHE_HOME="$tree/xdg/cache" XDG_STATE_HOME="$tree/xdg/state" PATH="$w/bin:$PATH" CAST_W="$w" CAST_PORT="$port2" CAST_FAKE="$tree/tools/dev/stubs/bridge/fake_scrcpy_server.py" LARES_CAST_JAR="$w/scrcpy-server" \
             CAST_LOG="$w/fake_a.log" LARES_CAST="$tree/tools/bridge/lares-cast" CAST_MAINPORT="$port" python3 - "$w" <<'PY' || rc=1
 import json, os, re, statistics, struct, subprocess, sys, time
 W = sys.argv[1]
@@ -258,7 +265,7 @@ check("p6", any(l.startswith("-s CAST-") and " push " in l and "/data/local/tmp/
       and any(" forward tcp:0 localabstract:scrcpy_" in l for l in al) and any(" forward --remove tcp:" in l for l in al),
       "the jar is pushed, the forward made and taken away")
 sh = [l for l in al if " shell " in l]
-need = ["CLASSPATH=/data/local/tmp/scrcpy-server.jar", "app_process", "com.genymobile.scrcpy.Server", " 5.0.1 ", "scid=", "tunnel_forward=true", "video_codec=h264", "audio=false", "control=true", "cleanup=true"]
+need = ["CLASSPATH=/data/local/tmp/scrcpy-server.jar", "app_process", "com.genymobile.scrcpy.Server", " 9.9.9 ", "scid=", "tunnel_forward=true", "video_codec=h264", "audio=false", "control=true", "cleanup=true"]
 # never scrcpy's stay_awake: its restore dies with adbd and left the user's phone on for good (the hold is castprep --hold / castend)
 check("p7", bool(sh) and all(x in sh[0] + " " for x in need) and "stay_awake" not in sh[0],
       "the server is started with its arguments, no stay_awake: %s" % (sh[0][:200] if sh else "no shell call"))
@@ -465,8 +472,8 @@ PY
 
 if [ "${ARM:-}" = all ]; then
     bad=0
-    declare -A NEED=([noreset]="t6" [wrongsize]="p2" [arrows]="p3" [avcc]="t7" [timed]="p9" [nowatchdog]="j1" [stalekey]="j1" [reopendark]="i1" [nohold]="h2" [heldleaks]="l1" [keysmix]="l2" [touchnounlock]="l3" [bareprobe]="bare" [deskclick]="u5" [turnstops]="v1" [lookresize]="v4" [hiddenhold]="v7" [altwakes]="l9" [unlocktouch]="u6" [navkeys]="k1" [recordlate]="g2")
-    for a in ${ONLY_ARMS:-noreset wrongsize arrows avcc timed nowatchdog stalekey reopendark nohold heldleaks keysmix touchnounlock bareprobe deskclick turnstops lookresize hiddenhold altwakes unlocktouch navkeys recordlate}; do
+    declare -A NEED=([noreset]="t6" [wrongsize]="p2" [arrows]="p3" [avcc]="t7" [timed]="p9" [nowatchdog]="j1" [stalekey]="j1" [reopendark]="i1" [nohold]="h2" [heldleaks]="l1" [keysmix]="l2" [touchnounlock]="l3" [bareprobe]="bare" [deskclick]="u5" [turnstops]="v1" [lookresize]="v4" [hiddenhold]="v7" [altwakes]="l9" [unlocktouch]="u6" [navkeys]="k1" [recordlate]="g2" [unmapped]="e3")
+    for a in ${ONLY_ARMS:-noreset wrongsize arrows avcc timed nowatchdog stalekey reopendark nohold heldleaks keysmix touchnounlock bareprobe deskclick turnstops lookresize hiddenhold altwakes unlocktouch navkeys recordlate unmapped}; do
         o=$(run_once "$a" 2>&1); rc=$?
         if printf '%s\n' "$o" | grep -aq "RESULT FAIL (no result: "; then echo "ARM $a: did not load (proves nothing)"; bad=1
         elif printf '%s\n' "$o" | grep -aqE "BCP FAIL ${NEED[$a]}:"; then echo "ARM $a: failed as it must (${NEED[$a]})"

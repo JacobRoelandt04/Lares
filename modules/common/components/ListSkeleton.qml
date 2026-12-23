@@ -75,7 +75,7 @@ Item {
     property color barColor: "#E6E9F0"
     property color rowBarColor: "#D6D9E0"
 
-    property int fadeMs: 160      // the shell's presence fade (CLAUDE.md, Motion rules)
+    property int fadeMs: 160      // the shell's presence fade (docs/design.md)
     property int collapseMs: 260
     // The waiting pulse. Off for a still picture: a render to compare against
     // another render, or a probe that has to tell "this pixel is animating on

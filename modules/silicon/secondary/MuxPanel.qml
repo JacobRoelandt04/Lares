@@ -182,9 +182,6 @@ Item {
     }
 
     // for the probes: the centres of the buttons in this panel's own coordinates
-    function restartCentre() {
-        return restartBtn.mapToItem(panel, restartBtn.width / 2, restartBtn.height / 2);
-    }
     function laterCentre() {
         return laterBtn.mapToItem(panel, laterBtn.width / 2, laterBtn.height / 2);
     }

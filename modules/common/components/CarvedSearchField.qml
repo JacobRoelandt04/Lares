@@ -26,7 +26,7 @@ import "../theme"
 // writes its model, and the binding hands the same string back, which the
 // edit ignores. Esc with something typed clears it through the edit's own
 // `clear()` -- never an assignment, which would cut a host's binding for
-// good (CLAUDE.md) -- emits `edited("")` and `escaped()`, and is accepted.
+// good -- emits `edited("")` and `escaped()`, and is accepted.
 // Esc on an EMPTY field emits `escaped()` and is NOT accepted, so it reaches
 // whatever closes the popup. `escapeClears: false` leaves the text alone and
 // only signals.

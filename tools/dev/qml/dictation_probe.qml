@@ -1145,7 +1145,7 @@ ShellRoot {
         interval: 300
         onTriggered: Qt.quit()
     }
-    // a harness smoked bare drives nothing (CLAUDE.md): with no fixture it says so and quits
+    // a harness smoked bare drives nothing: with no fixture it says so and quits
     Timer {
         interval: 0
         running: root.fixture === ""

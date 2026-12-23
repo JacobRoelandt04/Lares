@@ -12,11 +12,11 @@ import "Mix.js" as Mix
 // The bar's glyph buttons (notes, the bell, the placeholders' replacements: theme, LLM, player) share one look and
 // this is it: a glyph of `glyphSize` in a square of `glyphSize + 2 * pad`, in the muted ink at rest and the glyph's OWN hover
 // hue under the pointer (`hoverInk`: a role of BarHues, the bar's one hue table), with the hand cursor. Nothing else announces
-// an affordance (CLAUDE.md, Clutter). The hover eases on the bar's ONE hover clock (GlyphHoverEase).
+// an affordance (docs/design.md). The hover eases on the bar's ONE hover clock (GlyphHoverEase).
 //
 // THE INK is the host's fact, not this item's: `ink` is whatever the module wants to say right now (playing, generating,
 // off) and the host builds it from EASED FRACTIONS with Mix.js -- never a `Behavior on color`, because a Behavior cannot
-// tell a state change from the theme moving underneath it and would lag every switch (CLAUDE.md, Common mistakes). The
+// tell a state change from the theme moving underneath it and would lag every switch (Common mistakes). The
 // hover is one more fraction, here, mixed over whatever the host says. NOTHING HERE IS FAINT: a state is a hue of full ink
 // (on: the glyph's ON hue, off: the muted ink, in one glyph shape), never a dimmer one.
 //

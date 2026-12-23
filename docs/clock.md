@@ -20,7 +20,7 @@ running timer can be read without opening anything.
 ## What you can do
 
 The bar button
-- Read `hh:mm`. Hover it: the seconds slide in on its right and the workspace dots on either side make room; they leave when the pointer does.
+- Read `hh:mm`. Hover it: the seconds slide in on its right and the workspace dots on either side make room; they leave when the pointer does, and after five minutes without any input (a pointer left on the clock does not roll seconds for nobody; the first input brings them back).
 - Figures roll like an odometer when they change.
 
 Workspaces groove (same slot)
@@ -126,7 +126,7 @@ Code: `modules/bar/workspaces/BreakModel.qml` (the rules, no machine), `BreakClo
 | `modules/clock/ClockPopupContent.qml` | the popup: tab row, calendar, timers, screen tab, wiki tear-off, swipe routing |
 | `modules/clock/calendar/` | `CalendarView` (month grid, glide, keys), `MonthHeader`, `MonthWeekRow` / `RowStrip` (the week rows), `AppointmentList` / `AppointmentRow` (the day's list), `EventIn.js` (time to go) |
 | `modules/clock/timers/` | `TimersCard` (the four views on one clock), `TimerDial` (the winding ring), `CountdownView`, `PomodoroView`, `StopwatchView`, `AlarmView`, `dial.js`, `format.js` |
-| `modules/clock/data/` | `TimerService` + `timers.js` (state, ticking, disk, notifications, sound), `CalendarConfig`, `CalendarService`, `CalendarFeed`, `ical.js`, `rrule.js`, the two small stores, `MockCalendarData` |
+| `modules/clock/data/` | `TimerService` + `timers.js` (state, ticking, disk, notifications, sound), `CalendarConfig`, `CalendarDays` (what the views ask of a calendar: days, lanes, marks), `CalendarService` (the feeds), `CalendarFeed`, `ical.js`, `rrule.js`, the two small stores, `MockCalendarData` |
 | `modules/bar/workspaces/Workspaces.qml` | the groove, the dots, the ball, the fills the timers write |
 | `modules/clock/PlusButton.qml`, `ProgressStripe.qml` | the `+` button; a stripe that doubles as a gauge |
 

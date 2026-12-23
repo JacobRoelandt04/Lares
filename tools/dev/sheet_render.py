@@ -16,7 +16,7 @@ this; it is the part that must repeat to the pixel, so everything a picture coul
                   no logind watcher on the system bus, and stubs for the three programs in NO_RUN. exec/<state>.txt lists what a state ran.
   The wall clock  tools/dev/sheet_stillclock.c: the date stands still at a Wednesday 16:00, and entropy is one fixed stream (so Math.random
                   and the particles are too).
-  The text        QML_DISABLE_DISTANCEFIELD=1: distance-field text is not byte-reproducible across processes (CLAUDE.md).
+  The text        QML_DISABLE_DISTANCEFIELD=1: distance-field text is not byte-reproducible across processes.
   The wallpaper   a generated gradient, not the user's: WALL, which the shell, bar, power, windowtray and weather_popup mockups read.
   The focus       SHEET_GRAB (MockupWindow) takes the focus off every field before the grab: a caret blinks on the wall clock.
   The config      nothing but the seeded theme state, or tools/dev/sheet_user_shell.jsonc for a `cfg=user` row.

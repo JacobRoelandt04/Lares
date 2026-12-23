@@ -17,20 +17,31 @@
 #     offrun      a copy may start during a run                                             -> P7.norun FAILS
 #     offdaily    the day's limit forgets the copy it started                               -> P7.once FAILS
 #     offmock     a mock shell may start the copy                                           -> P7.mock FAILS
-#     offstale    a "running" left standing by a machine that went down is never asked again -> P7.rule FAILS
+#     offstale     a "running" left standing by a machine that went down is never asked again -> P7.rule FAILS
+#     offnotready  offsiteDue fires before snapshot status has loaded                        -> P7.rule FAILS
+#     guessbackend startOffsite passes --backend=restic even when status.backend is unknown  -> P7.unknownBackend FAILS
 #     noplug      the charger going in is not heard                                         -> P7.plug FAILS
 #     stalewords  what it waits for is the file's old word                                  -> P7.words FAILS
 #     gapcut      a long list is cut wherever the height ends                               -> P8.cut FAILS
-#     aheadheight the page asks for the cards' animated height, not their target            -> P8.target FAILS
+#     aheadheight   the page asks for the cards' animated height, not their target           -> P8.target FAILS
+#     btrfsoffsite  btrfs suppresses Proton Drive offsite checks when offsite.enabled is true -> P10.pkread FAILS
+#     btrfsbutton   btrfs cards still offer "Undo" instead of "Roll back"                    -> P10.button FAILS
+#     nosheet       clicking "Roll back" on btrfs bypasses the confirmation sheet            -> P10.sheet FAILS
+#     nointerrupted collapsed interrupted btrfs card omits the "interrupted" pill            -> P11.interrupted FAILS
+#     noetcdiff     clicking a diffable /etc row never requests its unified diff             -> P11.etcdiff FAILS
+#     nocleanprev   clicking "Clean up old root" never invokes tidy                          -> P11.cleanprev FAILS
+#     nohomeview    the System (@) / Files (/home) mode tabs are hidden on btrfs             -> P11.homeview FAILS
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 NAME=SNAPSHOT_UI
 declare -A NEEDLE=([notestx]='P1.missing' [nopkcheck]='P5.refused' [nostate]='P6.statewatch' [rebuild]='P6.identity' [twoopen]='P3.oneOpen'
-                   [undorun]='P4.runoff' [deletekept]='P5.hiddenKept' [offrun]='P7.norun' [offdaily]='P7.once' [offmock]='P7.mock' [offstale]='P7.rule' [aheadheight]='P8.target' [noplug]='P7.plug' [stalewords]='P7.words' [gapcut]='P8.cut')
+                   [undorun]='P4.runoff' [deletekept]='P5.hiddenKept' [offrun]='P7.norun' [offdaily]='P7.once' [offmock]='P7.mock' [offstale]='P7.rule' [offnotready]='P7.rule' [guessbackend]='P7.unknownBackend' [aheadheight]='P8.target' [noplug]='P7.plug' [stalewords]='P7.words' [gapcut]='P8.cut'
+                   [btrfsoffsite]='P10.pkread' [btrfsbutton]='P10.button' [nosheet]='P10.sheet'
+                   [nointerrupted]='P11.interrupted' [noetcdiff]='P11.etcdiff' [nocleanprev]='P11.cleanprev' [nohomeview]='P11.homeview')
 if [ "${ARM:-}" = all ] && [ -z "${SUP_INNER:-}" ]; then
     . tools/dev/result_lib.sh
     bad=0
-    for a in ${ONLY_ARMS:-notestx nopkcheck nostate rebuild twoopen undorun deletekept offrun offdaily offmock offstale aheadheight noplug stalewords gapcut}; do
+    for a in ${ONLY_ARMS:-notestx nopkcheck nostate rebuild twoopen undorun deletekept offrun offdaily offmock offstale offnotready guessbackend aheadheight noplug stalewords gapcut btrfsoffsite btrfsbutton nosheet nointerrupted noetcdiff nocleanprev nohomeview}; do
         sb="/tmp/lares-sbx-sup-arm-$a"
         res=$(SANDBOX="$sb" tools/dev/sandbox.sh QT_QPA_PLATFORM=offscreen SUP_INNER=1 ARM=$a SCRATCH="${SCRATCH:-}" bash tools/dev/snapshot_ui_probe.sh 2>&1)
         rm -rf "$sb"
@@ -80,6 +91,9 @@ PY
                     text: "Delete"' ;;
         offrun) arm $D/SnapshotWords.js 'o.runActive || o.busy) return ""' 'o.busy) return ""' ;;
         offstale) arm $D/SnapshotWords.js 'return since >= 10800000 ? "retry" : ""' 'return ""' ;;
+        offnotready) arm $D/SnapshotWords.js '|| o.ready === false ||' '||' ;;
+        guessbackend) arm $D/SnapshotService.qml 'if (root._knownBackend !== "")
+            argv.push("--backend=" + root._knownBackend);' 'argv.push("--backend=" + root.backend);' ;;
         offdaily) arm $D/SnapshotWords.js 'Math.max(o.lastOkMs || 0, o.lastTriggerMs || 0)' '(o.lastOkMs || 0)' ;;
         offmock) arm $D/SnapshotWords.js '!o.enabled || !o.live ||' '!o.enabled ||' ;;
         noplug) arm $D/SnapshotService.qml 'onOnBatteryChanged: if (!root.onBattery && root._offsiteEnabled && root.live) plugTimer.restart()' 'onOnBatteryChanged: {}' ;;
@@ -88,6 +102,14 @@ PY
             return' ;;
         gapcut) arm $D/SnapshotsPage.qml 'return best > 0 ? best : room;' 'return room;' ;;
         aheadheight) arm $D/SnapshotRow.qml 'readonly property real targetHeight: card.headH + (card.open ? card.bodyH + (card.listOpen ? card.listH : 0) : 0)' 'readonly property real targetHeight: card.height' ;;
+        btrfsoffsite) arm $D/SnapshotWords.js '    if (!o.enabled || !o.live || o.ready === false || o.runActive || o.busy) return ""' '    if (!o.enabled || !o.live || o.ready === false || o.runActive || o.busy || o.backend !== "restic") return ""' ;;
+        btrfsbutton) arm $D/SnapshotRow.qml 'text: card._isBtrfs ? "Roll back" : "Undo"' 'text: "Undo"' ;;
+        nosheet) arm $D/SnapshotsPage.qml '                        if (root._isBtrfs) {' '                        if (false) {' ;;
+        nointerrupted) arm $D/SnapshotRow.qml '                card.pendingTarget !== "" && card.pendingTarget === card.row.short ? "next boot" : "",
+                card.row.unfinished ? "interrupted" : "",' '                card.pendingTarget !== "" && card.pendingTarget === card.row.short ? "next boot" : "",' ;;
+        noetcdiff) arm $D/SnapshotRow.qml 'card.wantsEtcDiff(eitem.path);' '' ;;
+        nocleanprev) arm $D/SnapshotsPage.qml 'root.service.cleanPrevious();' '{}' ;;
+        nohomeview) arm $D/SnapshotsPage.qml 'readonly property bool _showModeTabs: root._ready && root._homeAvailable && !root._sheetOpen' 'readonly property bool _showModeTabs: false' ;;
         *) echo "unknown ARM $ARM"; exit 2 ;;
     esac
 fi
@@ -110,7 +132,7 @@ b = rec("bbbb2222", 86400 * 4, "update", 179, ["systemd"], [ch("systemd", "259.1
 c = rec("cccc3333", 86400 * 6, "manual", 0, [], [])
 d = rec("dddd4444", 60, "manual", 0, [], [])
 e = rec("eeee5555", 5, "manual", 0, [], [])
-status = {"version": 1, "installed": True, "repo": True, "off": False, "enabled": True, "restic": "0.19.1", "count": 3, "newest": "aaaa1111",
+status = {"version": 1, "backend": "restic", "installed": True, "repo": True, "off": False, "enabled": True, "restic": "0.19.1", "count": 3, "newest": "aaaa1111",
           "repoBytes": 18e9, "freeBytes": 1e11, "busy": "", "check": None, "rescue": None, "settings": {}, "problems": []}
 w = lambda n, o: open(f"{st}/{n}", "w").write(json.dumps(o))
 w("status.json", status)
@@ -126,6 +148,66 @@ w("offsiteO.json", {"state": "idle", "reason": "", "lastOk": now - 3 * 86400, "p
 open(f"{st}/cfgA/config/snapshots.jsonc", "w").write('// off site off\n{ "offsite": { "enabled": false } }\n')
 open(f"{st}/cfgO/config/snapshots.jsonc", "w").write('// off site on\n{ "offsite": { "enabled": true, "folder": "/x" } }\n')
 open(f"{st}/pkcheck.code", "w").write("0")
+open(f"{st}/btrfs_stamp", "w").write("1\n")
+def brec(num, ago, reason, count, crit, changed, keep=False, important=False, post=None, note="", state="done", interrupted=False):
+    return {"version": 1, "id": str(num), "short": str(num), "time": now - ago, "reason": reason, "run": "100:200",
+            "count": count, "critical": crit, "important": important, "changed": changed, "state": state,
+            "interrupted": interrupted, "keep": keep, "note": note, "added": 0, "addedPacked": 0, "post": post}
+b148 = brec(148, 3600 * 5, "update", 14, ["linux", "quickshell-git", "qt6-declarative"],
+            [ch("linux", "7.3.6.arch1-1", "7.3.7.arch1-1"), ch("quickshell-git", "0.3.1-1", "0.3.2-1"), ch("qt6-declarative", "6.12.0-1", "6.12.1-1")],
+            important=True, post=149)
+b145 = brec(145, 86400 * 2, "update", 2, ["quickshell-git"], [ch("quickshell-git", "0.3.0-1", "0.3.1-1"), ch("ripgrep", "14.0-1", "14.1-1")],
+            important=True, post=146)
+b139 = brec(139, 86400 * 6, "update", 3, [], [], keep=True, state="open", interrupted=True)
+b150 = brec(150, 10, "rollback", 0, [], [], note="145")
+bstatus_base = {"version": 1, "backend": "btrfs", "backendWhy": "auto: / is btrfs", "installed": True, "repo": True,
+                "off": False, "enabled": True, "restic": "",
+                "snapper": {"version": "0.13.2", "config": "root", "otherCount": 20, "timelineCount": 20},
+                "rollback": {"pending": False, "runningOnRollback": False, "to": "", "since": 0, "previous": ""},
+                "excludedSubvolumes": ["@home", "@var_log", "@pkg"],
+                "offsiteKeySaved": False,
+                "count": 3, "newest": "148", "repoBytes": 0, "freeBytes": 838e9, "busy": "", "check": None, "rescue": None,
+                "settings": {"backend": "btrfs"}, "problems": []}
+bstatus_pend = dict(bstatus_base, count=4, newest="150",
+                    rollback={"pending": True, "runningOnRollback": False, "to": "145", "since": now - 5, "previous": "@lares-previous-stub"})
+bstatus_rb = dict(bstatus_base, offsiteKeySaved=True,
+                  rollback={"pending": False, "runningOnRollback": True, "to": "145", "since": now - 600, "previous": "@lares-previous-stub"})
+bstatus_clean = dict(bstatus_base, offsiteKeySaved=True,
+                     rollback={"pending": False, "runningOnRollback": False, "to": "", "since": 0, "previous": ""})
+w("btrfs_status.json", bstatus_base)
+w("btrfs_status_cur.json", bstatus_base)
+w("btrfs_status_pending.json", bstatus_pend)
+w("btrfs_status_rolledback.json", bstatus_rb)
+w("btrfs_status_clean.json", bstatus_clean)
+w("btrfs_list.json", {"records": [b148, b145, b139]})
+w("btrfs_list_cur.json", {"records": [b148, b145, b139]})
+w("btrfs_list_after_rb.json", {"records": [b150, b148, b145, b139]})
+w("btrfs_plan_148.json", {"ok": True, "backend": "btrfs", "short": "148", "time": now - 18000, "title": "Before 14 packages",
+                          "packagesBack": [{"name": "linux", "now": "7.3.7", "to": "7.3.6"}, {"name": "quickshell-git", "now": "0.3.2", "to": "0.3.1"}],
+                          "newSince": ["tokei"], "removedSince": [], "kernelCross": True, "espCopy": True,
+                          "quickshell": ["quickshell-git", "qt6-declarative"], "blockedBy": []})
+w("btrfs_plan_145.json", {"ok": True, "backend": "btrfs", "short": "145", "time": now - 172800, "title": "Before 2 packages",
+                          "packagesBack": [{"name": "quickshell-git", "now": "0.3.2", "to": "0.3.0"}],
+                          "newSince": ["ripgrep-all"], "removedSince": [], "kernelCross": True, "espCopy": True,
+                          "quickshell": ["quickshell-git"], "blockedBy": []})
+w("btrfs_files_148.json", {"ok": True, "backend": "btrfs", "short": "148", "scope": "update", "toShort": "149",
+                           "etc": [{"path": "/etc/mkinitcpio.conf", "status": "modified", "diffable": True},
+                                   {"path": "/etc/shadow", "status": "modified", "diffable": False}],
+                           "etcTotal": 2, "packages": []})
+w("btrfs_diff_148.json", {"ok": True, "backend": "btrfs", "short": "148", "scope": "update", "toShort": "149",
+                          "path": "/etc/mkinitcpio.conf", "status": "modified", "truncated": False,
+                          "diff": "--- a/etc/mkinitcpio.conf (#148)\n+++ b/etc/mkinitcpio.conf (#149)\n@@ -1 +1 @@\n-MODULES=(btrfs)\n+MODULES=(btrfs nvidia)"})
+w("home_status.json", {"ok": True, "available": True, "reason": "", "user": "user", "subvolume": "/home",
+                       "count": 12, "newest": "58", "newestTime": now - 1800, "oldest": "47", "oldestTime": now - 86400})
+w("home_browse_root.json", {"ok": True, "relPath": "", "total": 2, "truncated": False,
+                            "entries": [{"name": "Documents", "relPath": "Documents", "kind": "dir", "existsNow": True, "size": 0, "mtime": now - 3600, "lastSnap": "58", "lastSnapTime": now - 1800},
+                                        {"name": ".bashrc", "relPath": ".bashrc", "kind": "file", "existsNow": True, "size": 1200, "mtime": now - 7200, "lastSnap": "58", "lastSnapTime": now - 1800}]})
+w("home_browse_Documents.json", {"ok": True, "relPath": "Documents", "total": 2, "truncated": False,
+                                 "entries": [{"name": "budget.csv", "relPath": "Documents/budget.csv", "kind": "file", "existsNow": False, "size": 4200, "mtime": now - 7200, "lastSnap": "56", "lastSnapTime": now - 3600},
+                                             {"name": "thesis.tex", "relPath": "Documents/thesis.tex", "kind": "file", "existsNow": True, "size": 9800, "mtime": now - 900, "lastSnap": "58", "lastSnapTime": now - 1800}]})
+w("home_versions.json", {"ok": True, "relPath": "Documents/budget.csv", "existsNow": False, "liveKind": "", "liveSize": 0, "liveMtime": 0,
+                         "versions": [{"snap": "58", "firstSnap": "57", "time": now - 1800, "firstTime": now - 3600, "kind": "deleted", "size": 0, "mtime": 0, "entryCount": 0, "matchesLive": True, "description": "timeline"},
+                                      {"snap": "56", "firstSnap": "51", "time": now - 3600, "firstTime": now - 86400, "kind": "file", "size": 4200, "mtime": now - 7200, "entryCount": 0, "matchesLive": False, "description": "timeline"}]})
 PY
 cat > "$ST/root" <<STUB
 #!/usr/bin/env bash
@@ -146,7 +228,50 @@ STUB
 cat > "$ST/pkexec" <<STUB
 #!/usr/bin/env bash
 echo "\$*" >> "$ST/pkexec.log"
-exec "\$@"
+LARES_STUB_PKEXEC=1 exec "\$@"
+STUB
+cat > "$ST/root_btrfs" <<STUB
+#!/usr/bin/env bash
+echo "\$*" >> "$ST/root_btrfs.log"
+[ "\${LARES_STUB_PKEXEC:-}" = 1 ] || exit 5
+case "\$1" in
+    status) cat "$ST/btrfs_status_cur.json" ;;
+    list) cat "$ST/btrfs_list_cur.json" ;;
+    plan)
+        p="$ST/btrfs_plan_\${2}.json"
+        [ -f "\$p" ] && cat "\$p" || cat "$ST/btrfs_plan_148.json" ;;
+    files)
+        if [ "\${3:-}" = "--diff" ]; then
+            cat "$ST/btrfs_diff_148.json"
+        else
+            cat "$ST/btrfs_files_148.json"
+        fi ;;
+    tidy)
+        cp "$ST/btrfs_status_clean.json" "$ST/btrfs_status_cur.json"
+        echo '{"ok": true, "cleanedPrevious": ["@lares-previous-stub"]}' ;;
+    home)
+        case "\${2:-}" in
+            status) cat "$ST/home_status.json" ;;
+            browse) [ "\${3:-}" = "Documents" ] && cat "$ST/home_browse_Documents.json" || cat "$ST/home_browse_root.json" ;;
+            versions) cat "$ST/home_versions.json" ;;
+            restore) echo '{"ok": true, "mode": "beside", "snap": "'"\${3:-}"'", "relPath": "'"\${4:-}"'", "restoredTo": "Documents/budget (restored).csv"}' ;;
+            *) exit 2 ;;
+        esac ;;
+    home-replace)
+        echo '{"ok": true, "mode": "replace", "snap": "'"\${2:-}"'", "safetySnap": "59", "relPath": "'"\${3:-}"'", "restoredTo": "'"\${3:-}"'"}' ;;
+    rollback)
+        if [ "\${2:-}" = "--cancel" ]; then
+            cp "$ST/btrfs_status.json" "$ST/btrfs_status_cur.json"
+            cp "$ST/btrfs_list.json" "$ST/btrfs_list_cur.json"
+            echo '{"ok": true}'
+        else
+            cp "$ST/btrfs_status_pending.json" "$ST/btrfs_status_cur.json"
+            cp "$ST/btrfs_list_after_rb.json" "$ST/btrfs_list_cur.json"
+            echo '{"ok": true, "short": "'"\$2"'", "safetyShort": "150", "previous": "@lares-previous-stub", "espRestored": true}'
+        fi ;;
+    keep|delete) echo '{"ok": true}' ;;
+    *) exit 2 ;;
+esac
 STUB
 cat > "$ST/systemd-run" <<STUB
 #!/usr/bin/env bash
@@ -160,8 +285,8 @@ short = sys.argv[2]
 p = "$ST/plan_" + short + ".json"
 sys.stdout.write(open(p if os.path.exists(p) else "$ST/plan.json").read())
 STUB
-chmod +x "$ST/root" "$ST/pkcheck" "$ST/pkexec" "$ST/systemd-run"
-: > "$ST/pkexec.log"; : > "$ST/pkcheck.log"; : > "$ST/sysrun.log"; : > "$ST/root.log"; : > "$ST/usertool.log"
+chmod +x "$ST/root" "$ST/root_btrfs" "$ST/pkcheck" "$ST/pkexec" "$ST/systemd-run"
+: > "$ST/pkexec.log"; : > "$ST/pkcheck.log"; : > "$ST/sysrun.log"; : > "$ST/root.log"; : > "$ST/root_btrfs.log"; : > "$ST/usertool.log"
 
 log="$WORK/run.log"
 env -u WAYLAND_DISPLAY XDG_CONFIG_HOME="$WORK/cfg" XDG_STATE_HOME="$WORK/state" XDG_CACHE_HOME="$WORK/cache" SUP_RUN=1 SUP_STUB="$ST" \

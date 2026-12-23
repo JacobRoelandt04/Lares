@@ -19,8 +19,8 @@
 #   ARM=all tools/dev/shell_probe.sh             every ARM below, each must fail its own check
 #
 # What it holds (tools/dev/shell_platform_probe.py has the checks):
-#   p1  the ready line, the mock mode, `status`, the service census (exactly one of each, no BatteryData), the nine hosted
-#       owners take `shellHosted` and the OSD owner reads the focus tracker
+#   p1  the ready line, the mock mode, `status`, the service census (exactly one of each, no BatteryData), and the OSD
+#       owner reads the focus tracker
 #   p2  hyprctl's layers: lares-bar on the TOP layer on each output and no other window of the shell at rest; the main bar reserves 40, the slim bars 0
 #   p3  the input mask on a REAL compositor: a click on an island is the shell's; on the slim bars, in the void between islands,
 #       under an island and in the middle it reaches the window under (a client of its own: tools/dev/qml/shell_platform_probe.qml)
@@ -50,9 +50,9 @@
 #   nolayer      the bar window is on the Bottom layer, not Top                                            p2
 #   nokeyboard   the layer's keyboard mode is never mapped from the engine                                 p5
 #   noreserve    the main bar reserves nothing                                                             p2
+#   stuckreserve the main bar's reserve stays while the bars are hidden                                     p9
 #   noaggregate  a service flag is the LAST screen's, not the OR of all                                    p10
 #   allosd       every screen presents the OSD (every owner is told it is active)                                         p8
-#   nohosted     the launcher owner is not told it is hosted (it would build its own service)                               p1
 # The scale ARMs run at SCALE=1.25 (noindep at HYPR_SCALE=1.5 as well), where they bite:
 #   noscale      the frame is not scaled (ScaleRoot's factor is 1)                                                         p12
 #   fixedreserve the output's reserve is the engine's in design px, not x k                                                p2
@@ -68,7 +68,7 @@ export LOCK_ENV="${LOCK_ENV:-shp0}"
 SANDBOX="${SANDBOX:-${SCRATCH:-/tmp}/lares-sandbox-shp}"
 SCR="${SCRATCH:-/tmp}/shellprobe-$LOCK_ENV"
 ONLY="${ONLY:-}"
-ARMS_ALL="slimmask nomask nolayer nokeyboard noreserve noaggregate allosd nohosted noscale fixedreserve fixedslim noindep nooutputs noratiobar noratiopopup nozonerow nothick"
+ARMS_ALL="slimmask nomask nolayer nokeyboard noreserve noaggregate allosd noscale fixedreserve fixedslim noindep nooutputs noratiobar noratiopopup nozonerow nothick stuckreserve"
 SCALE="${SCALE:-1}"
 HYPR_SCALE="${HYPR_SCALE:-1}"
 SCALE_OUT2="${SCALE_OUT2:-}"
@@ -79,9 +79,9 @@ export SCALE HYPR_SCALE SCALE_OUT2 BAR_RATIO POPUP_RATIO
 if [ "${ARM:-}" = "all" ]; then
     rc=0
     # the group each ARM must fail (a stale anchor that breaks something ELSE proves nothing)
-    declare -A NEED=([slimmask]="p3" [nomask]="p3" [nolayer]="p2" [nokeyboard]="p5" [noreserve]="p2" [noaggregate]="p10" [allosd]="p8" [nohosted]="p1"
+    declare -A NEED=([slimmask]="p3" [nomask]="p3" [nolayer]="p2" [nokeyboard]="p5" [noreserve]="p2" [noaggregate]="p10" [allosd]="p8"
                      [noscale]="p12" [fixedreserve]="p2" [fixedslim]="p12" [noindep]="p12" [nooutputs]="p12"
-                     [noratiobar]="p2" [noratiopopup]="p14" [nozonerow]="p4" [nothick]="p12" [replacedframe]="p15")
+                     [noratiobar]="p2" [noratiopopup]="p14" [nozonerow]="p4" [nothick]="p12" [stuckreserve]="p9" [replacedframe]="p15")
     for a in ${ONLY_ARMS:-$ARMS_ALL}; do
         # the scale ARMs need a scale to bite on
         ascale="$SCALE"; ahypr="$HYPR_SCALE"; aout="$SCALE_OUT2"; abar="$BAR_RATIO"; apop="$POPUP_RATIO"
@@ -152,8 +152,7 @@ case "${ARM:-}" in
         : screenFrame.engine.keyboardFocus === "exclusive" ? WlrKeyboardFocus.Exclusive
         : screenFrame.engine.keyboardFocus === "onDemand" ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None' '    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None' ;;
     noreserve) arm "$SB/modules/shell/ShellFrame.qml" 1 '    readonly property bool reserveOn: frame.barsShown && frame.toggleT < 0.001' '    readonly property bool reserveOn: false' ;;
-    nohosted) arm "$SB/modules/shell/ShellFrame.qml" 1 '        shellHosted: true
-        service: frame.services.launcher' '        service: frame.services.launcher' ;;
+    stuckreserve) arm "$SB/modules/shell/ShellFrame.qml" 1 '    readonly property bool reserveOn: frame.barsShown && frame.toggleT < 0.001' '    readonly property bool reserveOn: true' ;;
     noscale) arm "$SB/modules/shell/ShellScreen.qml" 1 '    readonly property real frameScale: ShellScale.frameScale(body, win.outputName)' '    readonly property real frameScale: 1' ;;
     fixedreserve) arm "$SB/modules/shell/ShellScreen.qml" 1 'reserveSrc.ring, win.frameScale, screenFrame.reserveOn)' 'reserveSrc.ring, 1, screenFrame.reserveOn)' ;;
     fixedslim) arm "$SB/modules/shell/ShellFrame.qml" 1 '    readonly property real slim: 6 / Math.max(0.01, frame.frameScale)' '    readonly property real slim: 6' ;;
@@ -199,16 +198,14 @@ QPID=$!
 for _ in $(seq 1 100); do grep -aq "SHP ready" "$CLOG" 2> /dev/null && break; sleep 0.2; done
 grep -aq "SHP ready" "$CLOG" || { rl_noresult SHELL_PROBE "$CLOG"; exit 1; }
 
-# The scale: shell.json's `scale.global`, in the mock's config dir, before the shell starts (the mock reads its files from
-# <state>/lares-shell-mock/config/). Hot, so a probe may rewrite it later.
-if [ "$SCALE" != 1 ] || [ -n "$SCALE_OUT2" ] || [ "$BAR_RATIO" != 1 ] || [ "$POPUP_RATIO" != 1 ] || [ "${SHP_WATCH:-0}" = 1 ]; then      # (a watched file has to exist when the shell starts: p13 rewrites it)
-    mkdir -p "$("$E" dir)/state/lares-shell-mock/config"
-    if [ -n "$SCALE_OUT2" ]; then
-        printf '{ "scale": { "global": %s, "bar": %s, "popup": %s, "outputs": { "LOCK-2": { "global": %s } } } }\n' "$SCALE" "$BAR_RATIO" "$POPUP_RATIO" "$SCALE_OUT2" > "$("$E" dir)/state/lares-shell-mock/config/shell.json"
-    else
-        printf '{ "scale": { "global": %s, "bar": %s, "popup": %s } }\n' "$SCALE" "$BAR_RATIO" "$POPUP_RATIO" > "$("$E" dir)/state/lares-shell-mock/config/shell.json"
-    fi
-fi
+# The scale: lares.jsonc's `scale`, in the mock's config dir, before the shell starts (the mock reads its files from
+# <state>/lares-shell-mock/config/). Always written, the ring off with it (its 3 px are in the reserve): the shipped
+# defaults are the user's own sizes (2026-12-14), not 1. Hot, so p13 rewrites it.
+CFGD="$("$E" dir)/state/lares-shell-mock/config"
+mkdir -p "$CFGD"
+OUTS=""
+[ -n "$SCALE_OUT2" ] && OUTS=", \"outputs\": { \"LOCK-2\": { \"global\": $SCALE_OUT2 } }"
+printf '{ "scale": { "global": %s, "bar": %s, "popup": %s, "popups": {}%s }, "border": false }\n' "$SCALE" "$BAR_RATIO" "$POPUP_RATIO" "$OUTS" > "$CFGD/lares.jsonc"
 
 # The shell, mock services, the mock's focus following the nested compositor's pointer. A private runtime, config, state
 # and cache are lock_env's; HOME is the user's but nothing below HOME is written (the mock keeps to the state dir).

@@ -258,7 +258,7 @@ Item {
         if (!root.active || root._targetName === "")
             return;
         // `setpriv --pdeathsig TERM` on the shell AND on each end of the pipe: a child does not die with quickshell unless told
-        // to (CLAUDE.md), and a pipe's two ends are children of the shell, not of quickshell -- the shell's own pdeathsig
+        // to, and a pipe's two ends are children of the shell, not of quickshell -- the shell's own pdeathsig
         // ends the shell, and each end's ends it when the shell is gone. Without them the pair outlives a killed shell for
         // hours (ppid 1, a PipeWire stream held).
         proc.command = [

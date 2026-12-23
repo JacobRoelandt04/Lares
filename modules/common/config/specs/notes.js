@@ -8,5 +8,6 @@ var SPEC = {
     escape: ["word", "close", ["close", "back"]],
     confirmDelete: ["bool", true],
     newName: ["text", "Untitled", { re: "^[^/]+$", like: "Untitled" }],
-    linkClick: ["word", "ctrl", ["ctrl", "click"]]
+    linkClick: ["word", "ctrl", ["ctrl", "click"]],
+    holdKeys: ["bool", true]
 };

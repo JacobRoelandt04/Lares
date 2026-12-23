@@ -164,7 +164,7 @@ MockupWindow {
             label: "gap",
             prop: "gap",
             group: "Margin",
-            blurb: "The room the pill grows into. The shell's one spacing rule: ink to ink (shell.jsonc `inkGap`; a pill's ink is its box).",
+            blurb: "The room the pill grows into. The shell's one spacing rule: ink to ink (lares.jsonc `inkGap`; a pill's ink is its box).",
             tip: "Space between the ink of two modules of the island. The pill grows by `reach` into it on each side while it shows traffic, so the clear margin left is gap - reach: 22 leaves 8.",
             val: 22,
             from: 4,

@@ -20,7 +20,7 @@ and a test tone per output.
   the other it switches tab). Right click mutes that half. The wheel moves the speaker's volume or the microphone's gain by 1 % a step.
   Over the lock screen a click on either half mutes.
 - Popup: 720 px wide (design px), five tabs: Playback, Recording, Outputs, Inputs, Configuration. Opened without a half (a toggle) it starts on the tab it last showed.
-  One layout. Its size can be set with `scale.popups.audio` in `shell.jsonc`.
+  One layout. Its size can be set with `scale.popups.audio` in `lares.jsonc`.
 - The hardware keys (volume up and down, mute, microphone mute) and their on-screen card are the OSD's, not this module's: see `osd.md`.
 - No shortcut and no IPC verb of its own.
 
@@ -130,7 +130,7 @@ reading head (`PlayerData`: position minus the delay, clamped at 0)). The delay 
 | `pill.speakerOpens` / `micOpens` | the tab each half of the pill opens (`playback`, `recording`, `sinks`, `sources`, `cards`); the half that opened it takes the accent | `sinks` / `sources` |
 | `hide` | device names (`pactl list short sinks` / `sources`, `*` any text) left out of Outputs, Inputs and a stream's device box; the default and a device a stream is on are always listed | `[]` |
 
-The state file above holds what the popup keeps; `shell.jsonc` places the pill in its zone and sizes the popup. The look
+The state file above holds what the popup keeps; `lares.jsonc` places the pill in its zone and sizes the popup. The look
 (figure slots, row heights, the patch line's waves, the rail) is tuned in `mockups/audio.qml` (`quickshell -p ~/.config/quickshell/mockups/audio.qml`;
 its Faults tab breaks the mock sound system every way listed above) and the slider in `mockups/groove_slider.qml`; Save writes the module.
 The bar button has its own mockup, `mockups/audio_button.qml`.

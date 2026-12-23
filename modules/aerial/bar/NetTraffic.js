@@ -17,7 +17,7 @@
 //   leaves    after `holdReadings` readings in a row below `stayMbps` -- with the
 //             shell's 1 s beat that is four seconds, counted in READINGS and not
 //             in a clock of its own, so the figures leave on a reading, never
-//             between two (CLAUDE.md "Figures change together"). A burst that
+//             between two (docs/design.md). A burst that
 //             dips and comes back inside the hold never makes them flap.
 //
 // Three digits: a 999 Mbps cap (a gigabit link's whole range bar the last

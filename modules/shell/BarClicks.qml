@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 
 // =============================================================================
-// BarClicks.qml -- what a right or middle click on a bar button does when shell.jsonc `clicks` says so: { "clock": { "right": ["xdg-open",
+// BarClicks.qml -- what a right or middle click on a bar button does when lares.jsonc `clicks` says so: { "clock": { "right": ["xdg-open",
 // "https://..."], "middle": "timer" } }. One per frame.
 //
 // A button's own clicks are the button's (theme's mode, player's play / pause, the volume's mute, the bell's do-not-disturb); ModuleSlot lays a
@@ -14,11 +14,11 @@ import QtQuick
 QtObject {
     id: root
 
-    required property var frame
+    required property var host
     // the volume pill (VolumeParity), which knows which half a point is on
     property var volume: null
 
-    readonly property var services: root.frame.services
+    readonly property var services: root.host.services
     readonly property var table: root.services.shellConfig.clicks
 
     // What `which` ("right" | "middle") on that module's button is told to do; undefined = as the button has it.
@@ -49,14 +49,14 @@ QtObject {
     }
 
     function _popup(id: string): void {
-        const o = root.frame.owners[id === "volume" ? "audio" : id];
+        const o = root.host.owners[id === "volume" ? "audio" : id];
         if (o && o.toggle)
             o.toggle();
     }
 
     function _word(word: string, item: Item, x: real, y: real): void {
         const s = root.services;
-        const o = root.frame.owners;
+        const o = root.host.owners;
         switch (word) {
         case "theme.mode": s.themeControl.click(); break;
         case "theme.next": s.themeControl.next(); break;
@@ -113,7 +113,7 @@ QtObject {
         if (t.stopwatch.state === "running" || t.stopwatch.state === "paused")
             live.push({ at: t.touched.stopwatch, run: t.stopwatch.state === "running", go: () => t.swStart(), stop: () => t.swPause() });
         if (live.length === 0) {
-            root.frame.owners.clock.openTimers("");
+            root.host.owners.clock.openTimers("");
             return;
         }
         live.sort((a, b) => b.at - a.at);

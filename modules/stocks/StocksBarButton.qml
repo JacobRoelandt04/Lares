@@ -56,7 +56,7 @@ Item {
     id: btn
 
     property var owner: null
-    readonly property var service: btn.owner ? btn.owner.svc : null
+    readonly property var service: btn.owner ? btn.owner.service : null
     readonly property bool active: btn.owner ? btn.owner.popupMine : false
 
     property string fontFamily: "Inter"

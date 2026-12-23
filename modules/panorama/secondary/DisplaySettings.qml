@@ -29,7 +29,7 @@ import ".."
 // stream ONCE.
 //
 // SIZE: this content never animates a height. A choice that appears or goes steps `implicitHeight` to its final value in one turn; the engine
-// eases the box, the content stays laid out at the size it asked for, from the top (CLAUDE.md "The rest frame").
+// eases the box, the content stays laid out at the size it asked for, from the top (the engine's rest frame).
 //
 // The small one-of-few choices (rotation, refresh, scale, VRR, bit depth, colour) are segmented rows (ChoiceBar: the shell's TabSelector), two
 // facts side by side where the width allows; a choice with many options (the resolutions, many refresh rates) is a Dropdown (a button with
@@ -71,7 +71,6 @@ Item {
     property var qDraft: null
     readonly property var qNow: root.qDraft !== null ? root.qDraft : root.castStored
     readonly property bool qDirty: root.qDraft !== null && JSON.stringify(root.qDraft) !== JSON.stringify(root.castStored)
-    readonly property bool castBusyNow: !!root.service && root.isCast && root.service.castPhase !== "idle" && root.service.castPhase !== "streaming"
     readonly property string castLine: {
         const s = root.service;
         if (!s || !root.isCast)

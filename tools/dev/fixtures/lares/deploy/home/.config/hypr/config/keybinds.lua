@@ -65,7 +65,7 @@ hl.bind("SUPER + SHIFT + ESCAPE",   toggle_special_window)
 hl.bind("SUPER + up",               hl.dsp.exec_cmd("kitty --hold fastfetch"))
 hl.bind("SUPER + SHIFT + up",       hl.dsp.exec_cmd("zen-browser"))
 hl.bind("SUPER + E",                hl.dsp.exec_cmd("kitty -o background_opacity=0.75 --title yazi sh -c 'yazi'"))
-hl.bind("CTRL + SHIFT + ESCAPE",    hl.dsp.exec_cmd("kitty --title btop sh -c 'btop'"))
+hl.bind("CTRL + SHIFT + ESCAPE",    hl.dsp.global("lares:ltop"))
 hl.bind("CTRL + SHIFT + code:49",   hl.dsp.exec_cmd("kitty --title nvtop sh -c 'nvtop'"))
 
 -- Shell

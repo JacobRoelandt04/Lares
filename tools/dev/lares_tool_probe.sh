@@ -389,6 +389,7 @@ c_layer_namespaces_match_code() {   # every layer surface the shell opens has a 
 c_globals_match_code() {   # every GlobalShortcut name the modules declare is a key of the table or one of EXTRA_GLOBALS, and back
     local code ours extra
     code=$( { grep -rh -A3 'GlobalShortcut {' "$ROOT/modules" --include=*.qml | sed -nE 's/^ *name: *"([^"]+)".*/\1/p'
+              sed -nE '/property var keys: \[/,/^ *\]/s/^ *\{ name: "([^"]+)".*/\1/p' "$ROOT/modules/shell/ShortcutRouter.qml"
               sed -nE 's|^// *hl\.bind\("[^"]+", *osd\("([^"]+)"\).*|\1|p' "$ROOT/modules/osd/OsdShortcuts.qml"; } | sort -u)
     extra=$(sed -nE "s/^EXTRA_GLOBALS='([^']*)'.*/\1/p" "$TOOLDIR/lares")
     # shellcheck disable=SC2086
@@ -468,7 +469,7 @@ sc_final() {
 # ---- the run ------------------------------------------------------------------------------------------
 world_up
 if [ -n "${ARM:-}" ]; then
-    rm -rf "$W/armed"; mkdir -p "$W/armed"; cp -r "$ROOT/tools/shell" "$W/armed/shell"
+    rm -rf "$W/armed"; mkdir -p "$W/armed"; cp -R "$ROOT/tools/shell" "$W/armed/shell"
     arm_patch "$W/armed/shell" "$ARM" || { echo "$NAME RESULT FAIL (the ARM could not be applied)"; exit 3; }
     TOOLDIR=$W/armed/shell
 fi

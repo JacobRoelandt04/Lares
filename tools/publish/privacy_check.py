@@ -29,6 +29,7 @@ THE RULES, each a word in the finding line:
   artifact  a claude.ai artifact / share link (an account's own page).
   image     image metadata through exiftool: GPS, a serial number, an owner, artist, author or creator.
   excluded  (--export) an excluded path inside the built tree.
+  list      (--export) there is no private list, or it holds no value: the term rule judged nothing, so nothing is published.
   identity  (--export --commit) the commit's author or committer is a private value (unless it is the list's own `publish`
             name or e-mail) or an e-mail address that is not GitHub's no-reply one.
 
@@ -37,7 +38,7 @@ ALLOWED. tools/publish/privacy_allow.txt: `rule<TAB>path glob<TAB>value` lines, 
 
 One `PRIVACY RESULT PASS|FAIL` line; the exit status follows it (0 / 1; 2 = could not run). PRIVACY_ARM=<arm> weakens one
 rule for tools/dev/privacy_check_cases.py, which must then fail: termverbatim, v6naive, noeui64, noemail, nohome, noexif,
-noexclude, noidentity.
+noexclude, noidentity, noemptylist.
 """
 import argparse
 import fnmatch
@@ -428,6 +429,8 @@ def main():
                 imgs.append((path, data))
         images = len(imgs)
         note_img = judge.images(imgs, a.export)
+        if a.export and not terms and ARM != "noemptylist":
+            judge.add("list", "config/privacy.jsonc", None, None, "the private list is missing or holds no value")
         if a.export and a.commit and ARM != "noidentity":
             ident = git(repo, "log", "-1", "--format=%an%n%ae%n%cn%n%ce", a.commit).splitlines()
             for v in ident:
@@ -441,11 +444,13 @@ def main():
         return 2
     if listed is None:
         print("PRIVACY NOTE no private list (config/privacy.jsonc, or $LARES_PRIVACY_FILE): the term rule is off")
+    elif not terms:
+        print("PRIVACY NOTE the private list %s holds no value: the term rule is off" % listed)
     if note_img:
         print("PRIVACY NOTE " + note_img)
     f = judge.findings
     for rule, path, line, value in f[:LIMIT]:
-        print("PRIVACY %-8s %s%s  %s" % (rule, path, ":%d" % line if line else "", mask(value, a.show)))
+        print("PRIVACY %-8s %s%s  %s" % (rule, path, ":%d" % line if line else "", mask(value, a.show or rule == "list")))
     if len(f) > LIMIT:
         print("PRIVACY ... %d more" % (len(f) - LIMIT))
     print("PRIVACY judged %d files (%d images), %d private terms" % (files, images, len(terms)))

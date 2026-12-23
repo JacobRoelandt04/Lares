@@ -2,6 +2,7 @@
 # protects everything below it. Anything not listed here is overwritten or deleted to match the snapshot.
 /usr/local/lib/lares/snapshot
 /etc/pacman.d/hooks/00-lares-snapshot.hook
+/etc/pacman.d/hooks/zzz-lares-snapshot-done.hook
 /etc/pacman.d/hooks/zz-lares-snapshot-done.hook
 /etc/grub.d/45_lares_rescue
 /etc/lares

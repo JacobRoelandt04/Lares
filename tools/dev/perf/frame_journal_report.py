@@ -16,7 +16,7 @@ Every line is one JSON object; `k` says what it is:
             transitions of the two seconds before it, `ev`/`after` the window's raw frame events around it, `load`/`psi` the
             machine at the flush
   latency   a transition (a popup opening, the theme fading, ...) whose first frame came late: `lat` ms after `what`
-  sum       one window's counters since the shell started (`frames`, `runs`, `stutters`, `missed`, `idle`, `idleGap`,
+  sum       one window's counters since the shell started (`frames`, `runs`, `by` = both by what was on show, `stutters`, `missed`, `idle`, `idleGap`,
             `idleWait`, ...): the denominators; the last one of each (session, window) is used
 
 WHAT IT PRINTS. The span and the sessions; per window the frames drawn, the misses and the rate per thousand frames; then the
@@ -211,6 +211,8 @@ def main():
             if b:
                 for f in ("frames", "runs", "stutters", "missed"):
                     d[f] = max(0, s_.get(f, 0) - b.get(f, 0))
+                was = b.get("by") or {}
+                d["by"] = {k: [v[0] - was.get(k, [0, 0])[0], v[1] - was.get(k, [0, 0])[1]] for k, v in (s_.get("by") or {}).items()}
             cut[key] = d
         if a.since_ms and not cut:
             span_unknown = True
@@ -247,6 +249,19 @@ def main():
               "brackets the tour)" % sum(r.get("miss", 0) for r in st))
     if tot_frames:
         print("  all windows: %d frames, %d missed (%.2f per 1000 frames)" % (tot_frames, tot_missed, 1000.0 * tot_missed / tot_frames))
+
+    # ---- what drew: every frame, missed or not (a journal written before the counts were kept has none) ----
+    drew = defaultdict(lambda: [0, 0])
+    for s in sums.values():
+        for k, (fr, ru) in (s.get("by") or {}).items():
+            drew[k][0] += fr
+            drew[k][1] += ru
+    counted = sum(v[0] for v in drew.values())
+    out["drew"] = {k: v for k, v in drew.items() if v[0]}
+    if counted:
+        print("\nWHAT DREW (frames by what was on show; every one is a whole-output recomposite; \"bar\": no popup out)")
+        for k, (fr, ru) in sorted(drew.items(), key=lambda kv: -kv[1][0])[:12]:
+            print("  %8d frames %5.1f %%  in %6d runs (%5.0f a run)   %s" % (fr, 100.0 * fr / counted, ru, fr / ru if ru else 0, k))
 
     # ---- stutters by context: in use first, the start-ups apart ----
     groups = defaultdict(list)

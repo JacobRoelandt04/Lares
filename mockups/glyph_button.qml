@@ -105,7 +105,7 @@ MockupWindow {
     Item {
         id: strip
 
-        // The shell's spacing between two modules' ink (shell.jsonc inkGap), and the island's own inset.
+        // The shell's spacing between two modules' ink (lares.jsonc inkGap), and the island's own inset.
         readonly property real gap: 22
         readonly property real pad: 12
         implicitWidth: Math.ceil(row.implicitWidth) + 2 * strip.pad

@@ -180,7 +180,6 @@ MockupWindow {
             id: owner
             engine: clipEngine
             bar: clipBar
-            barId: "clipBar"
             service: win.useReal && win.realSvc ? win.realSvc : mock
             // The linter sees this type twice -- once through the mockup's `modules` link, once at its real path -- and calls the two
             // incompatible; the engine follows the link and sees one (mockups/modules: RepoRoot.qml).
@@ -188,10 +187,14 @@ MockupWindow {
             style: sty
             // qmllint enable incompatible-type
             fontFamily: win.dressAudiowide ? "Audiowide" : "Inter"
-            // A mockup never registers the desktop's shortcut, and has no
-            // compositor to ask which window the paste is for.
-            shortcutEnabled: false
+            // no compositor to ask which window the paste is for
             liveWindow: false
+        }
+        // the shell's part (ShellServices)
+        Binding {
+            target: owner.service
+            property: "hostOpen"
+            value: owner.popupMine
         }
     }
 

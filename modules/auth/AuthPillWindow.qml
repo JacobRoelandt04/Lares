@@ -30,7 +30,7 @@ import "../shell/perf"
 // the screen it shows the request on.
 //
 // THE SCALE. The pill sits under a ScaleRoot, laid out in DESIGN px as the bar window's frame is: k = the configured
-// scale over THIS window's pixel ratio (ShellScale) times the POPUP ratio (shell.jsonc `scale.popup`): the card is a popup's content (the
+// scale over THIS window's pixel ratio (ShellScale) times the POPUP ratio (lares.jsonc `scale.popup`): the card is a popup's content (the
 // lane's, in the engine), so over a fullscreen window it is the size it is there. The window itself stays output-sized; the mask's box
 // region maps through the transform, the whole-output one is in the window's own px.
 //

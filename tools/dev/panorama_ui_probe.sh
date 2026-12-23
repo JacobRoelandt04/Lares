@@ -86,7 +86,7 @@ case "${ARM:-}" in
     castanim)   HARNESS=panorama_cast_ui_probe.qml; patch='modules/panorama/popup/ArrangeCanvas.qml@@    readonly property real _rowH: root._castIds.length@@    Behavior on _rowH { NumberAnimation { duration: 260 } }
     property real _rowH: root._castIds.length' ;;
     unreserved) HARNESS=panorama_cast_ui_probe.qml; patch='modules/panorama/popup/ArrangeCanvas.qml@@Math.max(root.style.parkedHeight, root.style.castRowHeight)@@root.style.parkedHeight' ;;
-    nohonest)   HARNESS=panorama_cast_ui_probe.qml; patch='modules/panorama/popup/CastChip.qml@@    readonly property string honest: "Pairing can fail and drop Wi-Fi for a few seconds."@@    readonly property string honest: ""' ;;
+    nohonest)   HARNESS=panorama_cast_ui_probe.qml; patch='modules/panorama/popup/CastChip.qml@@    readonly property string honest: "Wi-Fi can drop for a few seconds."@@    readonly property string honest: ""' ;;
     castdisplayrows) HARNESS=panorama_cast_ui_probe.qml; patch='modules/panorama/secondary/DisplaySettings.qml@@    readonly property bool displayRows: root.ok && !root.mirrored && !root.isCast@@    readonly property bool displayRows: root.ok && !root.mirrored' ;;
     leavekeeps) HARNESS=panorama_cast_ui_probe.qml; patch='modules/panorama/popup/CastChip.qml@@        onHoveredChanged: if (!leave.hovered) chip.confirming = false@@' ;;
     nomark)     HARNESS=panorama_cast_ui_probe.qml; patch='modules/panorama/popup/DisplayTile.qml@@                        visible: tile.cast && !tile.chip@@                        visible: false' ;;

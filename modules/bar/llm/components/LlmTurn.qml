@@ -1322,7 +1322,7 @@ Item {
 
                 // Width from a metrics object, never from reading the Text
                 // back into what sizes it: one such read is a binding loop,
-                // and the ban is in CLAUDE.md for a reason.
+                // and that is banned for a reason.
                 TextMetrics {
                     id: qMetrics
                     font.family: root.bodyFontFamily

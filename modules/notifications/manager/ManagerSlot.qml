@@ -33,7 +33,7 @@ import ".."
 //             will rest, not a frame of the motion.
 //
 // THE ROOM CARRIES ITS OWN GAP. The list's gaps are per-row margins, never a
-// positioner's spacing (CLAUDE.md: a Column's spacing lands on the other side
+// positioner's spacing (a Column's spacing lands on the other side
 // of a row that moves, and a row growing from nothing would bring its gap in
 // one step). `gapAbove` / `gapBelow` are part of the room and grow with it, so
 // a row that arrives or leaves takes its gap with it, continuously. The

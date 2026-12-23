@@ -19,7 +19,7 @@ import "../../common/theme"
 // light and a dark row per group): "@<token>" binds one to that token, a hex
 // overrides that group in that mode alone, Reset puts the token's binding
 // back (MockupRegistry._assign). Resolved where they are used, never put in
-// a model (CLAUDE.md: a Repeater model may never hold a themed colour).
+// a model (a Repeater model may never hold a themed colour).
 //
 // WHICH MODE, AND HOW IT SWITCHES. The theme has one clock and the palette
 // rides it; there is no Behavior here.

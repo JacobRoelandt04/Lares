@@ -5,6 +5,7 @@ import QtQuick.Window
 
 import "../common/theme"
 import "../common/components"
+import "../common/popup"
 import "../common/components/LevelMorph.js" as LM
 import "../common/components/EditKeys.js" as EK
 import "../wiki"
@@ -21,14 +22,14 @@ import "browse"
 //   implicitWidth/Height   the layout's size: one list, or N columns, always
 //                          `rows` rows tall -- the popup never resizes while
 //                          you type (fixed rows, the list scrolls)
-//   keyboardFocusRequest   "exclusive" when the shortcut opened it (typing
-//                          goes here at once); a hover-opened one takes the
-//                          keyboard in a pulse, as notes does, then asks for
-//                          "onDemand" so a click elsewhere takes it away. Opened
-//                          over the user's file browser (`keysFree`, set by the
-//                          owner) it asks for "onDemand" from the start and never
-//                          pulses: its keys stay with the browser until the
-//                          launcher is clicked
+//   keyboardFocusRequest   the owner's PopupKeys (`keys`): the shortcut's focus
+//                          grab ("keyGrab", typing goes here at once); a
+//                          hover-opened one takes the keyboard in a pulse, as
+//                          notes does, then asks for "onDemand" so a click
+//                          elsewhere takes it away ("hoverPulse"). Opened over
+//                          the user's file browser it asks for "onDemand" from
+//                          the start and never pulses ("hover"): its keys stay
+//                          with the browser until the launcher is clicked
 //   swipeGestureActive / gestureHoldWidth / gestureHoldHeight / gestureWheel
 //                          the folder's two-finger back (SwipeScrub)
 //   hostRoom, cornerRadii  assigned by the host: the fades are cut to the
@@ -48,9 +49,7 @@ import "browse"
 // No service (null): nothing is built and every size is the launcher's own.
 //
 // OWNER CONTRACT (LauncherBarOwner): `flourish` (its ConfirmFlourish: a
-// launch hands it the row, and it closes the launcher itself), contentGone()
-// (this content's end: the owner's session reset waits for it, not for the
-// close's start) and freshen() (a reopen that finds this content
+// launch hands it the row, and it closes the launcher itself) and freshen() (a reopen that finds this content
 // still closing: the engine reopens the same one).
 //
 // Content paints no background; the host's surface is the ground.
@@ -63,11 +62,8 @@ Item {
     // no teaser at all.
     property var wiki: null
     property LauncherTune tune: null
-    // Opened by the shortcut (not by hovering the bar): the keyboard is ours.
-    property bool keyboardOwned: false
-    // Opened over the user's file browser: the launcher takes no keys of its own accord -- no
-    // hover pulse -- and a click on it (on-demand) is what gives it the keyboard (LauncherBarOwner).
-    property bool keysFree: false
+    // How it holds the keyboard: the owner's PopupKeys (LauncherBarOwner "THE KEYS"); none handed in (a harness): on demand.
+    property PopupKeys keys: null
     // The owner's confirm flourish (ConfirmFlourish), or null: a launch then
     // closes the popup plainly.
     property var flourish: null
@@ -119,68 +115,45 @@ Item {
         };
     }
 
-    property bool _focusPulse: false
-    // A focus grab holds the keyboard (the shell: the owner's HyprlandFocusGrab on the bar window, active
-    // while a shortcut-opened launcher is up). The grab IS the keyboard and the dismissal in one -- the
-    // keys go to the window whatever its mode, a click anywhere else clears the grab, closes the launcher
-    // and is not delivered -- so the layer asks for NO keyboard of its own: Exclusive on top would take
-    // every pointer from every window and the grab would never clear, leaving a
-    // launcher no click can close.
-    property bool grabbed: false
-    readonly property string keyboardFocusRequest: popup.grabbed ? "none"
-        : popup.keyboardOwned || popup._focusPulse ? "exclusive" : "onDemand"
-    function pulseKeyboard() {
-        if (popup.keyboardOwned || popup.keysFree || popup.Window.active)
-            return;
-        popup._focusPulse = true;
-        focusPulse.restart();
-    }
-    Timer {
-        id: focusPulse
-        interval: 120
-        onTriggered: popup._focusPulse = false
-    }
+    // A focus grab holds the keyboard (the shell: the owner's PopupKeys "keyGrab" on the bar window, while a shortcut-opened
+    // launcher is up). The grab IS the keyboard and the dismissal in one -- the keys go to the window whatever its mode, a click
+    // anywhere else clears the grab and is not delivered -- so the layer asks for NO keyboard of its own (`grabRequest`
+    // "none"): Exclusive on top would take every pointer from every window and the grab would never clear, leaving a launcher
+    // no click can close. The pulse on hover is the PopupKeys' own.
+    readonly property string keyboardFocusRequest: popup.keys ? popup.keys.request : "onDemand"
     readonly property alias hovered: hover.hovered
     HoverHandler {
         id: hover
-        onHoveredChanged: {
-            if (hovered)
-                popup.pulseKeyboard();
-        }
     }
 
     signal closeRequested
     signal engaged
-    signal contentGone
 
     Component.onCompleted: {
-        popup.pulseKeyboard();
+        if (popup.keys)
+            popup.keys.pulse();
         grid.forceActiveFocus();
     }
     Component.onDestruction: {
         if (popup._m)
             popup._finishNow();
-        popup.contentGone();
     }
 
     // ---- Keys and pointer, from the grid -------------------------------------------------------------
-    // The whole Escape chain as one call that says it handled the key (true), so a host that hears
-    // Escape itself -- the shell's Escape bind -- can offer it here before closing anything; the grid's
-    // own key goes through the same function.
-    function handleEscape() {
-        if (popup._m) {
-            popup.goBack();
-            return true;
-        }
-        if (popup.service.query !== "")
-            popup.service.setQuery("");
-        else if (popup.service.hiddenView)
-            popup.service.setHiddenView(false);
-        else if (popup.service.folder !== "")
-            popup.goBack();
-        else
+    EscapeLayers {
+        id: escapes
+        EscapeLayer { active: !!popup._m; onBack: popup.goBack() }
+        EscapeLayer { active: !!popup.service && popup.service.query !== ""; onBack: popup.service.setQuery("") }
+        EscapeLayer { active: !!popup.service && popup.service.hiddenView; onBack: popup.service.setHiddenView(false) }
+        EscapeLayer { active: !!popup.service && popup.service.folder !== ""; onBack: popup.goBack() }
+    }
+    function handleEscape(): bool {
+        return escapes.handleEscape();
+    }
+    // Escape pressed in the popup's own keys (the search field's).
+    function _escaped(): void {
+        if (!popup.handleEscape())
             popup.closeRequested();
-        return true;
     }
     readonly property var _sortCycle: ["default", "name", "recent"]
     function cycleSort(dir) {
@@ -310,7 +283,7 @@ Item {
     // it. An open changes the service at its start (the level arrived at is
     // laid out from it); a back changes it at its END, so a swipe that is let
     // go changes nothing. One object per morph (`_m`), read alone: a flag and
-    // the object read side by side can come from two generations (CLAUDE.md).
+    // the object read side by side can come from two generations.
     //
     //   _m = { dir: "open" | "back", key, facts, minis, fromRect, focus,
     //          parent, fromBack, toBack, cancelled }
@@ -588,7 +561,7 @@ Item {
     // ---- Layout -----------------------------------------------------------------------------------------
     // Everything is laid out at the size the popup ASKED for, never at the
     // host's easing box: the box grows from the bar as the popup opens, and a
-    // page that followed it would re-lay itself out on the way (CLAUDE.md) --
+    // page that followed it would re-lay itself out on the way --
     // every name would be elided at the first frame's width and stay empty.
     // The growing box reveals the finished page.
     readonly property real layoutWidth: popup.implicitWidth
@@ -787,7 +760,7 @@ Item {
                     else if (popup.service.folder !== "")
                         popup.goBack();
                 }
-                onEscaped: popup.handleEscape()
+                onEscaped: popup._escaped()
                 onSortStep: dir => popup.cycleSort(dir)
                 onEngaged: popup.engaged()
             }

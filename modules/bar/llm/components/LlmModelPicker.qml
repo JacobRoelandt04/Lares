@@ -979,18 +979,6 @@ Item {
             return "loaded — nothing of the card is this model's";
         return "";
     }
-    // The same, as words: the table joined into lines, then the note. What
-    // anything that reads the tip as text gets.
-    function _vramTip(id) {
-        const rows = root._vramTipRows(id);
-        const lines = [];
-        for (let i = 0; i < rows.length; ++i)
-            lines.push([rows[i].label, rows[i].used, rows[i].total, rows[i].pct].join("  "));
-        const note = root._vramTipNote(id);
-        if (note.length > 0)
-            lines.push(note);
-        return lines.join("\n");
-    }
 
     // The three fixed slots, in reading order. `has` decides dot vs ring; the
     // tip says which word, honestly ("no vision" on a ring, never a bare word

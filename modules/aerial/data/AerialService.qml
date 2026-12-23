@@ -9,6 +9,7 @@ import "../../common/components/JsonComments.js" as JsonComments
 import "../../common/system"
 import "../bar"
 import "AerialModel.js" as Model
+import "WatchFold.js" as Fold
 
 // =============================================================================
 // AerialService.qml -- aerial's live data layer (contract docs/contracts/aerial.md; the twin is AerialMock.qml).
@@ -22,8 +23,13 @@ import "AerialModel.js" as Model
 //                                                          (BtBatteryParts); the pairing agent is the helper's, asked for while the
 //                                                          popup is open or a pairing runs;
 //   dBm, rates, usage                                      /proc/net/wireless + /proc/net/dev by FileView on ONE beat (1 s while the
-//                                                          popup is open or `ratesWatched`, 60 s otherwise and then usage only), never a fork;
+//                                                          popup is open or `ratesWatched`, else 60 s), never a fork. What only the popup shows waits
+//                                                          for it: shut, the 1 s beat of the bar's figures reads the counters and nothing else, and the
+//                                                          usage is banked once a minute and when the connection changes;
 //   trust, usage                                           $XDG_STATE_HOME/lares/aerial/{trust,usage}.json (AerialState);
+//   the network watch                                      its own process (tools/aerial/lares-netwatch: it outlives the popup, the shell and a deploy);
+//                                                          here its record ($XDG_RUNTIME_DIR/lares/netwatch.json, one inotify watch) and, while the popup is
+//                                                          open or a run is live, ONE `tail -F` of the run file folded by WatchFold.js into the fact `watch`;
 //   config                                                 config/aerial.jsonc (ConfigFile).
 // Every fact is folded by AerialModel.compose() from ONE raw state (`_raw`), so the facts are a function of what arrived, and the
 // mock builds them the same way. A fact is replaced whole when its JSON changed; `serial` is bumped LAST, once per publication.
@@ -55,6 +61,10 @@ Item {
     property var speed: ({ state: "idle", liveMbps: 0, result: null, refused: "" })
     property var airplane: ({ on: false, remembered: { wifi: false, bt: false } })
     property var errors: []
+    // The network watch (docs/aerial.md "The network watch"): { state: "idle"|"running"|"done", startMs, endMs, runFile, crashed, serial, ... WatchFold.view }
+    property var watch: ({ state: "idle", startMs: 0, endMs: 0, runFile: "", crashed: false, serial: 0, layers: {}, faults: [], events: [], verdict: null, spanStartMs: 0, spanEndMs: 1, header: null, summary: null })
+    // A request to open the popup on the watch panel (a toast's click): the popup takes it and sets it back to false.
+    property bool watchPending: false
     property var config: Model.configFrom(null)
     // The shell's DesktopNotifier for the errors' toasts (null: none are told).
     property var notifier: null
@@ -64,6 +74,7 @@ Item {
         notifier: root.notifier
         host: root
         onOpenRequested: root.openRequested()
+        onWatchRequested: run => root.openWatchReport(run)
     }
     // A click on one of the network's toasts: the shell opens the popup on the focused screen (ShellServices' routing).
     signal openRequested
@@ -89,6 +100,10 @@ Item {
     property string procUptimePath: "/proc/uptime"
     property string stateDir: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/lares/aerial"
     property string configPath: RepoRoot.dir + "/config/aerial.jsonc"
+    property string netwatchTool: RepoRoot.dir + "/tools/aerial/lares-netwatch"
+    property var netwatchCommand: ["python3", "-I", root.netwatchTool]
+    property string watchRecordPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/lares/netwatch.json"
+    property string watchTailPath: "tail"
     property string protonPath: "/usr/bin/protonvpn"
     property string protonCachePath: (Quickshell.env("HOME") || "") + "/.cache/Proton/VPN/serverlist.json"
     property string dnsmasqPath: "/usr/bin/dnsmasq"
@@ -140,6 +155,7 @@ Item {
     property var _lastBeat: null
     property real _lastBeatMs: 0
     property real _lastUsageWrite: 0
+    property real _usageAt: 0
     property string _usageDay: ""
     property string _usageKey: ""
     property bool _usageDirty: false
@@ -282,6 +298,7 @@ Item {
         if (root.live) {
             root.helper = { state: "starting", error: "" };
             root._goLive();
+            root._wLook();
         } else {
             root._helperUp = false;
             root._retestStop();
@@ -542,50 +559,55 @@ Item {
         const now = root._now();
         let dirty = false;
         let changed = false;
-        wirelessFile.reload();
         netdevFile.reload();
         const f = root._facts;
         const iface = f ? f.rateIface : "";
-        // dBm of the Wi-Fi interface
-        const wl = Model.parseProcWireless(wirelessFile.text());
-        const wi = f ? f.wifi.iface : "";
-        const dbm = wi !== "" && wl[wi] !== undefined ? wl[wi] : 0;
-        if (dbm !== root._raw.dbm) {
-            root._raw.dbm = dbm;
-            dirty = true;
+        // dBm of the Wi-Fi interface: the popup's alone (the bar's fan is the helper's percent), and a new one folds every fact again
+        if (root.popupOpen) {
+            wirelessFile.reload();
+            const wl = Model.parseProcWireless(wirelessFile.text());
+            const wi = f ? f.wifi.iface : "";
+            const dbm = wi !== "" && wl[wi] !== undefined ? wl[wi] : 0;
+            if (dbm !== root._raw.dbm) {
+                root._raw.dbm = dbm;
+                dirty = true;
+            }
         }
         const dev = Model.parseProcNetDev(netdevFile.text());
         const cur = iface !== "" ? dev[iface] : null;
-        // rates (only on the fast beat)
+        const prev = root._lastBeat;
+        // rates (only on the fast beat). They move at every reading, so with the popup shut they are no publication: the bar reads `rates` itself
         if (root._fast) {
-            const prev = root._lastBeat;
             const r = cur && prev && prev.iface === iface ? Model.rateBps(prev.c, cur, now - root._lastBeatMs) : { rxBps: 0, txBps: 0 };
-            changed = root._set("rates", { iface: iface, rxBps: r.rxBps, txBps: r.txBps, atMs: now }) || changed;
+            changed = root._set("rates", { iface: iface, rxBps: r.rxBps, txBps: r.txBps, atMs: now }) && root.popupOpen;
         }
+        const usageOn = root.config.usage.enabled && !!f;
+        const key = usageOn ? Model.currentNetworkKey(f) : "";
+        // the counters start over (another interface, a driver loaded again): what the last beat read is banked first, or the bytes since
+        // the last sample are lost
+        const last = root._usageState.last;
+        const over = !!last && !!prev && prev.iface === last.iface && (iface !== last.iface || !cur || cur.rx < prev.c.rx || cur.tx < prev.c.tx);
+        if (usageOn && over)
+            root._usageSample(prev.iface, prev.c, last.key, "", now);
         // a read that came back empty (a file caught mid-write) keeps the last counters: the next beat still has something to subtract from
         if (cur)
             root._lastBeat = { iface: iface, c: cur };
         else if (iface === "")
             root._lastBeat = null;
         root._lastBeatMs = now;
-        // usage: the physical interface's counters, attributed to the active network's key
-        if (root.config.usage.enabled && f) {
-            const key = Model.currentNetworkKey(f);
-            const before = root._usageState;
-            const sample = { iface: iface, rx: cur ? cur.rx : 0, tx: cur ? cur.tx : 0, key: iface !== "" ? key : "", label: key !== "" ? Model.currentNetworkLabel(key, f) : "" };
-            if (cur) {
-                root._usageState = Model.usageSample(before, sample, now);
-                const day = Model.dayKey(now);
-                if (JSON.stringify(root._usageState.days) !== JSON.stringify(before.days))
-                    root._usageDirty = true;
-                if (day !== root._usageDay || key !== root._usageKey)
-                    root._usageNeedsWrite();
-                root._usageDay = day;
-                root._usageKey = key;
-                if (root._usageDirty && now - root._lastUsageWrite >= 300000)
-                    root._usageNeedsWrite();
-                changed = root._set("usage", Model.usageFacts(root._usageState, now, key)) || changed;
-            }
+        // usage: the physical interface's counters, attributed to the active network's key. They only grow, so a sample a minute counts every
+        // byte; the bookkeeping is the dear part of a beat
+        if (usageOn && cur && (root.popupOpen || !last || over || iface !== last.iface || key !== root._usageKey || now < root._usageAt || now - root._usageAt >= 59000)) {
+            root._usageAt = now;
+            root._usageSample(iface, cur, key, key !== "" ? Model.currentNetworkLabel(key, f) : "", now);
+            const day = Model.dayKey(now);
+            if (day !== root._usageDay || key !== root._usageKey)
+                root._usageNeedsWrite();
+            root._usageDay = day;
+            root._usageKey = key;
+            if (root._usageDirty && now - root._lastUsageWrite >= 300000)
+                root._usageNeedsWrite();
+            changed = root._set("usage", Model.usageFacts(root._usageState, now, key)) || changed;
         }
         if (dirty)
             root._schedule();
@@ -593,6 +615,12 @@ Item {
             root.serial = root.serial + 1;
     }
 
+    function _usageSample(iface: string, c: var, key: string, label: string, now: real): void {
+        const before = root._usageState;
+        root._usageState = Model.usageSample(before, { iface: iface, rx: c.rx, tx: c.tx, key: key, label: label }, now);
+        if (JSON.stringify(root._usageState.days) !== JSON.stringify(before.days))
+            root._usageDirty = true;
+    }
     function _usageNeedsWrite(): void {
         if (!root._usageDirty)
             return;
@@ -843,10 +871,12 @@ Item {
     onPopupOpenChanged: {
         if (!root.live)
             return;
-        if (root.popupOpen)
+        if (root.popupOpen) {
+            root._wLook();
             root._openedWork();
-        else
+        } else {
             root._closedWork();
+        }
         root._tick();
     }
 
@@ -1693,6 +1723,170 @@ Item {
             if (code !== 0)
                 root._fail("openPortal", "", "The login page could not be opened.");
         }
+    }
+
+    // =========================================================================
+    //  The network watch: the tool is its own process; this reads its record and tails its run
+    // =========================================================================
+    property var _wf: Fold.fresh()
+    property var _wrec: null
+    property bool _wToldLoaded: false
+    property string _wToldRun: ""
+    readonly property string _wRun: root._wrec && root._wrec.runFile ? String(root._wrec.runFile) : ""
+    readonly property bool _wLive: !!root._wrec && root._wrec.done !== true && root._wrec.crashed !== true
+    readonly property bool _wantTail: root.live && root._wRun !== "" && (root.popupOpen || root._wLive)
+    on_WRunChanged: root._wReset()
+    on_WantTailChanged: if (root._wantTail) root._wReset()
+
+    function _wReset(): void {
+        root._wf = Fold.fresh();
+        root._wPublish();
+    }
+    // read blocking, at the change itself (reload() then text() hands back the new bytes only with blockAllReads)
+    FileView {
+        id: watchRecord
+        path: root.live ? root.watchRecordPath : ""
+        blockLoading: true
+        blockAllReads: true
+        watchChanges: true
+        printErrors: false
+        onFileChanged: root._wLook()
+        onPathChanged: if (watchRecord.path !== "") root._wLook()
+    }
+    // A record that does not exist yet may not be noticed when it appears (a watch started from a terminal): while nothing is known, or a run is
+    // live, the tiny file is read again on this beat (a blocking read, no fork); a finished run is no reason to look.
+    property int watchPollMs: 30000
+    Timer {
+        interval: root.watchPollMs
+        repeat: true
+        running: root.live && (root._wrec === null || root._wLive)
+        onTriggered: root._wLook()
+    }
+    function _wLook(): void {
+        watchRecord.reload();
+        root._wRecord(watchRecord.text());
+    }
+    // a record whose pid is dead is a watch that died: only the tool's `status` can tell (pid and command line), so it is asked while the popup is open
+    Process {
+        id: watchStatus
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: root._wRecord(this.text, true)
+        }
+    }
+    Timer {
+        interval: 5000
+        repeat: true
+        running: root.live && root.popupOpen && root._wLive
+        triggeredOnStart: true
+        onTriggered: {
+            watchStatus.command = root.netwatchCommand.concat(["status"]);
+            watchStatus.running = true;
+        }
+    }
+    function _wRecord(text: string, fromStatus: bool): void {
+        if (fromStatus === true && text.trim() === "")
+            return;                              // the tool did not answer: what the record file says stands
+        let rec = null;
+        try {
+            rec = text.trim() === "" ? null : JSON.parse(text);
+        } catch (e) {
+            rec = null;
+        }
+        if (rec && rec.state === "idle")
+            rec = null;
+        if (rec && fromStatus === true) {
+            // the tool's own answer: state done + crashed for a record that died; the fields are the record's names
+            rec.done = rec.state === "done";
+        }
+        const old = root._wrec;
+        if (fromStatus === true && old && rec && old.runFile === rec.runFile)
+            rec = Object.assign({}, old, rec);
+        root._wrec = rec;
+        root._wPublish();
+        if (rec && rec.done === true && rec.verdict && rec.crashed !== true && root.live) {
+            if (!root._wToldLoaded) {
+                root._wToldLoaded = true;
+                root._wToldRun = String(JSON.parse(toldFile.read() || "{}").told || "");
+            }
+            if (root._wToldRun !== rec.runFile && Date.now() - (rec.endMs || 0) < 86400000) {
+                root._wToldRun = rec.runFile;
+                toastsItem.postWatch(rec.verdict, rec.runFile);
+                toldFile.write(JSON.stringify({ told: rec.runFile }));
+                toldFile.flush();
+            }
+        }
+    }
+    AerialState {
+        id: toldFile
+        path: root.stateDir + "/netwatch.json"
+    }
+    SupervisedStream {
+        id: watchTail
+        enabled: root._wantTail
+        command: ["setpriv", "--pdeathsig", "TERM", "--", root.watchTailPath, "-n", "+1", "-F", root._wRun]
+        what: "AerialService: the network watch's run"
+        onLine: text => {
+            if (text === "")
+                return;
+            try {
+                Fold.add(root._wf, JSON.parse(text));
+            } catch (e) {
+                return;
+            }
+            if (!watchPub.running)
+                watchPub.start();
+        }
+    }
+    Timer {
+        id: watchPub
+        interval: 250
+        onTriggered: root._wPublish()
+    }
+    function _wPublish(): void {
+        const rec = root._wrec;
+        const v = Fold.view(root._wf, root._now());
+        const state = !rec ? "idle" : rec.done === true ? "done" : "running";
+        root.watch = Object.assign(v, { state: state, startMs: rec ? rec.startMs || 0 : 0, endMs: rec ? (rec.endMs || 0) : 0, runFile: rec ? String(rec.runFile || "") : "",
+                                        crashed: !!rec && rec.crashed === true, serial: root.watch.serial + 1 });
+    }
+    // Start a watch for `seconds` (0: until stopped; the tool caps it at 24 h). A refusal (one is running) and a failure are the tool's own words.
+    function startWatch(seconds: int): void {
+        if (!root.live)
+            return;
+        watchStart.command = root.netwatchCommand.concat(["start", "--for", seconds > 0 ? seconds + "s" : "0"]);
+        watchStart.running = true;
+    }
+    Process {
+        id: watchStart
+        running: false
+        stderr: StdioCollector {
+            id: watchStartErr
+        }
+        onExited: code => {
+            root._wLook();
+            if (code !== 0)
+                root._fail("startWatch", "", String(watchStartErr.text).trim().replace(/^lares-netwatch: /, "") || "The watch did not start.");
+        }
+    }
+    function stopWatch(): void {
+        if (!root.live)
+            return;
+        watchStop.command = root.netwatchCommand.concat(["stop"]);
+        watchStop.running = true;
+    }
+    Process {
+        id: watchStop
+        running: false
+        onExited: code => {
+            if (code !== 0)
+                root._fail("stopWatch", "", "No watch is running.");
+        }
+    }
+    // The popup is asked to open on the watch panel (`run` is the run's file, "" the newest): the owner opens it, the popup takes `watchPending`.
+    function openWatchReport(run: string): void {
+        root.watchPending = true;
+        root.openRequested();
     }
 
     function setAirplane(on: bool): void {

@@ -141,7 +141,7 @@ Item {
     function cancelCast(): bool {
         let any = false;
         for (let i = 0; i < castChips.count; i++) {
-            const c = castChips.itemAt(i);
+            const c = castChips.itemAt(i) as CastChip;
             if (c && c.confirming) {
                 c.cancel();
                 any = true;
@@ -378,7 +378,7 @@ Item {
 
     function tileItem(name: string): var {
         for (let i = 0; i < tiles.count; i++) {
-            const it = tiles.itemAt(i);
+            const it = tiles.itemAt(i) as DisplayTile;
             if (it && it.name === name)
                 return it;
         }

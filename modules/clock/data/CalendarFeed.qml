@@ -25,7 +25,10 @@ import "rrule.js" as RRule
 //     counts from there.
 //
 // Failures are contained: the `events` array holds whatever the last
-// successful parse produced, `lastError` carries the reason.
+// successful parse produced, `lastError` carries the reason in words (`_curlWords`; curl's own line from stderr), and
+// an answer that is not a calendar (a login page, an error page) is neither parsed nor cached.
+//
+// The address: `ICal.fetchUrl` -- a `webcal://` link (iCloud's public calendar link) is fetched as https.
 // =============================================================================
 Item {
     id: root
@@ -62,11 +65,6 @@ Item {
     readonly property string _cachePath:
         calendarEntry ? (_cacheDir + "/" + calendarEntry.id + ".ics") : ""
 
-    // One-shot mkdir at component completion; cheap and idempotent.
-    Component.onCompleted: {
-        Quickshell.execDetached(["mkdir", "-p", _cacheDir]);
-    }
-
     // --- Disk cache (read + write through same FileView) ---
     FileView {
         id: cacheView
@@ -89,7 +87,13 @@ Item {
             id: fetchStdout
             onStreamFinished: {
                 if (!text || text.length === 0) {
-                    root.lastError = "empty response";
+                    root.lastError = "the feed is empty";
+                    root.loading = false;
+                    root.fetched();
+                    return;
+                }
+                if (text.indexOf("BEGIN:VCALENDAR") < 0) {
+                    root.lastError = "the address answered, but not with a calendar";
                     root.loading = false;
                     root.fetched();
                     return;
@@ -102,9 +106,12 @@ Item {
                 root.fetched();
             }
         }
+        stderr: StdioCollector {
+            id: fetchStderr
+        }
         onExited: (code, status) => {
             if (code !== 0) {
-                root.lastError = "curl exit " + code;
+                root.lastError = root._curlWords(code, fetchStderr.text);
                 root.loading = false;
                 root.fetched();
             }
@@ -121,8 +128,23 @@ Item {
         // without -L, curl returns the HTML "Moved Temporarily" page,
         // which our ICS parser quietly rejects as empty.
         fetchProc.command = ["curl", "-sSfL", "--max-time", "20",
-                             "--compressed", calendarEntry.url];
+                             "--compressed", ICal.fetchUrl(calendarEntry.url)];
         fetchProc.running = true;
+    }
+
+    // Why a fetch failed, in words: curl's exit status, with the HTTP status its `-f` line names.
+    function _curlWords(code, err) {
+        const http = /returned error: (\d{3})/.exec(err || "");
+        switch (code) {
+        case 1: case 3: return "not a calendar address (" + (String(root.calendarEntry ? root.calendarEntry.url : "").split(":")[0] || "no scheme") + ")";
+        case 6: return "no such server (or no network)";
+        case 7: return "the server did not answer";
+        case 22: return http ? (http[1] === "404" ? "no calendar at this address (404)" : (http[1] === "401" || http[1] === "403" ? "the calendar is private (" + http[1] + ")" : "the server refused (" + http[1] + ")")) : "the server refused";
+        case 28: return "timed out";
+        case 37: return "no such file";
+        case 35: case 51: case 60: return "a secure connection failed (curl " + code + ")";
+        default: return "fetch failed (curl " + code + ")";
+        }
     }
 
     // Cached hash of the last text we parsed, to short-circuit redundant

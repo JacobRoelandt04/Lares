@@ -31,7 +31,7 @@ rm -f "$OUT"/mid.png "$OUT"/settle.png "$OUT"/final.png "$OUT"/final2.png "$OUT"
 
 # The probe toggles the theme, which Theme persists to <config>/theme/state.json -- a file the user's running shell
 # follows. A config dir of the run's own, seeded light, keeps the toggles here.
-# (CLAUDE.md: A TEST THAT LAUNCHES A QUICKSHELL WITHOUT A PRIVATE XDG_CONFIG_HOME FLIPS THE USER'S DESKTOP.)
+# (docs/laws/testing.md, A private world)
 mkdir -p "$OUT/config/theme"
 printf '{"theme":"eva","mode":"light"}\n' > "$OUT/config/theme/state.json"
 export XDG_CONFIG_HOME="$OUT/config"

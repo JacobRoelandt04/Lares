@@ -4,6 +4,7 @@ import QtQuick
 
 import "../common/theme"
 import "../common/components"
+import "../common/popup"
 import "../common/float"
 
 // =============================================================================
@@ -19,7 +20,7 @@ import "../common/float"
 //   boxWidth       the live box the host eases to this content's size, when the host lays the content out at its own size instead (PanoramaTabs);
 //                  by default this item's own width
 //
-// A DROP-IN (CLAUDE.md, Drop-in rule): it sizes itself (implicitWidth / implicitHeight: `columns` cards across -- as many as there are cards, so
+// A DROP-IN (docs/design.md): it sizes itself (implicitWidth / implicitHeight: `columns` cards across -- as many as there are cards, so
 // the save card alone is one column wide -- up to `maxRows` rows, then it scrolls), assumes nothing of its host and builds no service. It is the Presets tab of the displays' popup (modules/panorama/popup/PanoramaTabs.qml)
 // as it is; a load asked from a card ends in `closeRequested()`, which is how the host knows one began.
 //
@@ -82,25 +83,28 @@ Item {
     }
 
     // ---- the engine's contract --------------------------------------------------------------------------------------------------------------------
-    HoverArm {
-        id: arm
+    PopupKeys {
+        id: popupKeys
+        mode: "armed"
         target: root
-        active: root.visible && !root.parked
+        live: root.visible && !root.parked
+        hold: root.typing
     }
-    readonly property bool keysArmed: arm.armed
+    readonly property bool keysArmed: popupKeys.armed
     readonly property bool typing: renameField.hasFocus || (!!newCard.item && (newCard.item as PresetNewCard).field.hasFocus)
-    readonly property string keyboardFocusRequest: arm.armed || root.typing ? "exclusive" : "none"
+    readonly property string keyboardFocusRequest: popupKeys.request
     onKeysArmedChanged: if (root.keysArmed && !root.typing) root.forceActiveFocus()
 
+    EscapeLayers {
+        id: escapes
+        EscapeLayer { active: menu.open; onBack: menu.open = false }
+        EscapeLayer { active: root._renameFor !== ""; onBack: root._endRename(false) }
+        EscapeLayer { tries: () => root._cancelConfirm() }
+    }
     function handleEscape(): bool {
-        if (menu.open) {
-            menu.open = false;
-            return true;
-        }
-        if (root._renameFor !== "") {
-            root._endRename(false);
-            return true;
-        }
+        return escapes.handleEscape();
+    }
+    function _cancelConfirm(): bool {
         for (let i = 0; i < cardRepeater.count; i++) {
             const c = cardRepeater.itemAt(i) as PresetCard;
             if (c && c.confirming) {

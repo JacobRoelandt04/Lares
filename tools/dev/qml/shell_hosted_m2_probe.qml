@@ -28,24 +28,22 @@ import "modules/common/system"
 
 // =============================================================================
 // tools/dev/qml/shell_hosted_m2_probe.qml -- stream M2 of the shell assembly: the launcher,
-// clipboard, notifications and OSD owners in SHELL-HOSTED mode (CONTRACT section 4):
+// clipboard, notifications and OSD owners as the shell mounts them (docs/contracts/popup_owner.md):
 // TWO screens (two windows, two engines) on ONE set of services, as the shell
 // runs them. Driven by tools/dev/shell_hosted_m2_probe.sh (private XDG homes, fixture
 // apps; the runner owns the ARMs). Every check prints
 // `M2 PASS|FAIL <name>  (<detail>)`; the last line is `M2 DONE checks=N fails=F`.
 //
-//   H1  ONE LauncherService in the whole object tree, whatever the number of screens; a hosted
-//       owner builds no failure notifier and registers no GlobalShortcut (shortcutEnabled left true
-//       on purpose); the owners hold the injected service and write nothing on it
+//   H1  ONE LauncherService in the whole object tree, whatever the number of screens; an owner builds
+//       no failure notifier and registers no GlobalShortcut; they hold the injected service and write nothing on it
 //   H2  a launcher opened on a screen reads the shared service and draws its icons with AppIcon
 //       (a plain Image of the icon theme's file, in THAT window; nothing is shared or baked)
-//   H3  the clipboard and the manager flags: a hosted owner writes no service property
-//       (`sharedFlags` says what it would have written, the host ORs them); the control,
-//       the same owner not hosted, does write
+//   H3  the clipboard and the manager flags: an owner writes no service property
+//       (`sharedFlags.popupOpen` says it, the host ORs the screens' and writes the service)
 //   H4  an unaddressed openManagerRequested opens the manager on the lane's screen only
 //   H5  the manager opened by key / IPC (exclusive) asks for the whole track and closes on
 //       a press in the void; opened by the bell (on demand) it asks for neither
-//   H6  _alongOf on a RIGHT and a LEFT bar: the bell's manager opens under the bell
+//   H6  on a RIGHT and a LEFT bar the bell's manager opens under the bell
 //   H7  the OSD presents only on the owner that is `active`, queues nothing elsewhere, and a
 //       focus move takes it from one screen to the other
 //   H8  the lane's "wanted and not out" is a REPORT per screen (the scheduler's clocks
@@ -153,13 +151,13 @@ ShellRoot {
     Binding {
         target: sharedClip
         property: "hostOpen"
-        value: screenA.clip.sharedFlags.hostOpen || screenB.clip.sharedFlags.hostOpen
+        value: screenA.clip.sharedFlags.popupOpen || screenB.clip.sharedFlags.popupOpen
         when: root.aggregate
     }
     Binding {
         target: sharedNotif
         property: "managerOpen"
-        value: screenA.notif.sharedFlags.managerOpen || screenB.notif.sharedFlags.managerOpen
+        value: screenA.notif.sharedFlags.popupOpen || screenB.notif.sharedFlags.popupOpen
         when: root.aggregate
     }
 
@@ -181,9 +179,6 @@ ShellRoot {
         // false: `active` is the host's explicit switch (a Binding below); true: the owner reads it
         // from its focusSource, the Binding gives way and the owner's own default comes back.
         property bool osdFromSource: false
-        property bool clipHosted: true
-        property bool clipShortcut: true
-        property bool notifHosted: true
 
         readonly property alias eng: gooeyEngine
         readonly property alias launcher: launcherOwner
@@ -246,36 +241,25 @@ ShellRoot {
 
         LauncherBarOwner {
             id: launcherOwner
-            shellHosted: true
             service: sc.launcherSvc
             engine: gooeyEngine
             bar: bottomBar
-            barId: "bottom"
-            dryRun: true
-            // Left on: a hosted owner must not register it (the host's router does).
-            shortcutEnabled: true
+            liveWindow: false
         }
         ClipboardBarOwner {
             id: clipOwner
-            shellHosted: sc.clipHosted
             service: sc.clipSvc
             engine: gooeyEngine
             bar: bottomBar
-            barId: "bottom"
             liveWindow: false
-            // On while hosted (it must register nothing); the NOT hosted control turns it off FIRST, as a
-            // mockup does: a real GlobalShortcut here would take Alt+V from whatever shell is on the compositor.
-            shortcutEnabled: sc.clipShortcut
         }
         NotificationsBarOwner {
             id: notifOwner
-            shellHosted: sc.notifHosted
             screenName: sc.tag
             service: sc.notifSvc
             clock: sc.notifClock
             engine: gooeyEngine
             bar: sideBar
-            barId: sc.side
             anchorItem: bellItem
         }
         OsdOwner {
@@ -492,7 +476,7 @@ ShellRoot {
         root.check("H1 one LauncherService in the whole shell (two screens)", c.launcherSvc === 1, JSON.stringify(c));
         root.check("H1 one ConfirmFlourish per screen, no failure notifier of the owners'",
                    c.flourish === 2 && c.launcherNotifier === 0, JSON.stringify(c));
-        root.check("H1 a hosted owner registers no GlobalShortcut though shortcutEnabled is on (no loader active, none built)",
+        root.check("H1 an owner registers no GlobalShortcut",
                    c.shortcut === 0, "shortcuts " + c.shortcut + ", lazy loaders " + c.lazy + " (" + c.lazyActive + " active)");
         root.check("H1 both owners hold the injected service, and wrote nothing on it",
                    A.launcher.service === sharedLauncher && B.launcher.service === sharedLauncher
@@ -505,7 +489,7 @@ ShellRoot {
         // The launcher on each screen: the shared service, this window's icons.
         root.waitUntil(() => sharedLauncher.ready, 10000);
         for (const S of [A, B]) {
-            S.launcher.open("shortcut");
+            S.launcher.toggleByKey();
             const opened = root.waitUntil(() => S.launcher.popupMine && !!S.eng.thePopup.contentItem, 4000);
             const popup = opened ? S.eng.thePopup.contentItem : null;
             const icon = popup ? (root.waitUntil(() => !!root.find(popup, o => root.has(o, "archFallback") && o.ready), 4000)
@@ -523,9 +507,9 @@ ShellRoot {
         A.clip.toggle();
         root.waitUntil(() => A.clip.popupMine, 3000);
         root.settle(100);
-        root.check("H3 clipboard: open on a screen, the hosted owner says hostOpen in sharedFlags and writes NOTHING on the service",
-                   A.clip.popupMine && A.clip.sharedFlags.hostOpen === true && B.clip.sharedFlags.hostOpen === false
-                   && sharedClip.hostOpen === false, "popupMine " + A.clip.popupMine + ", flag " + A.clip.sharedFlags.hostOpen
+        root.check("H3 clipboard: open on a screen, the owner says so in sharedFlags and writes NOTHING on the service",
+                   A.clip.popupMine && A.clip.sharedFlags.popupOpen === true && B.clip.sharedFlags.popupOpen === false
+                   && sharedClip.hostOpen === false, "popupMine " + A.clip.popupMine + ", flag " + A.clip.sharedFlags.popupOpen
                    + ", service.hostOpen " + sharedClip.hostOpen);
         root.aggregate = true;
         root.settle(50);
@@ -536,29 +520,13 @@ ShellRoot {
         root.settle(50);
         root.check("H3 clipboard: ... closed again", sharedClip.hostOpen === false, "service.hostOpen " + sharedClip.hostOpen);
         root.waitUntil(() => A.eng.thePopup.phase === "closed", 3000);
-        // the control: the same owner NOT hosted writes the flag itself
-        root.aggregate = false;
-        B.clipShortcut = false;
-        B.clipHosted = false;
-        B.clip.toggle();
-        root.waitUntil(() => B.clip.popupMine, 3000);
-        root.settle(100);
-        root.check("H3 clipboard control: not hosted, the owner's own Binding writes service.hostOpen",
-                   B.clip.popupMine && sharedClip.hostOpen === true, "service.hostOpen " + sharedClip.hostOpen);
-        B.clip.close();
-        root.waitUntil(() => !B.clip.popupMine, 3000);
-        B.clipHosted = true;
-        B.clipShortcut = true;
-        root.aggregate = true;
-        root.waitUntil(() => B.eng.thePopup.phase === "closed", 3000);
-
         root.aggregate = false;
         A.notif.toggle();
         root.waitUntil(() => A.notif.popupMine, 3000);
         root.settle(100);
-        root.check("H3 manager: open on a screen, the hosted owner says managerOpen in sharedFlags and writes NOTHING on the service",
-                   A.notif.popupMine && A.notif.sharedFlags.managerOpen === true && B.notif.sharedFlags.managerOpen === false
-                   && sharedNotif.managerOpen === false, "popupMine " + A.notif.popupMine + ", flag " + A.notif.sharedFlags.managerOpen
+        root.check("H3 manager: open on a screen, the owner says so in sharedFlags and writes NOTHING on the service",
+                   A.notif.popupMine && A.notif.sharedFlags.popupOpen === true && B.notif.sharedFlags.popupOpen === false
+                   && sharedNotif.managerOpen === false, "popupMine " + A.notif.popupMine + ", flag " + A.notif.sharedFlags.popupOpen
                    + ", service.managerOpen " + sharedNotif.managerOpen);
         root.aggregate = true;
         root.settle(50);
@@ -567,19 +535,6 @@ ShellRoot {
         root.waitUntil(() => !A.notif.popupMine && A.eng.thePopup.phase === "closed", 3000);
         root.settle(50);
         root.check("H3 manager: ... and clears it on close", sharedNotif.managerOpen === false, "service.managerOpen " + sharedNotif.managerOpen);
-        root.aggregate = false;
-        B.notifHosted = false;
-        B.notif.toggle();
-        root.waitUntil(() => B.notif.popupMine, 3000);
-        root.settle(100);
-        root.check("H3 manager control: not hosted, the owner's own Binding writes service.managerOpen",
-                   B.notif.popupMine && sharedNotif.managerOpen === true, "service.managerOpen " + sharedNotif.managerOpen);
-        B.notif.close();
-        root.waitUntil(() => !B.notif.popupMine && B.eng.thePopup.phase === "closed", 3000);
-        B.notifHosted = true;
-        root.aggregate = true;
-        root.settle(50);
-
         // H4 -- an unaddressed request opens the manager on the lane's screen only ---------------------------
         sharedNotif._laneScreen = "B";
         sharedNotif.openManagerRequested("");
@@ -619,19 +574,17 @@ ShellRoot {
         A.notif.close();
         root.waitUntil(() => !A.notif.popupMine && A.eng.thePopup.phase === "closed", 3000);
 
-        // H6 -- _alongOf on a right and a left bar --------------------------------------------------------------
+        // H6 -- the bell's place on a right and a left bar --------------------------------------------------------------
         for (const S of [A, B]) {
-            const expect = S.bell.x + S.bell.width / 2;
-            const got = S.notif._alongOf(S.bell);
             S.notif.toggle();
             root.waitUntil(() => S.notif.popupMine && S.eng.thePopup.t >= 1, 4000);
             root.settle(200);
             const pop = S.eng.thePopup;
             const bc = S.bell.mapToItem(S.contentItem, S.bell.width / 2, S.bell.height / 2);
             const popC = pop.popY + pop.popH / 2;
-            root.check("H6 " + S.side + " bar: _alongOf is the bell's place ALONG the bar (bar-local x), and the manager opens under the bell",
-                       Math.abs(got - expect) < 0.5 && Math.abs(popC - bc.y) < 4 && pop.popH > 20,
-                       "alongOf " + Number(got).toFixed(1) + " (want " + Number(expect).toFixed(1) + "), popup centre y " + Number(popC).toFixed(1)
+            root.check("H6 " + S.side + " bar: the manager opens under the bell (its place ALONG the bar is the bar's own x)",
+                       Math.abs(popC - bc.y) < 4 && pop.popH > 20,
+                       "popup centre y " + Number(popC).toFixed(1)
                        + " vs bell y " + Number(bc.y).toFixed(1) + ", popup " + Math.round(pop.popH) + " long");
             S.notif.close();
             root.waitUntil(() => !S.notif.popupMine && S.eng.thePopup.phase === "closed", 3000);
@@ -679,7 +632,7 @@ ShellRoot {
         const t4 = sched.blocked;
         A.notif.laneUnseen = false;
         root.settle(50);
-        root.check("H8 a hosted owner reports it itself (and writes no Binding onto the scheduler)",
+        root.check("H8 an owner reports it itself (and writes no Binding onto the scheduler)",
                    t4 === true && sched.blocked === false, "while A is unseen:" + t4 + ", after:" + sched.blocked);
 
         // H9 -- the OSD service's backends and the sources' fallback -------------------------------------------------

@@ -138,7 +138,7 @@ Item {
 
     // ---- the shared pieces ------------------------------------------------------------
     readonly property alias clock: clockItem
-    readonly property alias state: stateItem
+    readonly property alias state: stateItem   // qmllint disable property-override
     readonly property alias exec: execItem
     BoundaryClock {
         id: clockItem

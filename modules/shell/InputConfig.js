@@ -1,7 +1,7 @@
 .pragma library
 
 // =============================================================================
-// InputConfig.js -- shell.jsonc "input" (the mouse: WheelHub, SideSwipe, ScrollFeel), parsed. Every key optional; a value of the wrong kind takes the
+// InputConfig.js -- lares.jsonc "input" (the mouse: WheelHub, SideSwipe, ScrollFeel), parsed. Every key optional; a value of the wrong kind takes the
 // default and is said once (ShellConfig), a number out of its range is clamped.
 //
 //   "input": {

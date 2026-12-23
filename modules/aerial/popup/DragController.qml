@@ -43,7 +43,7 @@ Item {
     property var zone: []                       // the label's Wi-Fi zone, a polygon in item px
     property var btZone: []                     // the label's Bluetooth zone
     property var labelPoly: []                  // the whole label
-    property bool enabled: true
+    property bool enabled: true   // qmllint disable property-override
     property real renderScale: 1
     property real time: 0
     property real dragSlop: 5
@@ -83,7 +83,7 @@ Item {
     property string _globeHover: ""
     property string _phase: "idle"              // idle | pressed | carry | back | held | docking
     property var _press: null                   // { x, y, target }
-    property var _carried: null                 // { key, kind, entry, home: [x, y], grab: [dx, dy], external }
+    property var _carried: null                 // { key, kind, entry, home: [x, y], grab: [dx, dy] }
     property var _held: null
     property real _cx: 0
     property real _cy: 0
@@ -263,7 +263,7 @@ Item {
         root._held = null;
         heldDevice.stop();
         verdict.stop();
-        root._carried = { key: t.key, kind: t.kind, entry: t.entry, home: home, grab: [home[0] - px, home[1] - py], external: false };
+        root._carried = { key: t.key, kind: t.kind, entry: t.entry, home: home, grab: [home[0] - px, home[1] - py] };
         root._cx = home[0];
         root._cy = home[1];
         root._vx = 0;
@@ -275,29 +275,6 @@ Item {
         root._press = null;
         root._hoverKey = "";
         root._restKey = "";
-    }
-    // the globe's countries: its component calls this at ITS press-and-slop with the country as `spec` { key (the code), entry (a tag's facts), home: [x, y] item px }
-    function startExternal(spec: var, px: real, py: real): void {
-        if (root._phase !== "idle" && root._phase !== "pressed")
-            return;
-        root._carried = { key: spec.key, kind: "country", entry: spec.entry, home: spec.home, grab: [spec.home[0] - px, spec.home[1] - py], external: true };
-        root._cx = spec.home[0];
-        root._cy = spec.home[1];
-        root._vx = 0;
-        root._vy = 0;
-        root._tx = spec.home[0];
-        root._ty = spec.home[1];
-        root._phase = "carry";
-        root._press = null;
-    }
-    // the pointer of an external drag
-    function moveExternal(x: real, y: real): void {
-        if (root._phase === "carry")
-            root._move(x, y);
-    }
-    function releaseExternal(x: real, y: real): void {
-        if (root._phase === "carry")
-            root._release(x, y);
     }
     function _move(x: real, y: real): void {
         root._tx = x + root._carried.grab[0];

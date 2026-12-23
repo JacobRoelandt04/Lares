@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Every product path to a hand-edited config names it in config/ (CLAUDE.md, "EVERY HAND-EDITED CONFIG IS config/<name>.jsonc").
+"""Every product path to a hand-edited config names it in config/ (docs/laws/quickshell.md, Config files).
 
     python3 tools/dev/config_paths_check.py          CONFIG_PATHS RESULT PASS | FAIL (<n> files, <offenders>)
     ARM=old python3 tools/dev/config_paths_check.py  a line naming the OLD place is fed in: must FAIL on it (CONFIG_PATHS ARMS RESULT PASS)

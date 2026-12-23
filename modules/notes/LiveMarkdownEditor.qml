@@ -922,11 +922,6 @@ FocusScope {
         }
     }
 
-    // Insert text at the caret (replacing a selection) -- an attached image link.
-    function insertText(text) {
-        ed._replaceSelection(text, "");
-    }
-
     // An image link on a line of its own: the caret's line when it is empty, else a new line below it (an image
     // line renders only when the line holds nothing else), the caret left after it on a fresh empty line.
     function insertImageLine(md) {

@@ -65,6 +65,13 @@
         },
         {
             "fileMatch": [
+                "/config/lares.jsonc",
+                "/.examples/lares.jsonc"
+            ],
+            "url": "./.examples/schema/lares.schema.json"
+        },
+        {
+            "fileMatch": [
                 "/config/launcher.jsonc",
                 "/.examples/launcher.jsonc"
             ],
@@ -90,6 +97,13 @@
                 "/.examples/lockscreen.jsonc"
             ],
             "url": "./.examples/schema/lockscreen.schema.json"
+        },
+        {
+            "fileMatch": [
+                "/config/ltop.jsonc",
+                "/.examples/ltop.jsonc"
+            ],
+            "url": "./.examples/schema/ltop.schema.json"
         },
         {
             "fileMatch": [
@@ -163,13 +177,6 @@
         },
         {
             "fileMatch": [
-                "/config/shell.jsonc",
-                "/.examples/shell.jsonc"
-            ],
-            "url": "./.examples/schema/shell.schema.json"
-        },
-        {
-            "fileMatch": [
                 "/config/silicon.jsonc",
                 "/.examples/silicon.jsonc"
             ],
@@ -195,6 +202,13 @@
                 "/.examples/system_update.jsonc"
             ],
             "url": "./.examples/schema/system_update.schema.json"
+        },
+        {
+            "fileMatch": [
+                "/config/theme.jsonc",
+                "/.examples/theme.jsonc"
+            ],
+            "url": "./.examples/schema/theme.schema.json"
         },
         {
             "fileMatch": [

@@ -241,10 +241,10 @@ Item {
         if (!e)
             return 1;
         const it = body.contentItem;
-        const bar = !body.isChild && !body.isLane && !body.isOsd && !body.isFlourish && !!it && it.continuesBarCell === true;
+        const bar = !body.isChild && !body.isLane && !body.isOsd && !body.isFlourish && !!it && it.continuesBarCell === true;   // qmllint disable missing-property
         return Math.max(0.01, bar ? e.barRatio : e.popupRatio * body.ownScale);
     }
-    // THE POPUP'S OWN RATIO (shell.jsonc `scale.popups.<owner>`): the factor on the popups' ratio that THIS content's owner asks for -- its entry
+    // THE POPUP'S OWN RATIO (lares.jsonc `scale.popups.<owner>`): the factor on the popups' ratio that THIS content's owner asks for -- its entry
     // over `popupRatio`, 1 when it has none and for every body that is not a popup's (the lane, the OSD, the reel, the flourish). The
     // ratio of the content that is LOADED, like `ratio`: a travel between two popups of different ratios swaps it with the content.
     // A child (a secondary, its own secondary, a level of the reel's chain) is its parent's owner's -- "silicon/secondary" is silicon's -- but

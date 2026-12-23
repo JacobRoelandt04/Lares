@@ -16,13 +16,13 @@ import Quickshell.Io
 // for a minute was working, and its exit starts a new streak.
 //
 // LINES. Quickshell 0.3.1's SplitParser can hand over two lines in one slice and
-// drops an empty line that follows another in the same read (CLAUDE.md), so each
+// drops an empty line that follows another in the same read, so each
 // slice is split on "\n" again and `line` is emitted once per piece; consumers
 // skip empty lines themselves if they mean nothing.
 //
 // Neither `running` nor `command` of the Process is bound: Quickshell writes
 // `running` false when the process exits, which would destroy a binding on it.
-// A program that does not exist emits neither `started` nor `exited` (CLAUDE.md):
+// A program that does not exist emits neither `started` nor `exited`:
 // a consumer that must know checks with `test -x` before enabling the stream.
 // =============================================================================
 QtObject {
@@ -35,7 +35,7 @@ QtObject {
 
     readonly property bool running: root._proc.running
     // A child that reads commands on its stdin (the dictation helper): true before `enabled`; `write(text)` sends while it runs.
-    // Its stdin stays open while it runs (a Process's stdin is open until closed, CLAUDE.md): the child ends when it is stopped
+    // Its stdin stays open while it runs (a Process's stdin is open until closed): the child ends when it is stopped
     // or when the shell dies (pdeathsig).
     property bool stdinEnabled: false
     function write(text: string): void {

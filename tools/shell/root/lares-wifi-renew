@@ -1,0 +1,15 @@
+#!/bin/sh
+# lares-wifi-renew -- attach the Intel Wi-Fi driver to its card anew (root; lares-wifi-renew.service runs it, `lares setup` R9 installs both).
+# Why: that driver pairs over Wi-Fi Direct only while the laptop's own Wi-Fi has connected once since it was attached; after a roam or a resume the next
+# pairing crashes the firmware (docs/agent_added_files_and_folders/panorama/CAST.md, "The law of the card"). The Wi-Fi is gone for some 5 s, as after
+# that crash; NetworkManager connects again by itself. It takes no argument and touches no other driver.
+set -u
+cd /sys/bus/pci/drivers/iwlwifi || exit 1
+rc=0
+for card in *:*:*.*; do
+    [ -e "$card" ] || { echo "no card is attached to iwlwifi" >&2; exit 1; }
+    echo "$card" > unbind || { rc=1; continue; }
+    sleep 0.3
+    [ -e "$card" ] || echo "$card" > bind || { sleep 1; echo "$card" > bind || rc=1; }
+done
+exit $rc

@@ -208,7 +208,7 @@ Item {
     // THE SHAPE TAP (header).
     property var shapeTap: null
 
-    // THE INK (shell.jsonc workarounds.visibleInk; GooeyInk): while `inkWanted` every update keeps the tiles it handed the shader --
+    // THE INK (lares.jsonc workarounds.visibleInk; GooeyInk): while `inkWanted` every update keeps the tiles it handed the shader --
     // the shadow's and the shape's, the only places the field writes a pixel -- as `inkTiles` { ring, shape, n } (field px, the lists
     // themselves, no copy) and bumps `inkSerial`. Off (the default) nothing is kept.
     property bool inkWanted: false

@@ -131,8 +131,8 @@ Item {
         root._pump();
     }
 
-    // A Process whose program does not exist emits neither `started` nor `exited`
-    // (CLAUDE.md), and a read of a file on a stalled mount never ends: the figure is
+    // A Process whose program does not exist emits neither `started` nor `exited`,
+    // and a read of a file on a stalled mount never ends: the figure is
     // given up after `deadlineMs` and the host falls back to the live reading.
     property int deadlineMs: 8000
     Timer {

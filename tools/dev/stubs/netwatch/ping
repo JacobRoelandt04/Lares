@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""stub ping for tools/dev/netwatch_tool_probe.sh: prints iputils' lines at the asked interval (-i), one echo reply per second unless the
+world says otherwise. Every start is one line in $NETWATCH_STUB_DIR/ping.log (the probe counts them: a ping per look is a fork per look).
+  $NETWATCH_STUB_DIR/ping.mode   'loss' = no reply while it holds; otherwise replies (read at every echo)
+  $NETWATCH_STUB_DIR/ping.lose   N = the next N echoes get no reply (then the file is removed)
+  $NETWATCH_STUB_DIR/ping.slow   a latency in ms for every reply
+Lost echoes print NOTHING (iputils without -O), a reply is `64 bytes from <gw>: icmp_seq=N ttl=64 time=T ms`."""
+import os, sys, time
+d = os.environ["NETWATCH_STUB_DIR"]
+a = sys.argv[1:]
+open(os.path.join(d, "ping.log"), "a").write(" ".join(a) + "\n")
+iv, count, target = 1.0, 0, a[-1]
+for i, x in enumerate(a):
+    if x == "-i":
+        iv = float(a[i + 1])
+    if x == "-c":
+        count = int(a[i + 1])
+def rd(n):
+    try:
+        return open(os.path.join(d, n)).read().strip()
+    except OSError:
+        return ""
+print("PING %s (%s) 56(84) bytes of data." % (target, target), flush=True)
+seq = 0
+t0 = time.time()
+while True:
+    seq += 1
+    lose = rd("ping.lose")
+    lost = rd("ping.mode") == "loss"
+    if lose.isdigit() and int(lose) > 0:
+        lost = True
+        n = int(lose) - 1
+        if n:
+            open(os.path.join(d, "ping.lose"), "w").write(str(n))
+        else:
+            os.unlink(os.path.join(d, "ping.lose"))
+    if not lost:
+        ms = float(rd("ping.slow") or "1.23")
+        print("64 bytes from %s: icmp_seq=%d ttl=64 time=%s ms" % (target, seq, ms), flush=True)
+    if count and seq >= count:
+        sys.exit(0 if not lost else 1)
+    time.sleep(max(0.0, t0 + seq * iv - time.time()))

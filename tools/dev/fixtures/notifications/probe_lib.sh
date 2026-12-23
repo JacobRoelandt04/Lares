@@ -45,6 +45,8 @@ notif_snapshot() {
     # logs "Ignoring unresolvable import" and every probe that judges its log fails on a clean run.
     mkdir -p "$cfg/modules/shell" && rsync -a --exclude data/sources --exclude data/OsdService.qml --exclude data/OsdConfig.qml "$ROOT/modules/osd" "$cfg/modules/" && cp -r "$ROOT/modules/shell/scale" "$cfg/modules/shell/"
     cp -r "$ROOT/modules/shell/perf" "$cfg/modules/shell/"
+    # ... and the pills' CursorCover (modules/shell/cursor, since the hoverCursor switch): the same scanner warning without it.
+    cp -r "$ROOT/modules/shell/cursor" "$cfg/modules/shell/"
     cp -r "$ROOT/themes" "$cfg/themes"
     cp "$ROOT/$probe" "$cfg/"
     for f in "$@"; do

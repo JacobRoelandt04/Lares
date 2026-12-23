@@ -118,6 +118,7 @@ Item {
     property string footnote: ""              // e.g. a flood's "+4 more from Signal"
     property bool expandable: false           // the manager: a chevron when clipped
     property bool chevronAlways: false        // a bundle's head: the chevron opens the bundle
+    property bool linkClosesManager: false    // the manager's card: a click on a link of the body opens it AND closes the manager
 
     signal replyToggled(bool open)
     signal expandToggled()
@@ -153,8 +154,8 @@ Item {
         // A body that declares `hostCard` is handed the card it sits
         // in: the auth card arms its keyboard from the WHOLE toast
         // ("hovering the notification toast area"), not its own rows.
-        if ("hostCard" in it && it.hostCard !== card)
-            it.hostCard = card;
+        if ("hostCard" in it && it.hostCard !== card)   // qmllint disable missing-property
+            it.hostCard = card;   // qmllint disable missing-property
     }
     on_RichChanged: card._feedRich()
 
@@ -442,18 +443,26 @@ Item {
 
         Text {
             id: body
+            objectName: "cardBody"
             width: textCol.width
             visible: text !== ""
             text: card.d ? card.d.body : ""
             textFormat: Text.StyledText
-            wrapMode: Text.Wrap
+            // A web address has no space to break at: it breaks anywhere only when a word is wider than the card.
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
             maximumLineCount: card.expanded || card.maxLines <= 0 ? 100000 : card.maxLines
             elide: Text.ElideRight
             color: Theme.textMuted
             linkColor: Theme.accent
             font.family: card.fontFamily
             font.pixelSize: card._bodySize
-            onLinkActivated: link => Qt.openUrlExternally(link)
+            // Opened by the service (it outlives the popup); a toast's link is not the body click, the manager's closes the manager.
+            onLinkActivated: link => {
+                if (card.service)
+                    card.service.openLink(link, card.linkClosesManager);
+                else
+                    Qt.openUrlExternally(link);
+            }
 
             HoverHandler {
                 cursorShape: body.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor
@@ -603,7 +612,7 @@ Item {
 
     readonly property bool _hasReply: !!card.d && !!card.d.reply
     // What the column's last lines are, from the facts (an item's `visible`
-    // is false under any hidden ancestor, CLAUDE.md): the rail is the last
+    // is false under any hidden ancestor): the rail is the last
     // line when nothing is drawn under it.
     readonly property bool _hasRail: !!card.d && card.d.progress >= 0
     readonly property bool _hasActions: !!card.d && !!card.d.actions && card.d.actions.length > 0 || card._hasReply

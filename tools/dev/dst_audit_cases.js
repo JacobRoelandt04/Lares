@@ -17,7 +17,7 @@
 // the .qml line it mirrors changes.
 //
 // TWO ENGINES. Node's V8 and the shell's QV4 disagree about a local time the spring-forward skips (V8 moves it forward to
-// 03:30, QV4 BACKWARDS to 01:30; CLAUDE.md measured it) and may about a repeated one, so everything that constructs a local
+// 03:30, QV4 BACKWARDS to 01:30; measured) and may about a repeated one, so everything that constructs a local
 // time inside a transition hour runs in QV4: this file writes a small QML harness to the temp dir, runs it with
 // /usr/lib/qt6/bin/qml (offscreen, no window, no Quickshell, the same TZ) and judges its answers here.
 //
@@ -612,8 +612,8 @@ if (args.includes("--arms")) {
         ["weather-grid", "weather/data/WeatherSeries.js", [["const i = slotOf(day, h.timeMs);\n        if (i >= 0)", "const i = Math.round((h.timeMs - day.dateMs) / HOUR_MS);\n        if (i >= 0 && i < 24)"]], ["W2-fall-grid", "W2-spring-grid"]],
         ["weather-labels", "weather/data/WeatherSeries.js", [["out.push(F.hour(Date.UTC(2021, 0, 15, i - 1)));", "out.push(F.hour(day.dateMs + i * HOUR_MS));"]], ["W2-fall-grid", "W2-spring-grid"]],
         ["alarm-caption", "clock/timers/TimersCard.qml", [["const at = T.nextOccurrence({ hour: hh, minute: mm, days: 0 }, now);\n            return { figure: Fmt.clock(hh, mm), caption: Fmt.until(at - now) };", "let at = new Date(now); at.setHours(hh, mm, 0, 0); if (at.getTime() <= now) at = new Date(at.getTime() + 86400000);\n            return { figure: Fmt.clock(hh, mm), caption: Fmt.until(at.getTime() - now) };"]], ["C2-alarm-caption"]],
-        ["rrule-utc", "clock/data/rrule.js", [["const utc = _isUtc(ev);", "const utc = false;"]], ["C4-utc-recurrence"]],
-        ["rrule-wall-length", "clock/data/rrule.js", [["const endOf = function (dt) { return wallDur === null", "const endOf = function (dt) { return true || wallDur === null"]], ["C5-overnight-end"]],
+        ["rrule-utc", "clock/data/rrule.js", [["const utc = zone ? true : _isUtc(ev);", "const utc = zone ? true : false;"]], ["C4-utc-recurrence"]],
+        ["rrule-wall-length", "clock/data/rrule.js", [["        return wallDur === null ? new Date(dt.getTime() + duration)", "        return true || wallDur === null ? new Date(dt.getTime() + duration)"]], ["C5-overnight-end"]],
         ["rrule-drift", "clock/data/rrule.js", [["    if (freq === \"DAILY\") {", "    let cur0 = null;\n    if (freq === \"DAILY\") {"], ["const cur = at(0, 0, i * interval);", "cur0 = cur0 ? new Date(cur0.getFullYear(), cur0.getMonth(), cur0.getDate() + interval, cur0.getHours(), cur0.getMinutes()) : at(0, 0, 0); const cur = cur0;"]], ["C6-gap-series"]],
         ["llm-groups", "bar/llm/components/LlmSidebar.qml", [["if (ms >= midnight(1)) return 1;", "if (ms >= root._todayStart - 86400000) return 1;"], ["if (ms >= midnight(6)) return 2;", "if (ms >= root._todayStart - 6 * 86400000) return 2;"]], ["G1-llm-groups"]],
         ["stocks-clock", "stocks/data/Markets.js", [["if (!rule || !isFinite(ms) || !isFinite(refMs))", "if (true)"]], ["K1-nextopen-us-spring", "K3-split-other-regime", "K4-exchange-clock", "K5-scrub-readout"]],

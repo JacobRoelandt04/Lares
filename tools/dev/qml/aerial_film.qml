@@ -42,7 +42,7 @@ Window {
         x: 790
         active: popup.secondaryOpen
         sourceComponent: popup.secondaryComponent
-        onLoaded: sec.item.secondaryKey = popup.secondaryKey
+        onLoaded: sec.item.secondaryKey = popup.secondaryKey   // qmllint disable missing-property
     }
     TestCase { id: tc; name: "film"; when: false; windowShown: true }
     property bool busy: false

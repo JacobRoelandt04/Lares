@@ -95,8 +95,10 @@ Item {
         if (!s)
             return null;
         void s.serial;
-        return { wifi: s.wifi, wired: s.wired, hotspot: s.hotspot, bt: s.bt, proton: s.proton, health: s.health, airplane: s.airplane, rates: s.rates, helper: s.helper };
+        return { wifi: s.wifi, wired: s.wired, hotspot: s.hotspot, bt: s.bt, proton: s.proton, health: s.health, airplane: s.airplane, rates: { iface: root._rateIface }, helper: s.helper };
     }
+    // The interface that carries the traffic: all the pill reads of `rates`, which is a new object at every reading.
+    readonly property string _rateIface: root.service && root.service.rates ? root.service.rates.iface || "" : ""
     readonly property var pill: PillFacts.of(root._facts)
     // Airplane mode is in effect: the plane takes the Wi-Fi half's place (the service's memory, so it holds with no popup open).
     readonly property bool airplane: root.pill.airplane

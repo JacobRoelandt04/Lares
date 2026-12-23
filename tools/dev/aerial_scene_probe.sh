@@ -35,8 +35,7 @@
 #   ARM=noturn       the screw lifts without turning (the slot keeps the rest angle; shaders generated again and baked in the copy) -- must FAIL (PX screw-turns)
 #   ends in AERIAL_SCENE_PROBE RESULT PASS|FAIL
 #
-# OFFSCREEN ONLY: the run starts itself inside a sandbox copy (tools/dev/sandbox.sh), with the platform forced on the launch (CLAUDE.md "A RUNNER WHOSE OFFSCREEN LIVES IN ITS
-# OUTER HALF REACHES THE DESKTOP"), a private config home and cache home. The arms patch the COPY, never the tree.
+# OFFSCREEN ONLY: the run starts itself inside a sandbox copy (tools/dev/sandbox.sh), with the platform forced on the launch (docs/laws/testing.md, No window on the desktop), a private config home and cache home. The arms patch the COPY, never the tree.
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 if [ -e .git ] && [ -z "${ASP_INNER:-}" ]; then

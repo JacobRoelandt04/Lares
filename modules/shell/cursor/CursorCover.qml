@@ -4,8 +4,7 @@ import QtQuick
 // CursorCover -- keeps a window's pointer the plain arrow while ShellCursor.hover is off: one per window of the shell, filling it, above
 // everything in it. With `hover` on it is not there and each item decides its own cursor.
 //
-// Qt 6.12 takes the window's cursor from the topmost VISIBLE item under the pointer that has one, enabled or not (CLAUDE.md, EVERY
-// MouseArea OWNS AN ARROW CURSOR FROM BIRTH). So this area is disabled (it takes no press, wheel or hover; it draws nothing) and still
+// Qt 6.12 takes the window's cursor from the topmost VISIBLE item under the pointer that has one, enabled or not (docs/laws/input.md, Who sets the cursor). So this area is disabled (it takes no press, wheel or hover; it draws nothing) and still
 // decides the cursor of everything under it: no item has to know of the setting.
 //
 //   hidden   the pointer is not shown at all (the bridge's free look: GooeyEngine.pointerHidden). Decided HERE, since nothing under the

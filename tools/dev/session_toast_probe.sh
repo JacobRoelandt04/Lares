@@ -79,7 +79,7 @@ script() {  # script <result json> [stall]
 run_once() {
     local tree log out rc S=modules/session/SessionService.qml
     tree=$(mktemp -d "$SCRATCH/stp.XXXXXX") || return 1
-    rsync -a --exclude .git --exclude .qmlls.ini --exclude Screenshots ./ "$tree/" || return 1
+    rsync -a --exclude-from tools/dev/copy_excludes.txt ./ "$tree/" || return 1
     case "$1" in
         "") ;;
         noconfirm)     arm "$tree/$S" '        root._tell = needs !== "" ? needs : root.confirmWords(r);' '        root._tell = needs;' || return 3 ;;

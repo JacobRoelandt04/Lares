@@ -25,7 +25,7 @@
       "output": "${XDG_CONFIG_HOME}/hypr/hyprpaper.conf",
       "argv": ["hyprctl", "hyprpaper", "wallpaper", ",{{wallpaperPath}},{{wallpaperFit}}"],
       "notRunning": "is it running",
-      "doc": "the wallpaper shell.jsonc sets for this theme and mode (theme.wallpapers.<theme>.<light|dark>: a path or a list of paths; theme.wallpaperFit): of a list, one is drawn from the slot's shuffle bag (~/.local/state/theme/wallpaper-bag.json) when the theme, the mode or the Hyprland session changed, else the current pick stays. hyprpaper.conf is written for the daemon's next start and `hyprctl hyprpaper wallpaper` tells the running one (hyprpaper 0.8+; no transition of its own: the shell's crossfade is the transition). Nothing set for the theme and mode is 'skipped'; hyprpaper not running is no failure"
+      "doc": "the wallpaper lares.jsonc sets for this theme and mode (theme.wallpapers.<theme>.<light|dark>: a path or a list of paths; theme.wallpaperFit): of a list, one is drawn from the slot's shuffle bag (~/.local/state/theme/wallpaper-bag.json) when the theme, the mode or the Hyprland session changed, else the current pick stays. hyprpaper.conf is written for the daemon's next start and `hyprctl hyprpaper wallpaper` tells the running one (hyprpaper 0.8+; no transition of its own: the shell's crossfade is the transition). Nothing set for the theme and mode is 'skipped'; hyprpaper not running is no failure"
     },
     {
       "name": "yazi",

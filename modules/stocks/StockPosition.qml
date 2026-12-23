@@ -22,7 +22,7 @@ import "data/StocksFormat.js" as F
 // The list's viewport is `tradeRows` rows and a `tradesPeek` of the next, whatever the stock holds -- one trade or forty
 // -- so the card, and the secondary around it, never change height with the trades, and a fourth row's top says there
 // is more. It scrolls in its own viewport (newest first) and the host (StockDetail) reads its wheel through
-// `tradesScroller` (one wheel reader per box: CLAUDE.md, "two readers of one wheel event").
+// `tradesScroller` (one wheel reader per box).
 //
 // THE DATE AND TYPE SLOTS ARE MEASURED, NOT GUESSED. A fixed 78 and 36 px is Inter's width; in
 // Audiowide (no tabular figures, a wide face) "2024-03-11" is wider than 78 and the Buy text -- the next
@@ -87,7 +87,7 @@ Item {
 
     // The slots of a trade row, widest-string wide (see the header). A call to advanceWidth() captures
     // nothing, so each reads the metrics' own `font` first: that read is the dependency, and it guarantees
-    // the re-measure comes after the font changed (CLAUDE.md, FontMetrics.advanceWidth in a binding).
+    // the re-measure comes after the font changed (FontMetrics.advanceWidth in a binding).
     FontMetrics { id: dateFm; font.family: pos.fontFamily; font.pixelSize: pos.figureSize }
     FontMetrics { id: typeFm; font.family: pos.fontFamily; font.pixelSize: pos.figureSize; font.bold: true }
     readonly property real _dateSlot: {

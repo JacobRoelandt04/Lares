@@ -106,11 +106,6 @@ Item {
             root._runSteps([root._stepLsof()], root._gen);
     }
 
-    function refreshPower() {
-        if (root._present && root._gpu >= 0)
-            root._runSteps([root._stepPower()], root._gen);
-    }
-
     // `mode` is cardwire's own number.
     function setMode(mode) {
         const argv = CW.setModeArgv(root.bus, mode);

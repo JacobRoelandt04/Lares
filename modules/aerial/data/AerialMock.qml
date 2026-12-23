@@ -3,6 +3,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "AerialModel.js" as Model
 import "AerialMockData.js" as Data
+import "WatchFold.js" as Fold
+import "WatchDemo.js" as Demo
 
 // =============================================================================
 // AerialMock.qml -- the mock twin of AerialService (same members, contract docs/contracts/aerial.md section 2; a probe fails on any
@@ -33,6 +35,11 @@ Item {
     property var speed: ({ state: "idle", liveMbps: 0, result: null, refused: "" })
     property var airplane: ({ on: false, remembered: { wifi: false, bt: false } })
     property var errors: []
+    // The network watch, scripted (WatchDemo.js): a run plays at `watchSpeed` times real time; `watchScenario` is what the made-up network does.
+    property var watch: ({ state: "idle", startMs: 0, endMs: 0, runFile: "", crashed: false, serial: 0, layers: {}, faults: [], events: [], verdict: null, spanStartMs: 0, spanEndMs: 1, header: null, summary: null })
+    property bool watchPending: false
+    property string watchScenario: "faults"
+    property real watchSpeed: 120
     property var config: Model.configFrom(null)
     // The shell's DesktopNotifier for the errors' toasts (null: none are told).
     property var notifier: null
@@ -42,6 +49,7 @@ Item {
         notifier: root.notifier
         host: root
         onOpenRequested: root.openRequested()
+        onWatchRequested: run => root.openWatchReport(run)
     }
     // A click on one of the network's toasts: the shell opens the popup on the focused screen (ShellServices' routing).
     signal openRequested
@@ -740,6 +748,62 @@ Item {
     function dismissError(id: string): void {
         root._set("errors", Model.errorsDismiss(root.errors, id));
         root.serial = root.serial + 1;
+    }
+    // ---- the network watch
+    property real _wStartReal: 0
+    property real _wPlanned: 0
+    property bool _wToldDone: false
+    // A finished or running run shown as it stands at `virtualNowMs` after its start (a mockup's scene picks it).
+    function showWatch(scenario: string, elapsedMs: real, plannedMs: real, running: bool): void {
+        const start = 1000000;
+        const recs = Demo.records(scenario, start, start + elapsedMs, plannedMs);
+        const st = Fold.fresh();
+        for (let i = 0; i < recs.length; i++)
+            Fold.add(st, recs[i]);
+        const v = Fold.view(st, start + elapsedMs);
+        root.watch = Object.assign(v, { state: running ? "running" : "done", startMs: start, endMs: running ? 0 : start + plannedMs, runFile: "demo", crashed: false, serial: root.watch.serial + 1 });
+    }
+    function startWatch(seconds: int): void {
+        if (!root._gate("startWatch", ""))
+            return;
+        root._wPlanned = seconds > 0 ? seconds * 1000 : 0;
+        root._wStartReal = root._now();
+        root._wToldDone = false;
+        watchTick.restart();
+        root._wStep();
+    }
+    function stopWatch(): void {
+        if (root.watch.state !== "running")
+            return;
+        watchTick.stop();
+        const el = (root._now() - root._wStartReal) * root.watchSpeed;
+        root.showWatch(root.watchScenario, el, el, false);
+        root._wTell();
+    }
+    function _wStep(): void {
+        const el = (root._now() - root._wStartReal) * root.watchSpeed;
+        const over = root._wPlanned > 0 && el >= root._wPlanned;
+        root.showWatch(root.watchScenario, over ? root._wPlanned : el, root._wPlanned, !over);
+        if (over) {
+            watchTick.stop();
+            root._wTell();
+        }
+    }
+    function _wTell(): void {
+        if (root._wToldDone)
+            return;
+        root._wToldDone = true;
+        toastsItem.postWatch(root.watch.verdict, root.watch.runFile);
+    }
+    Timer {
+        id: watchTick
+        interval: 1000
+        repeat: true
+        onTriggered: root._wStep()
+    }
+    function openWatchReport(run: string): void {
+        root.watchPending = true;
+        root.openRequested();
     }
     function touch(): void { root._recompute(); }
     function refresh(): void {

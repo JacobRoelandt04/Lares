@@ -15,6 +15,17 @@
 // The holes are ThemeCrossfade's (theme_hole.frag): an island keeps moving through them. The sheet's shadow on the revealed side is drawn here
 // and only here, over everything, so it falls on the new shell and the new desktop alike.
 // =============================================================================
+// ONE PACK PER STYLE (tools/dev/bake_shaders.sh VARIANTS): with every style behind a runtime `style` the pack compiled ~3.3x the instructions of the
+// three-style one (SIMD16: 238 -> 783, docs/agent_added_files_and_folders/curtains_compile_cost.md), so ThemeWipe & co. load curtain_over_<style>.frag.qsb,
+// the one style's function alone (curtain_reveal.glsl CURTAIN_ONLY_*). The plain pack keeps the dispatch on `style`.
+// QSB-VARIANT: curtain_over_radial CURTAIN_ONLY_RADIAL
+// QSB-VARIANT: curtain_over_peel CURTAIN_ONLY_PEEL
+// QSB-VARIANT: curtain_over_louvres CURTAIN_ONLY_LOUVRES
+// QSB-VARIANT: curtain_over_herringbone CURTAIN_ONLY_HERRINGBONE
+// QSB-VARIANT: curtain_over_hexes CURTAIN_ONLY_HEXES
+// QSB-VARIANT: curtain_over_argyle CURTAIN_ONLY_ARGYLE
+// QSB-VARIANT: curtain_over_chevron CURTAIN_ONLY_CHEVRON
+// QSB-VARIANT: curtain_over_truchet CURTAIN_ONLY_TRUCHET
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {

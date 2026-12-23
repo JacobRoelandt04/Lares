@@ -128,7 +128,7 @@ Shared parts used: the gooey engine's reel slot (`modules/bar/gooey`, `docs/cont
 - Add, remove or reorder an item or change its glyph or tint: `ReelItems.js` (`POWER`); then its command in `ReelActions.commandOf`.
 - Make the ring rest on another item: `POWER_REST` in `ReelItems.js`.
 - Change the feel (step time, swipe threshold, fog, delays): `IconReelStyle.qml` defaults, best in `mockups/power.qml` and saved there.
-- Move the reel to another place in the bar: `zones` in `shell.jsonc` (`power` is a module id like any other).
+- Move the reel to another place in the bar: `zones` in `lares.jsonc` (`power` is a module id like any other).
 - A flourish: `ReelFlourish.js` / `IdleFlourish.js` (the `pose` function and `DURATION`); which actions wait: `WAITS`. A reel of a new kind
   brings its own set (clockOf / hover / arrive / demo / poseOf, as `IdleFlourishes.qml`) and the views draw it unchanged.
 Gate: `tools/dev/smoke.sh mockups/power.qml`, `tools/dev/reel_auto_probe.sh` (with its ARMs; the scroll: arrivals, no restart, the frame

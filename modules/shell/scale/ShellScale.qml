@@ -8,7 +8,7 @@ import "ScaleConfig.js" as ScaleConfig
 // =============================================================================
 // ShellScale -- the shell's ONE scale (DeploymentNotes.md "Scaling").
 //
-// The user turns one number, `scale.global` in shell.jsonc: DEVICE pixels per DESIGN pixel. 1.25 makes the whole shell 25 %
+// The user turns one number, `scale.global` in lares.jsonc: DEVICE pixels per DESIGN pixel. 1.25 makes the whole shell 25 %
 // bigger, on any output, at whatever scale Hyprland itself gives that output -- the two are independent. The shell is laid
 // out in DESIGN px and drawn magnified: ShellScreen puts the whole frame under one Item scale, `frameScale`, which is the
 // configured number over the WINDOW's own pixel ratio, so a design px is `configured` device px on the glass.
@@ -22,20 +22,20 @@ import "ScaleConfig.js" as ScaleConfig
 //   renderScale(name, kind)   = configured(name, kind): what a consumer multiplies a pixel size by to make a texture, a
 //                             decode or a canvas at the glass's resolution (components that do not know their output read
 //                             it with DeviceScale instead)
-//   popupMap(name)           every popup's OWN ratio on the frame for output `name`: { ownerId: ratio } (shell.jsonc `scale.popups`; silicon 1.35
+//   popupMap(name)           every popup's OWN ratio on the frame for output `name`: { ownerId: ratio } (lares.jsonc `scale.popups`; silicon 1.35
 //                             unless the file says otherwise; "<id>.detail" keys are a popup's detail's); what the frame hands the engine (GooeyEngine.popupScales)
-//   pillRatio(name, kind)     the ratio of one floating pill ("osd", "toast", "popup": shell.jsonc `scale.pills`), else the popups'
+//   pillRatio(name, kind)     the ratio of one floating pill ("osd", "toast", "popup": lares.jsonc `scale.pills`), else the popups'
 //   pillRender(name, kind)    device px per design px for it (the global x its ratio)
 //   ratio(name, kind)         kind "bar" or "popup": the ratio on the frame (1 for "frame"): what ShellScreen hands its ShellFrame, which
 //                             lays the bar out under it and hands the engine the popups' (GooeyEngine: THE RATIOS)
 //
-// WHERE THE NUMBERS COME FROM. `source` is ShellConfig's parsed shell.jsonc (ShellServices feeds it, hot: a change of the
+// WHERE THE NUMBERS COME FROM. `source` is ShellConfig's parsed lares.jsonc (ShellServices feeds it, hot: a change of the
 // file is a change here); without it every scale is 1. The file's format and its validation are ScaleConfig.js's.
 // =============================================================================
 Singleton {
     id: root
 
-    // The parsed shell.jsonc (ShellConfig.raw): the `scale` block is read from it.
+    // The parsed lares.jsonc (ShellConfig.raw): the `scale` block is read from it.
     property var source: ({})
     readonly property var parsed: ScaleConfig.parse(root.source)
 

@@ -983,18 +983,6 @@ Item {
         }
         shadowMulti.paths = paths;
     }
-    // Half the line's width at content x, under the taper law in the header.
-    function _halfWidthAt(x, full, least) {
-        const W = flick.width;
-        const Z = Math.max(1, strip.taperHours * strip.columnWidth);
-        const s = x - flick.contentX;
-        const sm = function (e) {
-            const t = Math.max(0, Math.min(1, e / Z));
-            return t * t * (3 - 2 * t);
-        };
-        const k = Math.max(1 - sm(s), 1 - sm(W - s));
-        return (full - (full - least) * k) / 2;
-    }
     function _ribbon(d, pool, full, least, multi) {
         if (!d || pool.length === 0) {
             multi.paths = [];
@@ -1056,21 +1044,11 @@ Item {
         feelsShape.ensurePolished();
         lineShape.ensurePolished();
     }
-    // What the Shapes were handed, for a probe: { line, feels } each a list of
-    // closed ribbons (left edge forward, right edge back).
-    function lineGeometry() {
-        return { line: lineMulti.paths, feels: feelsMulti.paths };
-    }
 
     // ---- Keys ---------------------------------------------------------------------
     function keyAt(i) {
         const c = strip._cols[i];
         return c ? { metric: strip.views[strip.viewIndex].metric, dayIndex: c.dayIndex, hourIndex: c.hour, from: "hourly" } : null;
-    }
-    // The height of column i's bar as it is drawn this frame (a probe's; 0 for none).
-    function columnBar(i) {
-        const g = groundRep.itemAt(i);
-        return g && g.bar ? g.bar.h : 0;
     }
     function columnItem(dayIndex, hourIndex) {
         for (let i = 0; i < strip._cols.length; i++) {

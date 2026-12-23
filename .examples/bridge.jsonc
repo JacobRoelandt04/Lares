@@ -83,7 +83,11 @@
     // The phone's screen goes off when a cast ends (only if the cast lit it).
     "sleepAtEnd": true,
     // How long a cast may keep the phone awake on the charger without being renewed, minutes. 1 to 240.
-    "holdMin": 30
+    "holdMin": 30,
+    // Where the phone's USB port goes when the cast's landscape toggle lays the phone down: "right" (Android's usual landscape)
+    // or "left" (a phone that stands to the right of the computer, its cable coming in from the left). The popup draws the phone
+    // with its port to the right either way.
+    "landscapePort": "right"
   },
 
   // The body's highlights follow the light of the room (the shell's relight of the phone's frame).

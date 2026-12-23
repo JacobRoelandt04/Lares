@@ -20,31 +20,6 @@
 // clamp never has to engage mid-drag.
 // =============================================================================
 
-// The grip under a content-local point: {along: -1|0|1, out: 0|1} or null.
-// Free edges: the two along edges and the far edge (opposite the bar).
-function gripAt(x, y, w, h, edge, band, corner) {
-    var vertical = edge === "left" || edge === "right";
-    // Local coordinates rotated into (along, out-from-face).
-    var a = vertical ? y : x;
-    var A = vertical ? h : w;
-    var o;
-    var O = vertical ? w : h;
-    if (edge === "top") o = y;
-    else if (edge === "bottom") o = h - y;
-    else if (edge === "left") o = x;
-    else o = w - x;
-    var nearFar = o >= O - band;
-    var nearFarCorner = o >= O - corner;
-    var nearLo = a <= band, nearHi = a >= A - band;
-    var nearLoC = a <= corner, nearHiC = a >= A - corner;
-    if (nearFarCorner && nearLoC) return { along: -1, out: 1 };
-    if (nearFarCorner && nearHiC) return { along: 1, out: 1 };
-    if (nearFar) return { along: 0, out: 1 };
-    if (nearLo && o > band) return { along: -1, out: 0 };
-    if (nearHi && o > band) return { along: 1, out: 0 };
-    return null;
-}
-
 // The cursor for a grip, by NAME ("ver" | "hor" | "bdiag" | "fdiag" | ""):
 // a library script has no Qt enums, the QML side maps the names.
 function cursorFor(g, edge) {

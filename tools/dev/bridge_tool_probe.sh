@@ -21,6 +21,8 @@
 #     rerecord     a second castprep --hold records the raised timeout as the phone's own -> "a reconnect never records the raised value"
 #     restoreany   castend puts the recorded timeout back whatever the phone reads now  -> "a timeout the user changed during the cast is theirs"
 #     holdfixed    the hold is 30 min whatever bridge.jsonc cast.holdMin says          -> "bridge.jsonc cast.holdMin 5"
+#     rotrerecord  every rotate records the phone's rotation as its own             -> "a second turn never records our own value"
+#     rotrestoreany castend gives the recorded rotation back whatever the phone reads -> "a rotation the user set during the cast is theirs"
 #     grepexit     the facts script ends on `grep` again: the real phone's adb shell exits 1 when the setting is off (round 6's facts broke
 #                  on the user's phone while the stub's grep said 0) -> "facts: with no function it reads none"
 # The unlock section (PIN in the keyring, typed over adb) runs against a FAKE PHONE LOCK in the stub adb (world adb.phone: locked, pin,
@@ -117,6 +119,8 @@ arm_needle() {
         rerecord)     echo "a reconnect never records the raised value" ;;
         restoreany)   echo "a timeout the user changed during the cast is theirs" ;;
         holdfixed)    echo "bridge.jsonc cast.holdMin 5" ;;
+        rotrerecord)  echo "a second turn never records our own value" ;;
+        rotrestoreany) echo "a rotation the user set during the cast is theirs" ;;
     esac
 }
 judge_arm() {
@@ -173,7 +177,12 @@ elif arm == "grepexit":
     patch("bridgelib/parse.py", "dumpsys usb | grep screen_unlocked_functions; true", "dumpsys usb | grep screen_unlocked_functions")
 elif arm == "rerecord":
     patch("bridgelib/actions.py", "    if not isinstance(rec, dict):\n        was = _hold_read(serial)", "    if True:\n        was = _hold_read(serial)")
-    patch("bridgelib/actions.py", "            if not isinstance(h.get(key), dict):\n                h[key] =", "            if True:\n                h[key] =")
+    patch("bridgelib/actions.py", "            if not isinstance(h.get(key), dict):\n                h[key] = {\"was\"", "            if True:\n                h[key] = {\"was\"")
+elif arm == "rotrerecord":
+    patch("bridgelib/actions.py", "    if not isinstance(rec, dict):\n        auto, user = _setting_int(serial, ROT_AUTO), _setting_int(serial, ROT_USER)\n        if auto is None:\n            trace.write(None, \"rotate\", device=key, step=\"record\"", "    if True:\n        auto, user = _setting_int(serial, ROT_AUTO), _setting_int(serial, ROT_USER)\n        if auto is None:\n            trace.write(None, \"rotate\", device=key, step=\"record\"")
+    patch("bridgelib/actions.py", "            if not isinstance(h.get(key), dict):\n                h[key] = {\"auto\"", "            if True:\n                h[key] = {\"auto\"")
+elif arm == "rotrestoreany":
+    patch("bridgelib/actions.py", "    if auto == 0 and user == int(rec.get(\"set\", -1)):", "    if True:")
 elif arm == "holdfixed":
     patch("bridgelib/actions.py", '        return int(round(float(ctx.cfg["cast"]["holdMin"]) * 60000))', "        return HOLD_MS")
 elif arm == "restoreany":
@@ -189,7 +198,7 @@ if [ "${BRIDGE_PROBE_INNER:-}" != 1 ]; then
     case ${ARM:-} in
         all)
             bad=0
-            for a in nopidfd cleanforeign noack rearm nofocus retryfailed pininargv nodismiss nocastunlock nowaitunlock unlockfails noaskmtp nocalmpref grepexit rerecord restoreany holdfixed; do ARM=$a "$0" || bad=1; echo; done
+            for a in nopidfd cleanforeign noack rearm nofocus retryfailed pininargv nodismiss nocastunlock nowaitunlock unlockfails noaskmtp nocalmpref grepexit rerecord restoreany holdfixed rotrerecord rotrestoreany; do ARM=$a "$0" || bad=1; echo; done
             [ $bad -eq 0 ] && { echo "$NAME ARMS RESULT PASS"; exit 0; }
             echo "$NAME ARMS RESULT FAIL"; exit 1 ;;
         "") outer ""; exit $? ;;
@@ -632,6 +641,27 @@ urun castprep kdc:abc123 --hold
 urun castend --all; rccheck "castend --all exits 0" 0
 ocheck "castend --all (the shell's start) puts back the holds a crash left" 'J["released"]==["kdc:abc123"]'
 [ "$(setting)" = 120000 ] && [ "$(recorded)" = none ]; check "...the phone's own timeout is back after a crash" $? "$(setting) $(recorded)"
+# THE TURN: `rotate` records the phone's own rotation ONCE and sets user_rotation (auto-rotate off); castend gives it back only if the phone
+# still reads our value
+rot() { python3 -c "import json;s=json.load(open('$W/world.json'))['adb']['settings'];print(s.get('system/accelerometer_rotation','null'), s.get('system/user_rotation','null'))"; }
+rotrec() { python3 -c "import json;h=json.load(open('$W/state/rotation.json')).get('kdc:abc123');print('none' if h is None else '%s %s %s' % (h['auto'], h['user'], h['set']))" 2> /dev/null || echo none; }
+wset adb.settings '{"system/screen_off_timeout": "120000", "system/accelerometer_rotation": "1", "system/user_rotation": "0"}'
+urun rotate kdc:abc123 3; rccheck "rotate exits 0" 0
+ocheck "...and answers the rotation" 'J=={"ok":True,"rotation":3}'
+[ "$(rot)" = "0 3" ] && [ "$(rotrec)" = "1 0 3" ]; check "...auto-rotate off, user_rotation 3, the phone's own (auto, 0) recorded" $? "$(rot) / $(rotrec)"
+urun rotate kdc:abc123 1
+[ "$(rot)" = "0 1" ] && [ "$(rotrec)" = "1 0 1" ]; check "a second turn never records our own value as the phone's" $? "$(rot) / $(rotrec)"
+urun rotate kdc:abc123 7; rccheck "rotate 7 is a usage error" 2
+urun castend kdc:abc123; rccheck "castend after a turn exits 0" 0
+[ "$(rot)" = "1 0" ] && [ "$(rotrec)" = none ]; check "castend gives the phone its own rotation back (auto-rotate on) and forgets the record" $? "$(rot) / $(rotrec)"
+urun rotate kdc:abc123 1
+wset adb.settings '{"system/screen_off_timeout": "120000", "system/accelerometer_rotation": "0", "system/user_rotation": "2"}'
+urun castend kdc:abc123
+[ "$(rot)" = "0 2" ] && [ "$(rotrec)" = none ]; check "a rotation the user set during the cast is theirs: castend leaves it" $? "$(rot) / $(rotrec)"
+urun rotate kdc:abc123 3
+urun castend --all; ocheck "castend --all gives back a turn a crash left" 'J["released"]==["kdc:abc123"]'
+[ "$(rot)" = "0 2" ] && [ "$(rotrec)" = none ]; check "...the phone's own rotation is back after a crash" $? "$(rot) / $(rotrec)"
+wset adb.settings '{"system/screen_off_timeout": "120000"}'
 # bridge.jsonc cast.holdMin: how long the hold keeps the screen on (5 min here)
 sed -i 's/^{ "adb"/{ "cast": { "holdMin": 5 }, "adb"/' "$W/cfg/bridge.jsonc"
 urun castprep kdc:abc123 --hold

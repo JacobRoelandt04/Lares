@@ -13,7 +13,7 @@ import "modules/common/theme"
 import "modules/bar/workspaces"
 // The Screen tab's card is loaded BY URL from the clock, and a file loaded by
 // URL resolves its own directory's types only while some import names that
-// directory (CLAUDE.md, the wiki's trap). The clock's gates run their own
+// directory (the wiki's trap). The clock's gates run their own
 // probe files, never this one, so the import costs them nothing; the bar's
 // assembly imports it the same way.
 import "modules/screentime" as ScreentimeDir

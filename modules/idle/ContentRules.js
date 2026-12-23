@@ -155,7 +155,3 @@ function logindWho(text) {
     }
     return out;
 }
-
-function logindHolds(text) {
-    return logindWho(text).length > 0;
-}

@@ -45,7 +45,7 @@ wire() {  # the service hands the model the facts that say cardwire / the helper
 run_once() {  # arm -> prints the verdict, returns its status
     local tree log out rc
     tree=$(mktemp -d "$SCRATCH/sgp.XXXXXX") || return 1
-    rsync -a --exclude .git --exclude .qmlls.ini --exclude Screenshots ./ "$tree/" || return 1
+    rsync -a --exclude-from tools/dev/copy_excludes.txt ./ "$tree/" || return 1
     case "$1" in
         "") ;;
         guess) arm "$tree/modules/silicon/data/SiliconModel.js" 'known: (cw.asked !== false) && !(inp.helper && inp.helper.answered === false),' 'known: true,' || return 3 ;;

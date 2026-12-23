@@ -24,13 +24,13 @@ import Quickshell
 //        click      made by a click of a side button (a reader whose step destroys something leaves those alone)
 //        accepted   what the reader writes: false passes the event on (Qt's own rule)
 //
-// THE SIDE BUTTONS (shell.jsonc "input"; a mouse has no second axis and no lift). SideSwipe, one per window, hears them:
+// THE SIDE BUTTONS (lares.jsonc "input"; a mouse has no second axis and no lift). SideSwipe, one per window, hears them:
 //   held + moved       a two-finger swipe under the pointer's place: the same events fingers make (begin, updates, end), so every reader in
 //                      the shell follows it, coasts out of it and springs back from it; the pointer is hidden and stays where it was
 //   held + the wheel   one step SIDEWAYS per notch (down = the next): read() turns the axis
 //   clicked            one step back (the Back button) or on (Forward): one sideways notch
 //
-// `sideButtons`, `sideClick`, `sideGain`, `sideHold` are written by ShellServices from shell.jsonc; a mockup and a probe have the defaults.
+// `sideButtons`, `sideClick`, `sideGain`, `sideHold` are written by ShellServices from lares.jsonc; a mockup and a probe have the defaults.
 // =============================================================================
 Singleton {
     id: hub

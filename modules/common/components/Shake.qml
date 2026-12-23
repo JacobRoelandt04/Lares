@@ -12,7 +12,7 @@ import QtQuick
 //     ...  shake.play()
 //
 // An Item, not a QtObject: a non-visual helper built inside a component can lose its storage to Qt 6.12's collector
-// (CLAUDE.md, "A GC CYCLE THAT STARTS INSIDE A COMPONENT'S BUILD"); an Item's wrapper is marked by its parent's.
+// (docs/laws/qml.md, Objects lost by the collector); an Item's wrapper is marked by its parent's.
 // =============================================================================
 Item {
     id: root

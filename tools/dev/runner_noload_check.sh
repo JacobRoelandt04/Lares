@@ -63,9 +63,12 @@ omockup  osd_mockup.sh                      OSD-MOCKUP modules/osd/OsdOwner.qml 
 omockupgrab osd_mockup.sh,grab,@SC/grab.png  OSD-MOCKUP modules/osd/OsdOwner.qml                          -
 m2hosted shell_hosted_m2_probe.sh           SHELL_HOSTED_M2 tools/dev/qml/shell_hosted_m2_probe.qml              all:twostores
 sdata    silicon_service_probe.sh           SILICON-SERVICE modules/silicon/data/SiliconService.qml        all:nosettle
+powner   popup_owner_probe.sh               POPUP_OWNER tools/dev/qml/popup_owner_probe.qml                      nofresh
 shm      shell_hosted_m1_probe.sh           SHELL_HOSTED_M1 tools/dev/qml/shell_hosted_m1_probe.qml              all:selfbuild
 shmods   shell_modules_probe.sh             SHELL_MODULES tools/dev/qml/shell_modules_probe.qml                  stillbuilt
 sspstart stream_start_probe.sh              STREAM_START tools/dev/qml/stream_start_probe.qml                    norecall
+papask   password_ask_probe.sh              PASSWORD_ASK tools/dev/qml/password_ask_probe.qml                    noreopen
+ltops    ltop_shell_probe.sh                LTOP_SHELL tools/dev/qml/ltop_shell_probe.qml                        qcloses
 shp      shell_probe.sh                     SHELL_PROBE modules/shell/ShellFrame.qml                    all:slimmask
 scompile shader_compile_probe.sh,@SC/out  SHADER_COMPILE tools/dev/qml/shader_compile_probe.qml                -
 cfgfile  configfile_probe.sh                CONFIGFILE tools/dev/qml/configfile_probe.qml                         nojsonc

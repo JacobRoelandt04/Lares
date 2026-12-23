@@ -54,7 +54,7 @@ import "Portfolio.js" as Portfolio
 // tools/stocks/stock_logo.py); an absent index gives "" everywhere.
 //
 // Fixtures are read through one FileView each, created with its path and
-// read synchronously (blockLoading), never repointed (CLAUDE.md FileView law).
+// read synchronously (blockLoading), never repointed.
 // =============================================================================
 Item {
     id: root

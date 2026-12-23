@@ -13,7 +13,7 @@ import "../components/AppHue.js" as AppHue
 //   colours.want(source)                          // asks for a sample (an image source: AppIcon.source)
 //
 // HOW CHEAP. The icon is drawn at 16 x 16 into a Canvas (`Canvas.Image`, cooperative, always visible at opacity 0: toggling `visible`
-// on a cooperative Canvas costs a garbage frame, CLAUDE.md), read back as 1 KB of pixels and reduced by AppHue.sample(): 256 pixels
+// on a cooperative Canvas costs a garbage frame), read back as 1 KB of pixels and reduced by AppHue.sample(): 256 pixels
 // of arithmetic. Every icon waiting is sampled in ONE paint, an icon is sampled once per session (the answer is AppHue's, shared by
 // every host), and nothing is asked until an app is listed. want() only queues: it changes no property a binding reads, so it may be
 // called from a binding; the answer arrives with `serial`, a turn later.
@@ -31,13 +31,13 @@ Item {
     property var _order: []
 
     function colourOf(url: string): var {
-        root._serial;
+        void root._serial;
         const c = AppHue.colourFor(url);
         return c ? Qt.rgba(c.r, c.g, c.b, 1) : null;
     }
     // True once `url` has been sampled (its colour may still be null: the icon has none).
     function sampled(url: string): bool {
-        root._serial;
+        void root._serial;
         return AppHue.known(url);
     }
 

@@ -493,35 +493,6 @@ function arcPiece(theta, B, h) {
     return { eb: B / s, ea: h / s, ib: B / s, ia: h, off: B * Math.tan(theta / 2), th: theta };
 }
 
-function sCurve(delta, B1, h1, B2, h2) {
-    const ok1 = B1 > 1e-3 && h1 > 1e-3;
-    const ok2 = B2 > 1e-3 && h2 > 1e-3;
-    if (delta < 1e-3 || (!ok1 && !ok2))
-        return [null, null];
-    const cap = (ok1 ? B1 : 0) + (ok2 ? B2 : 0);
-    if (delta >= cap)
-        return [ok1 ? quarterPiece(B1, h1) : null, ok2 ? quarterPiece(B2, h2) : null];
-    if (!ok2)
-        return [arcPiece(2 * Math.atan(delta / B1), B1, h1), null];
-    if (!ok1)
-        return [null, arcPiece(2 * Math.atan(delta / B2), B2, h2)];
-    const s1 = B1 / h1, s2 = B2 / h2;
-    function theta2Of(t1) {
-        return Math.atan(s1 * Math.tan(t1) / s2);
-    }
-    let lo = 0, hi = Math.PI / 2;
-    for (let i = 0; i < 40; i++) {
-        const mid = 0.5 * (lo + hi);
-        const f = B1 * Math.tan(mid / 2) + B2 * Math.tan(theta2Of(mid) / 2) - delta;
-        if (f > 0)
-            hi = mid;
-        else
-            lo = mid;
-    }
-    const t1 = 0.5 * (lo + hi);
-    return [arcPiece(t1, B1, h1), arcPiece(theta2Of(t1), B2, h2)];
-}
-
 // ---- The joint ------------------------------------------------------------------
 // At one end of a join the fillet is a piece of TWO S-curves at once: ACROSS the
 // shared line (partner: the outer body's corner, `delta` away) and DOWN the
@@ -806,9 +777,6 @@ function capEnd(box, I, axis) {
     return lo === hi ? 0 : (lo ? -1 : 1);
 }
 
-function cornerIndex(sx, sy) {
-    return sy < 0 ? (sx < 0 ? CORNER_TL : CORNER_TR) : (sx < 0 ? CORNER_BL : CORNER_BR);
-}
 // cornerIndex with the sides named along the relation (one call: QV4 inlines nothing).
 function cornerOf(axis, bSide, aSide) {
     const sx = axis === "y" ? bSide : aSide, sy = axis === "y" ? aSide : bSide;
@@ -2767,15 +2735,11 @@ function sameIntervals(a, b) {
 }
 
 // ---- Easing -------------------------------------------------------------------------
-//
-// The engine drives each body with ONE progress 0..1 and reads the box off it,
-// so the curves live here instead of in a QML Behavior. Index order is what the
-// mockup's sliders show; new curves are APPENDED (an index is a saved value).
-// 6..8: slow starts for a close that has to be SEEN leaving
-// -- the flourish's bridge, where OutBack's face crosses any neck in a frame.
-const EASING_NAMES = ["Linear", "OutCubic", "OutQuint", "OutBack", "InOutCubic", "OutExpo",
-                      "InQuad", "InCubic", "InBack"];
 
+// The engine drives each body with ONE progress 0..1 and reads the box off it, so the curves live here instead of in a QML Behavior.
+// 0 Linear, 1 OutCubic, 2 OutQuint, 3 OutBack, 4 InOutCubic, 5 OutExpo, 6 InQuad, 7 InCubic, 8 InBack: a new curve is APPENDED (an
+// index is a saved value). 6..8 are slow starts for a close that has to be SEEN leaving -- the flourish's bridge, where OutBack's
+// face crosses any neck in a frame.
 function ease(index, t, overshoot) {
     t = Math.max(0, Math.min(1, t));
     switch (index) {

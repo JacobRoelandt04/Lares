@@ -99,11 +99,6 @@ Item {
         applySettle.restart();
     }
 
-    function dropApply() {
-        root._applyPending = null;
-        applySettle.stop();
-    }
-
     function queueChargeLimit(pct) {
         root._limitPending = pct;
         limitSettle.restart();

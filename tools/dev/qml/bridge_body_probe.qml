@@ -17,12 +17,17 @@ import "modules/bridge/body"
 //   rest        the stage as the popup has it at rest (the body's cached layer)          -> rest.png
 //   live0       the same pose held by `pinTurn: 0`: the body drawn live, the faces under faceMatrix -> live0.png
 //   pose_<nn>   pinTurn = POSES[n]                                                       -> pose_<nn>.png
+//   roll_<nn>   QUARTER set: the body rolling upright on a slowed clock (ROLL_MS), a picture at each seventh of the roll's
+//               clock -> roll_<nn>.png
+//               (each with the stage's box at its grab: "BBP grab roll_.. box=W,H")
+//   upright     QUARTER set: the roll landed (the face laid out again, upright)          -> upright.png
 //   back        the stage after a real flipTo("back") has landed                         -> back.png
 // and it watches the stage at rest for STILL_MS with something else animating in the window: the body must stay its
 // cached picture and none of its uniforms may change (a body that goes live, or is fed a clock, is traced every frame).
 //
 //   OUTDIR=<dir>  SCALE=1|1.25|1.5625  POSES="0.05 0.12 ..."  SKIN=<skin>  STILL_MS=1500
 //   OFFSET="10.3 7.7"  the stage's place in the scaled frame (a popup's corner is rarely on a whole device pixel)
+//   QUARTER=1|2|3  the body lies (Android's rotation) from its build; the sheet is 664 x 664 (the roll's every box fits)
 // Prints BBP lines; the runner reads them and the PNGs.
 // =============================================================================
 Window {
@@ -37,9 +42,15 @@ Window {
     readonly property color ground: "#00FF00"
     // where the stage stands in the scaled frame (design px): a fraction puts its corner between two device pixels
     readonly property var offset: (Quickshell.env("OFFSET") || "0 0").trim().split(/\s+/).map(Number)
+    readonly property int quarter: parseInt(Quickshell.env("QUARTER") || "0")
+    // (an unset variable is not "": truthiness)
+    readonly property bool lying: !!Quickshell.env("QUARTER")
+    readonly property int rollMs: parseInt(Quickshell.env("ROLL_MS") || "6000")
+    readonly property real sheetW: root.lying ? 664 : 320
+    readonly property real sheetH: 664
 
-    width: Math.ceil((320 + root.offset[0] + 2) * root.factor)
-    height: Math.ceil((664 + root.offset[1] + 2) * root.factor)
+    width: Math.ceil((root.sheetW + root.offset[0] + 2) * root.factor)
+    height: Math.ceil((root.sheetH + root.offset[1] + 2) * root.factor)
     visible: true
     color: root.ground
 
@@ -61,8 +72,8 @@ Window {
     // the window may be any size (a tiling compositor stretches it); the picture is this fixed sheet
     Item {
         id: sheet
-        width: Math.ceil((320 + root.offset[0] + 2) * root.factor)
-        height: Math.ceil((664 + root.offset[1] + 2) * root.factor)
+        width: Math.ceil((root.sheetW + root.offset[0] + 2) * root.factor)
+        height: Math.ceil((root.sheetH + root.offset[1] + 2) * root.factor)
         Rectangle {
             anchors.fill: parent
             color: root.ground
@@ -75,8 +86,9 @@ Window {
                 id: stage
                 x: root.offset[0]
                 y: root.offset[1]
-                width: 320
-                height: 664
+                width: stage.implicitWidth
+                height: stage.implicitHeight
+                quarter: root.quarter
                 skin: root.skin
                 relight: false
                 // the front face IS the display's ground (the stage draws it, round at the corners); the back's is a sheet
@@ -109,6 +121,11 @@ Window {
         for (let i = 0; i < root.poses.length; i++)
             s.push({ name: "pose_" + (i < 10 ? "0" : "") + i, pin: root.poses[i] });
         s.push({ name: "still", pin: -1 });
+        if (root.lying) {
+            for (let i = 0; i < 6; i++)
+                s.push({ name: "roll_0" + i, pin: -1, roll: i });
+            s.push({ name: "upright", pin: -1, landed: true });
+        }
         s.push({ name: "back", pin: -1, flip: true });
         root.steps = s;
     }
@@ -121,6 +138,10 @@ Window {
         }
         const st = root.steps[root.at];
         stage.pinTurn = st.pin;
+        if (st.roll === 0) {
+            stage.rollMs = root.rollMs;
+            stage.quarter = 0;
+        }
         if (st.flip)
             stage.flipTo("back");
         root.waitFrom = root.n.swaps;
@@ -169,6 +190,32 @@ Window {
                 root.watching = false;
                 console.log("BBP still cached=" + stage.body.cached + " changes=" + root.n.changes + " wentLive=" + root.n.wentLive + " atRest=" + stage.atRest + " ms=" + root.waited);
                 root.next();
+                return;
+            }
+            if (st.roll !== undefined) {
+                // one picture a beat while it rolls (the first a beat in); a roll that ended early has no more to show
+                if (!stage.rolling) {
+                    console.log("BBP roll " + st.name + " skipped: the roll has landed");
+                    root.next();
+                    return;
+                }
+                // the roll's own clock, not the wall's (offscreen, animations run ~2.7x the wall)
+                if (stage._rollT < (st.roll + 1) / 7)
+                    return;
+                root.busy = true;
+                const rn = st.name, box = stage.width + "," + stage.height + "," + stage.x + "," + stage.y;
+                sheet.grabToImage(function (r) {
+                    const ok = r.saveToFile(root.outDir + "/" + rn + ".png");
+                    console.log("BBP grab " + rn + " " + (ok ? "saved" : "NOT-SAVED") + " pin=-1 box=" + box + " t=" + stage._rollT.toFixed(3) + " rolling=" + stage.rolling);
+                    root.next();
+                });
+                return;
+            }
+            if (st.landed && (stage.rolling || !stage.atRest)) {
+                if (root.waited > 12000) {
+                    console.log("BBP upright FAIL the roll never landed quarter=" + stage.restQuarter);
+                    root.next();
+                }
                 return;
             }
             if (st.flip && (stage.flipping || stage.face !== "back" || !stage.atRest)) {

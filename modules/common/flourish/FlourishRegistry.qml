@@ -25,14 +25,14 @@ import "FlourishConfig.js" as Cfg
 //
 // AN ENTRY IS REMOVED BY WHO IT IS, NEVER BY ITS NAME: every screen has a bell named "bell", and a delegate replaced in one update
 // (a screen's frame rebuilt for a GPU switch or a re-plug) completes BEFORE the old one is destroyed -- a removal by name would drop the
-// live entry (CLAUDE.md: AN OBJECT REGISTERED BY A NAME MUST NOT UNREGISTER THE NAME WHEN IT DIES).
+// live entry (docs/laws/qml.md, Registering by name).
 //
 // THE SHUFFLE BAG (`draw`) is the shell's one: every screen's scheduler draws from it, so the glyphs take turns across screens too.
 // =============================================================================
 Singleton {
     id: reg
 
-    // shell.jsonc `flourishes`: whether a hover plays them, and whether the key that opens a module's popup does (a demo of the OLED care's
+    // lares.jsonc `flourishes`: whether a hover plays them, and whether the key that opens a module's popup does (a demo of the OLED care's
     // is neither).
     property bool hoverPlays: true
     property bool keyPlays: true

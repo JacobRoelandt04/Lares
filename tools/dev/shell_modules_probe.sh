@@ -60,7 +60,7 @@ arm_apply() {
         nozone) patch modules/shell/ShellLayout.js 'd.zones[z] = d.zones[z].filter(id => off[id] !== true);' 'd.zones[z] = d.zones[z].slice();' ;;
         hot) patch modules/shell/ShellConfig.qml 'readonly property var modulesOff: root.live ? root._startModules.off : ' 'readonly property var modulesOff: ' ;;
         keyopens) patch modules/shell/ShortcutRouter.qml 'if (root.services.moduleOn && !root.services.moduleOn(key))' 'if (false)' ;;
-        idleholds) patch modules/idle/IdleService.qml 'readonly property string mode: root.present ? AutoRules.higher(root.selectedMode, autoLayer.mode) : "off"' 'readonly property string mode: AutoRules.higher(root.selectedMode, autoLayer.mode)' ;;
+        idleholds) patch modules/idle/IdleService.qml 'readonly property string mode: root.present ? AutoRules.higher(root.selectedMode, AutoRules.up(autoLayer.mode, root.offered)) : "off"' 'readonly property string mode: AutoRules.higher(root.selectedMode, AutoRules.up(autoLayer.mode, root.offered))' ;;
         *) echo "$NAME RESULT FAIL (no such ARM: $1)"; exit 3 ;;
     esac
 }
@@ -75,7 +75,7 @@ run_case() {   # run_case <name> <modules json or "">: the log is $D/<name>.log
         timeout 60 quickshell -p tools/dev/qml/shell_modules_probe.qml > "$D/$1.log" 2>&1
 }
 desk='{ "silicon": false, "bridge": false, "screentime": false }'
-all='{ "power": false, "idle": false, "theme": false, "notes": false, "llm": false, "weather": false, "stocks": false, "player": false, "volume": false, "aerial": false, "bridge": false, "panorama": false, "silicon": false, "update": false, "clipboard": false, "picker": false, "wiki": false, "screentime": false }'
+all='{ "power": false, "idle": false, "theme": false, "notes": false, "llm": false, "weather": false, "stocks": false, "player": false, "volume": false, "aerial": false, "bridge": false, "panorama": false, "silicon": false, "update": false, "clipboard": false, "picker": false, "wiki": false, "screentime": false, "ltop": false }'
 bad='{ "silikon": false, "clock": false, "silicon": "no", "network": true, "weather": 0 }'
 
 judge() {   # the cases that ran, judged together (tools/dev/shell_modules_judge is this heredoc)
@@ -134,7 +134,7 @@ for case in cases:
     check(case, "a running shell does not follow the file", h is not None and h["off"] == f["off"] and h["placed"].keys() == f["placed"].keys() and h["built"] == f["built"] and h["shown"] == f["shown"])
     if case not in ("none",):
         check(case, "the hot part of the same file is followed", h is not None and h["font"] == "Inter")
-    for m in ("notes", "clipboard", "picker"):
+    for m in ("notes", "clipboard", "picker", "ltop"):
         if m in off:
             check(case, "%s: its key opens nothing" % m, k is not None and k[m] is False)
         elif k is not None and base["KEYS"] is not None:

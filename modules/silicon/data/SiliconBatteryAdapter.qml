@@ -9,8 +9,8 @@ import "PowerMath.js" as Pm
 //
 // The shell has ONE battery reader: silicon's service (`facts.battery`, the reading beat,
 // the kernel's cached knobs). BatteryData reads the battery's uevent once a second, which
-// the kernel answers with an ACPI call into the embedded controller (~3 ms; the EC rule in
-// CLAUDE.md), so nothing in the assembled shell builds one. The OSD's BatterySource
+// the kernel answers with an ACPI call into the embedded controller (~3 ms: the EC rule: ask the
+// firmware only when something moves), so nothing in the assembled shell builds one. The OSD's BatterySource
 // (the low / full card) and the lock's info band are handed this instead of a BatteryData,
 // and read the same members:
 //

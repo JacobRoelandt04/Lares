@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import "../common/components"
 
 // =============================================================================
 // TrayStrip.qml -- the tray, hung out of the bar: the engine's REEL SLOT's content (GooeyEngine: THE REEL SLOT), the slot the
@@ -66,8 +67,12 @@ Item {
     property real secondaryAnchorAt: strip.owner ? strip.owner.sideAnchorAt : 0.5
     property real secondaryOpenAt: strip.owner ? strip.owner.sideOpenAt : 0.5
     property real secondaryWidthFrom: strip.owner ? strip.owner.sideWidthFrom : 0.5
-    // The keyboard only while a menu is out (Escape, the arrows, Enter).
-    property string keyboardFocusRequest: strip.owner && strip.owner.menuOpen ? "onDemand" : "none"
+    // The keyboard only while a menu is out (Escape, the arrows, Enter): PopupKeys "hover" then, else "none".
+    PopupKeys {
+        id: popupKeys
+        mode: strip.owner && strip.owner.menuOpen ? "hover" : "none"
+    }
+    readonly property string keyboardFocusRequest: popupKeys.request
     // Escape through the shell's bind while a menu is out (the engine hands it here first: GooeyEngine `pressEscape`).
     function handleEscape(): bool {
         return !!strip.owner && strip.owner.handleEscape();

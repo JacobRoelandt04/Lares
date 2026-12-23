@@ -141,7 +141,7 @@ Item {
         font.pixelSize: panel.look.figureSize
     }
     readonly property real _lineH: Math.ceil(bodyMetrics.height) + 2
-    // the air between a line of text and the control it names (CLAUDE.md "gap text to rail")
+    // the air between a line of text and the control it names (docs/design.md)
     readonly property real gapText: 6
     readonly property real _hintH: Math.ceil(figureMetrics.height)
 

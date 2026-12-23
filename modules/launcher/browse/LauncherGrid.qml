@@ -120,7 +120,7 @@ Item {
     readonly property real pad: grid.tune ? grid.tune.padding : 12
     readonly property real rowH: grid.tune ? grid.tune.iconSize + 2 * grid.tune.rowInset : 52
     // Room above the first row and below the last for a carved well's bevel,
-    // so the flick's clip never shears it (CLAUDE.md).
+    // so the flick's clip never shears it.
     readonly property real slack: 3
     readonly property int cols: Math.max(1, grid.columns)
     readonly property real gap: grid.tune ? grid.tune.columnGap : 12
@@ -675,7 +675,7 @@ Item {
         easing.type: Easing.OutCubic
     }
     // Reads the key from `order` itself: called from onCurrentChanged, where
-    // the `currentKey` binding may not have caught up yet (CLAUDE.md: one
+    // the `currentKey` binding may not have caught up yet (one
     // cascade, two generations). `ms` < 0: on the flight's clock.
     function _retargetWell(ms) {
         const k = grid.current >= 0 && grid.current < grid.order.length ? grid.order[grid.current] : "";

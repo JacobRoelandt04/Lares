@@ -27,9 +27,9 @@ function ok(name, cond, detail) { n++; if (!cond) { fails++; console.log("AM " +
 if (process.argv.includes("--arm")) eq("arm", 1, 2);
 
 // ---- members
-ok("members.props", M.MEMBERS.props.length === 17 && M.MEMBERS.props.includes("errors"));
-ok("members.intents", M.MEMBERS.intents.length === 45, "n=" + M.MEMBERS.intents.length);
-eq("members.missing", M.missingMembers({ live: 1 }).length, M.MEMBERS.props.length + 4 + 45 - 1);
+ok("members.props", M.MEMBERS.props.length === 18 && M.MEMBERS.props.includes("errors"));
+ok("members.intents", M.MEMBERS.intents.length === 48, "n=" + M.MEMBERS.intents.length);
+eq("members.missing", M.missingMembers({ live: 1 }).length, M.MEMBERS.props.length + 4 + 48 - 1);
 
 // ---- band / channel / security
 eq("band", [2412, 2484, 5180, 5825, 5955, 7115, 100].map(M.bandOf), ["2.4", "2.4", "5", "5", "6", "6", ""]);

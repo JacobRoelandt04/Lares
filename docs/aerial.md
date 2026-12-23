@@ -20,7 +20,7 @@ globe is the tunnel. It replaced the old network module (round 10); the design i
   **padlock** on the glyph while the **tunnel** is up, an **open padlock** in the warn colour on a **Public network with no tunnel**, and the
   warn / error ink after a **failed health pad**. Bluetooth: the rune, with its two dots while a device is connected.
 - Popup: one layout, 760 x 646 design px, no views: the board fills the width (as silicon's does) and the height is the cloud's -- the label's centre stands
-  `CLOUD.top` design px under the popup's top edge (`AerialCamera.fitNatural`). Drawn at `scale.popups.aerial` of `shell.jsonc` (1.35 by default, as
+  `CLOUD.top` design px under the popup's top edge (`AerialCamera.fitNatural`). Drawn at `scale.popups.aerial` of `lares.jsonc` (1.35 by default, as
   silicon's board); the board's look (Material / Blueprint) is silicon's one setting for both boards. Detail popups open beside it as the engine's
   secondary, on the side `look.secondarySide` of `config/aerial.jsonc` names.
 - OSD: Wi-Fi joined / lost / failed (with the reason in the service's words), a cable in / out, the tunnel up / down, a Bluetooth device
@@ -50,6 +50,53 @@ Every part of the board and what it does:
 The owner answers the board's own switches (the screw, the latches, SCAN, BEACON, the pads: `AerialBarOwner._answer`); the popup opens the panels and routes the globe;
 the cloud, the label's rows and the drag are the scene's and the DragController's.
 
+## The network watch
+A test pad shows one moment, and a resolver's cache makes the DNS pad pass while the network is slow. The WATCH is a long measurement of
+every layer on its own, so a slow or dead hour can be traced afterwards. It is `tools/aerial/lares-netwatch` (Python 3, its own detached
+process: it survives the popup, a shell restart and a deploy), started from a pad panel ("Watch for a while": 15 minutes, 1 hour, 8 hours,
+until stopped; 24 hours at most) or by `lares net watch start [--for 15m|1h|8h|0]`, `stop`, `status`, `report [run]`. One watch runs at a time
+(`flock` on `$XDG_RUNTIME_DIR/lares/netwatch.lock`); a second `start` is refused. It only measures: NetworkManager is read, nothing is changed.
+
+| Layer | id | What is asked | Slow / failed when |
+|---|---|---|---|
+| Wi-Fi | `link` | the connection's state and carrier (NM), signal (`/proc/net/wireless`; roams and bitrate from `iw`, once per 10 s) | the link is down; a signal under -75 dBm is told in the verdict |
+| Gateway | `gateway` | ONE long-lived `ping` child at 1 Hz to NM's gateway, loss judged by sequence number | no echo for 3 in a row; slower than `watch.thresholds.gatewayMs` |
+| Router DNS | `rdns` | a UDP query to the resolver NM gives, a fresh random name under example.com every other round, `www.wikipedia.org` between | no answer (NXDOMAIN of a random name counts as an answer); slower than `dnsMs` |
+| Public DNS | `pdns` | the same to each of `watch.publicResolvers` (1.1.1.1, 9.9.9.9) | as above |
+| Internet | `net` | a TCP connect to a public resolver's port 443 and the portal check (`portalCheckUrl`, every 30 s) | no connect; slower than `tcpMs`; a portal page in the way |
+
+A fault OPENS after 3 bad samples in a row and CLOSES after 5 good ones (one lost reply is nothing). The DNS probes also ask through the
+system's resolver (getaddrinfo, with a random name), which is what an application sees. At the end `netwatch_verdict.py` judges the run:
+the cause with the most fault time wins, in this order of evidence: Wi-Fi (the link layer faulted, a roam or disconnect, or a weak signal),
+the router (gateway lost), congestion (gateway slow), the internet line (the router answers, nothing beyond does), DNS (both resolvers),
+the router's DNS alone, the public DNS alone. Faults of several layers within 10 s are ONE incident, so one dead router is one cause. A
+mixed run adds "Also ...". A clean run says "No fault in N h.". The case table is `tools/dev/netwatch_cases.json`.
+
+THE SHELL. `AerialService.watch` is the fact `{ state: "idle"|"running"|"done", startMs, endMs, runFile, crashed, spanStartMs, spanEndMs,
+layers: { <id>: { runs: [[fromMs, toMs, "ok"|"slow"|"fail"]], n, slow, fail, lossPct, p50, p95, last } }, faults, events, verdict, summary }`,
+folded by `WatchFold.js`. The service reads the tool's record (`$XDG_RUNTIME_DIR/lares/netwatch.json`, one inotify watch) and tails the run
+file with ONE `SupervisedStream` (`tail -n +1 -F`) only while the popup is open or a run is live. Intents `startWatch(seconds)` (0 = until
+stopped), `stopWatch()`, `openWatchReport(run)`. The panel is the secondary kind `watch` (`secondary/WatchPanel.qml`: five strips, one `Shape`
+each, the faults, the verdict), reached from the pad panels' "Watch for a while" card. A finished run is ONE toast that stays, with the
+verdict; its click opens the popup on the panel (`watchPending`). The mock plays a scripted run at 120x (`AerialMock.watchScenario`
+`faults|clean|isp`, `WatchDemo.js`).
+
+THE RUN FILE: `~/.local/state/lares/aerial/netwatch/<UTC stamp>.jsonl` (0600, kept `watch.keepDays` days, 30 by default), one JSON object a line:
+
+```
+{"t":"header","v":1,"tool":"lares-netwatch","startMs":..,"plannedMs":..,"capMs":..,"pid":..,"config":{..},"conn":"<uuid>","iface":"..","type":"wifi","vpn":false,"gateway":"..","routerDns":[..],"publicDns":[..]}
+{"t":"s","ms":..,"l":"gateway","st":"ok|slow|fail","v":4.2,"p":{..}}          a sample per layer per beat; v = ms (dBm for link); p = the probes' detail
+{"t":"fault","open":true,"l":"rdns","startMs":..,"kind":"fail|slow"}            a fault opened
+{"t":"fault","open":false,"l":"rdns","startMs":..,"endMs":..,"durMs":..,"kind":"fail","ongoing":false}   ... and closed
+{"t":"event","ms":..,"kind":"disconnect|reconnect|roam|vpn|gap|error"}
+{"t":"summary","endMs":..,"reason":"done|stopped|cap","durationMs":..,"layers":{"<id>":{"n","slow","fail","lossPct","p50","p95","max"}},"faults":[..],"verdict":{"verdict","headline","words","dominant","evidence"}}
+```
+
+The header and the samples' `p` hold the machine's addresses: the file is the user's and stays under his state dir; it is never copied into the repo.
+Settings: `watch.publicResolvers`, `watch.thresholds.{gatewayMs,dnsMs,tcpMs}`, `watch.keepDays` (spec `modules/common/config/specs/aerial.js`).
+Checks: `python3 tools/dev/netwatch_cases.py [--arms]`, `tools/dev/netwatch_tool_probe.sh` (a fake NM, DNS and ping: ARMs cacheddns, onebad,
+forkloop, noverdict), `tools/dev/aerial_panels_probe.sh` (the pad card's Start / Stop), `aerial_panels_sheet.sh` (cells `watch_*`).
+
 ## What it shows and where the data comes from
 ONE `AerialService` per shell (`ShellServices.aerial`; its twin `AerialMock` in a mock shell), the members of `docs/contracts/aerial.md` section 2:
 - Wi-Fi, the cable, the hotspot, Proton's connection, the profiles, the health pads, the speed test: the helper `tools/aerial/aerial-helper` (python,
@@ -74,14 +121,14 @@ no popup open.
 `speedTest.capMB` (200), `portalCheckUrl` (Arch's nm-check page: what the NET pad fetches), `usage.enabled`, `look.secondarySide` (`far` | `start` | `end`),
 `autoTunnelTo` (`"fastest"`, or a country: `"BE"`), `autoTunnelOn` (`"any"` | `"wifi"`: a cable never raises it), `newNetworks` (`"public"` |
 `"trusted"`: a network marked Public is then kept as such), `bar.traffic` / `bar.trafficFromMbps` (the bar's figures, from 10 Mb/s, staying down
-to half of it), `btLow` ([20, 10]: a Bluetooth device's battery is told at these), `sounds`. In `shell.jsonc`: the
+to half of it), `btLow` ([20, 10]: a Bluetooth device's battery is told at these), `sounds`. In `lares.jsonc`: the
 zone id `aerial` (`network` accepted), `scale.popups.aerial` (1.35), `scale.popups."aerial.detail"`. Theme tokens keep their `net*` names (user
 copies shadow them). The pill's tuning (the figures' margin and hold) is the Button tab of `mockups/aerial_traffic.qml`.
 
 ## How it is built
 | Path | What |
 |---|---|
-| `modules/aerial/AerialBarOwner.qml` | the bar-side owner: the pill, the hover prebuild, the one popup (at the pill's rounded middle), `sharedFlags` (`aerialPopupOpen`, `aerialRatesWatch`); never builds a service |
+| `modules/aerial/AerialBarOwner.qml` | the bar-side owner: the pill, the hover prebuild, the one popup (at the pill's rounded middle), `sharedFlags` (`popupOpen`, `ratesWatch`) |
 | `modules/aerial/bar/` | the pill (it hovers as silicon's does: the carved container darkens, no glyph changes colour for a hover or an open popup): `AerialBarButton.qml`, `AerialPill.js`, `NetTrafficFigures.qml` + `NetTraffic.js`, `BtBattery.js` + `BtBatteryParts.qml`, `parts/NetPose.js` + `NetParts.js` |
 | `modules/aerial/scene/AerialGeometry.js` | THE ONE GEOMETRY (board mm): parts, traces, the names (`LABELS`), their engraved variants (`SILK_VARIANTS`), courtyards, the latches' emblems, the label's three zones, the cloud's numbers (`CLOUD`, `ANCHORS.cloud`) |
 | `modules/aerial/scene/AerialCamera.js` | the fit (the width by the board, the height by the cloud), the patches' rects, the pick, the label's affine map |

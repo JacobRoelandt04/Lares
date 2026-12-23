@@ -40,7 +40,7 @@ import QtQuick
 // ring turns it is not out: it comes when the turn has landed, so the cause and the mode it brought are read together.
 //
 // THE DECISION IS TAKEN A TURN LATER: the mode in force and the flag that says it is automatic are two bindings of one change, and
-// a handler of either sees the other a generation behind (CLAUDE.md "ONE BINDING THAT READS TWO OTHERS"). `_lastAuto` remembers
+// a handler of either sees the other a generation behind (docs/laws/qml.md, Two generations). `_lastAuto` remembers
 // whether the reel stood on an automatic mode, so the way back is cinematic too.
 // =============================================================================
 QtObject {

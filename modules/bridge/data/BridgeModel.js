@@ -398,6 +398,9 @@ function argvOf(action, key, a) {
     // the USB function at unlock: off (none) is the bridge's default, on is the way back (the phone's "File transfer")
     case "usbcalm":
         return k !== "" ? ["usbcalm", k, o.on === true ? "on" : "off"] : null;
+    // the cast turned: the phone's own rotation recorded once, then auto-rotate off at quarter `r` (Android's 0..3); castend gives it back
+    case "rotate":
+        return k !== "" && [0, 1, 2, 3].indexOf(o.r) >= 0 ? ["rotate", k, String(o.r)] : null;
     case "wifipair":
         return k !== "" ? (o.cancel === true ? ["wifipair", k, "cancel"] : ["wifipair", k]) : null;
     case "unlock":
@@ -611,9 +614,10 @@ function configDefaults() {
         // reloadOnResize: a resized cast restarts its stream at the new size (sharper), holding the last frame meanwhile
         // desktopScale: laptop px per Android dp; desktopMinDp / desktopMinPx: the virtual screen's short side never fewer dp / px
         // unlock: when the kept PIN unlocks a locked phone ("start+touch" | "start" | "touch" | "never"); keys: Qt's key names that are the phone's
-        // Back / Home / Recents ("" = none); sleepAtEnd: a phone the cast lit goes back to sleep at its end; holdMin: the screen timeout a Mirror holds
+        // Back / Home / Recents ("" = none); sleepAtEnd: a phone the cast lit goes back to sleep at its end; holdMin: the screen timeout a Mirror holds;
+        // landscapePort: where the phone's port goes when the cast's toggle lays it down ("right": Android's rotation 1, "left": 3)
         cast: { closeAfterS: 120, reloadOnResize: true, desktopScale: 1.0, desktopMinDp: 320, desktopMinPx: 640, unlock: "start+touch",
-                keys: { back: "Left", home: "Down", recents: "Right" }, sleepAtEnd: true, holdMin: 30 },
+                keys: { back: "Left", home: "Down", recents: "Right" }, sleepAtEnd: true, holdMin: 30, landscapePort: "right" },
         relight: true,
         // the key held for the free look: "alt" | "ctrl" | "shift" | "off"
         lookKey: "alt",
@@ -690,7 +694,8 @@ function parseConfig(raw) {
             unlock: _oneOf(c.unlock, ["start+touch", "start", "touch", "never"], d.cast.unlock),
             keys: _navKeys(c.keys, d.cast.keys),
             sleepAtEnd: _bool(c.sleepAtEnd, d.cast.sleepAtEnd),
-            holdMin: _real(c.holdMin, d.cast.holdMin, 1, 240)
+            holdMin: _real(c.holdMin, d.cast.holdMin, 1, 240),
+            landscapePort: _oneOf(c.landscapePort, ["right", "left"], d.cast.landscapePort)
         },
         relight: _bool(o.relight, d.relight),
         lookKey: _oneOf(o.lookKey, ["alt", "ctrl", "shift", "off"], d.lookKey),

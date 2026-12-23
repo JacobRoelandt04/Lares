@@ -11,7 +11,7 @@
 # WHY (2026-11-12, feedback/themectl.md "Evince support"). Evince keeps "inverted colours" in three places: the gsettings default,
 # a COPY of it in each document's GVfs metadata made at the document's first open (which wins ever after: the user's "when I open a
 # pdf document again that was inverted, it is still inverted"), and the state of an open window. A stub proves only the request;
-# this is evince itself (CLAUDE.md: A TARGET'S ok COUNTS ONLY IF THE REAL PROGRAM REACTS).
+# this is evince itself.
 #
 # THE SCENE. lock_env (private runtime, bus, XDG homes), a private gvfsd-metadata on its bus (evince's per-document store), the
 # keyfile gsettings backend (no dconf service there). Document A is opened and closed (its copy says "0"), document B stays open.

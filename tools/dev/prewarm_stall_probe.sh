@@ -38,7 +38,7 @@ mkdir -p "$OUT"
 fail() { echo "PREWARM_STALL RESULT FAIL ($1)"; exit 1; }
 
 rm -rf "$T"; mkdir -p "$T"
-rsync -a --exclude '.git' --exclude '.qmlls.ini' --exclude '.claude' --exclude 'screenshots' "$ROOT/" "$T/" || fail "copy"
+rsync -a --exclude-from "$ROOT/tools/dev/copy_excludes.txt" "$ROOT/" "$T/" || fail "copy"
 python3 "$T/tools/dev/perf/frame_split_ablate.py" "$T" hooktoggle > /dev/null || fail "the hook's anchor is gone"
 case "${ARM:-}" in
     "") ;;

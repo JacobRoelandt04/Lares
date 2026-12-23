@@ -225,7 +225,7 @@ MockupWindow {
             label: "box fill",
             prop: "boxColor",
             group: "Box colours",
-            blurb: "Hex, as the palette in CLAUDE.md writes them.",
+            blurb: "Hex, as themes/*.json writes them.",
             tip: "Fill of the carved box. #E6E9F0 is the list-box fill: a shade under the surface, so the box reads as cut into it.",
             val: "#E6E9F0"
         }

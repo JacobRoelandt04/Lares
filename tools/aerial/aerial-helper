@@ -6,7 +6,7 @@ Contract: docs/contracts/aerial.md section 3. Started as
 JSON lines out (stdout), commands in (stdin). NetworkManager and BlueZ over D-Bus (python-dbus + GLib), ProtonVPN's CLI and
 Proton's server cache, the health pads, the speed test.
 
-THE LAWS THIS FILE KEEPS (CLAUDE.md):
+THE LAWS THIS FILE KEEPS:
   - every D-Bus call is async (`call()`), so a stuck NetworkManager never stalls the loop; no proxy object is ever made (a proxy
     introspects, which blocks);
   - a program (ping, iw, protonvpn, curl) runs as a child on GLib watches, never as a blocking call;
@@ -30,6 +30,9 @@ import warnings
 import ipaddress
 import subprocess
 import uuid as uuidlib
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))     # the helper runs under `python3 -I`: its own folder is not on the path
+from aeriallib import http_check  # noqa: E402
 
 warnings.simplefilter("ignore")
 
@@ -414,7 +417,7 @@ NM_OWNED = {"v": False}
 AP_SETS = {}        # wifi device path -> set of ap paths
 PROFILES = {}       # settings path -> profile dict (no secrets)
 PROFILE_RAW = {}    # settings path -> plain settings (no secrets); never printed whole
-SCAN = {"asked": 0, "since": 0.0}
+SCAN = {"asked": 0, "since": 0.0, "sinceBoot": 0.0}
 REG = {"country": "", "phys": []}     # `iw reg get`: the regulatory country (the self-managed phy's, else the global one)
 STATS = {}          # iface -> refresh state
 LAST_EMIT = {}
@@ -500,7 +503,7 @@ def touched(path, iface):
             for a in AP_SETS[path]:
                 ensure(a, [NM_AP])
         lastscan = w.get("LastScan")
-        if lastscan is not None and SCAN["asked"] and boot_ms_to_epoch(int(lastscan)) >= SCAN["since"]:
+        if lastscan is not None and SCAN["asked"] and int(lastscan) >= SCAN.get("sinceBoot", 0):
             SCAN["asked"] = 0
     if k == "active":
         a = P[path].get(NM_ACTIVE, {})
@@ -967,6 +970,9 @@ def cmd_scan(msg, reply):
         return
     SCAN["asked"] = 1
     SCAN["since"] = time.time() * 1000
+    # the same instant on NetworkManager's own clock: LastScan is CLOCK_BOOTTIME ms, and boot_offset_ms() is whole seconds, so an
+    # epoch comparison could read a scan that landed 400 ms later as up to half a second BEFORE the ask (it never cleared)
+    SCAN["sinceBoot"] = time.clock_gettime(time.CLOCK_BOOTTIME) * 1000
     mark("wifi")
     GLib.timeout_add(12500, guarded(lambda: (SCAN.update(asked=0), mark("wifi"), False)[2]))
 
@@ -2309,26 +2315,6 @@ def run_pads(ids, url, host):
         if state == "fail":
             break
     return results
-
-
-def http_check(url):
-    """GET with NO redirect following: 200 + the NetworkManager body is online; a 3xx is a portal; else a failure."""
-    import http.client
-    import urllib.parse
-    u = urllib.parse.urlsplit(url)
-    cls = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
-    conn = cls(u.hostname, u.port, timeout=5)
-    try:
-        conn.request("GET", (u.path or "/") + ("?" + u.query if u.query else ""), headers={"User-Agent": "lares-aerial", "Connection": "close"})
-        r = conn.getresponse()
-        body = r.read(2048).decode("utf-8", "replace")
-        if r.status == 200 and "NetworkManager is online" in body:
-            return ("online", "", "")
-        if 300 <= r.status < 400:
-            return ("portal", "", r.getheader("Location", "") or "")
-        return ("other", "HTTP %d" % r.status if r.status != 200 else "unexpected answer", "")
-    finally:
-        conn.close()
 
 
 @command

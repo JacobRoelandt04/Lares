@@ -38,7 +38,7 @@ import "Portfolio.js" as Portfolio
 // Caches: $XDG_CACHE_HOME/lares/stocks/{spark.json, spark5d.json, ext.json, history/<slug>.json,
 // fx/<CODE>.json, hicp-<geo>.json, charts/<slug>_<RANGE>.json, logos/}, each
 // { savedAtMs, data } (data parsed), one FileView per path created once and
-// never repointed (CLAUDE.md), read stale-first: the cache paints before any
+// never repointed, read stale-first: the cache paints before any
 // fetch and `stale` stays true until a fetch lands.
 // =============================================================================
 Item {

@@ -15,7 +15,7 @@ import "../../common/system"
 // so a charger plugged in would show on the bar after whatever was left of that period, and the status the kernel
 // reports follows the plug by a second or two on top; the glyph should update as soon as the charger goes in. The kernel already says when it happens: ACPI notifies the battery and the adapter,
 // the power_supply class emits a `change` uevent for each, and udev forwards it. The EC is not polled faster for
-// it (the EC rule, CLAUDE.md: ask the firmware when the thing moves or the user acts): one read per EVENT, at most
+// it (the EC rule: ask the firmware when the thing moves or the user acts): one read per EVENT, at most
 // one per `minGapMs` (the service's rate rule), and nothing at all while nothing moves.
 //
 // HOW. ONE long-lived `udevadm monitor --udev --subsystem-match=power_supply` under `setpriv --pdeathsig TERM`

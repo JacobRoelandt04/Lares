@@ -229,10 +229,7 @@ if want("p1"):
     dup = {t: n for t, n in census["counts"].items() if n > 1}
     say("p1.census-one-of-each", not dup and "BatteryData" not in census["counts"], json.dumps(dup) if dup else f"{len(census['counts'])} types, no BatteryData")
     say("p1.two-screens", names == [LAP, ULT], ",".join(names))
-    # a missing member is a FAILURE, not a skip: an owner without `shellHosted` would build its own service and register its own shortcut
-    hosted = ["clock", "stocks", "silicon", "bridge", "panorama", "notes", "launcher", "clipboard", "notifications", "aerial", "windowtray"]
-    missing = [k for k in hosted if not st0["hosted"].get(k)]
-    say("p1.owners-take-the-hosted-contract", not missing and st0.get("osdActive") is True, ("without shellHosted: " + ",".join(missing)) if missing else f"{len(hosted)} owners hosted, the OSD owner reads the focus tracker")
+    say("p1.osd-reads-the-focus-tracker", st0.get("osdActive") is True, "the OSD owner is active on the focused output")
 
 # ------------------------------------------------------------------------------------------------------------------
 # p2: the layers the compositor holds
@@ -311,7 +308,7 @@ if want("p4"):
             # the tray's strip is the reel slot's (GooeyEngine THE REEL SLOT): it opens beside thePopup, not as it
             slot = reel if mod == "windowtray" else popup
             click(out, x, y, 0.2)
-            ok = wait_for(lambda: (lambda p: p["open"] and p["owner"] == key and p["phase"] == "open")(slot(probe(), out)), 20 if mod == "silicon" else 6)
+            ok = wait_for(lambda: (lambda p: p["open"] and p["owner"] == key and p["phase"] == "open")(slot(probe(), out)), 20)
             st = probe()
             p = slot(st, out)
             want_bar = bar or [b["id"] for b in screen(st, out)["bars"] if b["edge"] == "top"
@@ -403,7 +400,8 @@ if want("p7"):
         say(f"p7.{out}.notes-opens-out-of-the-left-bar", bool(ok) and popup(st, out)["bar"] == "left", f"{popup(st, out)['owner']} on {popup(st, out)['bar']}")
         time.sleep(2.0)
         still = popup(probe(), out)
-        say(f"p7.{out}.notes-held-by-a-grab", still["open"] and still["owner"] == "notes" and interactivity().get(out) != 1,
+        # (notes holds the keys itself, notes.jsonc `holdKeys`: the layer asks Exclusive for the popup's life, and no grab)
+        say(f"p7.{out}.notes-holds-its-keys", still["open"] and still["owner"] == "notes" and interactivity().get(out) == 1,
             f"after 2 s: {still['owner']}/{still['phase']}, the layer's keyboard mode {KB.get(interactivity().get(out))}")
         dispatch_global("notes")
         wait_for(lambda: not popup(probe(), out)["open"], 6)
@@ -443,8 +441,9 @@ if want("p9"):
     isl = {b["id"]: b for b in s["bars"] if b["edge"] == "top"}
     mid_c = isl["topC"]["rawPos"] + isl["topC"]["rawLen"] / 2
     ipc("bars", "0")
-    wait_for(lambda: screen(probe(), LAP)["hideT"] >= 0.999, 4)
-    time.sleep(0.4)
+    # both screens: each hides on its own window's clock, and the second one comes late on a loaded machine
+    wait_for(lambda: all(screen(probe(), o)["hideT"] >= 0.999 for o in (LAP, ULT)), 6)
+    wait_for(lambda: all(m["reserved"] == [0, 0, 0, 0] for m in monitors()), 3)
     st = probe()
     res = {m["name"]: m["reserved"] for m in monitors()}
     say("p9.reserve-released", all(v == [0, 0, 0, 0] for v in res.values()), json.dumps(res))
@@ -454,10 +453,10 @@ if want("p9"):
     say("p9.a-click-where-the-island-was-passes-through", len([c for c in bg_clicks() if c[0] == LAP]) > n0, "")
     say("p9.mask-is-empty", all(len(sc["mask"]) == 0 for sc in st["screens"].values()), json.dumps([sc["mask"] for sc in st["screens"].values()]))
     ipc("bars", "1")
-    wait_for(lambda: screen(probe(), LAP)["hideT"] <= 0.001, 4)
-    time.sleep(0.6)
-    res = {m["name"]: m["reserved"][1] for m in monitors()}
     up = lambda v: -(-int(round(v * 1000)) // 1000)
+    wait_for(lambda: all(screen(probe(), o)["hideT"] <= 0.001 for o in (LAP, ULT)), 6)
+    wait_for(lambda: all({m["name"]: m["reserved"][1] for m in monitors()}.get(o) == up(TOP * kof(o)) for o in (LAP, ULT)), 3)
+    res = {m["name"]: m["reserved"][1] for m in monitors()}
     say("p9.reserve-back-after-the-show", res.get(LAP) == up(TOP * kof(LAP)) and res.get(ULT) == up(TOP * kof(ULT)), json.dumps(res))
     n0 = len([c for c in bg_clicks() if c[0] == LAP])
     click(LAP, mid_c, MID, 0.4)
@@ -695,12 +694,12 @@ if want("p14"):
 # bars at once, on every output, and the way back is the same
 # ------------------------------------------------------------------------------------------------------------------
 if want("p13"):
-    cfg_path = os.path.join(sh(E, "dir").strip(), "state", "lares-shell-mock", "config", "shell.json")
+    cfg_path = os.path.join(sh(E, "dir").strip(), "state", "lares-shell-mock", "config", "lares.jsonc")
 
     def write_scale(v, bar=None, popup=None):
         os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
         with open(cfg_path, "w") as fh:
-            fh.write(json.dumps({"scale": {"global": v, "bar": BAR_RATIO if bar is None else bar, "popup": POPUP_RATIO if popup is None else popup}}) + "\n")
+            fh.write(json.dumps({"scale": {"global": v, "bar": BAR_RATIO if bar is None else bar, "popup": POPUP_RATIO if popup is None else popup, "popups": {}}, "border": False}) + "\n")
 
     def scale_is(v):
         st_ = probe()

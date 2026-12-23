@@ -7,17 +7,28 @@
     lares-snapshot create [--note <text>]     make one now (no password)
     lares-snapshot keep <short> on|off        keep one past the automatic cleanup (no password)
     lares-snapshot delete <short>             delete one (asks for a password; a kept one must be released first)
-    lares-snapshot undo-plan <short> [--json] the package files that would take the system back to a snapshot
-    lares-snapshot files <short>              those files, one per line: the arguments `undo` hands to pacman -U
-    lares-snapshot undo <short> [--print]     pacman -U of those files, in this terminal (--print: show the command only)
-    lares-snapshot offsite ...                the copy on Proton Drive (lares-offsite)
+    lares-snapshot tidy [--json]              run retention cleanup and delete any retired pre-rollback root
+    lares-snapshot clean-previous [--json]    (btrfs) delete retired @lares-previous-* subvolumes after a rollback boot
+    lares-snapshot plan <short> [--json]      (btrfs) what rolling @ back to <short> will revert and remove
+    lares-snapshot rollback <short> [--yes]   (btrfs) roll @ back to <short> for the next restart (asks confirmation, then password/face)
+    lares-snapshot rollback --cancel          (btrfs) cancel a pending rollback before restarting
+    lares-snapshot undo-plan <short> [--json] (restic: package files for pacman -U; btrfs: alias for `plan`)
+    lares-snapshot files <short> [--vs-now] [--diff /etc/...] [--json]
+                                              (btrfs: changed /etc files and packages; restic: package archive paths)
+    lares-snapshot home status|ls|versions|restore ...
+                                              (btrfs) browse and restore personal files from /home snapper snapshots
+    lares-snapshot undo <short> [--print]     (restic: pacman -U; btrfs: alias for `rollback`)
+    lares-snapshot offsite ...                the encrypted copy on Proton Drive (lares-offsite)
+    lares-snapshot offsite-key [--confirm-saved] [--json]
+                                              show the Proton Drive encryption key (asks password/face) or mark it saved in Proton Pass
     lares-snapshot rescue status [--json]     the rescue image's state
 
-Reading needs no privilege. Making, keeping and deleting go through pkexec to the installed root tool; for make and keep polkit is
-asked first with pkcheck, so a missing rule says so instead of opening a password dialog.
+On restic, reading needs no privilege; on btrfs, status/list/plan read through pkexec (`org.lares.snapshot.{status,list,plan}`, polkit
+YES without a password). Making and keeping also check `pkcheck` first so a missing rule says so instead of opening a password dialog.
+Deleting and rolling back ask for password or face (`auth_admin_keep`).
 Exit status: 0 done, 1 failed, 2 usage, 3 nothing to do, 4 refused.
 Test seams (they change where your own process looks, never what root runs): LARES_SNAPSHOT_ROOT (a fake root for every fixed path),
-LARES_SNAPSHOT_PKEXEC, LARES_SNAPSHOT_PKCHECK, LARES_SNAPSHOT_ARCHIVE (the archive's base URL).
+LARES_SNAPSHOT_PKEXEC, LARES_SNAPSHOT_PKCHECK, LARES_SNAPSHOT_ARCHIVE (the archive's base URL), LARES_SNAPSHOT_TOOL_ARGS.
 """
 import argparse
 import datetime
@@ -54,32 +65,91 @@ def say(text=""):
     print(text)
 
 
+def _norm_short(short):
+    s = str(short or "").strip()
+    return s[1:] if s.startswith("#") and s[1:].isdigit() else s
+
+
 # ---- the root tool ----------------------------------------------------------------------------------------------------------------
 
-def tool_json(*args):
-    """A verb anyone may run: the root tool's one JSON answer."""
-    r = subprocess.run([sys.executable, "-I", TOOL] + list(args), capture_output=True, text=True)
-    if r.returncode != 0:
-        raise SystemExit("the snapshot tool answered %d: %s" % (r.returncode, (r.stderr or r.stdout).strip()[:200]))
-    return json.loads(r.stdout)
+def _extra_tool_args():
+    raw = os.environ.get("LARES_SNAPSHOT_TOOL_ARGS", "").strip()
+    return raw.split() if raw else []
 
 
 def not_installed():
-    raise SystemExit("the snapshot tool is not installed (sudo tools/snapshot/root/install.sh)")
+    raise SystemExit("the snapshot tool is not installed (sudo ~/.local/share/lares/deploy/current/tools/snapshot/root/install.sh)")
 
 
-def privileged(verb, args, action=None):
-    """pkexec of the installed tool. `action` (create, keep) is asked of polkit first: no rule means no dialog, only a sentence."""
-    if not os.path.exists(TOOL):
-        not_installed()
+def _check_polkit_free(action):
     if action and os.access(PKCHECK, os.X_OK):
         r = subprocess.run([PKCHECK, "--action-id", "org.lares.snapshot." + action, "--process", str(os.getpid())], capture_output=True)
         if r.returncode != 0:
             print("polkit would ask for a password here, so nothing was started. The snapshot installer puts the rule in place: "
-                  "sudo tools/snapshot/root/install.sh", file=sys.stderr)
-            return 4
+                  "sudo ~/.local/share/lares/deploy/current/tools/snapshot/root/install.sh", file=sys.stderr)
+            return False
+    return True
+
+
+def _needs_pkexec_for_read():
+    """On restic, /.lares-snapshots is world/group readable so direct reads need no pkexec. On btrfs, snapper requires root."""
+    if os.geteuid() == 0:
+        return False
+    if FAKE_ROOT and not os.environ.get("LARES_SNAPSHOT_PKEXEC"):
+        return False
+    if os.path.isfile(STATE + "/repo/config") or os.path.isdir(STATE + "/records"):
+        return False
+    return True
+
+
+def tool_json(*args, action=None):
+    """Read one JSON answer from the root tool (directly on restic/root/fake-root, or via polkit YES pkexec on btrfs)."""
+    if not os.path.exists(TOOL):
+        not_installed()
+    if _needs_pkexec_for_read():
+        act = action or (args[0] if args else None)
+        if not _check_polkit_free(act):
+            raise SystemExit(4)
+        cmd = [PKEXEC, TOOL] + _extra_tool_args() + list(args)
+    else:
+        root_args = ["--root", FAKE_ROOT] if (FAKE_ROOT and os.geteuid() != 0) else []
+        cmd = [sys.executable, "-I", TOOL] + root_args + _extra_tool_args() + list(args)
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        try:
+            err_obj = json.loads(r.stdout or "")
+            if isinstance(err_obj, dict) and err_obj.get("error"):
+                print(err_obj["error"], file=sys.stderr)
+                raise SystemExit(r.returncode)
+        except ValueError:
+            pass
+        raise SystemExit("the snapshot tool answered %d: %s" % (r.returncode, (r.stderr or r.stdout).strip()[:200]))
+    return json.loads(r.stdout)
+
+
+def privileged(verb, args, action=None, capture=False):
+    """pkexec of the installed tool. `action` (create, keep, status, list, plan) is asked of polkit first."""
+    if not os.path.exists(TOOL):
+        not_installed()
+    if not _check_polkit_free(action):
+        return (4, "", "") if capture else 4
     sys.stdout.flush()
-    return subprocess.run([PKEXEC, TOOL, verb] + args).returncode
+    cmd = [PKEXEC, TOOL] + _extra_tool_args() + [verb] + list(args)
+    if capture:
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        return r.returncode, r.stdout, r.stderr
+    return subprocess.run(cmd).returncode
+
+
+def active_backend():
+    """Detect active backend ('btrfs' or 'restic') without requiring TOOL when fake restic records exist."""
+    if os.path.isdir(FAKE_ROOT + "/.lares-snapshots/records") and not os.path.exists(FAKE_ROOT + "/usr/local/lib/lares/snapshot/lares-snapshot-root"):
+        return "restic"
+    if not os.path.exists(TOOL):
+        if os.path.isfile(STATE + "/repo/config") or os.path.isdir(STATE + "/records"):
+            return "restic"
+        not_installed()
+    return tool_json("status", action="status").get("backend", "restic")
 
 
 # ---- records ----------------------------------------------------------------------------------------------------------------------
@@ -109,7 +179,7 @@ def size(n):
     return "%d bytes" % n
 
 
-# ---- the undo plan (section 10) ---------------------------------------------------------------------------------------------------
+# ---- the restic undo plan (section 10) --------------------------------------------------------------------------------------------
 
 def file_names(name, version):
     """`name-version-arch.pkg.tar.ext`, exactly: no other package's file can match (`foo-1` is not `foo-1-extra`)."""
@@ -269,14 +339,64 @@ def undo_command(plan):
     return cmd + [f["path"] for f in plan["files"]]
 
 
+# ---- btrfs plan printing ----------------------------------------------------------------------------------------------------------
+
+def print_btrfs_plan(plan):
+    say("#%s  %s  %s" % (plan["short"], stamp(plan["time"]), plan["title"]))
+    for p in plan["packagesBack"]:
+        say("  %s: %s -> %s" % (p["name"], p["now"], p["to"]))
+    for r in plan["removedSince"]:
+        say("  %s: removed since -> %s (returns)" % (r["name"], r["to"]))
+    for n in plan["newSince"]:
+        say("  %s: installed since -> removed" % n)
+    if not plan["packagesBack"] and not plan["removedSince"] and not plan["newSince"]:
+        say("  packages: unchanged (any /etc or /var/lib changes inside @ still revert)")
+    say("ESP (/boot): %s" % ("restored from snapshot's /.bootbackup (kernel crosses)" if plan["kernelCross"] else "untouched (same kernel)"))
+    say("untouched: /home, /var/log, /var/cache/pacman/pkg and other separate subvolumes")
+    if plan["quickshell"]:
+        say("note: changes %s — if the live shell misbehaves after restart, Super+Shift+F12 restarts or rescues it"
+            % ", ".join(plan["quickshell"]))
+    say("takes effect: at the next restart (hibernating keeps the current system)")
+    for b in plan["blockedBy"]:
+        say("blocked: " + b)
+
+
 # ---- the verbs --------------------------------------------------------------------------------------------------------------------
 
 def cmd_status(a):
     if not os.path.exists(TOOL):
         not_installed()
-    s = tool_json("status")
+    s = tool_json("status", action="status")
     if a.json:
         say(json.dumps(s))
+        return 0
+    if s.get("backend") == "btrfs":
+        sn = s.get("snapper") or {}
+        other = sn.get("otherCount", 0)
+        tl = sn.get("timelineCount", 0)
+        extra = ""
+        if other > 0:
+            extra = ", and %d hourly snapshots" % tl if tl == other else ", and %d other snapper snapshots" % other
+        say("btrfs (snapper %s), %d snapshots%s%s"
+            % (sn.get("version") or "missing", s["count"], ", newest #" + s["newest"] if s["newest"] else "", extra))
+        say("disk free %s%s" % (size(s["freeBytes"]), ", " + s["busy"] + " running" if s["busy"] else ""))
+        say("snapshots are %s%s" % ("on" if s["enabled"] and not s["off"] else "off", " (/etc/lares/snapshot.off exists)" if s["off"] else ""))
+        rb = s.get("rollback") or {}
+        if rb.get("pending"):
+            say("rollback pending%s: restart to finish; hibernating keeps the current system (cancel: lares snapshot rollback --cancel)"
+                % (" to #" + rb["to"] if rb.get("to") else ""))
+        elif rb.get("runningOnRollback"):
+            say("running on a rolled-back system (clean up retired root: lares snapshot clean-previous)")
+        if s.get("excludedSubvolumes"):
+            say("separate subvolumes (untouched): " + ", ".join(s["excludedSubvolumes"]))
+        r = s.get("rescue")
+        if r and r.get("entry"):
+            sig_say = ", signed" if r.get("signed") else ""
+            say("rescue UKI: built %s, kernel %s%s (%s)" % (stamp(r["built"]), r.get("kernel") or "unknown", sig_say, r.get("path") or "/boot/EFI/Linux/lares-rescue.efi"))
+        else:
+            say("rescue UKI: not built (sudo /usr/local/lib/lares/snapshot/lares-snapshot-root rescue-build)")
+        for p in s["problems"]:
+            say("problem: " + p)
         return 0
     say("restic %s, %d snapshots%s" % (s["restic"] or "missing", s["count"], ", newest " + s["newest"] if s["newest"] else ""))
     say("repository %s, disk free %s%s" % (size(s["repoBytes"]), size(s["freeBytes"]), ", " + s["busy"] + " running" if s["busy"] else ""))
@@ -291,17 +411,46 @@ def cmd_status(a):
 
 
 def cmd_list(a):
-    recs = tool_json("list")["records"]
+    recs = tool_json("list", action="list")["records"]
     if a.json:
         say(json.dumps({"records": recs}))
         return 0
     for r in recs:
-        say("%s  %s  %-6s %s%s%s" % (r["short"], stamp(r["time"]), r["reason"], snaprules.title(r), "  [kept]" if r["keep"] else "",
-                                     "  [unfinished]" if r["state"] == "open" else ""))
+        say("%s  %s  %-8s %s%s%s%s" % (
+            r["short"], stamp(r["time"]), r["reason"], snaprules.title(r),
+            "  [important]" if r.get("important") else "",
+            "  [kept]" if r["keep"] else "",
+            "  [interrupted]" if r.get("interrupted") else ("  [unfinished]" if r["state"] == "open" else ""),
+        ))
     return 0
 
 
 def cmd_show(a):
+    if active_backend() == "btrfs":
+        target = _norm_short(a.short)
+        recs = tool_json("list", action="list")["records"]
+        r = next((x for x in recs if x["short"] == target), None)
+        if r is None:
+            print("no snapshot %s" % target, file=sys.stderr)
+            return 3
+        if a.json:
+            say(json.dumps(r))
+            return 0
+        say("#%s  %s  %s" % (r["short"], stamp(r["time"]), snaprules.title(r)))
+        say("reason %s, important: %s, kept: %s%s%s" % (
+            r["reason"],
+            "yes" if r.get("important") else "no",
+            "yes" if r["keep"] else "no",
+            ", paired post: #%d" % r["post"] if r.get("post") else "",
+            ", note: " + r["note"] if r["note"] else "",
+        ))
+        if r["changed"] is None:
+            why_open = " (update did not finish)" if r.get("interrupted") else (" (the update has not finished)" if r["state"] == "open" else "")
+            say("what changed: not known" + why_open)
+        for c in r["changed"] or []:
+            say("  %s: %s -> %s" % (c["name"], c["from"] or "not installed", c["to"] or "removed"))
+        return 0
+
     r = read_record(a.short)
     if a.json:
         say(json.dumps(r))
@@ -321,14 +470,53 @@ def cmd_create(a):
 
 
 def cmd_keep(a):
-    return privileged("keep", [a.short, a.state], "keep")
+    return privileged("keep", [_norm_short(a.short), a.state], "keep")
 
 
 def cmd_delete(a):
-    return privileged("delete", [a.short])
+    return privileged("delete", [_norm_short(a.short)])
+
+
+def cmd_tidy_cli(a):
+    if active_backend() == "btrfs":
+        res = tool_json("tidy", "--json", action="tidy")
+        if a.json:
+            say(json.dumps(res))
+            return 0 if res.get("ok") else 1
+        prevs = res.get("deletedPrevious") or []
+        snaps = res.get("deletedSnapshots") or []
+        if prevs:
+            say("Removed retired root: " + ", ".join(prevs))
+        if snaps:
+            say("Removed expired snapshots: #" + ", #".join(snaps))
+        if not prevs and not snaps:
+            say("Nothing to clean up.")
+        return 0 if res.get("ok") else 1
+    return privileged("tidy", [], action="tidy")
+
+
+def cmd_clean_previous(a):
+    if active_backend() != "btrfs":
+        print("clean-previous is for the btrfs backend", file=sys.stderr)
+        return 4
+    return cmd_tidy_cli(a)
+
+
+def cmd_plan(a):
+    if active_backend() != "btrfs":
+        return cmd_undo_plan(a)
+    target = _norm_short(a.short)
+    plan = tool_json("plan", target, action="plan")
+    if a.json:
+        say(json.dumps(plan))
+        return 0
+    print_btrfs_plan(plan)
+    return 0
 
 
 def cmd_undo_plan(a):
+    if os.path.exists(TOOL) and not os.path.isdir(STATE + "/records") and active_backend() == "btrfs":
+        return cmd_plan(a)
     plan = current_plan(a.short)
     if a.json:
         say(json.dumps(plan))
@@ -358,12 +546,100 @@ def run_child(cmd):
 
 
 def cmd_files(a):
+    if os.path.exists(TOOL) and not os.path.isdir(STATE + "/records") and active_backend() == "btrfs":
+        target = _norm_short(a.short)
+        extra = []
+        if getattr(a, "vs_now", False):
+            extra.append("--vs-now")
+        if getattr(a, "diff", None):
+            extra += ["--diff", a.diff]
+        res = tool_json("files", target, *extra, action="files")
+        if getattr(a, "json", False):
+            say(json.dumps(res))
+            return 0
+        if getattr(a, "diff", None):
+            diff_text = res.get("diff") or ""
+            if diff_text:
+                sys.stdout.write(diff_text if diff_text.endswith("\n") else diff_text + "\n")
+            else:
+                say("no text changes in %s" % res.get("path", a.diff))
+            return 0
+        scope_say = "#%s -> #%s (during update)" % (res["short"], res["toShort"]) if res.get("scope") == "update" else "#%s -> now (since snapshot)" % res["short"]
+        say(scope_say)
+        etc_list = res.get("etc") or []
+        pkgs = res.get("packages") or []
+        if etc_list:
+            say("/etc changes (%d):" % res.get("etcTotal", len(etc_list)))
+            mark_map = {"modified": "M", "added": "+", "removed": "-"}
+            for e in etc_list:
+                note = "" if e.get("diffable") else "  (root-only)"
+                say("  %s %s%s" % (mark_map.get(e["status"], "?"), e["path"], note))
+        else:
+            say("/etc changes: none")
+        if pkgs:
+            say("packages (%d):" % len(pkgs))
+            for c in pkgs:
+                say("  %s: %s -> %s" % (c["name"], c["from"] or "not installed", c["to"] or "removed"))
+        return 0
     for f in current_plan(a.short)["files"]:
         say(f["path"])
     return 0
 
 
+def cmd_rollback(a):
+    if active_backend() != "btrfs":
+        print("rollback is for the btrfs backend; use 'lares snapshot undo <short>'", file=sys.stderr)
+        return 4
+    if getattr(a, "cancel", False):
+        if getattr(a, "short", None):
+            print("--cancel takes no snapshot number", file=sys.stderr)
+            return 2
+        rc, out, err = privileged("rollback", ["--cancel"], capture=True)
+        if rc != 0:
+            try:
+                msg = json.loads(out or "").get("error", "")
+            except ValueError:
+                msg = ""
+            print(msg or (err or out).strip() or "rollback --cancel failed", file=sys.stderr)
+            return rc
+        say("Cancelled the pending rollback; the current @ stays active.")
+        return 0
+
+    target = _norm_short(getattr(a, "short", ""))
+    if not target:
+        print("a snapshot number or --cancel is required", file=sys.stderr)
+        return 2
+    plan = tool_json("plan", target, action="plan")
+    if not plan["ok"]:
+        for b in plan["blockedBy"]:
+            print("Nothing was run: " + b, file=sys.stderr)
+        return 4
+    if getattr(a, "print", False):
+        say("%s %s rollback %s" % (PKEXEC, TOOL, target))
+        return 0
+    print_btrfs_plan(plan)
+    if not getattr(a, "yes", False):
+        sys.stdout.write("Roll back @ to snapshot #%s for the next restart? Type yes to go on: " % target)
+        sys.stdout.flush()
+        ans = sys.stdin.readline().strip()
+        if ans != "yes":
+            say("nothing changed")
+            return 1
+    rc, out, err = privileged("rollback", [target], capture=True)
+    if rc != 0:
+        try:
+            msg = json.loads(out or "").get("error", "")
+        except ValueError:
+            msg = ""
+        print(msg or (err or out).strip() or "rollback failed", file=sys.stderr)
+        return rc
+    say("Rollback to #%s is ready. Restart to finish; hibernating keeps the current system (cancel: lares snapshot rollback --cancel)." % target)
+    return 0
+
+
 def cmd_undo(a):
+    if os.path.exists(TOOL) and not os.path.isdir(STATE + "/records") and active_backend() == "btrfs":
+        return cmd_rollback(a)
     plan = current_plan(a.short)
     if plan["takenOver"]:
         for t in plan["takenOver"]:
@@ -394,13 +670,151 @@ def cmd_offsite(a):
     os.execv(exe, [exe] + a.rest)
 
 
+def cmd_offsite_key(a):
+    extra = ["--confirm-saved"] if getattr(a, "confirm_saved", False) else []
+    if _needs_pkexec_for_read():
+        rc, out, err = privileged("offsite-key", extra, capture=True)
+    else:
+        root_args = ["--root", FAKE_ROOT] if (FAKE_ROOT and os.geteuid() != 0) else []
+        cmd = [sys.executable, "-I", TOOL] + root_args + _extra_tool_args() + ["offsite-key"] + extra
+        p = subprocess.run(cmd, capture_output=True, text=True)
+        rc, out, err = p.returncode, p.stdout, p.stderr
+    if rc != 0:
+        try:
+            msg = json.loads(out or "").get("error", "")
+        except ValueError:
+            msg = ""
+        print(msg or (err or out).strip() or "offsite-key failed", file=sys.stderr)
+        return rc
+    res = json.loads(out)
+    if getattr(a, "json", False):
+        say(json.dumps(res))
+        return 0
+    if getattr(a, "confirm_saved", False):
+        say("Marked the Proton Drive recovery key as saved (repository %s)." % (res.get("repoId") or "ready"))
+        return 0
+    say("Proton Drive snapshot encryption key (repository %s):" % (res.get("repoId") or "ready"))
+    say("")
+    say("    " + res["key"])
+    say("")
+    if res.get("saved"):
+        say("Status: marked as saved.")
+    else:
+        say("Save this key in Proton Pass now (without it, Proton Drive backups cannot be decrypted if this SSD is lost).")
+        say("Once saved, confirm with:  lares snapshot offsite-key --confirm-saved")
+    return 0
+
+
+def cmd_home_cli(a):
+    if active_backend() != "btrfs":
+        print("/home file history requires the btrfs backend with snapper config 'home'", file=sys.stderr)
+        return 4
+    sub = a.home_verb
+    if sub == "status":
+        res = tool_json("home", "status", action="home")
+        if a.json:
+            say(json.dumps(res))
+            return 0
+        if not res.get("available"):
+            say("/home snapshots: not available (%s)" % (res.get("reason") or "not configured"))
+            return 0
+        extra = ""
+        if res.get("newest"):
+            extra = ", newest #%s (%s)" % (res["newest"], stamp(res["newestTime"]))
+        say("/home snapshots (%s): %d snapshots%s" % (res.get("subvolume") or "/home", res.get("count", 0), extra))
+        return 0
+
+    if sub in ("ls", "browse"):
+        rel = a.relpath or ""
+        args = ["browse", rel] if rel else ["browse"]
+        res = tool_json("home", *args, action="home")
+        if a.json:
+            say(json.dumps(res))
+            return 0
+        say("~/%s" % res.get("relPath", "") if res.get("relPath") else "~")
+        for e in res.get("entries") or []:
+            suffix = "/" if e["kind"] == "dir" else "  (%s)" % size(e.get("size", 0))
+            del_note = "" if e.get("existsNow") else "  [deleted, last in #%s]" % (e.get("lastSnap") or "?")
+            say("  %s%s%s" % (e["name"], suffix, del_note))
+        if not (res.get("entries") or []):
+            say("  (empty)")
+        return 0
+
+    if sub == "versions":
+        res = tool_json("home", "versions", a.relpath, action="home")
+        if a.json:
+            say(json.dumps(res))
+            return 0
+        live_say = "present now" if res.get("existsNow") else "deleted now"
+        say("~/%s (%s)" % (res["relPath"], live_say))
+        for v in res.get("versions") or []:
+            span = "#%s" % v["snap"] if v["snap"] == v.get("firstSnap", v["snap"]) else "#%s..#%s" % (v["firstSnap"], v["snap"])
+            if v["kind"] == "deleted":
+                say("  %-10s  %s  [absent]" % (span, stamp(v["time"])))
+            elif v["kind"] == "dir":
+                cur = "  [matches live]" if v.get("matchesLive") else ""
+                say("  %-10s  %s  folder (%d items)%s" % (span, stamp(v["time"]), v.get("entryCount", 0), cur))
+            else:
+                cur = "  [matches live]" if v.get("matchesLive") else ""
+                say("  %-10s  %s  %s%s" % (span, stamp(v["time"]), size(v.get("size", 0)), cur))
+        if not (res.get("versions") or []):
+            say("  (no snapshot versions found)")
+        return 0
+
+    if sub == "restore":
+        snap_s = _norm_short(a.snap)
+        if not getattr(a, "replace", False):
+            res = tool_json("home", "restore", snap_s, a.relpath, "--beside", action="home")
+            if a.json:
+                say(json.dumps(res))
+                return 0
+            say("Restored copy to ~/%s" % res["restoredTo"])
+            return 0
+        if not getattr(a, "yes", False):
+            sys.stdout.write("Replace ~/%s in place with version from /home snapshot #%s? Type yes to go on: " % (a.relpath, snap_s))
+            sys.stdout.flush()
+            if sys.stdin.readline().strip() != "yes":
+                say("nothing changed")
+                return 1
+        if _needs_pkexec_for_read():
+            rc, out, err = privileged("home-replace", [snap_s, a.relpath], capture=True)
+        else:
+            root_args = ["--root", FAKE_ROOT] if (FAKE_ROOT and os.geteuid() != 0) else []
+            cmd = [sys.executable, "-I", TOOL] + root_args + _extra_tool_args() + ["home-replace", snap_s, a.relpath]
+            p = subprocess.run(cmd, capture_output=True, text=True)
+            rc, out, err = p.returncode, p.stdout, p.stderr
+        if rc != 0:
+            try:
+                msg = json.loads(out or "").get("error", "")
+            except ValueError:
+                msg = ""
+            print(msg or (err or out).strip() or "home-replace failed", file=sys.stderr)
+            return rc
+        res = json.loads(out)
+        if a.json:
+            say(json.dumps(res))
+            return 0
+        say("Replaced ~/%s from #%s (safety snapshot #%s taken first)." % (res["restoredTo"], res["snap"], res.get("safetySnap", "?")))
+        return 0
+
+    return 2
+
+
 def cmd_rescue(a):
-    r = tool_json("status")["rescue"]
+    s = tool_json("status", action="status")
+    r = s["rescue"]
     if a.json:
         say(json.dumps(r))
+    elif s.get("backend") == "btrfs":
+        if r and r.get("entry"):
+            sig_say = "signed" if r.get("signed") else "unsigned"
+            say("built %s, kernel %s, %s, systemd-boot UKI %s" % (
+                stamp(r["built"]), r.get("kernel") or "unknown", sig_say, "present" if r.get("entry") else "missing"))
+        else:
+            say("the btrfs rescue UKI is not built (sudo /usr/local/lib/lares/snapshot/lares-snapshot-root rescue-build)")
     elif r:
         say("built %s, kernel %s, restic %s, boot menu entry %s" % (stamp(r["built"]), r["kernel"] or "unknown", r["restic"] or "unknown",
-                                                                  "present" if r["entry"] else "missing"))
+                                                                    "present" if r["entry"] else "missing"))
     else:
         say("the rescue image is not built")
     return 0
@@ -426,12 +840,44 @@ def parser():
     k = verb("keep", cmd_keep, "short")
     k.add_argument("state", choices=("on", "off"))
     verb("delete", cmd_delete, "short")
+    verb("tidy", cmd_tidy_cli, json_flag=True)
+    verb("clean-previous", cmd_clean_previous, json_flag=True)
+    verb("plan", cmd_plan, "short", json_flag=True)
+    rb = sub.add_parser("rollback")
+    rb.add_argument("short", nargs="?")
+    rb.add_argument("--cancel", action="store_true")
+    rb.add_argument("--yes", action="store_true")
+    rb.set_defaults(fn=cmd_rollback)
     verb("undo-plan", cmd_undo_plan, "short", json_flag=True)
-    verb("files", cmd_files, "short")
+    fl = verb("files", cmd_files, "short", json_flag=True)
+    fl.add_argument("--vs-now", action="store_true")
+    fl.add_argument("--diff")
+    hm = sub.add_parser("home")
+    hmsub = hm.add_subparsers(dest="home_verb", required=True)
+    hms = hmsub.add_parser("status")
+    hms.add_argument("--json", action="store_true")
+    for bname in ("ls", "browse"):
+        hmb = hmsub.add_parser(bname)
+        hmb.add_argument("relpath", nargs="?", default="")
+        hmb.add_argument("--json", action="store_true")
+    hmv = hmsub.add_parser("versions")
+    hmv.add_argument("relpath")
+    hmv.add_argument("--json", action="store_true")
+    hmr = hmsub.add_parser("restore")
+    hmr.add_argument("snap")
+    hmr.add_argument("relpath")
+    hmr.add_argument("--replace", action="store_true")
+    hmr.add_argument("--yes", action="store_true")
+    hmr.add_argument("--json", action="store_true")
+    hm.set_defaults(fn=cmd_home_cli)
     verb("undo", cmd_undo, "short").add_argument("--print", action="store_true")
     o = sub.add_parser("offsite")
     o.add_argument("rest", nargs=argparse.REMAINDER)
     o.set_defaults(fn=cmd_offsite)
+    ok_p = sub.add_parser("offsite-key")
+    ok_p.add_argument("--confirm-saved", action="store_true")
+    ok_p.add_argument("--json", action="store_true")
+    ok_p.set_defaults(fn=cmd_offsite_key)
     r = sub.add_parser("rescue")
     r.add_argument("what", choices=("status",))
     r.add_argument("--json", action="store_true")

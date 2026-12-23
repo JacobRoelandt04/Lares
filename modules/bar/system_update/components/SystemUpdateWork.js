@@ -85,6 +85,8 @@ function snapshotFailure(code, text) {
         case "added":    head = "The snapshot would grow far too large"; break;
         case "time":     head = "The snapshot took too long"; break;
         case "lock":     head = "Another snapshot is running"; break;
+        case "snapper":  head = "Snapper could not take the snapshot"; break;
+        case "layout":   head = "The btrfs root layout is not recognised"; break;
         default:         head = "The snapshot could not be taken"; break;
     }
     var t = String(text || "").trim();

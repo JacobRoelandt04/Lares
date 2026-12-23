@@ -125,7 +125,7 @@ Item {
         return s.fullscreens.indexOf(monitorName === "" ? s.name : monitorName) >= 0;
     }
 
-    // The screens that have a shell window (ShellServices, from shell.jsonc bars.outputs); [] = every screen. What is shown on "the focused
+    // The screens that have a shell window (ShellServices, from lares.jsonc bars.outputs); [] = every screen. What is shown on "the focused
     // screen" (the toasts' lane, the OSD) goes to one of these: a screen with no window draws nothing, and a toast's clock ran out unseen there.
     property var shellScreens: []
     function displayFor(word: string): string {

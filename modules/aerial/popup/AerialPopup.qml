@@ -4,6 +4,7 @@ import QtQuick
 
 import "../../common/board"
 import "../../common/components"
+import "../../common/popup"
 import "../../common/theme"
 import "../scene"
 import "../secondary"
@@ -149,17 +150,17 @@ PopupStage {
     // ("calm") is not used here: a slower beat read as a low frame rate. A pointer motion, a press, a network event (what the facts say of the link, the devices, the
     // hotspot, the tunnel) and anything that is being worked (a panel open, a hologram carried) wake it. The host's `halted` flag is an override (a mockup's switch).
     IdleLadder {
-        id: ladder
+        id: idleLadder
         open: root._live
         haltAfterMs: root.haltAfterMs
     }
-    readonly property bool _halt: ladder.level === "halt"
+    readonly property bool _halt: idleLadder.level === "halt"
     // a still picture AT ONCE: the host's switch, and a theme crossfade (a still picture of the frame before: whatever kept moving under it would be a second copy)
     readonly property bool _hard: root.halted || Theme.crossfading
     // nothing runs: that, or the ladder's halt once the scene has come to rest
     readonly property bool _still: root._hard || (root._halt && boardScene.atRest)
     function touch(): void {
-        ladder.touch();
+        idleLadder.touch();
     }
     readonly property string _eventKey: {
         const s = root.service;
@@ -170,13 +171,13 @@ PopupStage {
                 b && b.devices ? b.devices.map(d => d.address + (d.connected ? "+" : "") + (d.pairing ? "p" : "")).join(",") : "", b && b.prompt ? "prompt" : "",
                 w ? w.radioOn : "", b ? b.powered : ""].join("|");
     }
-    on_EventKeyChanged: if (root._live) ladder.touch()
+    on_EventKeyChanged: if (root._live) idleLadder.touch()
     Timer {
         // somebody is working the popup (a panel is open, a hologram is carried or held): it does not go still under their hands
         running: root._live && (root.secondaryOpen || dragCtl.phase !== "idle" || globeLayer.pending !== "")
         interval: 4000
         repeat: true
-        onTriggered: ladder.touch()
+        onTriggered: idleLadder.touch()
     }
     on_LiveChanged: {
         if (root._live) {
@@ -185,6 +186,7 @@ PopupStage {
             boardScene.wake();
             if (!root.prewarm)
                 root._playEntrance();
+            root._takeWatchAsk();
         } else {
             root.closeSecondary();
             armTimer.stop();
@@ -233,7 +235,7 @@ PopupStage {
         enterAnim.stop();
         root.enter = root.prewarm || !root.entranceEnabled ? 1 : 0;
         boardScene.wake();
-        ladder.touch();
+        idleLadder.touch();
     }
     Component.onCompleted: {
         if (root._live) {
@@ -253,7 +255,7 @@ PopupStage {
         active: root._live && root.soundsEnabled
     }
     readonly property alias sounds: sounds
-    readonly property alias ladder: ladder
+    readonly property alias ladder: idleLadder
 
     // ---- the air: THE SIGNAL FAN (CloudHolo: the networks, the own hotspot and the Bluetooth devices that are not connected, standing on the label's centre), one drag
     // controller. QML above the cached board, never inside it. Its clock is the SCENE's one beat (`boardScene.time`: 30 Hz alive, 10 Hz calm, nothing when still), so the
@@ -388,7 +390,7 @@ PopupStage {
         }
         zoneFor: (x, y) => ""
         onClicked: (intent, at) => root._clicked(intent, at)
-        onActivity: ladder.touch()
+        onActivity: idleLadder.touch()
     }
 
     // ---- the drag: one controller for every hologram; a press on nothing of its own falls through to the board's input above ----
@@ -411,7 +413,7 @@ PopupStage {
         onPhaseChanged: {
             if (dragCtl.phase !== "held" && root._pendingKey !== "" && dragCtl.heldKey === "")
                 root._pendingResolved();
-            ladder.touch();
+            idleLadder.touch();
         }
     }
     GlobeGesture {
@@ -419,7 +421,7 @@ PopupStage {
         anchors.fill: boardScene
         globe: globeLayer
         enabled: root.open && dragCtl.phase === "idle"
-        onActivity: ladder.touch()
+        onActivity: idleLadder.touch()
     }
     HoverHandler {
         // on the stage (an ancestor of the board's input and the controller): a handler over a link would take the link's hover
@@ -437,7 +439,7 @@ PopupStage {
             dragCtl.hoverAt(x, y);
             globeLayer.pointerAt(x, y);
             root._leadTo(x, y);
-            ladder.touch();
+            idleLadder.touch();
         }
         onHoveredChanged: if (!holoHover.hovered) { dragCtl.hoverAt(-1, -1); globeLayer.pointerAt(-1, -1); }
     }
@@ -490,7 +492,7 @@ PopupStage {
             globeLayer.answered();
         if (!root._live || !root.animate || root.entering)
             return;
-        ladder.touch();
+        idleLadder.touch();
         if (part === "label" || part === "hotspot") {
             root._shake("label", 3);
         } else if (part.indexOf("net:") === 0 || part.indexOf("bt:") === 0) {
@@ -513,7 +515,7 @@ PopupStage {
     // A click on a part / hologram, in the stage's design px. The owner answers the board's own switches (it hears `partActivated` for every intent); the popup answers
     // the rest: a panel, or the speed test.
     function _clicked(intent: string, at: point): void {
-        ladder.touch();
+        idleLadder.touch();
         root._byKey = false;
         if (intent === "") {
             root._clickedAway();
@@ -567,6 +569,23 @@ PopupStage {
             root._panelAnchor = root._anchorOfKey(key, at);
         }
         root._publishSecondary();
+    }
+    // The network watch's panel, asked for by a pad panel's link or by the watch's toast (`service.watchPending`): the same slot as any panel
+    function openWatchPanel(): void {
+        idleLadder.touch();
+        root._byKey = false;
+        if (root._pendingKey !== "")
+            root._dropPending();
+        root._panelKey = "watch";
+        root._panelAnchor = root._anchorOfKey("watch", Qt.point(0, 0));
+        root._publishSecondary();
+    }
+    function _takeWatchAsk(): void {
+        const s = root.service;
+        if (s && s.watchPending === true && root._live) {
+            s.watchPending = false;
+            root.openWatchPanel();
+        }
     }
     // A part opened by a KEY (a keyboard path of the owner): its panel's field takes the keys at once, the pointer need not move into it first
     property bool _byKey: false
@@ -628,6 +647,8 @@ PopupStage {
             intent = "pad." + key.slice(4);
         } else if (kind === "usage") {
             intent = "usage";
+        } else if (kind === "watch") {
+            intent = "pad.dns";
         }
         if (intent === "globe") {
             // the globe's own place: the lens cap's projection is the lenses; the globe's centre is where its hologram stands
@@ -731,6 +752,9 @@ PopupStage {
         function onCue(part: string): void {
             root._cue(part);
         }
+        function onWatchPendingChanged(): void {
+            root._takeWatchAsk();
+        }
         function onSerialChanged(): void {
             // a pairing question arrives (or goes) with the facts
             if (root._promptRaw() === "")
@@ -778,21 +802,21 @@ PopupStage {
         if (root._pendingKey !== "")
             root._dropPending();
     }
-    // Escape: what the open panel is in the middle of goes first (the saved list's search clears: its `handleEscape()` answers true); else
-    // false, and the engine decides (GooeyEngine.escapeDetailFirst): the popup closes with its panel, or `stepBack()` puts the panel away first
+    // Escape: what the open panel is in the middle of (the saved list's search), then the panel.
+    EscapeLayers {
+        id: escapes
+        EscapeLayer { active: root.secondaryOpen; tries: () => root._escapeSecondary() }
+        EscapeLayer { detail: true; active: root.secondaryOpen; onBack: root.closeSecondary() }
+    }
     function handleEscape(): bool {
-        if (root.secondaryOpen) {
-            const sec = root._liveSecondary();
-            if (sec && sec.handleEscape())
-                return true;
-        }
-        return false;
+        return escapes.handleEscape();
     }
     function stepBack(): bool {
-        if (!root.secondaryOpen)
-            return false;
-        root.closeSecondary();
-        return true;
+        return escapes.stepBack();
+    }
+    function _escapeSecondary(): bool {
+        const sec = root._liveSecondary();
+        return !!sec && sec.handleEscape();
     }
     // the newest live secondary content (the engine builds one per open; a fading one may still stand beside it)
     function _liveSecondary(): var {
@@ -816,7 +840,12 @@ PopupStage {
             delete root._wants[id];
         root._secKeys = Object.keys(root._wants).length > 0;
     }
-    readonly property string keyboardFocusRequest: root._secKeys && root.secondaryOpen ? "onDemand" : "none"
+    // PopupKeys "hover" while an open secondary's field wants the keys (asked for the child: the engine asks the primary only), else "none"
+    PopupKeys {
+        id: popupKeys
+        mode: root._secKeys && root.secondaryOpen ? "hover" : "none"
+    }
+    readonly property string keyboardFocusRequest: popupKeys.request
     readonly property var _ids: ({ n: 0 })
     property Component secondaryComponent: Component {
         AerialSecondary {
@@ -828,6 +857,10 @@ PopupStage {
             fontFamily: root.fontFamily
             kind: "network"
             onDismissed: root.closeSecondary()
+            onPanelRequested: key => {
+                if (key === "watch")
+                    root.openWatchPanel();
+            }
             // a field that is only an OPTION (the saved list's search) is asked for the keys once the pointer has MOVED into the panel (HoverArm: a panel that appeared under a
             // resting pointer takes nothing from the app being typed in), or at once when a key opened it; a field the user must type into (a password, a PIN, an address) asks at once
             readonly property bool optionalKeys: sec.shownKind === "saved" && !!sec.panel && sec.panel.page === "list"

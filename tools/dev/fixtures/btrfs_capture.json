@@ -1,0 +1,926 @@
+{
+  "capturedAt": "2026-12-08T20:55:35Z",
+  "scrubbed": {
+    "uuids": 12,
+    "vfatIds": 0,
+    "macs": 0,
+    "ipv4": 0,
+    "ipv6": 0
+  },
+  "steps": [
+    {
+      "step": 1,
+      "label": "uname -r",
+      "kind": "cmd",
+      "argv": [
+        "uname",
+        "-r"
+      ],
+      "rc": 0,
+      "ms": 1,
+      "stdout": "7.3.7-arch1-1\n",
+      "stderr": ""
+    },
+    {
+      "step": 2,
+      "label": "package versions",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/pacman",
+        "-Q",
+        "snapper",
+        "snap-pac",
+        "btrfs-progs",
+        "sbctl",
+        "systemd-ukify",
+        "rsync"
+      ],
+      "rc": 0,
+      "ms": 18,
+      "stdout": "snapper 0.13.2-2\nsnap-pac 3.0.1-3\nbtrfs-progs 7.3-1\nsbctl 0.18-2\nsystemd-ukify 262.2-1\nrsync 3.5.2-3\n",
+      "stderr": ""
+    },
+    {
+      "step": 3,
+      "label": "snapper --version",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/snapper",
+        "--version"
+      ],
+      "rc": 0,
+      "ms": 5,
+      "stdout": "snapper 0.13.2\nlibsnapper 8.2.0\nflags btrfs,bcachefs,lvm,ext4,xattrs,rollback,btrfs-quota,no-selinux\n",
+      "stderr": ""
+    },
+    {
+      "step": 4,
+      "label": "btrfs --version",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/btrfs",
+        "--version"
+      ],
+      "rc": 0,
+      "ms": 2,
+      "stdout": "btrfs-progs v7.3\n-EXPERIMENTAL -INJECT -STATIC +LZO +ZSTD +UDEV +FSVERITY +ZONED CRYPTO=libgcrypt\n",
+      "stderr": ""
+    },
+    {
+      "step": 5,
+      "label": "ukify --version",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/ukify",
+        "--version"
+      ],
+      "rc": 0,
+      "ms": 134,
+      "stdout": "ukify 262 (262.2-1-arch)\n",
+      "stderr": ""
+    },
+    {
+      "step": 6,
+      "label": "pacman hook filenames",
+      "kind": "facts",
+      "dirs": {
+        "/usr/share/libalpm/hooks": [
+          "05-snap-pac-pre.hook",
+          "10-glibc-locale-gen.hook",
+          "10-glibc-remove-locale-archive.hook",
+          "10-openssh-mark-sshd-for-restart.hook",
+          "10-snap-pac-removal.hook",
+          "11-glibc-ldconfig.hook",
+          "11-glibc-remove-ldconfig-cache.hook",
+          "12-glibc-iconvconfig.hook",
+          "12-glibc-remove-iconvconfig-cache.hook",
+          "12-lib32-glibc-iconvconfig.hook",
+          "12-lib32-glibc-remove-iconvconfig-cache.hook",
+          "20-systemd-sysusers.hook",
+          "21-systemd-tmpfiles.hook",
+          "25-systemd-binfmt.hook",
+          "25-systemd-catalog.hook",
+          "25-systemd-hwdb.hook",
+          "25-systemd-sysctl.hook",
+          "30-systemd-daemon-reload-system.hook",
+          "30-systemd-daemon-reload-user.hook",
+          "30-update-mime-database.hook",
+          "35-systemd-enqueue-marked.hook",
+          "35-systemd-udev-reload.hook",
+          "35-systemd-update.hook",
+          "36-systemd-modules-load.hook",
+          "40-fontconfig-config.hook",
+          "40-update-ca-trust.hook",
+          "60-depmod.hook",
+          "60-mkinitcpio-remove.hook",
+          "70-dkms-install.hook",
+          "70-dkms-upgrade.hook",
+          "70-openssh-restart-sshd.hook",
+          "71-dkms-remove.hook",
+          "90-mkinitcpio-install.hook",
+          "90-update-appstream-cache.hook",
+          "accounts-daemon-restart.hook",
+          "dbus-reload.hook",
+          "dconf-update.hook",
+          "detect-old-perl-modules.hook",
+          "fontconfig-32.hook",
+          "fontconfig.hook",
+          "gdk-pixbuf-query-loaders.hook",
+          "gdk-pixbuf-remove-loaders-cache.hook",
+          "gio-querymodules-32.hook",
+          "gio-querymodules.hook",
+          "gio-remove-module-cache-32.hook",
+          "gio-remove-module-cache.hook",
+          "glib-compile-schemas.hook",
+          "glib-remove-compiled-schemas.hook",
+          "gtk-query-immodules-3.0.hook",
+          "gtk-remove-immodules-cache.hook",
+          "gtk-update-icon-cache.hook",
+          "gtk4-querymodules.hook",
+          "gvfsd.hook",
+          "man-db-remove-cache.hook",
+          "nvimdoc.hook",
+          "shared-mime-info-remove-cache.hook",
+          "texinfo-install.hook",
+          "texinfo-remove.hook",
+          "update-ccache-links.hook",
+          "update-desktop-database.hook",
+          "update-vlc-plugin-cache.hook",
+          "xorg-mkfontscale.hook",
+          "zz-sbctl.hook",
+          "zz-snap-pac-post.hook"
+        ],
+        "/etc/pacman.d/hooks": [
+          "zz-sc-bootbackup.hook"
+        ]
+      }
+    },
+    {
+      "step": 7,
+      "label": "stat -f filesystems",
+      "kind": "cmd",
+      "argv": [
+        "stat",
+        "-f",
+        "-c",
+        "%n|%T|0x%t|%S|%b|%f|%a",
+        "/",
+        "/.snapshots",
+        "/boot",
+        "/.bootbackup"
+      ],
+      "rc": 0,
+      "ms": 2,
+      "stdout": "/|btrfs|0x9123683e|4096|249784576|205054392|204594400\n/.snapshots|btrfs|0x9123683e|4096|249784576|205054392|204594400\n/boot|msdos|0x4d44|4096|261628|225192|225192\n/.bootbackup|btrfs|0x9123683e|4096|249784576|205054392|204594400\n",
+      "stderr": ""
+    },
+    {
+      "step": 8,
+      "label": "os.statvfs(/)",
+      "kind": "facts",
+      "f_frsize": 4096,
+      "f_blocks": 249784576,
+      "f_bfree": 205054392,
+      "f_bavail": 204594400,
+      "freeBytes": 838018662400
+    },
+    {
+      "step": 9,
+      "label": "/proc/self/mountinfo (btrfs and vfat mounts)",
+      "kind": "file",
+      "path": "/proc/self/mountinfo",
+      "content": "45 1 0:38 /@ / rw,noatime shared:1 - btrfs /dev/mapper/cryptroot rw,compress=zstd:3,ssd,discard=async,space_cache=v2,subvolid=256,subvol=/@\n55 45 0:38 /@swap /swap rw,noatime shared:111 - btrfs /dev/mapper/cryptroot rw,compress=zstd:3,ssd,discard=async,space_cache=v2,subvolid=263,subvol=/@swap\n56 45 0:38 /@pkg /var/cache/pacman/pkg rw,noatime shared:115 - btrfs /dev/mapper/cryptroot rw,compress=zstd:3,ssd,discard=async,space_cache=v2,subvolid=261,subvol=/@pkg\n42 45 0:38 /@home /home rw,noatime shared:123 - btrfs /dev/mapper/cryptroot rw,compress=zstd:3,ssd,discard=async,space_cache=v2,subvolid=257,subvol=/@home\n66 45 0:38 /@ollama /var/lib/ollama rw,noatime shared:127 - btrfs /dev/mapper/cryptroot rw,compress=zstd:3,ssd,discard=async,space_cache=v2,subvolid=262,subvol=/@ollama\n163 45 0:38 /@var_log /var/log rw,noatime shared:131 - btrfs /dev/mapper/cryptroot rw,compress=zstd:3,ssd,discard=async,space_cache=v2,subvolid=260,subvol=/@var_log\n175 45 259:1 / /boot rw,relatime shared:143 - vfat /dev/nvme0n1p1 rw,fmask=0022,dmask=0022,codepage=437,iocharset=ascii,shortname=mixed,utf8,errors=remount-ro\n39 45 0:38 /@snapshots /.snapshots rw,noatime shared:119 - btrfs /dev/mapper/cryptroot rw,compress=zstd:3,ssd,discard=async,space_cache=v2,subvolid=258,subvol=/@snapshots\n167 42 0:38 /@home_snapshots /home/.snapshots rw,noatime shared:135 - btrfs /dev/mapper/cryptroot rw,compress=zstd:3,ssd,discard=async,space_cache=v2,subvolid=259,subvol=/@home_snapshots\n"
+    },
+    {
+      "step": 10,
+      "label": "findmnt -t btrfs,vfat -J",
+      "kind": "cmd",
+      "argv": [
+        "findmnt",
+        "-t",
+        "btrfs,vfat",
+        "-J"
+      ],
+      "rc": 0,
+      "ms": 3,
+      "stdout": "{\n   \"filesystems\": [\n      {\n         \"target\": \"/\",\n         \"source\": \"/dev/mapper/cryptroot[/@]\",\n         \"fstype\": \"btrfs\",\n         \"options\": \"rw,noatime,compress=zstd:3,ssd,discard=async,space_cache=v2,subvolid=256,subvol=/@\",\n         \"children\": [\n            {\n               \"target\": \"/.snapshots\",\n               \"source\": \"/dev/mapper/cryptroot[/@snapshots]\",\n               \"fstype\": \"btrfs\",\n               \"options\": \"rw,noatime,compress=zstd:3,ssd,discard=async,space_cache=v2,subvolid=258,subvol=/@snapshots\"\n            },{\n               \"target\": \"/home\",\n               \"source\": \"/dev/mapper/cryptroot[/@home]\",\n               \"fstype\": \"btrfs\",\n               \"options\": \"rw,noatime,compress=zstd:3,ssd,discard=async,space_cache=v2,subvolid=257,subvol=/@home\",\n               \"children\": [\n                  {\n                     \"target\": \"/home/.snapshots\",\n                     \"source\": \"/dev/mapper/cryptroot[/@home_snapshots]\",\n                     \"fstype\": \"btrfs\",\n                     \"options\": \"rw,noatime,compress=zstd:3,ssd,discard=async,space_cache=v2,subvolid=259,subvol=/@home_snapshots\"\n                  }\n               ]\n            },{\n               \"target\": \"/swap\",\n               \"source\": \"/dev/mapper/cryptroot[/@swap]\",\n               \"fstype\": \"btrfs\",\n               \"options\": \"rw,noatime,compress=zstd:3,ssd,discard=async,space_cache=v2,subvolid=263,subvol=/@swap\"\n            },{\n               \"target\": \"/var/cache/pacman/pkg\",\n               \"source\": \"/dev/mapper/cryptroot[/@pkg]\",\n               \"fstype\": \"btrfs\",\n               \"options\": \"rw,noatime,compress=zstd:3,ssd,discard=async,space_cache=v2,subvolid=261,subvol=/@pkg\"\n            },{\n               \"target\": \"/var/lib/ollama\",\n               \"source\": \"/dev/mapper/cryptroot[/@ollama]\",\n               \"fstype\": \"btrfs\",\n               \"options\": \"rw,noatime,compress=zstd:3,ssd,discard=async,space_cache=v2,subvolid=262,subvol=/@ollama\"\n            },{\n               \"target\": \"/var/log\",\n               \"source\": \"/dev/mapper/cryptroot[/@var_log]\",\n               \"fstype\": \"btrfs\",\n               \"options\": \"rw,noatime,compress=zstd:3,ssd,discard=async,space_cache=v2,subvolid=260,subvol=/@var_log\"\n            },{\n               \"target\": \"/boot\",\n               \"source\": \"/dev/nvme0n1p1\",\n               \"fstype\": \"vfat\",\n               \"options\": \"rw,relatime,fmask=0022,dmask=0022,codepage=437,iocharset=ascii,shortname=mixed,utf8,errors=remount-ro\"\n            }\n         ]\n      }\n   ]\n}\n",
+      "stderr": ""
+    },
+    {
+      "step": 11,
+      "label": "btrfs inspect-internal rootid /",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/btrfs",
+        "inspect-internal",
+        "rootid",
+        "/"
+      ],
+      "rc": 0,
+      "ms": 3,
+      "stdout": "256\n",
+      "stderr": ""
+    },
+    {
+      "step": 12,
+      "label": "btrfs inspect-internal rootid /.snapshots",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/btrfs",
+        "inspect-internal",
+        "rootid",
+        "/.snapshots"
+      ],
+      "rc": 0,
+      "ms": 2,
+      "stdout": "258\n",
+      "stderr": ""
+    },
+    {
+      "step": 13,
+      "label": "btrfs subvolume get-default /",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/btrfs",
+        "subvolume",
+        "get-default",
+        "/"
+      ],
+      "rc": 0,
+      "ms": 2,
+      "stdout": "ID 5 (FS_TREE)\n",
+      "stderr": ""
+    },
+    {
+      "step": 14,
+      "label": "btrfs subvolume show /",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/btrfs",
+        "subvolume",
+        "show",
+        "/"
+      ],
+      "rc": 0,
+      "ms": 2,
+      "stdout": "@\n\tName: \t\t\t@\n\tUUID: \t\t\t14f9c469-cd86-53ef-8203-954511c94119\n\tParent UUID: \t\t-\n\tReceived UUID: \t\t-\n\tCreation time: \t\t2026-12-08 11:50:23 +0100\n\tSubvolume ID: \t\t256\n\tGeneration: \t\t528\n\tGen at creation: \t9\n\tParent ID: \t\t5\n\tTop level ID: \t\t5\n\tFlags: \t\t\t-\n\tSend transid: \t\t0\n\tSend time: \t\t-\n\tReceive transid: \t0\n\tReceive time: \t\t-\n\tSnapshot(s):\n\t\t\t\t@snapshots/1/snapshot\n\t\t\t\t@snapshots/2/snapshot\n\t\t\t\t@snapshots/3/snapshot\n\t\t\t\t@snapshots/4/snapshot\n\tQuota group:\t\tn/a\n",
+      "stderr": ""
+    },
+    {
+      "step": 15,
+      "label": "btrfs subvolume list /",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/btrfs",
+        "subvolume",
+        "list",
+        "/"
+      ],
+      "rc": 0,
+      "ms": 2,
+      "stdout": "ID 256 gen 528 top level 5 path @\nID 257 gen 528 top level 5 path @home\nID 258 gen 443 top level 5 path @snapshots\nID 259 gen 442 top level 5 path @home_snapshots\nID 260 gen 528 top level 5 path @var_log\nID 261 gen 270 top level 5 path @pkg\nID 262 gen 201 top level 5 path @ollama\nID 263 gen 15 top level 5 path @swap\nID 266 gen 317 top level 259 path @home_snapshots/1/snapshot\nID 267 gen 318 top level 258 path @snapshots/1/snapshot\nID 268 gen 336 top level 259 path @home_snapshots/2/snapshot\n",
+      "stderr": "",
+      "trimNote": "kept 11 of 16 lines (all non-snapshot subvolumes + 3 snapshot samples)"
+    },
+    {
+      "step": 16,
+      "label": "btrfs subvolume list -p -u -q -R /",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/btrfs",
+        "subvolume",
+        "list",
+        "-p",
+        "-u",
+        "-q",
+        "-R",
+        "/"
+      ],
+      "rc": 0,
+      "ms": 2,
+      "stdout": "ID 256 gen 528 parent 5 top level 5 parent_uuid -                                    received_uuid -                                    uuid 14f9c469-cd86-53ef-8203-954511c94119 path @\nID 257 gen 528 parent 5 top level 5 parent_uuid -                                    received_uuid -                                    uuid ac0d3a6a-4c61-57e3-a4d7-8c9ba6cc3d41 path @home\nID 258 gen 443 parent 5 top level 5 parent_uuid -                                    received_uuid -                                    uuid 9c438b9e-7621-5822-a054-e63af7e6ffc2 path @snapshots\nID 259 gen 442 parent 5 top level 5 parent_uuid -                                    received_uuid -                                    uuid 89517e6f-b8d6-5b22-99b3-8a459e86d919 path @home_snapshots\nID 260 gen 528 parent 5 top level 5 parent_uuid -                                    received_uuid -                                    uuid a5e7cb30-db92-5d21-94b7-d54ce6e0de73 path @var_log\nID 261 gen 270 parent 5 top level 5 parent_uuid -                                    received_uuid -                                    uuid 56bcbb1b-8e25-5d16-985e-0ffb005fe305 path @pkg\nID 262 gen 201 parent 5 top level 5 parent_uuid -                                    received_uuid -                                    uuid 1191388b-644b-5c94-b1fc-fea86c89e46e path @ollama\nID 263 gen 15 parent 5 top level 5 parent_uuid -                                    received_uuid -                                    uuid 770e58a7-2711-5d65-9ab9-9353ff3bd949 path @swap\nID 266 gen 317 parent 259 top level 259 parent_uuid ac0d3a6a-4c61-57e3-a4d7-8c9ba6cc3d41 received_uuid -                                    uuid 98dcc944-a9e2-5646-8538-6229e9d4d652 path @home_snapshots/1/snapshot\nID 267 gen 318 parent 258 top level 258 parent_uuid 14f9c469-cd86-53ef-8203-954511c94119 received_uuid -                                    uuid e21ec1b1-f7db-5099-aee9-e73b3d9c54c3 path @snapshots/1/snapshot\nID 268 gen 336 parent 259 top level 259 parent_uuid ac0d3a6a-4c61-57e3-a4d7-8c9ba6cc3d41 received_uuid -                                    uuid 445cf661-5a95-5437-8b3b-1a598824048d path @home_snapshots/2/snapshot\n",
+      "stderr": "",
+      "trimNote": "kept 11 of 16 lines (all non-snapshot subvolumes + 3 snapshot samples)"
+    },
+    {
+      "step": 17,
+      "label": "btrfs --format json subvolume list /",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/btrfs",
+        "--format",
+        "json",
+        "subvolume",
+        "list",
+        "/"
+      ],
+      "rc": 1,
+      "ms": 2,
+      "stdout": "",
+      "stderr": "ERROR: output format json is unsupported for this command\n"
+    },
+    {
+      "step": 18,
+      "label": "snapper --jsonout list-configs",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/snapper",
+        "--jsonout",
+        "list-configs"
+      ],
+      "rc": 0,
+      "ms": 38,
+      "stdout": "{\n  \"configs\": [\n    {\n      \"config\": \"home\",\n      \"subvolume\": \"/home\"\n    },\n    {\n      \"config\": \"root\",\n      \"subvolume\": \"/\"\n    }\n  ]\n}\n",
+      "stderr": ""
+    },
+    {
+      "step": 19,
+      "label": "snapper --jsonout -c root get-config",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/snapper",
+        "--jsonout",
+        "-c",
+        "root",
+        "get-config"
+      ],
+      "rc": 0,
+      "ms": 9,
+      "stdout": "{\n  \"ALLOW_GROUPS\": \"\",\n  \"ALLOW_USERS\": \"\",\n  \"BACKGROUND_COMPARISON\": \"yes\",\n  \"EMPTY_PRE_POST_CLEANUP\": \"yes\",\n  \"EMPTY_PRE_POST_MIN_AGE\": \"3600\",\n  \"FREE_LIMIT\": \"0.2\",\n  \"FSTYPE\": \"btrfs\",\n  \"NUMBER_CLEANUP\": \"yes\",\n  \"NUMBER_LIMIT\": \"50\",\n  \"NUMBER_LIMIT_IMPORTANT\": \"10\",\n  \"NUMBER_MIN_AGE\": \"3600\",\n  \"QGROUP\": \"\",\n  \"SPACE_LIMIT\": \"0.5\",\n  \"SUBVOLUME\": \"/\",\n  \"SYNC_ACL\": \"no\",\n  \"TIMELINE_CLEANUP\": \"yes\",\n  \"TIMELINE_CREATE\": \"yes\",\n  \"TIMELINE_LIMIT_DAILY\": \"10\",\n  \"TIMELINE_LIMIT_HOURLY\": \"10\",\n  \"TIMELINE_LIMIT_MONTHLY\": \"10\",\n  \"TIMELINE_LIMIT_QUARTERLY\": \"0\",\n  \"TIMELINE_LIMIT_WEEKLY\": \"0\",\n  \"TIMELINE_LIMIT_YEARLY\": \"10\",\n  \"TIMELINE_MIN_AGE\": \"3600\",\n  \"UNIQUE_NUMBERS\": \"yes\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "step": 20,
+      "label": "snapper --no-dbus --jsonout -c root get-config",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/snapper",
+        "--no-dbus",
+        "--jsonout",
+        "-c",
+        "root",
+        "get-config"
+      ],
+      "rc": 0,
+      "ms": 7,
+      "stdout": "{\n  \"ALLOW_GROUPS\": \"\",\n  \"ALLOW_USERS\": \"\",\n  \"BACKGROUND_COMPARISON\": \"yes\",\n  \"EMPTY_PRE_POST_CLEANUP\": \"yes\",\n  \"EMPTY_PRE_POST_MIN_AGE\": \"3600\",\n  \"FREE_LIMIT\": \"0.2\",\n  \"FSTYPE\": \"btrfs\",\n  \"NUMBER_CLEANUP\": \"yes\",\n  \"NUMBER_LIMIT\": \"50\",\n  \"NUMBER_LIMIT_IMPORTANT\": \"10\",\n  \"NUMBER_MIN_AGE\": \"3600\",\n  \"QGROUP\": \"\",\n  \"SPACE_LIMIT\": \"0.5\",\n  \"SUBVOLUME\": \"/\",\n  \"SYNC_ACL\": \"no\",\n  \"TIMELINE_CLEANUP\": \"yes\",\n  \"TIMELINE_CREATE\": \"yes\",\n  \"TIMELINE_LIMIT_DAILY\": \"10\",\n  \"TIMELINE_LIMIT_HOURLY\": \"10\",\n  \"TIMELINE_LIMIT_MONTHLY\": \"10\",\n  \"TIMELINE_LIMIT_QUARTERLY\": \"0\",\n  \"TIMELINE_LIMIT_WEEKLY\": \"0\",\n  \"TIMELINE_LIMIT_YEARLY\": \"10\",\n  \"TIMELINE_MIN_AGE\": \"3600\",\n  \"UNIQUE_NUMBERS\": \"yes\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "step": 21,
+      "label": "snapper --jsonout create pre",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/snapper",
+        "--jsonout",
+        "-c",
+        "root",
+        "create",
+        "--type",
+        "pre",
+        "--print-number",
+        "--cleanup-algorithm",
+        "",
+        "--description",
+        "Before 3 packages: linux, mesa",
+        "--userdata",
+        "lares=update,run=99999:123456,count=3,crit=linux+mesa,important=yes"
+      ],
+      "rc": 0,
+      "ms": 58,
+      "stdout": "5\n",
+      "stderr": ""
+    },
+    {
+      "step": 22,
+      "label": "/.snapshots/5/info.xml (after pre create)",
+      "kind": "file",
+      "path": "/.snapshots/5/info.xml",
+      "exists": true,
+      "content": "<?xml version=\"1.0\"?>\n<snapshot>\n  <type>pre</type>\n  <num>5</num>\n  <date>2026-12-08 20:55:33</date>\n  <description>Before 3 packages: linux, mesa</description>\n  <userdata>\n    <key>count</key>\n    <value>3</value>\n  </userdata>\n  <userdata>\n    <key>crit</key>\n    <value>linux+mesa</value>\n  </userdata>\n  <userdata>\n    <key>important</key>\n    <value>yes</value>\n  </userdata>\n  <userdata>\n    <key>lares</key>\n    <value>update</value>\n  </userdata>\n  <userdata>\n    <key>run</key>\n    <value>99999:123456</value>\n  </userdata>\n</snapshot>\n"
+    },
+    {
+      "step": 23,
+      "label": "snapshot inner paths check (pacman local DB & .bootbackup)",
+      "kind": "facts",
+      "preNumber": 5,
+      "pacmanLocalSample": [
+        "7zip-26.06-1",
+        "ALPM_DB_VERSION",
+        "a52dec-0.8.0-3",
+        "aalib-1.4rc5-19",
+        "abseil-cpp-20260817.0-2",
+        "accountsservice-26.27.3-1",
+        "acl-2.4.0-1",
+        "acpi-1.8-2",
+        "acpid-2.0.34-2",
+        "adw-gtk-theme-6.5-1"
+      ],
+      "bootbackupUkis": [
+        "arch-linux-lts.efi",
+        "arch-linux.efi"
+      ]
+    },
+    {
+      "step": 24,
+      "label": "snapper --jsonout list (with open pre)",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/snapper",
+        "--jsonout",
+        "-c",
+        "root",
+        "list"
+      ],
+      "rc": 0,
+      "ms": 10,
+      "stdout": "{\n  \"root\": [\n    {\n      \"subvolume\": \"/\",\n      \"number\": 0,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"single\",\n      \"pre-number\": null,\n      \"date\": \"\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"\",\n      \"description\": \"current\",\n      \"userdata\": null\n    },\n    {\n      \"subvolume\": \"/\",\n      \"number\": 1,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"single\",\n      \"pre-number\": null,\n      \"date\": \"2026-12-08 16:36:09\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"timeline\",\n      \"description\": \"timeline\",\n      \"userdata\": null\n    },\n    {\n      \"subvolume\": \"/\",\n      \"number\": 5,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"pre\",\n      \"pre-number\": null,\n      \"date\": \"2026-12-08 21:55:33\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"\",\n      \"description\": \"Before 3 packages: linux, mesa\",\n      \"userdata\": {\n        \"count\": \"3\",\n        \"crit\": \"linux+mesa\",\n        \"important\": \"yes\",\n        \"lares\": \"update\",\n        \"run\": \"99999:123456\"\n      }\n    }\n  ]\n}\n",
+      "stderr": "",
+      "trimNote": "kept 3 representative rows of 6 (timeline=4)"
+    },
+    {
+      "step": 25,
+      "label": "snapper --jsonout create post",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/snapper",
+        "--jsonout",
+        "-c",
+        "root",
+        "create",
+        "--type",
+        "post",
+        "--pre-number",
+        "5",
+        "--print-number",
+        "--cleanup-algorithm",
+        "",
+        "--description",
+        "After 3 packages: linux, mesa",
+        "--userdata",
+        "lares=post,run=99999:123456"
+      ],
+      "rc": 0,
+      "ms": 25,
+      "stdout": "6\n",
+      "stderr": ""
+    },
+    {
+      "step": 26,
+      "label": "/.snapshots/6/info.xml (after post create)",
+      "kind": "file",
+      "path": "/.snapshots/6/info.xml",
+      "exists": true,
+      "content": "<?xml version=\"1.0\"?>\n<snapshot>\n  <type>post</type>\n  <num>6</num>\n  <date>2026-12-08 20:55:33</date>\n  <pre_num>5</pre_num>\n  <description>After 3 packages: linux, mesa</description>\n  <userdata>\n    <key>lares</key>\n    <value>post</value>\n  </userdata>\n  <userdata>\n    <key>run</key>\n    <value>99999:123456</value>\n  </userdata>\n</snapshot>\n"
+    },
+    {
+      "step": 27,
+      "label": "snapper --jsonout list (pre/post pair)",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/snapper",
+        "--jsonout",
+        "-c",
+        "root",
+        "list"
+      ],
+      "rc": 0,
+      "ms": 12,
+      "stdout": "{\n  \"root\": [\n    {\n      \"subvolume\": \"/\",\n      \"number\": 0,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"single\",\n      \"pre-number\": null,\n      \"date\": \"\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"\",\n      \"description\": \"current\",\n      \"userdata\": null\n    },\n    {\n      \"subvolume\": \"/\",\n      \"number\": 1,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"single\",\n      \"pre-number\": null,\n      \"date\": \"2026-12-08 16:36:09\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"timeline\",\n      \"description\": \"timeline\",\n      \"userdata\": null\n    },\n    {\n      \"subvolume\": \"/\",\n      \"number\": 5,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"pre\",\n      \"pre-number\": null,\n      \"date\": \"2026-12-08 21:55:33\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"\",\n      \"description\": \"Before 3 packages: linux, mesa\",\n      \"userdata\": {\n        \"count\": \"3\",\n        \"crit\": \"linux+mesa\",\n        \"important\": \"yes\",\n        \"lares\": \"update\",\n        \"run\": \"99999:123456\"\n      }\n    },\n    {\n      \"subvolume\": \"/\",\n      \"number\": 6,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"post\",\n      \"pre-number\": 5,\n      \"date\": \"2026-12-08 21:55:33\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"\",\n      \"description\": \"After 3 packages: linux, mesa\",\n      \"userdata\": {\n        \"lares\": \"post\",\n        \"run\": \"99999:123456\"\n      }\n    }\n  ]\n}\n",
+      "stderr": "",
+      "trimNote": "kept 4 representative rows of 7 (timeline=4)"
+    },
+    {
+      "step": 28,
+      "label": "snapper --jsonout list --columns all",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/snapper",
+        "--jsonout",
+        "-c",
+        "root",
+        "list",
+        "--disable-used-space",
+        "--columns",
+        "config,subvolume,number,default,active,date,user,used-space,cleanup,description,userdata,pre-number,post-number,post-date,read-only"
+      ],
+      "rc": 0,
+      "ms": 11,
+      "stdout": "{\n  \"root\": [\n    {\n      \"config\": \"root\",\n      \"subvolume\": \"/\",\n      \"number\": 0,\n      \"default\": false,\n      \"active\": false,\n      \"date\": \"\",\n      \"user\": \"root\",\n      \"cleanup\": \"\",\n      \"description\": \"current\",\n      \"userdata\": null,\n      \"pre-number\": null,\n      \"post-number\": null,\n      \"post-date\": null,\n      \"read-only\": false\n    },\n    {\n      \"config\": \"root\",\n      \"subvolume\": \"/\",\n      \"number\": 1,\n      \"default\": false,\n      \"active\": false,\n      \"date\": \"2026-12-08 16:36:09\",\n      \"user\": \"root\",\n      \"cleanup\": \"timeline\",\n      \"description\": \"timeline\",\n      \"userdata\": null,\n      \"pre-number\": null,\n      \"post-number\": null,\n      \"post-date\": null,\n      \"read-only\": true\n    },\n    {\n      \"config\": \"root\",\n      \"subvolume\": \"/\",\n      \"number\": 5,\n      \"default\": false,\n      \"active\": false,\n      \"date\": \"2026-12-08 21:55:33\",\n      \"user\": \"root\",\n      \"cleanup\": \"\",\n      \"description\": \"Before 3 packages: linux, mesa\",\n      \"userdata\": {\n        \"count\": \"3\",\n        \"crit\": \"linux+mesa\",\n        \"important\": \"yes\",\n        \"lares\": \"update\",\n        \"run\": \"99999:123456\"\n      },\n      \"pre-number\": null,\n      \"post-number\": 6,\n      \"post-date\": \"2026-12-08 21:55:33\",\n      \"read-only\": true\n    },\n    {\n      \"config\": \"root\",\n      \"subvolume\": \"/\",\n      \"number\": 6,\n      \"default\": false,\n      \"active\": false,\n      \"date\": \"2026-12-08 21:55:33\",\n      \"user\": \"root\",\n      \"cleanup\": \"\",\n      \"description\": \"After 3 packages: linux, mesa\",\n      \"userdata\": {\n        \"lares\": \"post\",\n        \"run\": \"99999:123456\"\n      },\n      \"pre-number\": 5,\n      \"post-number\": null,\n      \"post-date\": null,\n      \"read-only\": true\n    }\n  ]\n}\n",
+      "stderr": "",
+      "trimNote": "kept 4 representative rows of 7 (timeline=4)"
+    },
+    {
+      "step": 29,
+      "label": "snapper --no-dbus --jsonout list (pre/post pair)",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/snapper",
+        "--no-dbus",
+        "--jsonout",
+        "-c",
+        "root",
+        "list"
+      ],
+      "rc": 0,
+      "ms": 7,
+      "stdout": "{\n  \"root\": [\n    {\n      \"subvolume\": \"/\",\n      \"number\": 0,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"single\",\n      \"pre-number\": null,\n      \"date\": \"\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"\",\n      \"description\": \"current\",\n      \"userdata\": null\n    },\n    {\n      \"subvolume\": \"/\",\n      \"number\": 1,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"single\",\n      \"pre-number\": null,\n      \"date\": \"2026-12-08 16:36:09\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"timeline\",\n      \"description\": \"timeline\",\n      \"userdata\": null\n    },\n    {\n      \"subvolume\": \"/\",\n      \"number\": 5,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"pre\",\n      \"pre-number\": null,\n      \"date\": \"2026-12-08 21:55:33\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"\",\n      \"description\": \"Before 3 packages: linux, mesa\",\n      \"userdata\": {\n        \"count\": \"3\",\n        \"crit\": \"linux+mesa\",\n        \"important\": \"yes\",\n        \"lares\": \"update\",\n        \"run\": \"99999:123456\"\n      }\n    },\n    {\n      \"subvolume\": \"/\",\n      \"number\": 6,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"post\",\n      \"pre-number\": 5,\n      \"date\": \"2026-12-08 21:55:33\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"\",\n      \"description\": \"After 3 packages: linux, mesa\",\n      \"userdata\": {\n        \"lares\": \"post\",\n        \"run\": \"99999:123456\"\n      }\n    }\n  ]\n}\n",
+      "stderr": "",
+      "trimNote": "kept 4 representative rows of 7 (timeline=4)"
+    },
+    {
+      "step": 30,
+      "label": "snapper --jsonout modify --userdata keep=yes",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/snapper",
+        "--jsonout",
+        "-c",
+        "root",
+        "modify",
+        "--userdata",
+        "keep=yes",
+        "5"
+      ],
+      "rc": 0,
+      "ms": 9,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "step": 31,
+      "label": "/.snapshots/5/info.xml (after modify keep=yes)",
+      "kind": "file",
+      "path": "/.snapshots/5/info.xml",
+      "exists": true,
+      "content": "<?xml version=\"1.0\"?>\n<snapshot>\n  <type>pre</type>\n  <num>5</num>\n  <date>2026-12-08 20:55:33</date>\n  <description>Before 3 packages: linux, mesa</description>\n  <userdata>\n    <key>count</key>\n    <value>3</value>\n  </userdata>\n  <userdata>\n    <key>crit</key>\n    <value>linux+mesa</value>\n  </userdata>\n  <userdata>\n    <key>important</key>\n    <value>yes</value>\n  </userdata>\n  <userdata>\n    <key>keep</key>\n    <value>yes</value>\n  </userdata>\n  <userdata>\n    <key>lares</key>\n    <value>update</value>\n  </userdata>\n  <userdata>\n    <key>run</key>\n    <value>99999:123456</value>\n  </userdata>\n</snapshot>\n"
+    },
+    {
+      "step": 32,
+      "label": "snapper --jsonout list (after modify keep=yes)",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/snapper",
+        "--jsonout",
+        "-c",
+        "root",
+        "list"
+      ],
+      "rc": 0,
+      "ms": 10,
+      "stdout": "{\n  \"root\": [\n    {\n      \"subvolume\": \"/\",\n      \"number\": 0,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"single\",\n      \"pre-number\": null,\n      \"date\": \"\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"\",\n      \"description\": \"current\",\n      \"userdata\": null\n    },\n    {\n      \"subvolume\": \"/\",\n      \"number\": 1,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"single\",\n      \"pre-number\": null,\n      \"date\": \"2026-12-08 16:36:09\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"timeline\",\n      \"description\": \"timeline\",\n      \"userdata\": null\n    },\n    {\n      \"subvolume\": \"/\",\n      \"number\": 5,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"pre\",\n      \"pre-number\": null,\n      \"date\": \"2026-12-08 21:55:33\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"\",\n      \"description\": \"Before 3 packages: linux, mesa\",\n      \"userdata\": {\n        \"count\": \"3\",\n        \"crit\": \"linux+mesa\",\n        \"important\": \"yes\",\n        \"keep\": \"yes\",\n        \"lares\": \"update\",\n        \"run\": \"99999:123456\"\n      }\n    },\n    {\n      \"subvolume\": \"/\",\n      \"number\": 6,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"post\",\n      \"pre-number\": 5,\n      \"date\": \"2026-12-08 21:55:33\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"\",\n      \"description\": \"After 3 packages: linux, mesa\",\n      \"userdata\": {\n        \"lares\": \"post\",\n        \"run\": \"99999:123456\"\n      }\n    }\n  ]\n}\n",
+      "stderr": "",
+      "trimNote": "kept 4 representative rows of 7 (timeline=4)"
+    },
+    {
+      "step": 33,
+      "label": "snapper --jsonout modify --userdata keep=",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/snapper",
+        "--jsonout",
+        "-c",
+        "root",
+        "modify",
+        "--userdata",
+        "keep=",
+        "5"
+      ],
+      "rc": 0,
+      "ms": 8,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "step": 34,
+      "label": "/.snapshots/5/info.xml (after modify keep=)",
+      "kind": "file",
+      "path": "/.snapshots/5/info.xml",
+      "exists": true,
+      "content": "<?xml version=\"1.0\"?>\n<snapshot>\n  <type>pre</type>\n  <num>5</num>\n  <date>2026-12-08 20:55:33</date>\n  <description>Before 3 packages: linux, mesa</description>\n  <userdata>\n    <key>count</key>\n    <value>3</value>\n  </userdata>\n  <userdata>\n    <key>crit</key>\n    <value>linux+mesa</value>\n  </userdata>\n  <userdata>\n    <key>important</key>\n    <value>yes</value>\n  </userdata>\n  <userdata>\n    <key>lares</key>\n    <value>update</value>\n  </userdata>\n  <userdata>\n    <key>run</key>\n    <value>99999:123456</value>\n  </userdata>\n</snapshot>\n"
+    },
+    {
+      "step": 35,
+      "label": "snapper --jsonout list (after modify keep=)",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/snapper",
+        "--jsonout",
+        "-c",
+        "root",
+        "list"
+      ],
+      "rc": 0,
+      "ms": 9,
+      "stdout": "{\n  \"root\": [\n    {\n      \"subvolume\": \"/\",\n      \"number\": 0,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"single\",\n      \"pre-number\": null,\n      \"date\": \"\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"\",\n      \"description\": \"current\",\n      \"userdata\": null\n    },\n    {\n      \"subvolume\": \"/\",\n      \"number\": 1,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"single\",\n      \"pre-number\": null,\n      \"date\": \"2026-12-08 16:36:09\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"timeline\",\n      \"description\": \"timeline\",\n      \"userdata\": null\n    },\n    {\n      \"subvolume\": \"/\",\n      \"number\": 5,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"pre\",\n      \"pre-number\": null,\n      \"date\": \"2026-12-08 21:55:33\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"\",\n      \"description\": \"Before 3 packages: linux, mesa\",\n      \"userdata\": {\n        \"count\": \"3\",\n        \"crit\": \"linux+mesa\",\n        \"important\": \"yes\",\n        \"lares\": \"update\",\n        \"run\": \"99999:123456\"\n      }\n    },\n    {\n      \"subvolume\": \"/\",\n      \"number\": 6,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"post\",\n      \"pre-number\": 5,\n      \"date\": \"2026-12-08 21:55:33\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"\",\n      \"description\": \"After 3 packages: linux, mesa\",\n      \"userdata\": {\n        \"lares\": \"post\",\n        \"run\": \"99999:123456\"\n      }\n    }\n  ]\n}\n",
+      "stderr": "",
+      "trimNote": "kept 4 representative rows of 7 (timeline=4)"
+    },
+    {
+      "step": 36,
+      "label": "snapper create single (plain --print-number)",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/snapper",
+        "-c",
+        "root",
+        "create",
+        "--type",
+        "single",
+        "--print-number",
+        "--cleanup-algorithm",
+        "",
+        "--description",
+        "Manual",
+        "--userdata",
+        "lares=manual"
+      ],
+      "rc": 0,
+      "ms": 22,
+      "stdout": "7\n",
+      "stderr": ""
+    },
+    {
+      "step": 37,
+      "label": "/.snapshots/7/info.xml (single)",
+      "kind": "file",
+      "path": "/.snapshots/7/info.xml",
+      "exists": true,
+      "content": "<?xml version=\"1.0\"?>\n<snapshot>\n  <type>single</type>\n  <num>7</num>\n  <date>2026-12-08 20:55:34</date>\n  <description>Manual</description>\n  <userdata>\n    <key>lares</key>\n    <value>manual</value>\n  </userdata>\n</snapshot>\n"
+    },
+    {
+      "step": 38,
+      "label": "snapper --jsonout list (with single)",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/snapper",
+        "--jsonout",
+        "-c",
+        "root",
+        "list"
+      ],
+      "rc": 0,
+      "ms": 10,
+      "stdout": "{\n  \"root\": [\n    {\n      \"subvolume\": \"/\",\n      \"number\": 0,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"single\",\n      \"pre-number\": null,\n      \"date\": \"\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"\",\n      \"description\": \"current\",\n      \"userdata\": null\n    },\n    {\n      \"subvolume\": \"/\",\n      \"number\": 1,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"single\",\n      \"pre-number\": null,\n      \"date\": \"2026-12-08 16:36:09\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"timeline\",\n      \"description\": \"timeline\",\n      \"userdata\": null\n    },\n    {\n      \"subvolume\": \"/\",\n      \"number\": 5,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"pre\",\n      \"pre-number\": null,\n      \"date\": \"2026-12-08 21:55:33\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"\",\n      \"description\": \"Before 3 packages: linux, mesa\",\n      \"userdata\": {\n        \"count\": \"3\",\n        \"crit\": \"linux+mesa\",\n        \"important\": \"yes\",\n        \"lares\": \"update\",\n        \"run\": \"99999:123456\"\n      }\n    },\n    {\n      \"subvolume\": \"/\",\n      \"number\": 6,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"post\",\n      \"pre-number\": 5,\n      \"date\": \"2026-12-08 21:55:33\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"\",\n      \"description\": \"After 3 packages: linux, mesa\",\n      \"userdata\": {\n        \"lares\": \"post\",\n        \"run\": \"99999:123456\"\n      }\n    },\n    {\n      \"subvolume\": \"/\",\n      \"number\": 7,\n      \"default\": false,\n      \"active\": false,\n      \"type\": \"single\",\n      \"pre-number\": null,\n      \"date\": \"2026-12-08 21:55:34\",\n      \"user\": \"root\",\n      \"used-space\": null,\n      \"cleanup\": \"\",\n      \"description\": \"Manual\",\n      \"userdata\": {\n        \"lares\": \"manual\"\n      }\n    }\n  ]\n}\n",
+      "stderr": "",
+      "trimNote": "kept 5 representative rows of 8 (timeline=4)"
+    },
+    {
+      "step": 39,
+      "label": "snapper --jsonout delete pre post",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/snapper",
+        "--jsonout",
+        "-c",
+        "root",
+        "delete",
+        "5",
+        "6"
+      ],
+      "rc": 0,
+      "ms": 7,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "step": 40,
+      "label": "snapper --jsonout delete 7",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/snapper",
+        "--jsonout",
+        "-c",
+        "root",
+        "delete",
+        "7"
+      ],
+      "rc": 0,
+      "ms": 6,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "step": 41,
+      "label": "snapper --jsonout delete 999999 (non-existent error shape)",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/snapper",
+        "--jsonout",
+        "-c",
+        "root",
+        "delete",
+        "999999"
+      ],
+      "rc": 1,
+      "ms": 6,
+      "stdout": "",
+      "stderr": "Snapshot '999999' not found.\n"
+    },
+    {
+      "step": 42,
+      "label": "/boot directory tree",
+      "kind": "facts",
+      "dirs": {
+        "/boot": [
+          "EFI",
+          "intel-ucode.img",
+          "loader",
+          "vmlinuz-linux",
+          "vmlinuz-linux-lts"
+        ],
+        "/boot/EFI": [
+          "BOOT",
+          "Linux",
+          "systemd"
+        ],
+        "/boot/EFI/BOOT": [
+          "BOOTX64.EFI"
+        ],
+        "/boot/EFI/systemd": [
+          "systemd-bootx64.efi"
+        ],
+        "/boot/EFI/Linux": [
+          "arch-linux-lts.efi",
+          "arch-linux.efi"
+        ],
+        "/boot/loader": [
+          "boot-secret-mixin",
+          "entries",
+          "entries.srel",
+          "keys",
+          "loader.conf",
+          "random-seed"
+        ],
+        "/boot/loader/entries": []
+      }
+    },
+    {
+      "step": 43,
+      "label": "/boot/loader/loader.conf",
+      "kind": "file",
+      "path": "/boot/loader/loader.conf",
+      "exists": true,
+      "content": "default arch-linux.efi\ntimeout 3\nconsole-mode max\neditor no\n"
+    },
+    {
+      "step": 44,
+      "label": "ukify inspect /boot/EFI/Linux/arch-linux-lts.efi --section .uname:text",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/ukify",
+        "inspect",
+        "/boot/EFI/Linux/arch-linux-lts.efi",
+        "--section",
+        ".uname:text"
+      ],
+      "rc": 0,
+      "ms": 136,
+      "stdout": ".uname:\n  size: 13 bytes\n  sha256: 64c5f67cc7cc1fc9d3282b64176c0bca6e2f2cba028032402f8f58fdcf6bc5de\n  text:\n    6.18.67-1-lts\n",
+      "stderr": ""
+    },
+    {
+      "step": 45,
+      "label": "ukify inspect /boot/EFI/Linux/arch-linux-lts.efi --json=short",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/ukify",
+        "inspect",
+        "/boot/EFI/Linux/arch-linux-lts.efi",
+        "--json=short"
+      ],
+      "rc": 0,
+      "ms": 133,
+      "stdout": "{\".sbat\": {\"size\": 325, \"sha256\": \"352f49628b354c086bc64d5c3f995d10e81db7f686e69917ab6eaa6932a46bb1\", \"text\": \"sbat,1,SBAT Version,sbat,1,https://github.com/rhboot/shim/blob/main/SBAT.md\\nsystemd-stub,1,The systemd Developers,systemd,262,https://systemd.io/\\nsystemd-stub.arch,1,Arch Linux,systemd,262.2,https://archlinux.org/packages/core/x86_64/systemd/\\nuki,1,UKI,uki,1,https://uapi-group.org/specifications/specs/unified_kernel_image/\\n\"}, \".osrel\": {\"size\": 407, \"sha256\": \"94ce63fe755ccdc8910b16a42b3baf3ca7eedf6131198cd340899ceaca1e1da9\", \"text\": \"VERSION_ID=6.18.67-1-lts\\nNAME=\\\"Arch Linux\\\"\\nPRETTY_NAME=\\\"Arch Linux\\\"\\nID=arch\\nBUILD_ID=rolling\\nANSI_COLOR=\\\"38;2;23;147;209\\\"\\nHOME_URL=\\\"https://archlinux.org/\\\"\\nDOCUMENTATION_URL=\\\"https://wiki.archlinux.org/\\\"\\nSUPPORT_URL=\\\"https://bbs.archlinux.org/\\\"\\nBUG_REPORT_URL=\\\"https://gitlab.archlinux.org/groups/archlinux/-/issues\\\"\\nPRIVACY_POLICY_URL=\\\"https://terms.archlinux.org/docs/privacy-policy/\\\"\\nLOGO=archlinux-logo\\n\"}, \".cmdline\": {\"size\": 556, \"sha256\": \"5bd66fba1805e502973766ed779599eefe25dcc967945aee62a0bb22a76cdc2a\", \"text\": \"rd.luks.name=040f0142-213c-5de0-9ab9-8746b32112dd=cryptroot rd.luks.options=040f0142-213c-5de0-9ab9-8746b32112dd=tpm2-device=auto,no-read-workqueue,no-write-workqueue,discard root=UUID=5c5e3336-b781-5b67-a6bb-c556f4515f1e rootflags=subvol=@ rw resume=UUID=5c5e3336-b781-5b67-a6bb-c556f4515f1e resume_offset=533760 hibernate.compressor=lz4 loglevel=3 quiet nvidia_drm.modeset=1 nvidia_drm.fbdev=1 nvidia.NVreg_PreserveVideoMemoryAllocations=1 split_lock_detect=off nowatchdog mitigations=off pcie_aspm=force acpi_mask_gpe=0x6f efi_pstore.pstore_disable=0 \\n\"}, \".uname\": {\"size\": 13, \"sha256\": \"64c5f67cc7cc1fc9d3282b64176c0bca6e2f2cba028032402f8f58fdcf6bc5de\", \"text\": \"6.18.67-1-lts\"}, \".linux\": {\"size\": 16540160, \"sha256\": \"40e41e6fccfd4decd7abfe284aac6098befd58f70fc0f414d88da1897553a978\"}, \".initrd\": {\"size\": 30649172, \"sha256\": \"ac8ff9f7f62d1c155e1b66f6d8f79484ce98e32031af3e09ce95d7e67e5ea286\"}}",
+      "stderr": ""
+    },
+    {
+      "step": 46,
+      "label": "ukify inspect /boot/EFI/Linux/arch-linux.efi --section .uname:text",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/ukify",
+        "inspect",
+        "/boot/EFI/Linux/arch-linux.efi",
+        "--section",
+        ".uname:text"
+      ],
+      "rc": 0,
+      "ms": 123,
+      "stdout": ".uname:\n  size: 13 bytes\n  sha256: 5c980af9bf96af2b79ff0e5c2804180b47b8428ff19e228ee19a234420f54e8a\n  text:\n    7.3.7-arch1-1\n",
+      "stderr": ""
+    },
+    {
+      "step": 47,
+      "label": "ukify inspect /boot/EFI/Linux/arch-linux.efi --json=short",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/ukify",
+        "inspect",
+        "/boot/EFI/Linux/arch-linux.efi",
+        "--json=short"
+      ],
+      "rc": 0,
+      "ms": 139,
+      "stdout": "{\".sbat\": {\"size\": 325, \"sha256\": \"352f49628b354c086bc64d5c3f995d10e81db7f686e69917ab6eaa6932a46bb1\", \"text\": \"sbat,1,SBAT Version,sbat,1,https://github.com/rhboot/shim/blob/main/SBAT.md\\nsystemd-stub,1,The systemd Developers,systemd,262,https://systemd.io/\\nsystemd-stub.arch,1,Arch Linux,systemd,262.2,https://archlinux.org/packages/core/x86_64/systemd/\\nuki,1,UKI,uki,1,https://uapi-group.org/specifications/specs/unified_kernel_image/\\n\"}, \".osrel\": {\"size\": 407, \"sha256\": \"0a61fbdda98f47f46a4a793dd77d3b299871cade49a7e4498493ab38e21fabd5\", \"text\": \"VERSION_ID=7.3.7-arch1-1\\nNAME=\\\"Arch Linux\\\"\\nPRETTY_NAME=\\\"Arch Linux\\\"\\nID=arch\\nBUILD_ID=rolling\\nANSI_COLOR=\\\"38;2;23;147;209\\\"\\nHOME_URL=\\\"https://archlinux.org/\\\"\\nDOCUMENTATION_URL=\\\"https://wiki.archlinux.org/\\\"\\nSUPPORT_URL=\\\"https://bbs.archlinux.org/\\\"\\nBUG_REPORT_URL=\\\"https://gitlab.archlinux.org/groups/archlinux/-/issues\\\"\\nPRIVACY_POLICY_URL=\\\"https://terms.archlinux.org/docs/privacy-policy/\\\"\\nLOGO=archlinux-logo\\n\"}, \".cmdline\": {\"size\": 556, \"sha256\": \"5bd66fba1805e502973766ed779599eefe25dcc967945aee62a0bb22a76cdc2a\", \"text\": \"rd.luks.name=040f0142-213c-5de0-9ab9-8746b32112dd=cryptroot rd.luks.options=040f0142-213c-5de0-9ab9-8746b32112dd=tpm2-device=auto,no-read-workqueue,no-write-workqueue,discard root=UUID=5c5e3336-b781-5b67-a6bb-c556f4515f1e rootflags=subvol=@ rw resume=UUID=5c5e3336-b781-5b67-a6bb-c556f4515f1e resume_offset=533760 hibernate.compressor=lz4 loglevel=3 quiet nvidia_drm.modeset=1 nvidia_drm.fbdev=1 nvidia.NVreg_PreserveVideoMemoryAllocations=1 split_lock_detect=off nowatchdog mitigations=off pcie_aspm=force acpi_mask_gpe=0x6f efi_pstore.pstore_disable=0 \\n\"}, \".uname\": {\"size\": 13, \"sha256\": \"5c980af9bf96af2b79ff0e5c2804180b47b8428ff19e228ee19a234420f54e8a\", \"text\": \"7.3.7-arch1-1\"}, \".linux\": {\"size\": 17453568, \"sha256\": \"5ea29028e71e13730053292d57e482d02512ef942f6504fc5db9ab89629f13f2\"}, \".initrd\": {\"size\": 33163027, \"sha256\": \"54c15344e47576808997526cf27239f0477975d745d07a1531e1e110b7c5d564\"}}",
+      "stderr": ""
+    },
+    {
+      "step": 48,
+      "label": "sbctl status",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/sbctl",
+        "status"
+      ],
+      "rc": 0,
+      "ms": 47,
+      "stdout": "Installed:\t\u2713 sbctl is installed\nOwner GUID:\t97d13888-3d06-51e5-8826-0ecb360b8957\nSetup Mode:\t\u2713 Disabled\nSecure Boot:\t\u2713 Enabled\nVendor Keys:\tmicrosoft\n",
+      "stderr": ""
+    },
+    {
+      "step": 49,
+      "label": "sbctl --json status",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/sbctl",
+        "--json",
+        "status"
+      ],
+      "rc": 0,
+      "ms": 16,
+      "stdout": "{\n  \"installed\": true,\n  \"guid\": \"97d13888-3d06-51e5-8826-0ecb360b8957\",\n  \"setup_mode\": false,\n  \"secure_boot\": true,\n  \"vendors\": [\n    \"microsoft\"\n  ],\n  \"firmware_quirks\": []\n}\n",
+      "stderr": ""
+    },
+    {
+      "step": 50,
+      "label": "sbctl verify",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/sbctl",
+        "verify"
+      ],
+      "rc": 0,
+      "ms": 189,
+      "stdout": "Verifying file database and EFI images in /boot...\n\u2713 /boot/EFI/systemd/systemd-bootx64.efi is signed\n\u2713 /usr/lib/systemd/boot/efi/systemd-bootx64.efi.signed is signed\n\u2713 /boot/EFI/BOOT/BOOTX64.EFI is signed\n\u2713 /boot/EFI/Linux/arch-linux-lts.efi is signed\n\u2713 /boot/EFI/Linux/arch-linux.efi is signed\n\u2717 /boot/vmlinuz-linux is not signed\n\u2717 /boot/vmlinuz-linux-lts is not signed\n",
+      "stderr": ""
+    },
+    {
+      "step": 51,
+      "label": "sbctl --json verify",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/sbctl",
+        "--json",
+        "verify"
+      ],
+      "rc": 0,
+      "ms": 194,
+      "stdout": "[\n  {\n    \"file_name\": \"/boot/EFI/systemd/systemd-bootx64.efi\",\n    \"is_signed\": 1\n  },\n  {\n    \"file_name\": \"/usr/lib/systemd/boot/efi/systemd-bootx64.efi.signed\",\n    \"is_signed\": 1\n  },\n  {\n    \"file_name\": \"/boot/EFI/BOOT/BOOTX64.EFI\",\n    \"is_signed\": 1\n  },\n  {\n    \"file_name\": \"/boot/EFI/Linux/arch-linux-lts.efi\",\n    \"is_signed\": 1\n  },\n  {\n    \"file_name\": \"/boot/EFI/Linux/arch-linux.efi\",\n    \"is_signed\": 1\n  },\n  {\n    \"file_name\": \"/boot/vmlinuz-linux\",\n    \"is_signed\": 0\n  },\n  {\n    \"file_name\": \"/boot/vmlinuz-linux-lts\",\n    \"is_signed\": 0\n  }\n]\n",
+      "stderr": ""
+    },
+    {
+      "step": 52,
+      "label": "sbctl verify /boot/EFI/Linux/arch-linux-lts.efi",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/sbctl",
+        "verify",
+        "/boot/EFI/Linux/arch-linux-lts.efi"
+      ],
+      "rc": 0,
+      "ms": 107,
+      "stdout": "\u2713 /boot/EFI/Linux/arch-linux-lts.efi is signed\n",
+      "stderr": ""
+    },
+    {
+      "step": 53,
+      "label": "sbctl --json verify /boot/EFI/Linux/arch-linux-lts.efi",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/sbctl",
+        "--json",
+        "verify",
+        "/boot/EFI/Linux/arch-linux-lts.efi"
+      ],
+      "rc": 0,
+      "ms": 105,
+      "stdout": "[\n  {\n    \"file_name\": \"/boot/EFI/Linux/arch-linux-lts.efi\",\n    \"is_signed\": 1\n  }\n]\n",
+      "stderr": ""
+    },
+    {
+      "step": 54,
+      "label": "sbctl --json list-files",
+      "kind": "cmd",
+      "argv": [
+        "/usr/bin/sbctl",
+        "--json",
+        "list-files"
+      ],
+      "rc": 0,
+      "ms": 177,
+      "stdout": "[\n  {\n    \"file\": \"/boot/EFI/systemd/systemd-bootx64.efi\",\n    \"output_file\": \"/boot/EFI/systemd/systemd-bootx64.efi\",\n    \"is_signed\": true\n  },\n  {\n    \"file\": \"/usr/lib/systemd/boot/efi/systemd-bootx64.efi\",\n    \"output_file\": \"/usr/lib/systemd/boot/efi/systemd-bootx64.efi.signed\",\n    \"is_signed\": true\n  },\n  {\n    \"file\": \"/boot/EFI/BOOT/BOOTX64.EFI\",\n    \"output_file\": \"/boot/EFI/BOOT/BOOTX64.EFI\",\n    \"is_signed\": true\n  },\n  {\n    \"file\": \"/boot/EFI/Linux/arch-linux-lts.efi\",\n    \"output_file\": \"/boot/EFI/Linux/arch-linux-lts.efi\",\n    \"is_signed\": true\n  },\n  {\n    \"file\": \"/boot/EFI/Linux/arch-linux.efi\",\n    \"output_file\": \"/boot/EFI/Linux/arch-linux.efi\",\n    \"is_signed\": true\n  }\n]\n",
+      "stderr": ""
+    }
+  ]
+}

@@ -22,7 +22,7 @@ import Quickshell.Io
 //                               it is not kept in the job's record, the result or anywhere else once written
 //   timeoutOverrideMs           a probe's seam: when > 0 it is every job's deadline
 //
-// A FRESH Process per job (CLAUDE.md: ProcLane's reasoning): made when the job starts, destroyed at the child's exit, so a runner
+// A FRESH Process per job (ProcLane's reasoning): made when the job starts, destroyed at the child's exit, so a runner
 // at rest holds no Process at all. The program is `launcher + [python, "-u", toolPath] + argv`; a tool that is not there answers
 // "the tool is missing" without starting anything (`toolPresent`, which the service binds from a file check: a Process whose
 // program does not exist emits neither started nor exited). Only `opts.stdin` is ever written to a child; every other one-shot
@@ -74,7 +74,7 @@ Item {
             property var argv: []
             property int timeoutMs: 0
             property var finish: null
-            // what to write at the start, then EOF (CLAUDE.md, Process: stdinEnabled true before running, written in onStarted,
+            // what to write at the start, then EOF (Process: stdinEnabled true before running, written in onStarted,
             // then false); cleared once written
             property var input: null
             property bool _ended: false

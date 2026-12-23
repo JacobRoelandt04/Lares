@@ -33,7 +33,7 @@ var OUTLINES = {"upm":2048,"zzz":{"advance":1880,"cmds":[["M",1880,614],["L",136
 // ---- the clock ------------------------------------------------------------------------------------------------------------
 // How long each flourish runs (ms): the power reel's lengths (640-980); one second is the ceiling (the user's).
 var DURATION = { off: 1000, soft: 1000, normal: 960, hard: 1000 };
-// Each item's name in the config (shell.jsonc oled.flourishes.glyphs: "idleReel.zzz"): what the glyph IS, not the mode it picks.
+// Each item's name in the config (lares.jsonc oled.flourishes.glyphs: "idleReel.zzz"): what the glyph IS, not the mode it picks.
 var GLYPH = { off: "zzz", soft: "sunset", normal: "mug", hard: "infinity" };
 
 function has(id) {

@@ -1,0 +1,66 @@
+// ltop.jsonc -- ltop, the system monitor (modules/ltop, docs/ltop.md). The template of ~/.config/quickshell/config/ltop.jsonc. Every key is
+// optional and every value below IS the default. Read hot (at the next open). Comments are allowed. The names follow btop's settings.
+{
+    // The boxes it opens with the first time, in any order: "cpu" "mem" "net" "proc" "gpu" "disks" "sensors" "npu" (the keys 1 to 8
+    // toggle them). From then on ltop remembers what you left it with, as btop does ($XDG_STATE_HOME/lares/ltop/view.json: the boxes,
+    // preset, sort, mode, columns, zoom and interval); this file holds the defaults.
+    "boxes": ["cpu", "mem", "net", "disks", "proc", "gpu"],
+    // What p / P and a sideways two-finger swipe step through: lists of the same box names.
+    "presets": [["cpu", "mem", "net", "disks", "proc", "gpu"], ["cpu", "proc"], ["cpu", "mem", "net", "disks", "gpu"], ["cpu", "gpu", "sensors", "disks", "npu"]],
+    // The process list: "flat" | "tree" (btop's, e) | "apps" (one row per app, g).
+    "mode": "flat",
+    // Its order: "pid" "name" "command" "threads" "user" "memory" "cpu direct" "cpu lazy" "gpu" "gpu memory" "network" "disk" (Left / Right).
+    "sort": "cpu lazy",
+    // A process's cpu as a share of one core (btop's proc_per_core: six busy cores read 600 %); false: a share of the whole
+    // machine (100 % = every core busy). Also the options panel's "Per core" and the `c` key.
+    "procPerCore": true,
+    // How the graphs are drawn: "smooth" (filled curves) | "dots" (btop's braille) | "blocks".
+    "graphSymbol": "smooth",
+    // The time a graph shows at first, in seconds (30 to 1800: the wheel over a box zooms it).
+    "graphSeconds": 120,
+    // The cpu box's split graph (btop's cpu_graph_upper / _lower): which figure each half shows -- "total" "user" "nice" "system" "idle"
+    // "iowait" "irq" "softirq" "steal" "guest" "guest_nice" "freq" "watts" "temp"; the lower half hangs from the middle line
+    // (invertLower, btop's cpu_invert_lower), or one graph fills the box (singleGraph).
+    "cpu": {
+        "graphUpper": "total",
+        "graphLower": "total",
+        "invertLower": true,
+        "singleGraph": false
+    },
+    // The same for each GPU: "util" "vram" "memutil" "watts" "temp" "clock" (btop mirrors the busy share about the middle).
+    "gpu": {
+        "graphUpper": "util",
+        "graphLower": "util",
+        "invertLower": true,
+        "singleGraph": false
+    },
+    // The process table's columns at first (o / F2 switches them, and ltop keeps what you chose): "pid" "name" "cmd" (the command line)
+    // "threads" "user" "mem" "gpu" (busy share) "gmem" (GPU memory) "net" "io" (disk) "graph" (each process's cpu graph) "cpu".
+    "columns": ["pid", "name", "threads", "user", "mem", "gpu", "gmem", "net", "io", "graph", "cpu"],
+    // The clock in the middle of the cpu box's top border (btop's).
+    "clock": true,
+    // How much of its colour each box's carved edge carries (btop's coloured boxes, kept subtle): 0 the plain material, 1 the colour.
+    "boxHues": 0.4,
+    // Its size at first, in the popup's px (a drag of an edge resizes it, and that size is kept).
+    "size": {
+        "w": 880,
+        "h": 864
+    },
+    // A dGPU that can sleep is watched while ltop is CLOSED only while it is busy: once ltop closes, ltopd lets go of the card unless it
+    // was at least busyPct % busy on average over the last windowS seconds (an LLM answering, a game); let go, it reads only the card's
+    // power state (which never wakes it) and starts watching again once the card has stayed awake resumeS seconds for something else.
+    // While ltop is open the card is watched whenever it is awake. Read when ltop connects to ltopd.
+    "gpuWatch": {
+        "busyPct": 30,
+        "windowS": 60,
+        "resumeS": 10
+    },
+    // The cpu box's total power (the whole machine's draw, in watts). A machine with a sensor for it shows the sensor; on battery the
+    // discharge is the total; on AC with no sensor ltop shows an estimate ("~"), learned while on battery from how the discharge follows
+    // the cpu's and the GPUs' watts and the screen. screenContent: the screen's draw counts how bright what is ON it is, not only the
+    // backlight (an OLED panel: white at 15 % can draw more than black at 100 %), from a tiny copy of the screen every few seconds.
+    "power": {
+        "estimate": true,
+        "screenContent": true
+    }
+}

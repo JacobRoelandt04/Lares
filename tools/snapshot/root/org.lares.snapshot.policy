@@ -2,12 +2,90 @@
 <!DOCTYPE policyconfig PUBLIC
  "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
-<!-- Installed by tools/snapshot/root/install.sh. Three actions, one per verb of lares-snapshot-root the user may ask for: pkexec picks the
-     action whose exec.path AND exec.argv1 both match (`pkexec <tool> create`), and `lares-snapshot` asks `pkcheck` for the same ids first, so
-     a missing rule says so instead of opening a password dialog. 50-lares-snapshot.rules makes create and keep free for the user;
-     any other verb of the tool falls to pkexec's own action and asks an administrator. -->
+<!-- Installed by tools/snapshot/root/install.sh. Thirteen actions, one per verb of lares-snapshot-root the user or shell may ask for:
+     pkexec picks the action whose exec.path AND exec.argv1 both match (`pkexec <tool> <verb>`), and `lares-snapshot` asks `pkcheck`
+     for the same ids first, so a missing rule says so instead of opening a password dialog. 50-lares-snapshot.rules makes status, list,
+     plan, files, home, offsite, tidy, create and keep free for the active local user; delete, rollback, home-replace and offsite-key
+     ask for password or face (`auth_admin_keep`). -->
 <policyconfig>
   <vendor>Lares snapshots</vendor>
+  <action id="org.lares.snapshot.status">
+    <description>Read system snapshot status</description>
+    <message>Authentication is required to read system snapshot status</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/lares/snapshot/lares-snapshot-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">status</annotate>
+  </action>
+  <action id="org.lares.snapshot.list">
+    <description>List system snapshots</description>
+    <message>Authentication is required to list system snapshots</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/lares/snapshot/lares-snapshot-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">list</annotate>
+  </action>
+  <action id="org.lares.snapshot.plan">
+    <description>Plan a system snapshot rollback</description>
+    <message>Authentication is required to plan a system snapshot rollback</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/lares/snapshot/lares-snapshot-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">plan</annotate>
+  </action>
+  <action id="org.lares.snapshot.files">
+    <description>Inspect changed files in a system snapshot</description>
+    <message>Authentication is required to inspect changed files in a system snapshot</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/lares/snapshot/lares-snapshot-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">files</annotate>
+  </action>
+  <action id="org.lares.snapshot.home">
+    <description>Browse and copy files from /home snapshots</description>
+    <message>Authentication is required to browse /home snapshots</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/lares/snapshot/lares-snapshot-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">home</annotate>
+  </action>
+  <action id="org.lares.snapshot.offsite">
+    <description>Stage encrypted snapshot packs for Proton Drive</description>
+    <message>Authentication is required to stage encrypted snapshot packs</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/lares/snapshot/lares-snapshot-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">offsite</annotate>
+  </action>
+  <action id="org.lares.snapshot.tidy">
+    <description>Clean up expired snapshots and retired rollback roots</description>
+    <message>Authentication is required to clean up expired snapshots</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/lares/snapshot/lares-snapshot-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">tidy</annotate>
+  </action>
   <action id="org.lares.snapshot.create">
     <description>Make a system snapshot</description>
     <message>Authentication is required to make a system snapshot</message>
@@ -40,5 +118,38 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/lares/snapshot/lares-snapshot-root</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">delete</annotate>
+  </action>
+  <action id="org.lares.snapshot.rollback">
+    <description>Roll back the system to a snapshot</description>
+    <message>Authentication is required to roll back the system to a snapshot</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/lares/snapshot/lares-snapshot-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">rollback</annotate>
+  </action>
+  <action id="org.lares.snapshot.home-replace">
+    <description>Replace a file in /home from a snapshot</description>
+    <message>Authentication is required to replace a file in /home from a snapshot</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/lares/snapshot/lares-snapshot-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">home-replace</annotate>
+  </action>
+  <action id="org.lares.snapshot.offsite-key">
+    <description>Show the off-site snapshot encryption password</description>
+    <message>Authentication is required to show the off-site snapshot encryption password</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/lares/snapshot/lares-snapshot-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">offsite-key</annotate>
   </action>
 </policyconfig>

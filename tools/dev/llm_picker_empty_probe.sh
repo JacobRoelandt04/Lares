@@ -22,7 +22,7 @@ if [ "${ARM:-}" = all ] && [ -z "${LPE_INNER:-}" ]; then
     for a in ${ONLY_ARMS:-nooffline alwaysoff nobusy alwaysshown}; do
         sb="/tmp/lares-sbx-lpe-arm-$a"
         # each arm in a FRESH copy of the tree this stands in -- also inside a gate's box copy, which has no .git, so the runner would
-        # not re-exec and every arm would patch the same copy (CLAUDE.md: an ARM=all loop in one copy carries every earlier arm's patch)
+        # not re-exec and every arm would patch the same copy (an ARM=all loop in one copy carries every earlier arm's patch)
         res=$(SANDBOX="$sb" tools/dev/sandbox.sh QT_QPA_PLATFORM=offscreen LPE_INNER=1 ARM=$a SCRATCH="${SCRATCH:-}" bash tools/dev/llm_picker_empty_probe.sh 2>&1)
         rm -rf "$sb"
         if rl_isnoresult "$res"; then echo "  ARM $a: the armed copy did not load -- it proves nothing"; bad=1

@@ -86,16 +86,6 @@ function eppLabel(name) {
     return _title(name);
 }
 
-function governorLabel(name) {
-    return _title(name);
-}
-
-// D0 awake ... D3cold off.
-function dStateLabel(d) {
-    var l = { D0: "awake", D1: "light sleep", D2: "light sleep", D3hot: "asleep", D3cold: "off" };
-    return l.hasOwnProperty(d) ? l[d] : DASH;
-}
-
 // --- the board's seven-segment displays --------------------------------------------------------
 // The grammar the scene's `figures` speak (SiliconScene.figures): the characters are 0-9, `-`, a
 // space, `d` and `h`; a `.` right after a character lights that cell's decimal point and takes no cell; a `:` is

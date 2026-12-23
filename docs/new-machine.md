@@ -8,7 +8,7 @@ that is not the laptop. `lares setup` checks all of it, one line each, and can b
 
 1. **The checkout**, and the command on your `PATH`:
    ```bash
-   git clone git@github.com:JacobRoelandt04/Lares.git ~/.config/quickshell
+   git clone https://github.com/JacobRoelandt04/Lares.git ~/.config/quickshell
    mkdir -p ~/.local/bin && ln -s ~/.config/quickshell/tools/shell/lares ~/.local/bin/lares
    ```
 2. **The packages**: `lares setup` prints one `pacman` line (and one for the AUR) with what is missing; what each thing is for is
@@ -29,16 +29,17 @@ that is not the laptop. `lares setup` checks all of it, one line each, and can b
 9. **The rest, each on its own**: the screen-time daemon (`lares setup` prints the line), `themectl migrate` (what it would edit:
    `--dry-run`), `tools/stt/setup.sh` (dictation, about 10 GB), an Ollama model, the group-tabs plugin
    (`make -C tools/hypr-group-tabs && make -C tools/hypr-group-tabs install`), the two lines of `~/.bashrc`
-   (`tools/shell/sudo-offer.bash`, `lares session hook`).
+   (`tools/shell/sudo-offer.bash`, `lares session hook`), casting to a TV (off as shipped: `"cast": true` in `config/panorama.jsonc`, then
+   `lares setup R9`; [panorama.md](panorama.md), "Casting to a TV").
 
 ## What differs from machine to machine
 
 | | Where |
 |---|---|
-| a module this machine has no use for | `shell.jsonc` `"modules": { "silicon": false }`: no service, no button, no key, no process; read at the shell's start |
-| the size | `shell.jsonc` `scale.global` (1.25 on the laptop's small dense panel, 1 on the 34-inch) |
-| an LCD | `shell.jsonc` `"oled": { "enabled": false }` |
-| the wallpapers | `shell.jsonc` `theme.wallpapers`: a list may name pictures that are not here (they are left out of the draw) |
+| a module this machine has no use for | `lares.jsonc` `"modules": { "silicon": false }`: no service, no button, no key, no process; read at the shell's start |
+| the size | `lares.jsonc` `scale.global` (1.25 on the laptop's small dense panel, 1 on the 34-inch) |
+| an LCD | `lares.jsonc` `"oled": { "enabled": false }` |
+| the wallpapers | `theme.jsonc` `wallpapers`: a list may name pictures that are not here (they are left out of the draw) |
 | the keyboard's light | `osd.jsonc` `"kbd": { "device": "" }` (none) or another LED's name |
 | a desktop's DP socket | `panorama.jsonc` `"portLabels": { "usbc": "DisplayPort" }` |
 | the displays themselves | the panorama popup; its data is `~/.local/state/lares/panorama/setups.json`, per machine |

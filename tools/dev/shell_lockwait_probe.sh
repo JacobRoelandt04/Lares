@@ -40,7 +40,7 @@ mkdir -p "$OUT"
 fail() { echo "SHELL_LOCKWAIT RESULT FAIL ($1)"; exit 1; }
 
 rm -rf "$T"; mkdir -p "$T"
-rsync -a --exclude '.git' --exclude '.qmlls.ini' --exclude '.claude' --exclude 'screenshots' "$ROOT/" "$T/" || fail "copy"
+rsync -a --exclude-from "$ROOT/tools/dev/copy_excludes.txt" "$ROOT/" "$T/" || fail "copy"
 a1_patch modules/shell/ShellScreen.qml '            win._lockHeld = code === 0 ? 1 : 0;' \
     '            win._lockHeld = code === 0 ? 1 : 0;
             console.log("LOCKWAIT held=" + win._lockHeld + " t=" + Date.now());' || fail "record anchor"

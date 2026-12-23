@@ -11,10 +11,10 @@ import "../theme"
 
 // =============================================================================
 // MockupWallpaper.qml -- the picture a mockup's stage stands on: the desktop's own wallpaper for the theme and
-// mode on show, as themectl's `wallpaper` target reads it (shell.jsonc `theme.wallpapers.<theme>.<mode>`: a path or
+// mode on show, as themectl's `wallpaper` target reads it (theme.jsonc `wallpapers.<theme>.<mode>`: a path or
 // a list of paths, `~` taken, absolute otherwise), read hot. Of a list, the slot's current pick in themectl's bag
 // (~/.local/state/theme/wallpaper-bag.json, read hot too), or the first when the bag has none. `WALL` wins when set
-// (the sheet's and the gates' fixed gradient). A theme and mode shell.jsonc names no picture for gives "" and the
+// (the sheet's and the gates' fixed gradient). A theme and mode theme.jsonc names no picture for gives "" and the
 // stage's own colour shows.
 //
 // One reader for every mockup that stands on the wallpaper (bar, power, shell, windowtray, weather_popup): they
@@ -56,15 +56,24 @@ Item {
         return "file://" + (typeof pick === "string" && abs.indexOf(pick) >= 0 ? pick : abs[0]);
     }
 
-    function _read(t: string): void {
+    // The theme's settings: theme.jsonc's top level when it exists, else the `theme` object of the shell's own file (lares.jsonc, or
+    // shell.jsonc before it is moved) -- ShellConfig's rule.
+    function _read(): void {
         let w = {};
         try {
-            const obj = JSON.parse(JsonComments.strip(t));
-            const th = obj && typeof obj === "object" ? obj.theme : null;
+            const tt = themeFile.exists ? themeFile.text() : "";
+            let th = null;
+            if (tt.trim().length > 0) {
+                th = JSON.parse(JsonComments.strip(tt));
+            } else {
+                const t = file.exists ? file.text() : formerFile.text();
+                const obj = t.trim().length > 0 ? JSON.parse(JsonComments.strip(t)) : null;
+                th = obj && typeof obj === "object" ? obj.theme : null;
+            }
             if (th && typeof th === "object" && th.wallpapers && typeof th.wallpapers === "object")
                 w = th.wallpapers;
         } catch (e) {
-            // a shell.jsonc that does not parse names no picture here; the shell says why
+            // a file that does not parse names no picture here; the shell says why
         }
         root._wallpapers = w;
     }
@@ -85,9 +94,21 @@ Item {
 
     ConfigFile {
         id: file
+        path: RepoRoot.dir + "/config/lares.jsonc"
+        onLoaded: root._read()
+        onLoadFailed: root._read()
+    }
+    ConfigFile {
+        id: formerFile
         path: RepoRoot.dir + "/config/shell.jsonc"
-        onLoaded: root._read(file.text())
-        onLoadFailed: root._wallpapers = {}
+        onLoaded: root._read()
+        onLoadFailed: root._read()
+    }
+    ConfigFile {
+        id: themeFile
+        path: RepoRoot.dir + "/config/theme.jsonc"
+        onLoaded: root._read()
+        onLoadFailed: root._read()
     }
     FileView {
         id: bagFile

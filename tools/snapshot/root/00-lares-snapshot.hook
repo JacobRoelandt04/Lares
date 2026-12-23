@@ -1,9 +1,11 @@
-# Lares snapshots: a restic snapshot of the system before a large or important update (docs/snapshots.md).
-# Install and Upgrade only: a transaction that just removes packages never asks for one. AbortOnFail: a snapshot that failed on purpose
-# stops the transaction with nothing installed. The wrapper lets the update through whenever the tool itself cannot work.
+# Lares snapshots: a system snapshot before a pacman transaction (docs/snapshots.md, docs/contracts/snapshots.md).
+# On btrfs, every transaction (Install, Upgrade, or Remove) takes one snapshot per run; on restic, only large or critical Install/Upgrade
+# transactions ask for one (a removal alone is skipped by the tool). AbortOnFail: a snapshot that failed on purpose stops the transaction
+# with nothing changed. The wrapper lets the transaction through whenever the tool itself cannot work.
 [Trigger]
 Operation = Install
 Operation = Upgrade
+Operation = Remove
 Type = Package
 Target = *
 

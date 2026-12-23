@@ -260,7 +260,7 @@ both and diffs, or the shell and the terminal will drift.
 
 ## Migration, in order
 
-1. **Reconcile the palette.** ~half a day, worth doing alone. CLAUDE.md's table
+1. **Reconcile the palette.** ~half a day, worth doing alone. The old palette table
    documents a palette the code does not use: `#6F6F72` "muted" has **one**
    occurrence in `modules/` while the real muted is `#8A8A8C` (29, twelve of
    them on a property named `mutedColor`); `#B8BBC2` is used 13× as

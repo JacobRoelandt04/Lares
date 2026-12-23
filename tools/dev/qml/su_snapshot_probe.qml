@@ -73,10 +73,13 @@ ShellRoot {
     QtObject {
         id: snaps
         property bool ready: true
+        property bool btrfsMode: false
         property var rows: [{ short: "6a493314", timeMs: Date.now() - 180 * 60000, title: "Before 112 packages: linux, mesa",
                               reason: "update", changed: [], notable: ["linux", "mesa"], count: 112, state: "done", keep: false,
                               addedBytes: 1, offsite: false, unfinished: false }]
         function wantsFor(names: var): var {
+            if (snaps.btrfsMode)
+                return { want: names.length >= 1, count: names.length, critical: [] };
             return { want: names.length >= 40 || names.indexOf("linux") >= 0, count: names.length, critical: [] };
         }
     }
@@ -569,6 +572,72 @@ ShellRoot {
                 return true;
             });
         }
+
+        // ---------------- S13: btrfs hook replay (1-pkg notch, instant done without progress, UKI + sbctl + zzz post hooks, 2-txn yay, snapper error) ----------------
+        add(probe.after(() => { snaps.btrfsMode = true; probe.startRec(); probe.begin("update"); }, 60));
+        add(probe.after(() => probe.feed(probe.headPre(1, 0)), 500));
+        add(w => {
+            probe.check("S13.singleNotch", probe.keys() === "sync,resolve,download,snapshot,install,hooks",
+                        "btrfs 1-package non-critical update gets a Snapshot notch: " + probe.keys());
+            return true;
+        });
+        add(probe.after(() => probe.feed(probe.headInt.concat([
+            "lares-snapshot: start 1 package",
+            "lares-snapshot: done 148 added=0 seconds=0",
+            "(2/2) Remove old stuff...",
+            ":: Processing package changes...",
+            "(1/1) upgrading pkg1                               [######] 100%",
+            ":: Running post-transaction hooks...",
+            "(1/4) Arming ConditionNeedsUpdate...",
+            "(2/4) Updating linux initcpios...",
+            "==> Building image from preset: /etc/mkinitcpio.d/linux.preset: 'default'",
+            "==> Creating unified kernel image: '/boot/EFI/Linux/arch-linux.efi'",
+            "==> Unified kernel image generation successful",
+            "(3/4) Signing EFI binaries...",
+            "Signing /boot/EFI/Linux/arch-linux.efi",
+            "✓ Signed /boot/EFI/Linux/arch-linux.efi",
+            "(4/4) Finishing the system snapshot..."
+        ])), 500));
+        add(probe.after(() => probe.end(0), 400));
+        add(w => {
+            probe.check("S13.singleDone",
+                        pp.snapshotState === "done" && pp.snapshotShort === "148" && pp.phase === "COMPLETE" && pp.errorCount === 0,
+                        "btrfs instant pre-hook + UKI/sbctl/zzz post-hooks complete clean: " + pp.snapshotState + " #" + pp.snapshotShort + " errors=" + pp.errorCount);
+            return true;
+        });
+        add(probe.after(() => probe.begin("update"), 60));
+        add(probe.after(() => probe.feed(probe.head(2, 1).concat([
+            "lares-snapshot: start 2 packages",
+            "lares-snapshot: done 149 added=0 seconds=0",
+            "(2/2) Remove old stuff..."
+        ]).concat(probe.installLines(2)).concat([
+            "loading packages...", "resolving dependencies...", "looking for conflicting packages...",
+            "Package (1)  Old Version  New Version  Net Change", "aurpkg1  1.0-1  1.1-1  0.10 MiB",
+            ":: Running pre-transaction hooks...", "(1/1) Taking a system snapshot...",
+            "lares-snapshot: skip run this update run already has its snapshot"
+        ])), 500));
+        add(w => {
+            probe.check("S13.twotxn", pp.snapshotState === "done" && pp.snapshotShort === "149",
+                        "btrfs 2-txn yay run keeps #149 done across AUR skip run: " + pp.snapshotState + " #" + pp.snapshotShort);
+            return true;
+        });
+        add(probe.after(() => probe.end(0), 250));
+        add(probe.after(() => probe.begin("update"), 60));
+        add(probe.after(() => probe.feed(probe.head(1, 0).concat([
+            "lares-snapshot: start 1 package",
+            "lares-snapshot: failed snapper snapper config root broken",
+            "error: failed to commit transaction (failed to run transaction hooks)"
+        ])), 300));
+        add(probe.after(() => probe.end(1), 500));
+        add(w => {
+            const e0 = pp.errors.count > 0 ? pp.errors.get(0) : null;
+            probe.check("S13.snapperErr",
+                        pp.snapshotState === "failed" && pp.snapshotCode === "snapper" && pp.errorCount === 1
+                        && !!e0 && e0.reason.indexOf("Snapper could not take the snapshot: snapper config root broken") === 0,
+                        "btrfs failed snapper translates to plain sentence: " + (e0 ? e0.reason : "none"));
+            snaps.btrfsMode = false;
+            return true;
+        });
 
         // ---------------- S9: no service ----------------
         add(probe.after(() => { probe.serviceOn = false; }, 100));

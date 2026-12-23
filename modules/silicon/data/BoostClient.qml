@@ -20,7 +20,7 @@ import Quickshell.Io
 // ONCE (`test -S`, a fork) at start, then again at most once a `recheckMs` from a kick while it is absent: a kick never
 // tries a connect that would fail (Quickshell would log it). The state is said in ONE line, `LARES boost on|off|absent`,
 // at start and when it changes. A dropped connection (the service restarted) is torn down one turn later (never inside
-// the Socket's own error signal: CLAUDE.md, the Quickshell Socket law) and asked about again.
+// the Socket's own error signal: that crashes the shell) and asked about again.
 // =============================================================================
 Item {
     id: root

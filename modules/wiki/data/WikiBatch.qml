@@ -26,7 +26,7 @@ import Quickshell.Io
 // The runner is the WikiTool's (one Process, `setpriv --pdeathsig`, stdin EOF,
 // NDJSON re-split); this file is the state machine on top of it and the two
 // progress files' reader. Each progress file has its own FileView with a static
-// path -- a FileView is never repointed (CLAUDE.md) -- read at completion and
+// path -- a FileView is never repointed -- read at completion and
 // re-read with reload().
 //
 // `done` counts every settled item (an entry written, a skip, a failure), so

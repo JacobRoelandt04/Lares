@@ -1,531 +1,663 @@
 #!/usr/bin/env python3
-"""The checks of tools/dev/cast_tool_probe.sh: lares-cast (TOOLDIR) against stub fluxcast / xrandr / nmcli / ffmpeg (STUBS) in a fake world.
-Prints `CT ok|FAIL <name>` per check and `CT RESULT PASS|FAIL`. Kills only the pids it started or recorded from its own stubs."""
-import json, os, re, shutil, signal, subprocess, sys, tempfile, time
+"""The checks of tools/dev/cast_tool_probe.sh: the REAL lares-cast (with the real ffmpeg) in worlds of its own: a private bus with fake_air.py's Wi-Fi
+and TV, stub iw / ip / journalctl / systemctl / pactl / wf-recorder first in PATH. Never the machine's NetworkManager, sound server, outputs or TV.
 
-TOOLDIR, STUBS = os.environ["TOOLDIR"], os.environ["STUBS"]
-TOOL = os.path.join(TOOLDIR, "lares-cast")
-fails = 0
-started = []
+  tool_harness.py            every case, side by side: `CT ok|FAIL <case>: <check>`, then `CT RESULT PASS|FAIL`
+  tool_harness.py ARM...     each fault (ARMS) in a copy of tools/panorama: the case it names must fail on the check it names ("all": every one)
+  CASE=<name>                one case, its worlds kept and named"""
+import concurrent.futures as cf
+import json
+import os
+import random
+import re
+import select
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+REPO = os.path.realpath(HERE + "/../../../..")
+KEEP = bool(os.environ.get("CASE"))
 
 
-def check(name, ok, detail=""):
-    global fails
-    print("CT %s %s%s" % ("ok  " if ok else "FAIL", name, "" if ok else "  -- " + str(detail)[:300]), flush=True)
-    if not ok:
-        fails += 1
+def ports():
+    """Four ports of this machine that no other world has, in this run or another: (the first, what holds them until it is closed)."""
+    while True:
+        port, hold = random.randrange(20000, 32700, 4), socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        try:
+            hold.bind("\0lares-cast-probe-%d" % port)
+            with socket.socket() as t, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+                t.bind(("", port))
+                u.bind(("127.0.0.1", port + 2))
+            return port, hold
+        except OSError:
+            hold.close()
 
 
-def world(**files):
-    w = tempfile.mkdtemp(prefix="lrcast.")
-    os.makedirs(w + "/bin"); os.makedirs(w + "/real"); os.makedirs(w + "/tmp"); os.makedirs(w + "/home"); os.makedirs(w + "/net"); os.makedirs(w + "/run")
-    for n in ("fluxcast", "xrandr", "nmcli", "iw"):
-        shutil.copy(os.path.join(STUBS, n), w + "/bin/" + n)
-    shutil.copy(os.path.join(STUBS, "ffmpeg"), w + "/real/ffmpeg")
-    shutil.copy(os.path.join(STUBS, "scan.txt"), w + "/scan.txt")
-    for k, v in files.items():
-        open(os.path.join(w, k.replace("__", ".")), "w").write(v)
+class World:
+    def __init__(self, tooldir, **files):
+        self.w = tempfile.mkdtemp(prefix="lrc.")
+        for d in ("run", "state", "tmp", "net/wlan0/device", "drv/iwlwifi", "drv/ath11k"):
+            os.makedirs(self.w + "/" + d)
+        card = files.pop("card", "iwlwifi")
+        os.symlink("%s/drv/%s" % (self.w, card), self.w + "/net/wlan0/device/driver")
+        connects = files.pop("connects", 1)
+        self.write("klog", "iwlwifi 0000:2f:00.0: Detected Intel(R) Wi-Fi 6E AX210 160MHz\n" + "wlan0: associated\n" * connects)
+        self.write("sta", "02:ae:00:00:0a:02 %f" % (time.time() - 5))
+        for k, v in files.items():
+            self.write(k.replace("__", "."), v)
+        port, self.hold = ports()
+        self.env = {"PATH": HERE + ":/usr/bin:/bin", "HOME": self.w, "TMPDIR": self.w + "/tmp", "CAST_WORLD": self.w, "LANG": "C", "XDG_RUNTIME_DIR": self.w + "/run",
+                    "XDG_STATE_HOME": self.w + "/state", "LARES_CAST_SYSNET": self.w + "/net", "LARES_CAST_PORT": str(port), "LARES_CAST_SOURCE_PORT": str(port + 2),
+                    "LARES_CAST_FIND": "2", "LARES_CAST_PAIR": "2", "LARES_CAST_TALK": "2.5", "LARES_CAST_DISPLAY": "2", "LARES_CAST_PICTURE": "3", "LARES_CAST_BEAT": "0.3",
+                    "LARES_CAST_LINK_GRACE": "0.4", "LARES_CAST_STALL": "2.5", "LARES_CAST_REARM": "60", "LARES_CAST_REST": "1.2"}
+        self.tool = tooldir + "/lares-cast"
+        self.p, self.evs, self.buf, self.t0 = None, [], b"", time.monotonic()
+        self.air = subprocess.Popen(["setpriv", "--pdeathsig", "TERM", sys.executable, HERE + "/fake_air.py", self.w], env=self.env, stderr=open(self.w + "/air.err", "w"))
+        end = time.monotonic() + 6
+        while not os.path.exists(self.w + "/bus"):
+            if time.monotonic() > end or self.air.poll() is not None:
+                raise RuntimeError("the fake air did not come up: " + self.read("air.err")[-300:])
+            time.sleep(0.02)
+        self.env["DBUS_SYSTEM_BUS_ADDRESS"] = self.read("bus")
+
+    def write(self, name, text):
+        with open(self.w + "/" + name, "w") as f:
+            f.write(text)
+
+    def read(self, name):
+        try:
+            return open(self.w + "/" + name, errors="replace").read()
+        except OSError:
+            return ""
+
+    def start(self, *args, late=False, **env):
+        where = ["--stand-in", "eDP-1"] if late else ["--monitor", "eDP-1"]
+        size = [] if "--res" in args else ["--res", "1280x720", "--fps", "24"]          # a case that is not about the picture has a light one
+        return self.run(["start", "--device", "wfd:02:AE:00:00:0A:01"] + where + size + (list(args) or ["--no-audio"]), **env)
+
+    def run(self, args, **env):
+        e = dict(self.env)
+        e.update({"LARES_CAST_" + k: str(v) for k, v in env.items()})
+        self.t0 = time.monotonic()
+        self.p = subprocess.Popen([sys.executable, self.tool] + args, env=e, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(self.w + "/tool.err", "w"), bufsize=0)
+        return self
+
+    def until(self, pred, seconds=15):
+        """Read events until pred(self) holds; False when it never did."""
+        end = time.monotonic() + seconds
+        while True:
+            if pred(self):
+                return True
+            left = end - time.monotonic()
+            if left <= 0:
+                return False
+            if select.select([self.p.stdout], [], [], min(0.1, left))[0]:
+                d = os.read(self.p.stdout.fileno(), 65536)
+                if not d:
+                    return bool(pred(self))
+                *lines, self.buf = (self.buf + d).split(b"\n")
+                self.evs += [json.loads(x) for x in lines if x.strip()]
+
+    def order(self, **words):
+        try:
+            self.p.stdin.write((json.dumps(words) + "\n").encode())
+        except BrokenPipeError:                      # it has ended: what the case looks at next says so
+            pass
+
+    def stop(self, sig=signal.SIGTERM):
+        self.p.send_signal(sig)
+        return self.done()
+
+    def done(self, seconds=25):
+        """To the tool's end: its exit status, None when it hangs."""
+        self.until(lambda w: False if w.p.poll() is None else not select.select([w.p.stdout], [], [], 0)[0] or w.last("ended"), seconds)
+        try:
+            rc = self.p.wait(3)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            rc = None
+        self.took = time.monotonic() - self.t0
+        return rc
+
+    # ---- what came
+    def of(self, event):
+        return [e for e in self.evs if e["event"] == event]
+
+    def last(self, event):
+        got = self.of(event)
+        return got[-1] if got else {}
+
+    def states(self):
+        return [e["state"] for e in self.of("state")]
+
+    def steps(self):
+        return [e["step"] for e in self.of("step")]
+
+    def streams(self, n=1):
+        return self.states().count("streaming") >= n and len(self.of("stats")) >= 2
+
+    def pairings(self):
+        return re.findall(r" pair (\d+) (\w+) (.*)", self.read("air.log"))
+
+    def shown(self):
+        return [x.split()[1] for x in self.read("rec.log").splitlines()]
+
+    def running(self):
+        """{pid: name} of this world's programs that still run, the fake air's own aside."""
+        out = {}
+        for pid in filter(str.isdigit, os.listdir("/proc")):
+            try:
+                if int(pid) not in (self.air.pid, os.getpid()) and ("CAST_WORLD=" + self.w).encode() in open("/proc/%s/environ" % pid, "rb").read():
+                    name = open("/proc/%s/cmdline" % pid, "rb").read().replace(b"\0", b" ").decode()
+                    if name and "dbus-daemon" not in name and "fake_air" not in name:
+                        out[int(pid)] = name[:60]
+            except (OSError, ValueError):
+                pass
+        return out
+
+    def left(self):
+        """What a cast may leave behind."""
+        return list(self.running().values()) + os.listdir(self.w + "/tmp") + [n for n in os.listdir(self.w + "/net") if n.startswith("p2p")]
+
+    def clean(self):
+        """Nothing left, the lock off, the group intent as it was."""
+        end = time.monotonic() + 2
+        while self.left() and time.monotonic() < end:
+            time.sleep(0.05)
+        intent = re.findall(r"config \{'GOIntent': (\d+)", self.read("air.log"))
+        return self.left() or (["the lock is on"] if self.read("lock") else []) or (["the intent is " + intent[-1]] if intent and intent[-1] != "7" else [])
+
+    def close(self):
+        for p in (self.p, self.air):
+            if p is not None and p.poll() is None:
+                p.kill()
+                p.wait()
+        self.hold.close()
+        for pid in self.running():                       # an armed copy's
+            os.kill(pid, signal.SIGKILL)
+        if KEEP:
+            print("    world " + self.w)
+        else:
+            shutil.rmtree(self.w, ignore_errors=True)
+
+
+CASES = {}
+
+
+def case(f):
+    CASES[f.__name__] = f
+    return f
+
+
+def failed(c, w, reason, most, pairs, words=""):
+    """The common end: this reason, in this time, after so many pairings, nothing left."""
+    rc, f = w.done(), w.last("failed")
+    c("ends as %s" % reason, rc == 1 and f.get("reason") == reason and words in f.get("detail", "") and w.evs[-1] == {"event": "ended", "code": 1}, (rc, f, w.evs[-3:]))
+    c("in time", w.took < most, w.took)
+    c("after %d pairings" % pairs, len(w.pairings()) == pairs, w.pairings())
+    c("nothing is left", not w.clean(), w.clean())
+
+
+# ---------------------------------------------------------------------------------------------------------------- the cases
+@case
+def whole(c, new):
+    """A cast from the click to Stop, its display made late."""
+    w = new().start("--no-audio", "--res", "1920x1080", "--fps", "30", "--bitrate", "4M", late=True)
+    c("the display is asked for once the TV has set up, not before", w.until(lambda w: w.of("want-output")) and w.steps() == ["trial", "card", "find", "pair", "dialogue", "display"], w.evs)
+    c("until then only the stand-in was looked at", w.shown() == ["eDP-1"], w.shown())
+    w.order(output="LARES-CAST-1")
+    c("the picture comes", w.until(lambda w: len(w.of("stats")) >= 12), w.evs[-5:])
+    c("the states run in order, none twice", w.states() == ["scanning", "connecting", "negotiating", "streaming"], w.states())
+    c("the mode is the TV's", w.last("mode") == {"event": "mode", "width": 1920, "height": 1080, "fps": 30}, w.last("mode"))
+    c("the display that was named is shown", w.shown() == ["eDP-1", "LARES-CAST-1"], w.shown())
+    # (a machine with other suites on it encodes slower for a while, and the figures say so)
+    true = lambda s: (27 <= (s.get("fps") or 0) <= 33 and (s.get("kbps") or 0) > 100 and s.get("signalDbm") == -52 and s.get("rttMs") is not None)
+    c("the figures are true", w.until(lambda w: any(true(s) for s in w.of("stats")), 20), w.last("stats"))
+    p = w.pairings()
+    c("one pairing, locked, bound to the program, the TV the owner", len(p) == 1 and "intent=0" in p[0][2] and "bind=dbus-client" in p[0][2] and "locked=02:ae:00:00:0a:02" in p[0][2], p)
+    rc = w.stop()
+    c("Stop is a clean end", rc == 0 and w.states()[-2:] == ["stopping", "ended"] and w.evs[-1] == {"event": "ended", "code": 0} and not w.of("failed"), (rc, w.evs[-4:]))
+    c("the TV was told", "TEARDOWN" in w.read("air.log"), w.read("air.log")[-300:])
+    c("nothing is left", not w.clean(), w.clean())
+    x = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,profile,width,height,r_frame_rate,id", "-of", "json", w.w + "/rtp.ts"], capture_output=True, text=True).stdout
+    v = (json.loads(x or "{}").get("streams") or [{}])[0]
+    c("what the TV got is H.264 baseline 1080p30 on the picture's packet id", (v.get("codec_name"), v.get("width"), v.get("height"), v.get("r_frame_rate"), v.get("id")) == ("h264", 1920, 1080, "30/1", "0x1011")
+      and "Baseline" in v.get("profile", ""), v)
+    c("the transcript has the cast", all(x in w.read("state/lares/cast/cast.log") for x in ("rtsp  -> SET_PARAMETER", "run   ", "average held", "lock on")), w.read("state/lares/cast/cast.log")[-300:])
     return w
 
 
-def envof(w, **extra):
-    e = {"PATH": w + "/bin:" + w + "/real:/usr/bin:/bin", "HOME": w + "/home", "TMPDIR": w + "/tmp", "CAST_WORLD": w,
-         "LARES_CAST_POLL": "0.1", "LARES_CAST_WIFI_WAIT": "3", "LARES_CAST_STOP_WAIT": "5", "LANG": "C",
-         "XDG_RUNTIME_DIR": w + "/run", "XDG_STATE_HOME": w + "/state", "LARES_CAST_SYSNET": w + "/net", "LARES_CAST_LINK_GRACE": "0.3", "LARES_CAST_GROUP_WAIT": "1", "LARES_CAST_BEAT": "0.2"}
-    e.update(extra)
-    return e
+@case
+def sound(c, new):
+    w = new().start("--res", "1280x720", "--fps", "60")
+    c("the picture comes", w.until(lambda w: len(w.of("stats")) >= 6), w.evs[-5:])
+    w.stop()
+    x = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,height,sample_rate,channels,id", "-of", "json", w.w + "/rtp.ts"], capture_output=True, text=True).stdout
+    s = {v.get("codec_name"): v for v in json.loads(x or "{}").get("streams") or []}
+    c("the sound goes along: AAC, 48 kHz, two channels, on its packet id", (s.get("aac", {}).get("sample_rate"), s.get("aac", {}).get("channels"), s.get("aac", {}).get("id")) == ("48000", 2, "0x1100"), s)
+    c("from the output's monitor", "-f pulse -i fake_sink.monitor" in w.read("ffmpeg.argv"), "")
+    c("720p60 was agreed", w.last("mode").get("height") == 720 and w.last("mode").get("fps") == 60, w.last("mode"))
 
 
-def spawn(args, w, **extra):
-    p = subprocess.Popen([sys.executable, TOOL] + args, env=envof(w, **extra), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                         stderr=subprocess.PIPE, text=True)
-    started.append(p)
-    return p
+@case
+def notrial(c, new):
+    w = new(rec__die="dead").start()
+    failed(c, w, "capture", 4, 0)
+    c("the Wi-Fi was not touched", "network" not in w.read("air.log") and w.steps() == ["trial"], w.read("air.log"))
 
 
-def events(text):
+@case
+def deadatplay(c, new):
+    """What broke on 2026-12-23: the encoder dies as the TV asks for the picture."""
+    w = new(rec__die="ok,dead,ok").start()
+    c("the encoder is started again on the same link", w.until(lambda w: w.streams()) and len(w.pairings()) == 1 and not w.of("retry"), (w.evs[-4:], w.pairings()))
+    w.stop()
+    w = new(rec__die="ok,dead").start()
+    failed(c, w, "capture", 10, 1, "output eDP-1")
+
+
+@case
+def diesinstream(c, new):
+    w = new(rec__die="ok,short,ok").start()
+    c("an encoder that dies in the stream is started again on the same link", w.until(lambda w: len(w.shown()) == 3) and w.until(lambda w: w.last("stats").get("fps") and w.last("stats")["age"] >= 4)
+      and len(w.pairings()) == 1 and w.last("stats").get("reconnects") == 0, (w.shown(), w.evs[-3:]))
+    w.stop()
+
+
+@case
+def diesagain(c, new):
+    w = new(rec__die="ok,short").start()
+    failed(c, w, "capture", 16, 1)
+
+
+@case
+def dry(c, new):
+    w = new(rec__die="ok,dry,ok").start(PICTURE=2)
+    c("a recorder that gives nothing is started again", w.until(lambda w: w.streams()) and len(w.pairings()) == 1, w.evs[-4:])
+    w.stop()
+
+
+@case
+def renews(c, new):
+    w = new(connects=3, unit="1").start()
+    c("a card that would crash is attached anew first: one pairing, no crash", w.until(lambda w: w.streams()) and [p[1] for p in w.pairings()] == ["ok"] and "renew" in w.read("air.log") and not w.of("retry"),
+      (w.pairings(), w.evs[-4:]))
+    w.stop()
+    c("nothing is left", not w.clean(), w.clean())
+    w = new(connects=1, unit="1").start()
+    c("a clean card is left alone", w.until(lambda w: w.streams()) and "renew" not in w.read("air.log"), w.evs[-3:])
+    w.stop()
+
+
+@case
+def crashcleans(c, new):
+    w = new(connects=3).start()
+    c("without the root step the crash cleans the card and the next pairing holds", w.until(lambda w: w.streams()) and [p[1] for p in w.pairings()] == ["crash", "ok"] and len(w.of("retry")) == 1, (w.pairings(), w.evs[-4:]))
+    c("it goes on as soon as the Wi-Fi is back", time.monotonic() - w.t0 < 9, time.monotonic() - w.t0)
+    w.stop()
+    w = new(connects=3, unit="refuse", script="ok,noanswer,ok").start()
+    c("a crash that was due is not counted as a try", w.until(lambda w: w.streams(), 20) and [p[1] for p in w.pairings()] == ["crash", "noanswer", "ok"], (w.pairings(), w.evs[-4:]))
+    w.stop()
+
+
+@case
+def othercard(c, new):
+    w = new(connects=5, card="ath11k", unit="1").start()
+    c("another maker's card is never attached anew", w.until(lambda w: w.streams()) and "renew" not in w.read("air.log"), w.evs[-3:])
+    w.stop()
+
+
+@case
+def crashes(c, new):
+    failed(c, new(script="crash").start(), "card", 12, 2, "restarted")
+
+
+@case
+def refuses(c, new):
+    failed(c, new(script="refuse").start(), "refused", 5, 1)
+
+
+@case
+def noanswer(c, new):
+    failed(c, new(script="noanswer").start(), "activation", 10, 2, "did not answer")
+
+
+@case
+def silent(c, new):
+    failed(c, new(script="silent").start(), "silent", 12, 2, "did not call")
+
+
+@case
+def mute(c, new):
+    failed(c, new(script="mute").start(), "silent", 12, 2, "middle of the dialogue")
+
+
+@case
+def odd(c, new):
+    failed(c, new(script="odd").start(), "dialogue", 6, 1, "406")
+
+
+@case
+def noplay(c, new):
+    failed(c, new(script="noplay").start(TALK=1.5, PICTURE=0.5), "silent", 12, 2, "ask for the picture")
+
+
+@case
+def elsewhere(c, new):
+    w = new(elsewhere="1").start()
+    failed(c, w, "silent", 12, 2)
+    c("a caller that is not on the direct link is not talked to", "heard" not in w.read("air.log"), w.read("air.log"))
+
+
+@case
+def notv(c, new):
+    failed(c, new(peers="none").start(), "not-found", 6, 0)
+
+
+@case
+def nodisplay(c, new):
+    failed(c, new().start(late=True), "display", 7, 1)
+
+
+@case
+def cap(c, new):
+    w = new(script="noanswer").start(FIRST=2.5, PAIR=60)
+    rc = w.done()
+    c("the way to the picture ends whatever happens", rc == 1 and w.last("failed") and w.took < 6, (rc, w.took, w.evs[-3:]))
+
+
+@case
+def tvends(c, new):
+    failed(c, new(script="teardown").start(), "peer-gone", 9, 1)
+
+
+def lost(word):
+    def f(c, new):
+        w = new(script=word + ",ok", closing="2.5").start(REST=2.6)
+        c("said lost, then paired again once", w.until(lambda w: w.streams(2) and len(w.pairings()) == 2, 18) and [e["event"] for e in w.evs if e["event"] in ("lost", "retry")] == ["lost", "retry"], (w.pairings(), w.evs[-4:]))
+        w.until(lambda w: w.last("stats").get("reconnects") == 1, 4)
+        c("the figures run over it", w.last("stats").get("reconnects") == 1, w.last("stats"))
+        w.stop()
+        c("nothing is left", not w.clean(), w.clean())
+    return f
+
+
+@case
+def again(c, new):
+    """What broke on 2026-12-23: another resolution is a new run right after the last one's link, and the TV was still closing that."""
+    w = new(closing="4").start()
+    w.until(lambda w: w.streams())
+    c("the first cast waits for nothing", "rest  " not in w.read("state/lares/cast/cast.log"), "")
+    w.stop()
+    w.evs = []
+    w.start("--no-audio", "--res", "1920x1080", "--fps", "30", REST=4.5)
+    c("a cast right after another waits for the TV and pairs once", w.until(lambda w: w.streams()) and [p[1] for p in w.pairings()] == ["ok", "ok"] and w.last("mode").get("height") == 1080, (w.pairings(), w.evs[-3:]))
+    w.stop()
+    w.evs = []
+    w.start(REST=4.5)
+    w.until(lambda w: "card" in w.steps())
+    at = time.monotonic()
+    c("Stop is heard in the wait", w.stop() == 0 and time.monotonic() - at < 1 and len(w.pairings()) == 2, w.evs[-3:])
+
+
+CASES["linkdies"], CASES["hangup"] = lost("linkdies"), lost("hangup")
+
+
+@case
+def linkdiestwice(c, new):
+    failed(c, new(script="linkdies").start(), "link", 16, 2)
+
+
+@case
+def pauses(c, new):
+    w = new(script="pause").start()
+    c("the TV's pause stops the encoder and its play starts it again", w.until(lambda w: len(w.shown()) == 3) and w.until(lambda w: w.last("stats").get("age", 0) >= 4 and w.last("stats").get("fps")) and len(w.pairings()) == 1
+      and "in the pause 0" in w.read("air.log"), (w.shown(), w.evs[-3:], re.findall("in the pause.*", w.read("air.log"))))
+    w.stop()
+
+
+@case
+def orders(c, new):
+    w = new().start("--no-audio", "--bitrate", "4M")
+    w.until(lambda w: w.streams())
+    w.order(output="LARES-CAST-1")
+    c("another display is shown without another pairing", w.until(lambda w: w.shown()[-1:] == ["LARES-CAST-1"]), w.shown())
+    w.order(bitrate="2M")
+    c("another bitrate too", w.until(lambda w: "-b:v 2000k" in w.read("ffmpeg.argv")), "")
+    n = len(w.of("stats"))
+    c("the stream goes on", w.until(lambda w: len(w.of("stats")) > n + 3 and w.last("stats").get("fps")) and len(w.pairings()) == 1 and w.states().count("streaming") == 1, (w.evs[-3:], w.pairings()))
+    c("one encoder's last frames are not the next one's too", max(s.get("fps") or 0 for s in w.of("stats")) < 36, [s.get("fps") for s in w.of("stats")])
+    w.order(output="x; rm -rf y")
+    w.p.stdin.write(b"not json\n[1]\n")
+    w.p.stdin.close()
+    n = len(w.of("stats"))
+    c("nonsense and the end of stdin are no orders", w.until(lambda w: len(w.of("stats")) > n + 2) and w.shown()[-1] == "LARES-CAST-1", w.evs[-3:])
+    c("and Stop still is", w.stop() == 0, "")
+
+
+def stopat(step, **files):
+    def f(c, new):
+        w = new(**files).start(late=step == "display")
+        there = (lambda w: w.streams()) if step == "stream" else (lambda w: step in w.steps())
+        got = w.until(there)
+        at = time.monotonic()
+        rc = w.stop(signal.SIGINT if step == "find" else signal.SIGTERM)
+        c("Stop is heard at once, a clean end", got and rc == 0 and time.monotonic() - at < 6 and w.evs[-1] == {"event": "ended", "code": 0} and not w.of("failed"), (got, rc, time.monotonic() - at, w.evs[-3:]))
+        c("nothing is left", not w.clean(), w.clean())
+    return f
+
+
+for _s, _f in (("trial", {"rec__die": "dry"}), ("card", {"sta": ""}), ("find", {"peers": "none"}), ("pair", {"script": "noanswer"}), ("dialogue", {"script": "mute"}), ("display", {}), ("picture", {"script": "noplay"})):
+    CASES["stop_" + _s] = stopat(_s, **_f)
+
+
+@case
+def killed(c, new):
+    w = new().start()
+    w.until(lambda w: w.streams())
+    w.p.kill()
+    w.p.wait()
+    end = time.monotonic() + 4
+    mine = [1]
+    while mine and time.monotonic() < end:
+        mine = [x for x in w.left() if "ffmpeg" in x or "wf-recorder" in x]
+        time.sleep(0.1)
+    c("a tool that is killed takes its recorder and encoder along", not mine, mine)
+
+
+@case
+def scans(c, new):
+    w = new().run(["scan", "--seconds", "1"])
+    w.p.wait(10)
+    d = json.loads(w.p.stdout.read())
+    c("the TV is told with its id, name and that it takes a picture", d == {"devices": [{"id": "wfd:02:AE:00:00:0A:01", "name": "[TV] Living Room OLED 65", "protocol": "wfd", "capable": True, "note": ""}]}, d)
+
+
+@case
+def talk(c, new):
+    """The dialogue alone: what each kind of sink is given."""
+    code = """
+import sys; sys.path.insert(0, sys.argv[1])
+from wfd import rtsp as r
+lg = r.modes_of("40 00 01 10 000194FF 155575DF 00000555 00 0000 0000 1F none none, 02 10 000194FF 155575DF 00000555 00 0000 0000 1F none none")
+print(8 not in [m.bit for m in lg], r.choose(lg, 1920, 1080, 60)[1:4], r.choose(lg, 1920, 1080, 30)[1:4], r.choose(lg, 1280, 720, 60)[1:4], r.choose(lg, 3840, 2160, 24)[1:4], r.choose([], 1, 1, 1))
+print(r.modes_of(""), r.modes_of("00 00 02 10 00000080"), [m.bit for m in r.modes_of("00 00 03 10 00000080 x, 02 10 00000100")])
+d = r.Dialogue(1920, 1080, 30, True, "10.0.0.1", 7236, 19002); d.start()
+d.feed(b"RTSP/1.0 200 OK\\r\\nCSeq: 1\\r\\n\\r\\nOPTIONS * RTSP/1.0\\r\\nCSeq: 0\\r\\n\\r\\n")
+b = b"wfd_audio_codecs: LPCM 00000003 00\\r\\nwfd_video_formats: 40 00 01 10 000194FF 0 0 00 0000 0000 1F none none\\r\\nwfd_client_rtp_ports: RTP/AVP/UDP;unicast 53000 0 mode=play\\r\\n"
+d.feed(b"RTSP/1.0 200 OK\\r\\nCSeq: 2\\r\\nContent-Length: %d\\r\\n\\r\\n" % len(b) + b)
+m4 = d.out[-1].decode(); print("38 00 01 04 00000080 00000000 00000000 00 0000 0000 00 none none" in m4, "wfd_audio_codecs: none" in m4)
+d.keepalive(); n = len(d.out); s = d.out[-1].decode(); print("timeout" not in s, "Session: " in s)
+d.feed(b"RTSP/1.0 454 Session Not Found\\r\\nCSeq: %d\\r\\n\\r\\n" % d.seq); d.keepalive(); print(len(d.out) == n, [e for e in d.events if e[0] == "error"])
+d.feed(b"x" * 70000); print(d.events[-1])
+"""
+    x = subprocess.run([sys.executable, "-B", "-c", code, os.path.dirname(new.tool)], capture_output=True, text=True)
+    want = ["True (1920, 1080, 30) (1920, 1080, 30) (1280, 720, 60) (1920, 1080, 24) None", "[] [] [7]", "True True", "True True", "True []", "('error', 'a message with no end')"]
+    c("each sink gets a mode it takes, no sound it cannot play, and a refused M16 is not sent again", x.stdout.splitlines() == want, x.stdout + x.stderr[-400:])
+
+
+@case
+def figures(c, new):
+    """The figures alone, on a clock of the case's own: two links of one cast, an encoder that cannot keep up, a TV with and one without an echo."""
+    w = new()
+    os.makedirs(w.w + "/net/p2p-wlan0-0/statistics")
+    code = """
+import os, sys, time; sys.path.insert(0, sys.argv[1])
+from gi.repository import GLib
+from wfd import figures as F
+w, now, log = os.environ["CAST_WORLD"], [100.0], []
+def pump(f):                    # until the radio's look and the echo of this beat are in
+    end = time.monotonic() + 3
+    while (f.iw or f.out) and f.tv != "192.0.2.1" and time.monotonic() < end: GLib.MainContext.default().iteration(False); time.sleep(0.005)
+def beats(f, n, tx):
     out = []
-    for l in text.splitlines():
-        if l.strip():
-            try:
-                out.append(json.loads(l))
-            except ValueError:
-                out.append({"event": "BADJSON", "line": l})
+    for i in range(1, n + 1):
+        now[0] += 1; tx += 1000000
+        open(w + "/net/p2p-wlan0-0/statistics/tx_bytes", "w").write(str(tx))
+        f.on_block({"frame": str(30 * i), "drop_frames": str(i), "dup_frames": str(2 * i), "out_time_us": str(900000 * i)}, now[0])
+        out.append(f.beat(now[0]))
+        pump(f)
     return out
-
-
-def finish(p, timeout=25):
-    try:
-        o, e = p.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        p.kill(); o, e = p.communicate()
-        return None, o, e
-    return p.returncode, o, e
-
-
-def read_until(p, pred, timeout=12):
-    """Read stdout lines until pred(list of events so far); returns (ok, events)."""
-    evs, end = [], time.time() + timeout
-    import select
-    while time.time() < end:
-        r, _, _ = select.select([p.stdout], [], [], 0.2)
-        if r:
-            l = p.stdout.readline()
-            if not l:
-                break
-            try:
-                evs.append(json.loads(l))
-            except ValueError:
-                evs.append({"event": "BADJSON", "line": l})
-            if pred(evs):
-                return True, evs
-        elif p.poll() is not None:
-            break
-    return False, evs
-
-
-def states(evs):
-    return [e["state"] for e in evs if e.get("event") == "state"]
-
-
-def calls(w):
-    try:
-        return open(w + "/calls.log").read().splitlines()
-    except OSError:
-        return []
-
-
-def alive(pid):
-    try:
-        st = open("/proc/%d/stat" % pid).read().rsplit(")", 1)[1].split()[0]
-        return st != "Z"
-    except OSError:
-        return False
-
-
-def recorded_pids(w):
-    out = []
-    try:
-        for l in open(w + "/pids"):
-            out += [int(x) for x in l.split()]
-    except OSError:
-        pass
-    return out
-
-
-def reap(w):
-    for pid in recorded_pids(w):
-        if alive(pid):
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except OSError:
-                pass
-    shutil.rmtree(w, ignore_errors=True)
-
-
-def ffargv(w):
-    try:
-        return open(w + "/ffmpeg.argv").read().splitlines()
-    except OSError:
-        return []
-
-
-DEV = ["--device", "wfd:02:AE:00:00:0A:01", "--monitor", "LARES-CAST-1"]
-ORDER = ["scanning", "connecting", "negotiating", "streaming", "stopping", "ended"]
-
-# ---- (a) success: the real line sequence, live (PYTHONUNBUFFERED), a stop by TERM
-w = world(script="ok")
-p = spawn(["start"] + DEV + ["--res", "1920x1080", "--fps", "30"], w)
-ok, evs = read_until(p, lambda e: len([x for x in e if x.get("event") == "stats"]) >= 2)
-check("a: figures arrive live while the stream runs", ok, evs)
-p.send_signal(signal.SIGTERM)
-rc, o, e = finish(p)
-evs += events(o)
-st = states(evs)
-check("a: states run in order, none twice", st == [s for s in ORDER if s in st] and len(st) == len(set(st)) and st[:4] == ORDER[:4], st)
-check("a: mode 1920x1080 30", {"event": "mode", "width": 1920, "height": 1080, "fps": 30} in evs, evs)
-check("a: TERM is a clean stop: stopping, ended 0, exit 0, no failed", st[-2:] == ["stopping", "ended"] and evs[-1] == {"event": "ended", "code": 0} and rc == 0
-      and not [x for x in evs if x.get("event") in ("failed", "error")], (rc, evs[-4:], e))
-c = calls(w)
-check("a: fluxcast argv", len(c) == 1 and all(t in c[0] for t in ("--protocol wfd", "--monitor LARES-CAST-1", "--wfd-peer 02:AE:00:00:0A:01", "--output-res 1920x1080", "--fps 30", "--bitrate 8M")), c)
-reap(w)
-
-# ---- (b) activation timeout, then success after Wi-Fi is back
-w = world(script="timeout,ok", nmcli__down="2")
-p = spawn(["start"] + DEV, w)
-ok, evs = read_until(p, lambda e: any(x.get("event") == "stats" for x in e), 20)
-p.send_signal(signal.SIGTERM)
-rc, o, e = finish(p)
-evs += events(o)
-c = calls(w)
-check("b: one retry event, no failed, two fluxcast runs", [x for x in evs if x.get("event") == "retry"] == [{"event": "retry", "n": 1}]
-      and not [x for x in evs if x.get("event") == "failed"] and len(c) == 2, (c, evs))
-polls = int(c[1].split("polls=")[1].split()[0]) if len(c) == 2 else -1
-check("b: the retry waits for the Wi-Fi device to be connected again", polls >= 3, c)
-check("b: the new attempt starts from scanning again after the retry", states(evs).count("scanning") == 2, states(evs))
-reap(w)
-
-# ---- (c) twice a timeout: ONE retry, then failed
-w = world(script="timeout,timeout,ok", nmcli__down="1")
-p = spawn(["start"] + DEV, w)
-rc, o, e = finish(p)
-evs = events(o); c = calls(w)
-f = [x for x in evs if x.get("event") == "failed"]
-check("c: twice a timeout makes one retry only and fails", len(c) == 2 and len([x for x in evs if x.get("event") == "retry"]) == 1 and len(f) == 1
-      and f[0]["reason"] == "activation" and "Timed out waiting" in f[0]["detail"] and rc == 1 and evs[-1] == {"event": "ended", "code": 1}, (rc, c, evs))
-reap(w)
-w = world(script="timeout,ok", nmcli__down="999")
-p = spawn(["start"] + DEV, w, LARES_CAST_WIFI_WAIT="1")
-rc, o, e = finish(p)
-evs = events(o)
-check("c: a Wi-Fi that does not come back in time is no retry", len(calls(w)) == 1 and not [x for x in evs if x.get("event") == "retry"]
-      and [x for x in evs if x.get("event") == "failed"], (calls(w), evs))
-reap(w)
-
-# ---- (d) the ffmpeg 9 bug
-w = world(script="ok")
-p = spawn(["start"] + DEV, w, LARES_CAST_SHIM="0")
-rc, o, e = finish(p)
-evs = events(o); f = [x for x in evs if x.get("event") == "failed"]
-check("d: without the shim fluxcast's capture dies at once (reason capture)", f and f[0]["reason"] == "capture" and "wf-recorder exited immediately" in f[0]["detail"], (evs, e))
-reap(w)
-w = world(script="ok")
-p = spawn(["start"] + DEV, w)
-ok, evs = read_until(p, lambda e: any(x.get("event") == "stats" for x in e), 12)
-p.send_signal(signal.SIGTERM); finish(p)
-argv = ffargv(w)
-check("d: with the shim (fluxcast 0.3.0) it streams", ok, evs)
-asked = open(w + "/sender.argv").read().splitlines()[1:] if os.path.exists(w + "/sender.argv") else []
-i = asked.index("-thread_queue_size") if "-thread_queue_size" in asked else 0
-check("d: the real ffmpeg got the argv with the thread_queue_size pair gone and the rest intact, its progress asked for", i > 0 and argv[:1] == ["-progress"] and argv[1].endswith("/progress")
-      and argv[2:] == asked[:i] + asked[i + 2:], argv)
-check("d: the private shim dir is gone after the stop", os.listdir(w + "/tmp") == [], os.listdir(w + "/tmp"))
-reap(w)
-w = world(script="ok", version="0.3.1")
-p = spawn(["start"] + DEV, w)
-ok, evs = read_until(p, lambda e: any(x.get("event") == "stats" for x in e), 12)
-p.send_signal(signal.SIGTERM); finish(p)
-check("d: a fixed fluxcast (0.3.1) streams, its sender's progress asked for", ok and ffargv(w)[:1] == ["-progress"] and ffargv(w)[-2:-1] == ["rtp_mpegts"], (evs, ffargv(w)))
-reap(w)
-
-# ---- (e) TERM leaves no child
-for name, flags, wait in (("INT ends it", "", "5"), ("deaf to INT: KILL of the group", "ignoreint", "1")):
-    w = world(script="ok", flags=flags)
-    p = spawn(["start"] + DEV, w, LARES_CAST_STOP_WAIT=wait)
-    ok, evs = read_until(p, lambda e: any(x.get("event") == "stats" for x in e), 12)
-    t0 = time.time()
-    p.send_signal(signal.SIGTERM)
-    rc, o, e = finish(p, 20)
-    evs += events(o)
-    time.sleep(0.3)
-    pids = recorded_pids(w)
-    check("e: (%s) the tool ends with ended, and no recorded child lives" % name,
-          rc == 0 and evs[-1].get("event") == "ended" and pids and not [x for x in pids if alive(x)], (rc, pids, [x for x in pids if alive(x)], evs[-2:]))
-    reap(w)
-w = world(script="hang")
-p = spawn(["start"] + DEV, w)
-ok, evs = read_until(p, lambda e: "connecting" in states(e), 12)
-p.send_signal(signal.SIGINT)
-rc, o, e = finish(p)
-evs += events(o)
-check("e: a stop before the stream is clean (no failed), no child left", rc == 0 and evs[-1] == {"event": "ended", "code": 0}
-      and not [x for x in evs if x.get("event") == "failed"] and not [x for x in recorded_pids(w) if alive(x)], (rc, evs))
-reap(w)
-
-# ---- (f) a monitor that is not there / a bad device
-w = world(script="ok")
-p = spawn(["start", "--device", "wfd:02:AE:00:00:0A:01", "--monitor", "NOPE-9"], w)
-rc, o, e = finish(p)
-evs = events(o)
-check("f: an unknown --monitor is refused (reason monitor, exit 2) and fluxcast never runs", rc == 2 and evs and evs[0].get("reason") == "monitor" and evs[0].get("event") == "error" and calls(w) == [], (rc, evs, calls(w)))
-p = spawn(["start", "--device", "tv", "--monitor", "LARES-CAST-1"], w)
-rc, o, e = finish(p)
-check("f: a device id that is not wfd:<mac> is refused", rc == 2 and events(o)[0].get("reason") == "device", (rc, o))
-reap(w)
-
-# a just-created output shows in xrandr only on its 5th look: the tool waits for it (poll 100 ms, up to 3 s) and then streams
-w = world(script="ok", xr_after="5")
-p = spawn(["start"] + DEV, w, LARES_CAST_MONITOR_WAIT="3")
-rc, o, e = finish(p, 6)
-evs = events(o)
-check("f: an output xrandr lists only on its 5th look is waited for, then streamed", len(calls(w)) == 1 and not [x for x in evs if x.get("event") in ("error", "failed")]
-      and any(x.get("state") == "negotiating" for x in evs), (rc, evs[:3], calls(w)))
-reap(w)
-w = world(script="ok", xr_after="999")
-p = spawn(["start"] + DEV, w, LARES_CAST_MONITOR_WAIT="0.5")
-rc, o, e = finish(p)
-evs = events(o)
-check("f: an output that never shows is refused after the wait (reason monitor)", rc == 2 and evs and evs[0].get("reason") == "monitor" and calls(w) == [], (rc, evs))
-reap(w)
-
-# ---- (g) scan
-w = world(script="ok")
-p = spawn(["scan", "--seconds", "3", "--json"], w, LARES_CAST_PY=os.path.join(STUBS, "upnp_no"))
-rc, o, e = finish(p)
-d = events(o)[0] if o.strip() else {}
-dev = d.get("devices", [])
-check("g: three peers parsed with id, name, capable", len(dev) == 3 and dev[0] == {"id": "wfd:02:AE:00:00:0A:01", "index": 0, "mac": "02:AE:00:00:0A:01", "name": "[TV] Living Room OLED 65",
-      "protocol": "wfd", "capable": True, "note": ""}, (rc, d))
-check("g: the two note lines (not advertising, already running its own group) land in the note, capable false", len(dev) == 3 and dev[1]["capable"] is False
-      and "not advertising Wi-Fi Display" in dev[1]["note"] and "already running its own group" in dev[1]["note"] and dev[1]["name"] == "Pixel 9", dev[1:2])
-check("g: a peer with no name, and a PIN-only note", len(dev) == 3 and dev[2]["name"] == "" and dev[2]["capable"] is True and "pairs by PIN only" in dev[2]["note"], dev[2:])
-check("g: version, shim, protocols (no upnpclient: wfd only)", d.get("fluxcast") == "0.3.0" and d.get("shim") is True and d.get("protocols") == ["wfd"], d)
-p = spawn(["scan", "--json"], w, LARES_CAST_PY=os.path.join(STUBS, "upnp_yes"))
-rc, o, e = finish(p)
-check("g: upnpclient importable adds dlna", events(o)[0].get("protocols") == ["wfd", "dlna"], o)
-open(w + "/scan.fail", "w").write("NetworkManager has no Wi-Fi Direct device")
-p = spawn(["scan", "--json"], w)
-rc, o, e = finish(p)
-ev = events(o)
-check("g: a scan the tool fails is an error event and exit 1", rc == 1 and ev[0].get("event") == "error" and ev[0].get("reason") == "scan" and "no Wi-Fi Direct" in ev[0].get("detail", ""), (rc, o))
-reap(w)
-
-# ---- (i) the link dies under a stream that was up: fluxcast sleeps for ever (2026-11-22: the shell said "Casting" for minutes)
-w = world(script="linkdies,ok", nmcli__down="1")
-p = spawn(["start"] + DEV, w, LARES_CAST_STALL="60")          # the netdev's going is what is noticed, not the stall
-ok, evs = read_until(p, lambda e: len([x for x in e if x.get("state") == "streaming"]) == 2, 25)
-check("i: a link that dies is noticed and made again once: streaming, retry, streaming", ok and [x for x in evs if x.get("event") == "retry"] == [{"event": "retry", "n": 1}]
-      and len(calls(w)) == 2, (calls(w), evs))
-p.send_signal(signal.SIGTERM); finish(p)
-check("i: no recorded child of the dead run lives", not [x for x in recorded_pids(w) if alive(x)], recorded_pids(w))
-t = open(w + "/state/lares/cast/cast.log").read() if os.path.exists(w + "/state/lares/cast/cast.log") else ""
-check("i: the transcript is kept (fluxcast's lines, the link watch, the events)", "flux  [FluxCast WFD] P2P link is activated" in t and "link watch: the Wi-Fi Direct link went down" in t and "event " in t, t[:200])
-reap(w)
-w = world(script="linkdies,linkdies,ok")
-p = spawn(["start"] + DEV, w)
-rc, o, e = finish(p, 25)
-evs = events(o); f = [x for x in evs if x.get("event") == "failed"]
-check("i: a link that dies twice in a row is the end (reason link), never a loop", rc == 1 and len(calls(w)) == 2 and len(f) == 1 and f[0]["reason"] == "link", (rc, calls(w), evs[-3:]))
-reap(w)
-w = world(script="stalls")
-p = spawn(["start"] + DEV, w, LARES_CAST_STALL="1.5")
-rc, o, e = finish(p, 20)
-f = [x for x in events(o) if x.get("event") == "failed"]
-check("i: nothing sent while the link stands is the TV's end (peer-gone), no retry", rc == 1 and f and f[0]["reason"] == "peer-gone" and len(calls(w)) == 1, (rc, events(o)[-3:]))
-reap(w)
-w = world(script="teardown")
-p = spawn(["start"] + DEV, w, LARES_CAST_STALL="60")
-t0 = time.time()
-rc, o, e = finish(p, 30)
-f = [x for x in events(o) if x.get("event") == "failed"]
-check("i: the TV's teardown ends the cast in seconds, not after the stall", rc == 1 and f and f[0]["reason"] == "peer-gone" and time.time() - t0 < 15, (rc, time.time() - t0, events(o)[-3:]))
-reap(w)
-
-# ---- (j) the hold: the Wi-Fi profile is locked to its access point for the cast, and never reconnected while a group is up
-def nm(w):
-    try:
-        return open(w + "/nm.log").read().splitlines()
-    except OSError:
-        return []
-
-
-def bss(w):
-    try:
-        return open(w + "/bssid").read()
-    except OSError:
-        return None
-
-
-REC = "/run/lares/cast-wifi.json"
-w = world(script="ok")
-p = spawn(["start"] + DEV, w)
-ok, evs = read_until(p, lambda e: any(x.get("event") == "stats" for x in e), 12)
-L = nm(w)
-check("j: held before fluxcast runs: modify --temporary, then one up, on the access point in force", len(L) == 2 and "--temporary" in L[0] and "02:AE:00:00:0A:03" in L[0] and L[1].startswith("up bssid=02:AE:00:00:0A:03")
-      and {"event": "hold", "ok": True, "why": ""} in evs and os.path.exists(w + REC), (L, evs))
-p.send_signal(signal.SIGTERM)
-rc, o, e = finish(p)
-L = nm(w)
-check("j: given back after the stop: the lock off, one reconnect, no record", bss(w) == "" and len(L) == 4 and L[3].startswith("up bssid= ") and not os.path.exists(w + REC), (L, bss(w)))
-check("j: no reconnect ever ran while a group was up", L and all(l.endswith("[groups: ]") for l in L if l.startswith("up ")), L)
-check("j: no change was written to disk (every modify is --temporary)", all("--temporary" in l for l in L if l.startswith("modify")), L)
-reap(w)
-w = world(script="timeout,ok")
-p = spawn(["start"] + DEV, w)
-ok, evs = read_until(p, lambda e: any(x.get("event") == "stats" for x in e), 20)
-check("j: a retry keeps the hold (one modify, one up)", len(nm(w)) == 2, nm(w))
-p.send_signal(signal.SIGTERM); finish(p); reap(w)
-w = world(script="ok", ownbssid="AA:BB:CC:DD:EE:FF")
-p = spawn(["start"] + DEV, w)
-ok, evs = read_until(p, lambda e: any(x.get("event") == "stats" for x in e), 12)
-p.send_signal(signal.SIGTERM); finish(p)
-check("j: the user's own lock is neither taken nor given back", ok and nm(w) == [], nm(w))
-reap(w)
-w = world(script="ok"); open(w + "/nm.refuse", "w").close()
-p = spawn(["start"] + DEV, w)
-ok, evs = read_until(p, lambda e: any(x.get("event") == "stats" for x in e), 12)
-p.send_signal(signal.SIGTERM); finish(p)
-h = [x for x in evs if x.get("event") == "hold"]
-check("j: a profile that cannot be changed is said, and the cast goes on", ok and h and h[0]["ok"] is False and "cannot be changed" in h[0]["why"] and not os.path.exists(w + REC), (evs, nm(w)))
-reap(w)
-w = world(script="ok"); os.makedirs(w + "/net/p2p-wlan0-9")
-p = spawn(["start"] + DEV, w)
-ok, evs = read_until(p, lambda e: any(x.get("event") == "stats" for x in e), 12)
-check("j: with a group up already nothing is reconnected", ok and not [l for l in nm(w) if l.startswith("up ")], nm(w))
-p.send_signal(signal.SIGTERM); finish(p); reap(w)
-w = world(script="ok", bssid="02:AE:00:00:0A:03"); os.makedirs(w + "/run/lares")
-open(w + REC, "w").write(json.dumps({"pid": 4194303, "uuid": "U-1", "device": "wlan0", "bssid": "02:AE:00:00:0A:03"}))
-p = spawn(["restore"], w); rc, o, e = finish(p)
-check("j: restore gives back what a dead cast held", rc == 0 and bss(w) == "" and not os.path.exists(w + REC), (rc, nm(w), e))
-n0 = len(nm(w)); p = spawn(["restore"], w); rc, o, e = finish(p)
-check("j: restore with no record asks nothing", rc == 0 and len(nm(w)) == n0, nm(w))
-p = spawn(["start"] + DEV, w)
-read_until(p, lambda e: any(x.get("event") == "stats" for x in e), 12)
-n0 = len(nm(w)); q = spawn(["restore"], w); finish(q)
-check("j: restore leaves a live cast's hold alone", len(nm(w)) == n0 and os.path.exists(w + REC), nm(w))
-p.send_signal(signal.SIGTERM); finish(p); reap(w)
-# A RESTART KEEPS THE HOLD (SIGUSR1): no give-back, so no reconnect of the station right before the next pairing (2026-11-23: the
-# card's firmware asserted in both recasts, 11 s after "hold given back")
-w = world(script="ok")
-p = spawn(["start"] + DEV, w)
-read_until(p, lambda e: any(x.get("event") == "stats" for x in e), 12)
-n0 = len(nm(w))
-p.send_signal(signal.SIGUSR1)
-rc, o, e = finish(p)
-check("j: a restart's stop keeps the hold: no modify, no reconnect, the record stays", rc == 0 and len(nm(w)) == n0 and os.path.exists(w + REC) and bss(w) == "02:AE:00:00:0A:03", (rc, nm(w)[n0:], bss(w)))
-q = spawn(["restore"], w); finish(q)
-check("j: a plain restore leaves a hold handed over a moment ago", len(nm(w)) == n0 and os.path.exists(w + REC), nm(w)[n0:])
-p = spawn(["start"] + DEV, w)
-ok, evs = read_until(p, lambda e: any(x.get("event") == "stats" for x in e), 12)
-rec = json.load(open(w + REC))
-check("j: the next start takes the hold over: nothing asked of NetworkManager, the record is its own", ok and len(nm(w)) == n0 and rec.get("pid") == p.pid
-      and {"event": "hold", "ok": True, "why": ""} in evs, (nm(w)[n0:], rec, p.pid))
-q = spawn(["restore"], w); finish(q)
-check("j: ... and no sweep takes it from the live cast", len(nm(w)) == n0 and os.path.exists(w + REC), nm(w)[n0:])
-p.send_signal(signal.SIGTERM); finish(p)
-check("j: its own stop gives it back", bss(w) == "" and not os.path.exists(w + REC), (nm(w)[n0:], bss(w)))
-reap(w)
-# a hold handed over that no start took: `restore --now` gives it back (the shell, when the cast has ended for good)
-w = world(script="ok")
-p = spawn(["start"] + DEV, w)
-read_until(p, lambda e: any(x.get("event") == "stats" for x in e), 12)
-p.send_signal(signal.SIGUSR1); finish(p)
-q = spawn(["restore", "--now"], w); rc, o, e = finish(q)
-check("j: restore --now gives back a handed-over hold nobody took", rc == 0 and bss(w) == "" and not os.path.exists(w + REC), (rc, nm(w), e))
-reap(w)
-
-# ---- (k) the figures: one set a beat while it streams, from the sender's own progress, the interface, an echo and the radio
-KEYS = {"event", "age", "reconnects", "fps", "dropped", "repeated", "behindMs", "kbps", "rttMs", "signalDbm", "linkMbps"}
-
-
-def stats(evs):
-    return [x for x in evs if x.get("event") == "stats"]
-
-
-def log_of(w):
-    try:
-        return open(w + "/state/lares/cast/cast.log").read()
-    except OSError:
-        return ""
-
-
-w = world(script="ok")                                        # 30 fps, 2 dropped and 4 repeated a second, 1 MB a second on the interface
-p = spawn(["start"] + DEV, w)
-ok, evs = read_until(p, lambda e: len(stats(e)) >= 22, 20)
-st = stats(evs)
-p.send_signal(signal.SIGTERM)
-rc, o, e = finish(p)
-last = st[-1] if st else {}
-check("k: none before the stream is up", st and [x.get("state") for x in evs[:evs.index(st[0])]].count("streaming") == 1, evs[:8])
-check("k: the sender's figures: frames a second, dropped, repeated, how far behind", 28 <= last.get("fps", 0) <= 32 and last.get("dropped", 0) >= 6 and last.get("repeated", 0) >= 14
-      and 0 <= last.get("behindMs", -1) <= 60, last)
-check("k: what was handed to the Wi-Fi card, in kbit/s", 7000 <= last.get("kbps", 0) <= 9000, last)
-check("k: the round trip of an echo to the address the stream goes to", 0 < last.get("rttMs", 0) < 50, last)
-check("k: the radio's own figures (iw station dump, the group's interface)", last.get("signalDbm") == -52 and last.get("linkMbps") == 866.7
-      and open(w + "/iw.log").read().splitlines()[0] == "dev p2p-wlan0-0 station dump" if os.path.exists(w + "/iw.log") else False, (last, log_of(w)[-300:]))
-check("k: every figure is in ONE set, no key of it unknown to the contract", set(last) == KEYS, sorted(last))
-check("k: the radio is asked less often than the beat", 0 < len(open(w + "/iw.log").read().splitlines()) <= 1 + len(st) // 5, open(w + "/iw.log").read().splitlines())
-ages = [x["age"] for x in st]
-check("k: the age counts seconds of streaming and never goes back", ages == sorted(ages) and 3 <= ages[-1] <= 6 and last.get("reconnects") == 0, ages)
-t = log_of(w)
-m = re.search(r"average held (\d+) s, reconnects 0, ([\d.]+) fps, dropped (\d+), repeated (\d+), behind at most (\d+) ms, sent ([\d.]+) MB \(([\d.]+) Mbit/s\), "
-              r"round trip ([\d.]+) ms \(at most ([\d.]+), (\d+) of (\d+) unanswered\), signal -52 dBm \(worst -52\)\n", t)
-check("k: the transcript has the cast's averages in one line", m and 28 <= float(m.group(2)) <= 32 and int(m.group(3)) - last["dropped"] in (0, 1, 2) and 7 <= float(m.group(7)) <= 9
-      and int(m.group(10)) <= 1, [l for l in t.splitlines() if "average" in l])
-check("k: the transcript has a set now and then, not a line a beat", '"event":"stats"' not in t and 0 < t.count(" stats {") <= 1 + len(st) // 10, t.count(" stats {"))
-SEAM = os.environ.get("CT_SEAM", "")
-if SEAM:
-    with open(SEAM, "w") as f:                                # the tool's real lines, for CastParse.js (cast_parse_cases.js --lines)
-        f.write("".join(json.dumps(x, separators=(",", ":")) + "\n" for x in evs + events(o)))
-reap(w)
-
-w = world(script="linkdies,ok", nmcli__down="2")              # the link dies and is made again: one cast
-p = spawn(["start"] + DEV, w, LARES_CAST_STALL="60")
-ok, evs = read_until(p, lambda e: any(x.get("event") == "retry" for x in e) and len(stats(e[[y.get("event") for y in e].index("retry"):])) >= 8, 25)
-p.send_signal(signal.SIGTERM)
-rc, o, e = finish(p)
-names = [x.get("event") for x in evs]
-il, ir = names.index("lost") if "lost" in names else -1, names.index("retry") if "retry" in names else -1
-check("k: a stream that was up is said lost at once, before the Wi-Fi is back (then the retry)", 0 < il < ir, names)
-a, b = stats(evs[:ir]), stats(evs[ir:])
-check("k: no figures between the lost link and the next stream", not stats(evs[il:ir]) and ok, names)
-check("k: the totals run over the reconnect and never go back", a and b and b[0]["dropped"] >= a[-1]["dropped"] and b[0]["repeated"] >= a[-1]["repeated"]
-      and b[-1]["repeated"] > a[-1]["repeated"] and [x["age"] for x in a + b] == sorted(x["age"] for x in a + b), (a[-1:], b[:1], b[-1:]))
-check("k: the reconnect is counted", a and b and a[-1]["reconnects"] == 0 and b[-1]["reconnects"] == 1, (a[-1:], b[-1:]))
-check("k: a live figure is not carried over a dead link", b and b[0].get("fps", 0) is None and b[0].get("kbps", 0) is None, b[:1])
-reap(w)
-
-w = world(script="ok", ff__script="15 0 0 0.5")               # an encoder that cannot keep up: half the frames, the stream's clock at half the wall's
-p = spawn(["start"] + DEV, w)
-ok, evs = read_until(p, lambda e: len(stats(e)) >= 14, 20)
-p.send_signal(signal.SIGTERM); finish(p)
-bh = [x["behindMs"] for x in stats(evs) if x.get("behindMs") is not None]
-check("k: an encoder that cannot keep up is further behind at every look, and its frame rate says so", len(bh) >= 10 and bh == sorted(bh) and bh[-1] - bh[0] >= 800
-      and 13 <= stats(evs)[-1].get("fps", 0) <= 17, (bh, stats(evs)[-1:]))
-reap(w)
-
-w = world(script="ok"); open(w + "/iw.fail", "w").close()
-p = spawn(["start"] + DEV, w)
-ok, evs = read_until(p, lambda e: len(stats(e)) >= 8, 20)
-p.send_signal(signal.SIGTERM); finish(p)
-check("k: a figure with no source has no key (the radio says nothing), the others stay", ok and not {"signalDbm", "linkMbps"} & set(stats(evs)[-1]) and "fps" in stats(evs)[-1], stats(evs)[-1:])
-reap(w)
-
-# a TV that answers no echo: ten tries, then it is left alone (a fake socket: nothing leaves the machine)
-import importlib.machinery, importlib.util
-sys.dont_write_bytecode = True
-ld = importlib.machinery.SourceFileLoader("lares_cast", TOOL)
-mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("lares_cast", ld))
-ld.exec_module(mod)
-
-
+f = F.Figures("", log.append, lambda: now[0]); f.beat(now[0]) is None or print("early")
+f.came_up(now[0]); a = beats(f, 12, 0); l = a[-1]
+print("signalDbm" not in a[0], a[1]["signalDbm"], l["fps"], l["kbps"], l["behindMs"], l["dropped"], l["repeated"], l["age"], l["reconnects"])
+print(len(open(w + "/iw.log").read().splitlines()), sum(x.startswith("stats {") for x in log))
+f.went_down(now[0]); f.begin(); now[0] += 5; f.came_up(now[0]); f.tv = "127.0.0.1"; b = beats(f, 3, 0)
+print(b[0]["fps"], b[0]["kbps"], b[0]["dropped"], b[-1]["dropped"], b[-1]["reconnects"], b[1]["rttMs"])
+f.went_down(now[0]); print(f.summary()[:55])
 class Deaf:
     sends = 0
-    def send(self, b): Deaf.sends += 1
-    def recv(self, n): raise BlockingIOError()
-    def fileno(self): return -1
+    def send(self, d): Deaf.sends += 1
+    def fileno(self): return -5
     def close(self): pass
+g = F.Figures("", log.append, lambda: now[0]); g.came_up(now[0]); g.tv, g.sock = "192.0.2.1", Deaf(); e = beats(g, 14, 0)
+print(Deaf.sends, g.deaf, "rttMs" in e[-1])
+"""
+    x = subprocess.run([sys.executable, "-B", "-c", code, os.path.dirname(new.tool)], capture_output=True, text=True, env={k: v for k, v in w.env.items() if k != "LARES_CAST_BEAT"})
+    want = ["True -52 30.0 8000 1100 12 24 12 0", "3 1", "None None 13 15 1 0.0", "average held 15 s, reconnects 1, 30.0 fps, dropped 15, ", "10 True False"]
+    c("the rates, the totals over a reconnect, how far behind, the radio now and then, a TV without an echo left alone", x.stdout.splitlines() == want, x.stdout + x.stderr[-500:])
+    os.unlink(w.w + "/net/p2p-wlan0-0/statistics/tx_bytes")
 
 
-fig = mod.Figures("")
-fig.tv, fig.sock = "192.0.2.1", Deaf()
-for k in range(40):
-    fig.ask_echo(float(k))
-check("k: a TV that never answers an echo is left alone after ten, and has no round trip", Deaf.sends == 10 and fig.deaf and fig.sock is None, (Deaf.sends, fig.deaf))
+# ---------------------------------------------------------------------------------------------------------------- the faults
+#        name           file                 what stands there                                       what stands there instead        case, its check
+ARMS = {
+    "early": ("wfd/session.py", '        self.step("find")\n', '        self.say({"event": "want-output"})\n        self.step("find")\n', "whole", "the display is asked for once"),
+    "nolock": ("wfd/session.py", "why = self.link.lock() if had else", 'why = "off" if had else', "whole", "one pairing, locked"),
+    "lockstays": ("wfd/session.py", "self.link.unpair, self.link.unlock,", "self.link.unpair,", "whole", "nothing is left"),
+    "rude": ("wfd/session.py", "            self.talk.end()\n", "            pass\n", "whole", "the TV was told"),
+    "unbound": ("wfd/link.py", ', "bind-activation": GLib.Variant("s", "dbus-client")', "", "whole", "one pairing, locked"),
+    "intent": ("wfd/link.py", "            if before is not None and self.intent is None:\n", "            if False:\n", "whole", "nothing is left"),
+    "tmpstays": ("wfd/session.py", "lambda: shutil.rmtree(self.tmp, ignore_errors=True)", "lambda: None", "whole", "nothing is left"),
+    "nosound": ("wfd/session.py", 'self.sound if self.talk.audio else ""', '""', "sound", "the sound goes along"),
+    "blindtrial": ("wfd/session.py", '        if why:\n            raise Fail("capture", why)\n\n    def connect', "\n    def connect", "notrial", "after 0 pairings"),
+    "oneencoder": ("wfd/session.py", "ENCODERS = 3", "ENCODERS = 1", "deadatplay", "the encoder is started again"),
+    "nowatch": ("wfd/session.py", "elif self.sender.dead() or now - sent_at >= STALL_S:", "elif False:", "diesinstream", "an encoder that dies"),
+    "forever": ("wfd/session.py", "                if restarts >= ENCODERS:", "                if False:", "diesagain", "ends as capture"),
+    "nopicturewait": ("wfd/session.py", "else self.take(\"\") and None, PICTURE_S)", "else self.take(\"\") and None, 99)", "dry", "a recorder that gives nothing"),
+    "norenew": ("wfd/session.py", "why = self.link.renew(self.most(BACK_S))", 'why = "off"', "renews", "a card that would crash"),
+    "alwaysrenew": ("wfd/session.py", "self.due = had and self.link.clean() is False", "self.due = had", "renews", "a clean card is left alone"),
+    "counted": ("wfd/session.py", "                self.free, self.freed = self.due and not self.freed, True ", "                self.free, self.freed = False, True ", "crashcleans", "a crash that was due"),
+    "anycard": ("wfd/link.py", '!= "iwlwifi":', '== "none":', "othercard", "another maker's card"),
+    "loops": ("wfd/session.py", "if not f.again or left <= 0:", "if not f.again:", "noanswer", "after 2 pairings"),
+    "again": ("wfd/session.py", 'why, again="dropped" not in why)', "why, again=True)", "refuses", "after 1 pairings"),
+    "patient": ("wfd/session.py", "        if not self.wait(lambda: self.take(\"setup\"), TALK_S):", "        if not self.wait(lambda: self.take(\"setup\"), 99):", "mute", "in time"),
+    "anyone": ("wfd/session.py", "if self.tv or not self.link.on_group(local):", "if self.tv:", "elsewhere", "a caller that is not"),
+    "waitdisplay": ("wfd/session.py", "(self.take(\"\") and None), DISPLAY_S):", "(self.take(\"\") and None), 99):", "nodisplay", "in time"),
+    "nocap": ("wfd/session.py", "            seconds = min(seconds, left)\n", "", "cap", "the way to the picture"),
+    "relink": ("wfd/session.py", 'raise Fail("peer-gone", "the TV ended the session")', 'raise Fail("peer-gone", "the TV ended the session", again=True)', "tvends", "after 1 pairings"),
+    "nolost": ("wfd/session.py", '                    self.say({"event": "lost"})\n', "                    pass\n", "linkdies", "said lost"),
+    "nolinkwatch": ("wfd/session.py", "if self.gone or (lone is not None and now - lone >= GRACE_S):", "if self.gone:", "linkdies", "said lost"),
+    "deafpause": ("wfd/session.py", 'elif self.heard and self.take("pause"):', "elif False:", "pauses", "the TV's pause"),
+    "deaforder": ("wfd/session.py", "self.output, self.changed = out, True", "self.output = out", "orders", "another display"),
+    "deafstop": ("wfd/loop.py", "if self.stopping and not self.deaf:", "if False:", "stop_pair", "Stop is heard"),
+    "untied": ("wfd/sender.py", 'tied = ["setpriv", "--pdeathsig", "KILL", "--"]', "tied = []", "killed", "a tool that is killed"),
+    "loosesession": ("wfd/rtsp.py", 'headers=["Session: " + self.session])', 'headers=["Session: %s;timeout=30" % self.session])', "talk", "each sink gets"),
+    "twice": ("wfd/session.py", "self.fig.sender_ended(time.monotonic())", "self.fig.next_sender()", "orders", "one encoder's last frames"),
+    "zerototals": ("wfd/figures.py", "            self.done[k] += self.run[k]\n", "", "figures", "the rates"),
+    "nobehind": ("wfd/figures.py", "self.off = off if self.off is None else min(self.off, off)", "self.off = off", "figures", "the rates"),
+    "allkeys": ("wfd/figures.py", "            if k in self.known:\n", "            if True:\n", "figures", "the rates"),
+    "everybeat": ("wfd/figures.py", "IW_EVERY = 5 ", "IW_EVERY = 1 ", "figures", "the rates"),
+    "echoforever": ("wfd/figures.py", 'if self.sum["asked"] >= ECHO_TRIES and self.sum["rtt_n"] == 0:', "if False:", "figures", "the rates"),
+    "everyline": ("wfd/figures.py", "if self.beats % LOG_EVERY == 0:", "if True:", "figures", "the rates"),
+    "norest": ("wfd/session.py", "rest = self.link.rest(REST_S)", "rest = 0", "again", "a cast right after another"),
+    "rounded": ("wfd/link.py", "f.write(repr(time.time()))", 'f.write("%.0f" % (time.time() + 0.5))', "linkdies", "said lost"),
+    "norestlost": ("wfd/session.py", "        if self.touched:\n", "        if self.touched and politely:\n", "linkdies", "said lost"),
+    "m16again": ("wfd/rtsp.py", "                self.quiet = True\n", "                pass\n", "talk", "each sink gets"),
+}
 
-# the REAL ffmpeg in the recorder's and the sender's place (320x180, RTP to loopback): its own progress through the tool's own reader
-w = world(script="ok", flags="realff")
-p = spawn(["start"] + DEV, w, PATH=w + "/bin:/usr/bin:/bin", LARES_CAST_BEAT="1")
-ok, evs = read_until(p, lambda e: len(stats(e)) >= 5, 25)
-p.send_signal(signal.SIGTERM)
-rc, o, e = finish(p)
-last = stats(evs)[-1] if stats(evs) else {}
-check("k: the real ffmpeg's progress reads as 30 fps, nothing dropped, not behind", ok and 28.5 <= last.get("fps", 0) <= 31.5 and last.get("dropped") == 0 and last.get("behindMs", 999) < 200, (last, e[-200:]))
-time.sleep(0.3)
-check("k: a stop leaves no real ffmpeg behind", not [x for x in recorded_pids(w) if alive(x)], recorded_pids(w))
-reap(w)
 
-# ---- (h) doctor
-w = world(doctor__json='{"checks":[{"name":"wf-recorder","ok":true}]}')
-p = spawn(["doctor", "--json"], w)
-rc, o, e = finish(p)
-d = events(o)[0] if o.strip() else {}
-check("h: doctor passes the checks through and adds shim, ffmpeg, p2p", d.get("checks") == {"checks": [{"name": "wf-recorder", "ok": True}]} and d.get("shim") is True
-      and d.get("ffmpeg") == "n9.1" and d.get("p2p") is True and d.get("fluxcast") == "0.3.0", (rc, d, e))
-reap(w)
+TOOK = {}
 
-for p in started:
-    if p.poll() is None:
-        p.kill()
-print("CT RESULT " + ("FAIL (%d)" % fails if fails else "PASS"))
-sys.exit(1 if fails else 0)
+
+def play(name, tooldir):
+    """One case: its lines."""
+    out, worlds, t0 = [], [], time.monotonic()
+
+    def c(what, ok, detail=""):
+        out.append("CT %s %s: %s%s" % ("ok  " if ok else "FAIL", name, what, "" if ok else "  -- " + str(detail)[:400]))
+
+    def new(**files):
+        worlds.append(World(tooldir, **files))
+        return worlds[-1]
+    new.tool = tooldir + "/lares-cast"
+    try:
+        CASES[name](c, new)
+    except Exception as e:                       # noqa: BLE001
+        c("the case ran", False, repr(e))
+    for w in worlds:
+        if w.read("tool.err").strip() or w.read("air.err").strip() or "FAULT" in w.read("air.log"):
+            c("no word on stderr", False, w.read("tool.err")[-300:] + w.read("air.err")[-300:] + " ".join(re.findall("FAULT.*", w.read("air.log"))))
+        if os.environ.get("CT_SEAM") and name == "whole":
+            with open(os.environ["CT_SEAM"], "w") as f:
+                f.write("".join(json.dumps(e) + "\n" for e in w.evs))
+        w.close()
+    TOOK[name] = time.monotonic() - t0
+    return out
+
+
+def arm(name, root):
+    path, a, b, on, needle = ARMS[name]
+    d = "%s/%s" % (root, name)
+    shutil.copytree(REPO + "/tools/panorama", d, ignore=shutil.ignore_patterns("__pycache__"))
+    s = open(d + "/" + path).read()
+    if s.count(a) != 1:
+        return "ARM %s: anchor gone" % name
+    open(d + "/" + path, "w").write(s.replace(a, b))
+    out = play(on, d)
+    if any(x.startswith("CT FAIL %s: %s" % (on, needle)) for x in out):
+        return "ARM %s: failed as it must" % name
+    return "ARM %s: DID NOT BITE\n%s" % (name, "\n".join(x for x in out if "FAIL" in x))
+
+
+def main():
+    names = sys.argv[1:]
+    wide = min(18, (os.cpu_count() or 4))
+    if names:
+        root = tempfile.mkdtemp(prefix="lrc-arms.")
+        try:
+            with cf.ThreadPoolExecutor(wide) as pool:
+                got = list(pool.map(lambda n: arm(n, root), ARMS if names == ["all"] else names))
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+        print("\n".join(got))
+        bad = [x for x in got if "failed as it must" not in x]
+        print("CT ARMS RESULT " + ("FAIL" if bad else "PASS"))
+        sys.exit(bool(bad))
+    pick = [os.environ["CASE"]] if os.environ.get("CASE") else list(CASES)
+    with cf.ThreadPoolExecutor(wide) as pool:
+        got = list(pool.map(lambda n: play(n, REPO + "/tools/panorama"), pick))
+    lines = [x for g in got for x in g]
+    print("\n".join(lines))
+    bad = [x for x in lines if x.startswith("CT FAIL")]
+    print("CT slowest: " + ", ".join("%s %.0f s" % (n, TOOK[n]) for n in sorted(TOOK, key=TOOK.get, reverse=True)[:6]))
+    print("CT RESULT " + ("FAIL (%d)" % len(bad) if bad else "PASS"))
+    sys.exit(bool(bad))
+
+
+main()

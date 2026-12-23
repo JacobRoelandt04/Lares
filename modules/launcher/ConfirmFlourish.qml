@@ -1119,15 +1119,9 @@ Item {
         fl._reposing = false;
     }
 
-    // Posed no more: the engine's clocks take it on from where it stands (the
+    // The engine's clocks take it on from where it stands (the
     // transport's, when it is paused or slowed) -- the launcher's held close
     // and its fade continue from their values, never jump.
-    function unpose() {
-        if (!fl.posed)
-            return;
-        fl.posed = false;
-        fl._goLive();
-    }
     function _goLive() {
         if (fl._isDriven())
             fl._takeEngine();
@@ -1137,7 +1131,7 @@ Item {
 
     // ---- The live transport ----------------------------------------------------------------------------
     // A function, not a binding: the change handlers below run before a binding
-    // on the property that changed has been re-evaluated (CLAUDE.md, two
+    // on the property that changed has been re-evaluated (two
     // generations of one fact).
     function _isDriven() {
         return fl.paused || fl.timeScale !== 1;

@@ -24,8 +24,8 @@ import "../shell/perf"
 // it, the surface never resizes (a resizing layer surface is a configure round trip
 // per frame).
 //
-// THE SCALE (shell.jsonc `scale.pills.osd`, the popups' ratio when it has none). The pill is laid out in DESIGN px under a ScaleRoot, as the bar window's frame is: k = the configured
-// scale over THIS window's pixel ratio (ShellScale) times the POPUP ratio (shell.jsonc `scale.popup`), so the window is the design size x k
+// THE SCALE (lares.jsonc `scale.pills.osd`, the popups' ratio when it has none). The pill is laid out in DESIGN px under a ScaleRoot, as the bar window's frame is: k = the configured
+// scale over THIS window's pixel ratio (ShellScale) times the POPUP ratio (lares.jsonc `scale.popup`), so the window is the design size x k
 // in compositor px and a design px is `configured x ratio` device px at any Hyprland scale. The OSD is a popup's content wherever it is
 // shown: in the engine's OSD slot it sits under the popup ratio, and in this window -- over a fullscreen window -- it must be the same
 // size, or it changes size as it moves. `renderScale` (device px per

@@ -64,7 +64,7 @@ Item {
         tabs: foot.cats.map(c => ({ id: c.id, label: c.glyph, tip: c.label }))
         onTabChanged: id => foot.catPicked(id)
     }
-    // The selector writes its own currentTab on a click, which would cut a plain binding (CLAUDE.md): a Binding element.
+    // The selector writes its own currentTab on a click, which would cut a plain binding: a Binding element.
     Binding {
         target: bar
         property: "currentTab"

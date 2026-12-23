@@ -202,11 +202,6 @@ Item {
             r.corked = paused;
         root._changed();
     }
-    function setLevel(name: string, v: real): void {
-        for (const n of root.trackedAudioNodes)
-            if (n.name === name)
-                n.level = v;
-    }
     // The AudioPeak stand-in reads this.
     function levelOf(node: var): real {
         return node && node.level !== undefined ? node.level : 0;

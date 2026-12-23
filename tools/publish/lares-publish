@@ -30,7 +30,9 @@ import jsonc  # noqa: E402
 
 CHECK = os.path.join(HERE, "privacy_check.py")
 BRANCH = "refs/heads/public"
-ARM = os.environ.get("PUBLISH_ARM", "")     # tools/dev/publish_cases.py: keepall (nothing is left out), localtz (the local zone)
+REMOTE = "refs/remotes/public/main"          # what is online, on a clone that has not built an export yet
+# tools/dev/publish_cases.py: keepall (nothing is left out), localtz (the local zone), noremote (what is online is not looked at)
+ARM = os.environ.get("PUBLISH_ARM", "")
 
 
 def git(repo, *args, env=None, check=True):
@@ -107,7 +109,8 @@ def main():
     if not leak_check(repo, tree):
         say("the leak check FAILED: nothing built, `public` unchanged")
         return 1
-    parent = git(repo, "rev-parse", "--verify", "-q", BRANCH, check=False)
+    local = git(repo, "rev-parse", "--verify", "-q", BRANCH, check=False)
+    parent = local or (git(repo, "rev-parse", "--verify", "-q", REMOTE, check=False) if ARM != "noremote" else "")
     if parent and git(repo, "rev-parse", parent + "^{tree}") == tree:
         say("nothing new since the last export (%s)" % parent[:12])
         return 0
@@ -120,10 +123,13 @@ def main():
     if not leak_check(repo, tree, commit):
         say("the leak check FAILED on the commit (its name or e-mail): `public` unchanged")
         return 1
-    git(repo, "update-ref", BRANCH, commit, parent or "0" * 40)
+    git(repo, "update-ref", BRANCH, commit, local or "0" * 40)
     say("`public` is %s (%s), %d files" % (commit[:12], "the first export" if not parent else "on " + parent[:12], n))
     if not git(repo, "remote", "get-url", "public", check=False):
         say("no remote `public` yet: git remote add public git@github.com:<you>/<public repo>.git")
+    if not parent:
+        say("if the public repository already holds exports, this one cannot be pushed on top of them: `git branch -D public`, "
+            "`git fetch public`, and build again")
     say("to publish it: git push public public:main")
     return 0
 

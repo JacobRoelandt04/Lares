@@ -7,14 +7,20 @@
    "linux-zen",
    "linux-hardened",
    "linux-firmware",
+   "intel-ucode",
+   "amd-ucode",
    "nvidia*",
    "mesa",
    "glibc",
    "gcc-libs",
    "systemd",
    "systemd-libs",
-   "grub",
+   "systemd-ukify",
    "mkinitcpio",
+   "cryptsetup",
+   "sbctl",
+   "btrfs-progs",
+   "snapper",
    "pacman",
    "pam",
    "sudo",
@@ -27,7 +33,6 @@
    "qt6-declarative",
    "openssl",
    "util-linux",
-   "e2fsprogs",
    "dbus",
    "wayland",
    "bash",
@@ -288,7 +293,7 @@
     "glibc",
     "gcc-libs",
     "systemd",
-    "grub"
+    "btrfs-progs"
    ],
    "want": true,
    "count": 6,
@@ -298,7 +303,7 @@
     "glibc",
     "gcc-libs",
     "systemd",
-    "grub"
+    "btrfs-progs"
    ],
    "notable": [
     "linux",
@@ -314,21 +319,21 @@
     "linux-hardened",
     "linux-firmware",
     "qt6-declarative",
-    "e2fsprogs"
+    "btrfs-progs"
    ],
    "want": true,
    "count": 4,
    "critical": [
     "linux-hardened",
     "linux-firmware",
-    "qt6-declarative",
-    "e2fsprogs"
+    "btrfs-progs",
+    "qt6-declarative"
    ],
    "notable": [
     "linux-hardened",
     "linux-firmware",
-    "qt6-declarative",
-    "e2fsprogs"
+    "btrfs-progs",
+    "qt6-declarative"
    ],
    "title": "Before 4 packages: linux-hardened, linux-firmware"
   },
@@ -591,6 +596,74 @@
    "critical": [],
    "notable": [],
    "title": "Before 1 packages"
+  },
+  {
+   "why": "grub and e2fsprogs no longer ask on their own",
+   "names": [
+    "grub",
+    "e2fsprogs"
+   ],
+   "want": false,
+   "count": 2,
+   "critical": [],
+   "notable": [],
+   "title": "Before 2 packages"
+  },
+  {
+   "why": "btrfs wants any non-empty transaction, ignoring minPackages",
+   "names": [
+    "htop"
+   ],
+   "settings": {
+    "backend": "btrfs",
+    "rule": {
+     "minPackages": 40
+    }
+   },
+   "want": true,
+   "count": 1,
+   "critical": [],
+   "notable": [],
+   "title": "Before 1 packages"
+  },
+  {
+   "why": "btrfs wants false on an empty transaction",
+   "names": [
+    ""
+   ],
+   "settings": {
+    "backend": "btrfs"
+   },
+   "want": false,
+   "count": 0,
+   "critical": [],
+   "notable": [],
+   "title": "Before 0 packages"
+  },
+  {
+   "why": "btrfs still marks the new boot/fs critical packages",
+   "names": [
+    "htop",
+    "snapper",
+    "sbctl",
+    "intel-ucode"
+   ],
+   "settings": {
+    "backend": "btrfs"
+   },
+   "want": true,
+   "count": 4,
+   "critical": [
+    "intel-ucode",
+    "sbctl",
+    "snapper"
+   ],
+   "notable": [
+    "intel-ucode",
+    "sbctl",
+    "snapper"
+   ],
+   "title": "Before 4 packages: intel-ucode, sbctl, snapper"
   }
  ]
 }

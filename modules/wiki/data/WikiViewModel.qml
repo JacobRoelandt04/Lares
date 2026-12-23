@@ -29,7 +29,7 @@ import "WikiPool.js" as Pool
 //   setLoading(tab, on)
 //
 // READING IT (getters: read only, they never ask -- a getter called from a
-// binding must not touch the disk or start anything, CLAUDE.md)
+// binding must not touch the disk or start anything)
 //   card(tab)  trail(tab)  canBack(tab)  unseen(tab)  loading(tab)  whyText(card)
 //   cardFor(tab, id)  rows(tab)  rowOf(tab, id)  entryOf(id)
 //
@@ -42,7 +42,7 @@ import "WikiPool.js" as Pool
 // hold FACTS only -- never a colour (a Repeater model may not hold a themed
 // colour); the delegate resolves `hueToken`.
 //
-// HOW AN ENTRY IS READ (the FileView laws, CLAUDE.md). A FileView loads
+// HOW AN ENTRY IS READ (the FileView laws). A FileView loads
 // synchronously on its FIRST path assignment and hands back the PREVIOUS file's
 // bytes on any later one, so one is never repointed. An entry file is immutable
 // once the tool has written it (atomic replace), so it is read ONCE: a FileView

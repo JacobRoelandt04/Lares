@@ -1338,7 +1338,7 @@ Item {
     // there is no static path to give a view -- and a FileView loads synchronously on its FIRST
     // path assignment only: a single view repointed at the next run's file hands back
     // the PREVIOUS file's bytes, so the second run of a session would end with the first one's exit code
-    // (CLAUDE.md, "A FileView loads synchronously on its FIRST path assignment"). A view made for the
+    // (docs/laws/quickshell.md, FileView). A view made for the
     // one read has only a first assignment. Same shape as SystemUpdateService's `statViewC`.
     Component {
         id: _exitViewC

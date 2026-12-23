@@ -24,7 +24,7 @@ import "../common/components/Mix.js" as Mix
 // THE ISLAND FOLLOWS THE TITLE (a simple ease, still snappy). `wantedWidth` is what this button
 // WILL ask for once everything under it has settled -- the mark's cell, the peeking icons
 // where they are heading, the title that is heading for the bar, its end -- uncapped and in
-// whole pixels. The shell's layout takes it (capped by shell.jsonc's titleSlot) for the left
+// whole pixels. The shell's layout takes it (capped by lares.jsonc's titleSlot) for the left
 // island's length and eases the island on its ONE clock; `implicitWidth` is the same sum on
 // the title's own morph clock, which the slot (the eased island) clips. Nothing here depends
 // on the slot, which is what keeps the two from chasing each other. While the strip is open
@@ -44,7 +44,7 @@ import "../common/components/Mix.js" as Mix
 //
 // WHILE THE SESSION IS LOCKED the title would still display the last window that was active. The focused
 // window is nobody's business behind a lock, so the face says who is away instead: `lockedName` is
-// the lock's own greeting name (first word of the account's name, shell.jsonc / lockscreen.jsonc), the title reads
+// the lock's own greeting name (first word of the account's name, lares.jsonc / lockscreen.jsonc), the title reads
 // "<name> is away" ("Away" with no name) and the mark is the Arch Linux logo -- not a lock, the power reel already has
 // one. It rides the ordinary class machinery: the class is `~locked`, so the app change drifts the mark and the title
 // swaps by the same morph as any other, and when the lock lets go the focused window's own facts are all still there.
@@ -59,7 +59,7 @@ import "../common/components/Mix.js" as Mix
 // at rest, not a morph that started out of sight.
 //
 // THE SAME LOGO IS THE FALLBACK: some windows provide no icon (the steam update window), and wear the same logo as
-// when locked. A class that no icon resolves for -- no override of the user's (shell.jsonc
+// when locked. A class that no icon resolves for -- no override of the user's (lares.jsonc
 // icons.overrides), and no desktop entry whose Icon the theme has -- wears the Arch logo (AppIcon.archFallback). No guessing: the
 // answer is only given once the desktop entries have been scanned (before that every class is unresolved). `~desktop` -- no window --
 // is the Arch logo too (wherever "desktop" is named).
@@ -299,6 +299,7 @@ Item {
             maxWidth: btn.style ? btn.style.maxTitleWidth : 360
             endFade: btn.style ? btn.style.endFade : 24
             ground: btn.ground
+            renderScale: btn.renderScale
             mode: btn.snap ? "swap" : btn.style ? btn.style.morphModeName : "drift"
             durationMs: btn.style ? btn.style.morphMs : 220
             driftPx: btn.style ? btn.style.driftPx : 3

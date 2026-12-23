@@ -29,9 +29,10 @@ const MAX_ITERS = 4000;
 
 // A series is recurred in the clock it was written in (RFC 5545): a floating or TZID time in the machine's local wall
 // clock, so 09:00 stays 09:00 over a DST change; a UTC one (DTSTART:...Z) at the same UTC time, so its local hour moves
-// with the change. `_get` reads the fields of either (`get` or `getUTC`). A TZID other than the
-// machine's is read as local (ical.js says so); a zone database would be needed to do better.
-// tools/dev/dst_audit_cases.js C3-C5.
+// with the change. `_get` reads the fields of either (`get` or `getUTC`). A ZONED series (ical.js: a TZID with its
+// VTIMEZONE, `ev.zone`) recurs in its zone's wall clock, held as UTC fields, and each occurrence is turned into the
+// instant at that zone's offset (`real`): 09:00 New York stays 09:00 New York through both countries' changes.
+// A TZID with no block is read as local. tools/dev/dst_audit_cases.js C3-C5, tools/dev/ical_zone_cases.sh.
 function _isUtc(ev) {
     return !!(ev.dtstart && ev.dtstart.isDate !== true && typeof ev.dtstart.raw === "string" && /Z$/.test(ev.dtstart.raw));
 }
@@ -101,26 +102,36 @@ function expandRRule(ev, rangeStart, rangeEnd) {
     let interval = Math.max(1, rrule.interval || 1);
     let count = rrule.count || null;
     let until = rrule.until || null;
-    let start = new Date(ev.dtstart.value);
-    const utc = _isUtc(ev);
-    // a local-time series keeps its WALL length (see _wall); a UTC one its elapsed length
+    const zone = typeof ev.zone === "function" && typeof ev.dtstart.wallMs === "number" ? ev.zone : null;
+    let start = zone ? new Date(ev.dtstart.wallMs) : new Date(ev.dtstart.value);
+    const utc = zone ? true : _isUtc(ev);
+    // the instant of an occurrence: itself, or for a zoned series its wall clock at the zone's offset then
+    const real = zone ? function (w) { return new Date(w.getTime() - zone(w.getTime())); } : function (d) { return d; };
+    // a local-time series keeps its WALL length (see _wall); a UTC one its elapsed length; a zoned one its wall length in its zone
+    const zonedEnd = zone && ev.dtend && typeof ev.dtend.wallMs === "number" && ev.dtend.tzid === ev.dtstart.tzid
+        && ev.dtend.wallMs >= ev.dtstart.wallMs ? ev.dtend.wallMs - ev.dtstart.wallMs : null;
     const wallDur = !utc && ev.dtend && ev.dtend.value && duration >= 0 && ev.dtend.value.getTime() > ev.dtstart.value.getTime()
         ? _wall(ev.dtend.value) - _wall(ev.dtstart.value) : null;
-    const endOf = function (dt) { return wallDur === null ? new Date(dt.getTime() + duration) : _fromWall(_wall(dt) + wallDur); };
+    const endOf = function (dt) {
+        if (zone)
+            return zonedEnd !== null ? real(new Date(dt.getTime() + zonedEnd)) : new Date(real(dt).getTime() + duration);
+        return wallDur === null ? new Date(dt.getTime() + duration) : _fromWall(_wall(dt) + wallDur);
+    };
 
     let produced = 0;
     let aborted = false;
 
     function emit(dt) {
-        if (until && dt > until) { aborted = true; return; }
+        const inst = real(dt);
+        if (until && inst > until) { aborted = true; return; }
         if (count && produced >= count) { aborted = true; return; }
         produced++;
         if (_isExcluded(ev, dt, utc)) return;
         let occEnd = endOf(dt);
         // Include if overlaps with range
         if (occEnd < rangeStart) return;
-        if (dt > rangeEnd) { aborted = true; return; }
-        out.push(_occurrence(ev, dt, duration, occEnd));
+        if (inst > rangeEnd) { aborted = true; return; }
+        out.push(_occurrence(ev, inst, duration, occEnd));
     }
 
     // Every occurrence is built from the FIRST one by whole days/months/years in its own clock (never by stepping the
@@ -138,7 +149,7 @@ function expandRRule(ev, rangeStart, rangeEnd) {
             const cur = at(0, 0, i * interval);
             emit(cur);
             if (aborted) break;
-            if (at(0, 0, (i + 1) * interval) > rangeEnd && (!until || at(0, 0, (i + 1) * interval) > until)) break;
+            if (real(at(0, 0, (i + 1) * interval)) > rangeEnd && (!until || real(at(0, 0, (i + 1) * interval)) > until)) break;
         }
     }
     else if (freq === "WEEKLY") {
@@ -158,7 +169,7 @@ function expandRRule(ev, rangeStart, rangeEnd) {
             }
             if (aborted) break;
             const next = at(0, 0, -back + 7 * interval * (i + 1));
-            if (next > rangeEnd && (!until || next > until)) break;
+            if (real(next) > rangeEnd && (!until || real(next) > until)) break;
         }
     }
     else if (freq === "MONTHLY") {
@@ -166,7 +177,7 @@ function expandRRule(ev, rangeStart, rangeEnd) {
             emit(at(0, i * interval, 0));
             if (aborted) break;
             const next = at(0, (i + 1) * interval, 0);
-            if (next > rangeEnd && (!until || next > until)) break;
+            if (real(next) > rangeEnd && (!until || real(next) > until)) break;
         }
     }
     else if (freq === "YEARLY") {
@@ -174,12 +185,12 @@ function expandRRule(ev, rangeStart, rangeEnd) {
             emit(at(i * interval, 0, 0));
             if (aborted) break;
             const next = at((i + 1) * interval, 0, 0);
-            if (next > rangeEnd && (!until || next > until)) break;
+            if (real(next) > rangeEnd && (!until || real(next) > until)) break;
         }
     }
     else {
         // Unknown FREQ — treat as single event.
-        let s = start;
+        let s = real(start);
         if (s >= rangeStart && s <= rangeEnd) out.push(_occurrence(ev, s, duration));
     }
 

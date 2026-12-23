@@ -5,7 +5,7 @@ import "../../common/components"
 
 // =============================================================================
 // PanelButton.qml -- the raised button of the aerial panels: 28 px high, 12 px of padding. It stands on a card by default (`ground`
-// is the card's fill, which the button's drop shadow and rim run into -- CLAUDE.md: a ShadowBox's surfaceColor is the GROUND it
+// is the card's fill, which the button's drop shadow and rim run into -- a ShadowBox's surfaceColor is the GROUND it
 // sits on); `accent` is the default answer.
 // =============================================================================
 RaisedButton {

@@ -24,7 +24,7 @@ import "../components/JsonComments.js" as JsonComments
 //
 // TWO ConfigFiles, each on its own static path: a FileView loads synchronously
 // on its FIRST path only, so one view repointed from locale.jsonc to the
-// example would hand back the previous file's bytes (CLAUDE.md). Both watch
+// example would hand back the previous file's bytes. Both watch
 // their file, so an edit is picked up without a restart.
 // =============================================================================
 Item {

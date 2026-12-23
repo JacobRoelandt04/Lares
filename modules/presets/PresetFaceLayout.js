@@ -11,7 +11,7 @@
 // height (the face's height less the label under it); centred across. Below `screenMinWidth` the strip keeps as many as fit at that width and
 // the last slot says "+N".
 // THE TILES are the saved `at` / `size` (logical px, relative to the monitor) scaled into the screen's inside (`inset` px in from its carve),
-// with every EDGE rounded (never the centre: CLAUDE.md, A BOX'S EDGES MUST BE WHOLE PIXELS) and a `tileGap` taken off the right and bottom
+// with every EDGE rounded (never the centre) and a `tileGap` taken off the right and bottom
 // so two tiles that meet show the seam. A group is one tile: its members share a box; the first seen of it gives the box, the shown tab the
 // icon, any member the lock (`group.locked`: the group's, so every member says the same). Tiled first, floating over them, fullscreen over all.
 // =============================================================================

@@ -19,14 +19,24 @@
 //   skin(name)                 a skin's table; an unknown name is `generic`
 //   layout(skin, W, H, rs, o)  everything in STAGE px for a stage of W x H at `rs` device px per stage px: the body's
 //                              box, the display, the back's sheet (all with their edges on whole device pixels), the
-//                              centre, the half extents, the px-per-mm of each axis, the camera
-//   basis(turn, nod)           the body's axes in the stage's space for `turn` revolutions about its vertical axis
-//                              (0 the front, 0.5 the back) and a nod of `nod` degrees about the horizontal one
-//   faceMatrix(lay, b, rect, back)   the 4x4 (row-major, for Qt.matrix4x4) that takes a face's own item
-//                              coordinates -- an item placed at `rect` -- to where the turned body carries them
+//                              centre, the half extents, the px-per-mm of each axis, the camera. `o.quarter` (0..3, Android's
+//                              rotation: 1 = the phone lies turned a quarter ANTI-clockwise) places a body that rests ROLLED: its
+//                              box and `face` (the display as the screen sees it, the front face's place) swap their sides;
+//                              `display` stays the body's own (the shader's). `o.center` {x, y}: a body in the middle of a roll
+//                              stands there (nothing snapped: it is traced live)
+//   basis(turn, nod, roll)     the body's axes in the stage's space: first rolled `roll` degrees about the view axis (clockwise
+//                              on the screen for a positive roll; `rollOf(quarter)` is a quarter's), then `turn` revolutions
+//                              about the SCREEN's vertical axis (0 the front, 0.5 the back), then a nod of `nod` degrees about
+//                              the horizontal one -- so a lying phone still flips like a page, about the screen's vertical
+//   restBasis(face, quarter)   the same at rest, RETURNED exact (cos(pi/2) is not 0 in floats)
+//   faceMatrix(lay, b, rect, back, lift, ref, scale)   the 4x4 (row-major, for Qt.matrix4x4) that takes a face's own item
+//                              coordinates -- an item placed at `rect` -- to where the turned body carries them. `ref` (the
+//                              layout the item was laid out in, default `lay`) and `scale` (its scale against `lay`, default 1): a
+//                              face keeps its first layout through a roll and is carried, scaled, by the live one
 //   facing(b)                  +1 the front is turned to the viewer, -1 the back
 //   keys(skin, lay)            what stands proud of the frame as the shader's rows [y0, y1, side, kind] in px from the centre
-//   zones(skin, lay, face)     the hit zones in stage px: { power, volup, voldown, cable }
+//   zones(skin, lay, face)     the hit zones in stage px: { power, volup, voldown, cable }, turned with a rolled body; and
+//                              `tipSide`, the side a key's tip stands on
 // =============================================================================
 
 // A key's `side`: +1 the right frame (seen from the front), -1 the left.
@@ -34,7 +44,6 @@
 // tools/bridge/make_decor.py): 1 a bar with square ends, 4 the painted slider (a pill, less proud), 5 a pill, 6 a round
 // key (y0..y1 its diameter). `hz` is a key's half extent across the frame's thickness, mm (default a third of it).
 // `press` names the parts whose press moves the key (default its own id).
-var KEY_PROUD = 1;
 var KEY_SLIDER = 4;
 var KEY_PILL = 5;
 var KEY_ROUND = 6;
@@ -228,20 +237,27 @@ function _snapInside(v, outer, rs) {
     return n / rs;
 }
 
-// `o`: { pxPerMm, top, camDist }. The body is centred across the stage and stands `top` px below its top edge.
+// `o`: { pxPerMm, top, camDist[, quarter][, center] }. The body is centred across the stage and stands `top` px below its top
+// edge (a rolled one: its short side down, the same room above).
 function layout(sk, W, H, rs, o) {
     const s = rs > 0 ? rs : 1;
     const ppm = o.pxPerMm;
+    const q = ((o.quarter || 0) % 4 + 4) % 4;
+    const lying = q % 2 === 1;
     const bw = _snap(sk.w * ppm, s);
     const bh = _snap(sk.h * ppm, s);
-    const bx = _snap((W - bw) / 2, s);
-    const by = _snap(o.top, s);
+    const sw = lying ? bh : bw;             // the body's box as the screen sees it
+    const sh = lying ? bw : bh;
+    const bx = o.center ? o.center.x - sw / 2 : _snap((W - sw) / 2, s);
+    const by = o.center ? o.center.y - sh / 2 : _snap(o.top, s);
     const sx = bw / sk.w;
     const sy = bh / sk.h;
     const dw = _snapInside(sk.display.w * sx, bw, s);
     const dh = _snapInside(sk.display.h * sy, bh, s);
-    const cx = bx + bw / 2;
-    const cy = by + bh / 2;
+    const cx = bx + sw / 2;
+    const cy = by + sh / 2;
+    const fw = lying ? dh : dw;
+    const fh = lying ? dw : dh;
     // the sheet (the back face's place): its edges snapped where they stand
     const px0 = _snap(cx + sk.sheet.x0 * sx, s);
     const py0 = _snap(cy + sk.sheet.y0 * sy, s);
@@ -251,11 +267,14 @@ function layout(sk, W, H, rs, o) {
     const PL = sk.back.plate || null;
     const CL = sk.back.collar || 0;
     const PT = sk.back.plateau || null;
+    const plate = _turnRect({ x: px0, y: py0, w: px1 - px0, h: py1 - py0 }, cx, cy, q);
+    plate.r = sk.sheet.r * ppm;
     return {
-        rs: s, sx: sx, sy: sy, ppm: ppm,
-        body: { x: bx, y: by, w: bw, h: bh },
+        rs: s, sx: sx, sy: sy, ppm: ppm, quarter: q,
+        body: { x: bx, y: by, w: sw, h: sh },
         display: { x: cx - dw / 2, y: cy - dh / 2, w: dw, h: dh, r: sk.display.r * ppm },
-        plate: { x: px0, y: py0, w: px1 - px0, h: py1 - py0, r: sk.sheet.r * ppm },
+        face: { x: cx - fw / 2, y: cy - fh / 2, w: fw, h: fh, r: sk.display.r * ppm },
+        plate: plate,
         cx: cx, cy: cy,
         halfW: bw / 2, halfH: bh / 2, halfT: sk.t * ppm / 2,
         corner: sk.corner * ppm, edge: sk.edge * ppm, keyProud: sk.keyProud * ppm, lip: sk.lip * ppm,
@@ -284,36 +303,80 @@ function layout(sk, W, H, rs, o) {
     };
 }
 
-// The body's axes (columns) in the stage's space. Turning is about the body's own vertical axis; the nod tips the
-// whole turned body about the stage's horizontal axis (its top towards the viewer for a positive nod).
-function basis(turn, nodDeg) {
+// The body's axes (columns) in the stage's space. The roll (about the view axis) comes first, in the body's own plane; the
+// turn is about the stage's vertical axis; the nod tips the whole turned body about the stage's horizontal axis (its top
+// towards the viewer for a positive nod). An upright body (roll 0) turns about its own vertical axis, as it always did.
+function basis(turn, nodDeg, rollDeg) {
     const th = turn * 2 * Math.PI;
     const c = Math.cos(th), s = Math.sin(th);
     const ph = nodDeg * Math.PI / 180;
     const cp = Math.cos(ph), sp = Math.sin(ph);
+    const rh = (rollDeg || 0) * Math.PI / 180;
+    const cr = Math.cos(rh), sr = Math.sin(rh);
     // The turn brings the body's RIGHT side (seen from the front: the side with the keys) past the viewer on the way
-    // to the back: ex = (c, 0, s), ey = (0, 1, 0), ez = (-s, 0, c). Then the nod, Rx(ph): y' = y cp - z sp, z' = y sp + z cp.
+    // to the back: x -> (c, 0, s), y -> (0, 1, 0), z -> (-s, 0, c). Then the nod, Rx(ph): y' = y cp - z sp, z' = y sp + z cp.
+    function ry(v) {
+        return [v[0] * c - v[2] * s, v[1], v[0] * s + v[2] * c];
+    }
     function rx(v) {
         return [v[0], v[1] * cp - v[2] * sp, v[1] * sp + v[2] * cp];
     }
-    return { ex: rx([c, 0, s]), ey: rx([0, 1, 0]), ez: rx([-s, 0, c]) };
+    // the roll, y DOWN: a positive roll turns x towards +y (clockwise on the screen)
+    return { ex: rx(ry([cr, sr, 0])), ey: rx(ry([-sr, cr, 0])), ez: rx(ry([0, 0, 1])) };
 }
 
-var IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+// A quarter's roll in degrees: Android's rotation is the DRAWN picture's turn, against the phone's, so a phone at ROTATION_90 (1)
+// lies turned a quarter anti-clockwise (-90 on a screen whose y runs down).
+function rollOf(quarter) {
+    const q = ((quarter % 4) + 4) % 4;
+    return q === 0 ? 0 : (q === 1 ? -90 : (q === 2 ? 180 : 90));
+}
+
+// cos / sin of a quarter's roll, exact
+var _QC = [1, 0, -1, 0];
+var _QS = [0, -1, 0, 1];
+
+// The axes of a body at rest on a face, rolled by a quarter: returned, not computed.
+function restBasis(face, quarter) {
+    const q = ((quarter % 4) + 4) % 4;
+    const cr = _QC[q], sr = _QS[q];
+    if (face === "back")
+        return { ex: [-cr, sr, 0], ey: [sr, cr, 0], ez: [0, 0, -1] };
+    return { ex: [cr, sr, 0], ey: [-sr, cr, 0], ez: [0, 0, 1] };
+}
+
+// A rect turned about (cx, cy) by a quarter's roll (an axis-aligned rect stays one).
+function _turnRect(r, cx, cy, quarter) {
+    const q = ((quarter % 4) + 4) % 4;
+    if (q === 0)
+        return { x: r.x, y: r.y, w: r.w, h: r.h };
+    const c = _QC[q], s = _QS[q];
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    const pts = [[r.x, r.y], [r.x + r.w, r.y], [r.x, r.y + r.h], [r.x + r.w, r.y + r.h]];
+    for (let i = 0; i < 4; i++) {
+        const dx = pts[i][0] - cx, dy = pts[i][1] - cy;
+        const X = cx + dx * c - dy * s, Y = cy + dx * s + dy * c;
+        x0 = Math.min(x0, X); y0 = Math.min(y0, Y); x1 = Math.max(x1, X); y1 = Math.max(y1, Y);
+    }
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
 
 // The homography of one face. `rect` is where the face's item stands in the stage ({x, y}); `back` picks the back
 // glass (whose content is laid out as seen from the back: its x runs against the body's). `lift` is how far the
 // body's centre is brought towards the viewer (px).
-function faceMatrix(lay, b, rect, back, lift) {
+function faceMatrix(lay, b, rect, back, lift, ref, scale) {
     const D = lay.camDist;
     const t2 = lay.halfT;
     const sgn = back ? -1 : 1;
-    const ex = [b.ex[0] * sgn, b.ex[1] * sgn, b.ex[2] * sgn];
+    const kk = scale > 0 ? scale : 1;
+    const R = ref || lay;
+    // a face carried at scale k: each of its item px is k stage px of the live body
+    const ex = [b.ex[0] * sgn * kk, b.ex[1] * sgn * kk, b.ex[2] * sgn * kk];
     const ez = [b.ez[0] * sgn, b.ez[1] * sgn, b.ez[2] * sgn];
-    const ey = b.ey;
+    const ey = [b.ey[0] * kk, b.ey[1] * kk, b.ey[2] * kk];
     const cz = -t2 + (lift || 0);
-    const lx = rect.x - lay.cx;
-    const ly = rect.y - lay.cy;
+    const lx = rect.x - R.cx;
+    const ly = rect.y - R.cy;
     // the world position of the item's origin, and of a step along each of its axes
     const p0x = lay.cx + ex[0] * lx + ey[0] * ly + ez[0] * t2;
     const p0y = lay.cy + ex[1] * lx + ey[1] * ly + ez[1] * t2;
@@ -380,6 +443,23 @@ function _key(sk, id) {
 // The hit zones. A key seen front-on is a bump a pixel or two proud of the frame, so its zone is a band beside the
 // frame, at least `minPx` tall; on the back face the keys stand on the other side.
 function zones(sk, lay, face) {
+    const out = _uprightZones(sk, lay, face);
+    // a rolled body: each zone turned about the centre with it (seen from the back the roll runs the other way: the turn is
+    // about the screen's vertical, after the roll), and the tips' side with them
+    const q = lay.quarter || 0;
+    const qq = face === "back" ? (4 - q) % 4 : q;
+    const names = ["power", "volup", "voldown", "cable"];
+    for (let i = 0; i < names.length; i++)
+        if (out[names[i]])
+            out[names[i]] = _turnRect(out[names[i]], lay.cx, lay.cy, qq);
+    const sides = ["left", "below", "right", "above"];        // the side "left" of the upright front, turned by each quarter
+    const base = face === "back" ? 2 : 0;
+    out.tipSide = sides[(base + qq) % 4];
+    out.cableTip = ["above", "left", "below", "right"][qq];
+    return out;
+}
+
+function _uprightZones(sk, lay, face) {
     const out = {};
     const side = face === "back" ? -1 : 1;
     const reach = 16, inside = 5, minPx = 20;
@@ -407,6 +487,6 @@ function zones(sk, lay, face) {
     if (pw)
         out.power = band(pw.y0, pw.y1, pw.side);
     const pwid = Math.max(sk.port.w * lay.sx + 16, 44);
-    out.cable = { x: lay.cx + sk.port.x * lay.sx * side - pwid / 2, y: lay.body.y + lay.body.h - 4, w: pwid, h: 30 };
+    out.cable = { x: lay.cx + sk.port.x * lay.sx * side - pwid / 2, y: lay.cy + lay.halfH - 4, w: pwid, h: 30 };
     return out;
 }

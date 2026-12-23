@@ -15,7 +15,7 @@
     // "displays" | "presets" | "last"
     "openTab": "situation",
     // casting to a TV (Miracast) from the Displays view: a found TV appears as a chip beside the canvas. OFF until you try it
-    // (the Wi-Fi card may drop for ~8 s while pairing; docs/agent_added_files_and_folders/panorama/CAST.md)
+    // (run `lares setup R9` once first; the Wi-Fi goes for some 5 s as a cast starts; docs/panorama.md)
     "cast": false,
     // a TV you have not set up yet: the picture's size, its frames a second (10..60), its bit rate, and whether the sound goes along
     "castQuality": { "res": "1920x1080", "fps": 30, "bitrate": "8M", "audio": true },

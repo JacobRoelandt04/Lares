@@ -1,65 +1,36 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import "../../common/popup"
 import "components"
 
-
 // =============================================================================
-// SystemUpdateBarOwner.qml -- the system update's bar-side object, and its button.
+// SystemUpdateBarOwner.qml -- the system update's owner (docs/contracts/popup_owner.md), and its button (SystemUpdateIcon), which it is
+// as big as: the host places THIS item in the island. The run, the parser, the available updates and the askpass pair are the
+// SystemUpdateService's (`updates`).
 //
-// The engine builds a popup's content on open and DESTROYS it on close, so what
-// must outlive the popup is not here but in the SystemUpdateService (once per
-// shell: the run, the parser, the available updates, the askpass pair). This
-// owner holds only what the bar needs of it: the icon, the way the popup is
-// opened and handed the service's objects, and the one thing a popup would
-// forget on its own -- the view the user last chose.
-//
-//   button            the SystemUpdateIcon (fits the 40 px bar): the archive glyph coloured
-//                     by the updates waiting, and while a run goes silicon's assembly -- glyph,
-//                     the whole run's percentage, the phase's mark, a bar. It sits
-//                     in this item, which is as big as it is, so the host places
-//                     THIS item in the island; `anchorItem` is the icon unless
-//                     the host hands another (an OutletAnchor).
-//   updates           the SystemUpdateService. Injected: none means the feature
-//                     is absent (an icon with nothing to show, a click that opens
-//                     nothing), never a service of its own making.
-//   verbosityMode     "quiet" | "normal" | "verbose": the view the popup is built in.
-//                     open() sets it from the SERVICE's memory (quiet when nothing runs,
-//                     the run's own view while one does, restarts included), and the popup's
-//                     own changes come back here and go on to the service: one memory for
-//                     the shell, not one per screen (SystemUpdateService, "viewMemory").
-//   sharedFlags       { popupOpen }: what the host ORs over its screens' owners and
-//                     writes to `updates.popupOpen`. This owner writes no property
-//                     of the service.
-//   toggle() / open() / close()
-//
-// The popup's two requests go to the service: "Run update" starts the run
-// (`startUpdate`: the real one only when the service is live), and a popup shown
-// idle asks for a fresh check (`refreshIfStale`: the service decides whether the
-// numbers it has are old enough).
+// THE VIEW ("quiet" | "normal" | "verbose") is the SERVICE's memory: an open takes it from there (quiet when nothing runs, the run's own
+// view while one does, restarts included), and the popup's own changes come back here and go on to it: one memory for the shell, not one
+// per screen (SystemUpdateService, "viewMemory").
 // =============================================================================
-Item {
+PopupOwner {
     id: owner
+    ownerId: "update"
+    anchorItem: icon
+    ready: !!owner.updates
+    onOpening: {
+        owner.verbosityMode = owner.updates.openView();
+        owner.updates.noteView(owner.verbosityMode);
+        // the snapshots the page lists are read again at each open (the service coalesces; null = no snapshots in this shell)
+        if (owner.updates.snapshots)
+            owner.updates.snapshots.refresh();
+    }
 
-    // ---- the bar ------------------------------------------------------------
-    property var engine: null                 // GooeyEngine
-    property var bar: null                    // GooeyBar
-    property string barId: ""
-    property string ownerId: "update"
-    property Item anchorItem: icon            // what the popup hangs from
-
-    // ---- what it holds --------------------------------------------------------
     property var updates: null                // SystemUpdateService
     property string verbosityMode: "quiet"
     property string fontFamily: "Audiowide"
     property string orientation: "horizontal"
-
     readonly property alias button: icon
-    readonly property bool popupMine: !!owner.engine && owner.engine.popupOpen
-                                      && owner.engine.popupOwnerId === owner.ownerId
-    readonly property var sharedFlags: ({
-            popupOpen: owner.popupMine
-        })
 
     implicitWidth: icon.implicitWidth
     implicitHeight: icon.implicitHeight
@@ -85,9 +56,7 @@ Item {
     }
 
     // ---- the popup --------------------------------------------------------------
-    // What thePopup loads: the drop-in, handed the service's objects. Its view is
-    // written back on every change, so the next open starts where this one ended.
-    readonly property Component popupComponent: Component {
+    popupComponent: Component {
         SystemUpdatePopup {
             id: content
             backend: owner.updates ? owner.updates.backend : null
@@ -139,32 +108,5 @@ Item {
                     owner.updates.unregisterPopup(content);
             }
         }
-    }
-
-    function toggle() {
-        if (owner.popupMine)
-            owner.close();
-        else
-            owner.open();
-    }
-
-    function open() {
-        if (!owner.engine || !owner.bar || !owner.anchorItem || !owner.updates || owner.popupMine)
-            return;
-        // Read at the moment of opening, not bound: a mapToItem in a binding
-        // does not track the layout that moved it.
-        const centre = owner.anchorItem.mapToItem(owner.bar, owner.anchorItem.width / 2, owner.anchorItem.height / 2).x;
-        // The file's view unless an update is in progress (quiet as shipped), then the view that update was last shown in.
-        owner.verbosityMode = owner.updates.openView();
-        owner.updates.noteView(owner.verbosityMode);
-        // the snapshots the page lists are read again at each open (the service coalesces; null = no snapshots in this shell)
-        if (owner.updates.snapshots)
-            owner.updates.snapshots.refresh();
-        owner.engine.open(owner.ownerId, owner.barId, centre, null, null, false, owner.popupComponent, 1);
-    }
-
-    function close() {
-        if (owner.popupMine)
-            owner.engine.close();
     }
 }

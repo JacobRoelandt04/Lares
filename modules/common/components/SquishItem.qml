@@ -256,62 +256,6 @@ Item {
     // parent must use `mapFromItem(squishItem, pt.x, pt.y)` to translate.
     // ======================================================================
 
-    // World-coord center of the ball (from which all collisions are measured).
-    // In free mode this is simply the midpoint of the Item; in path mode it's
-    // `pathFunc(trackPos).{x, y}`.
-    function ballCenter() {
-        if (usePath && pathFunc) {
-            let p = pathFunc(trackPos);
-            return { x: p.x, y: p.y };
-        }
-        return { x: width / 2, y: height / 2 };
-    }
-
-    // Point on the shared contact surface for collision `i` at tangent offset
-    // `s` (pixels; s=0 is the contact center, |s|=contactHalfWidth(i) is the
-    // edge of contact). Returns null if the collision has no overlap.
-    function contactPoint(i, s) {
-        let info = _colliderInfo(i);
-        if (!info || info.depth <= 0) return null;
-
-        let R = info.R_dir;
-        let abs_s = Math.abs(s);
-        let u_ball_rest = abs_s < R ? Math.sqrt(R * R - s * s) : 0;
-        let u_wall_rest = info.wallFunc
-            ? info.wallFunc(s)
-            : (R - info.depth);
-        let p = Math.max(0, Math.min(1, pressure));
-        let u = p * u_ball_rest + (1 - p) * u_wall_rest;
-
-        let c = ballCenter();
-        let dx = Math.cos(info.dir_rad), dy = Math.sin(info.dir_rad);
-        let tx = -Math.sin(info.dir_rad), ty = Math.cos(info.dir_rad);
-        return { x: c.x + u * dx + s * tx, y: c.y + u * dy + s * ty };
-    }
-
-    // Half-width (in pixels) of the contact region along the wall's tangent.
-    // Where ball's rest surface meets wall's rest surface.
-    function contactHalfWidth(i) {
-        let info = _colliderInfo(i);
-        if (!info || info.depth <= 0) return 0;
-        let R = info.R_dir;
-        let d = info.depth;
-        if (d >= R) return R;
-        if (info.wallFunc) {
-            // Numerical root-find: largest |s| where ball_rest(s) >= wall_rest(s).
-            let hi = R;
-            let lo = 0;
-            for (let k = 0; k < 24; k++) {
-                let mid = 0.5 * (lo + hi);
-                let br = Math.sqrt(Math.max(0, R * R - mid * mid));
-                let wr = info.wallFunc(mid);
-                if (br > wr) lo = mid; else hi = mid;
-            }
-            return lo;
-        }
-        return Math.sqrt(Math.max(0, 2 * R * d - d * d));
-    }
-
     // ======================================================================
     // CONTOUR GENERATION
     // ======================================================================

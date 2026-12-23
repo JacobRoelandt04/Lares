@@ -14,6 +14,7 @@
 #     switchfirst      the supervisor moves `current` before it stops the shell -> "stopped BEFORE current moved"
 #     noguard          deploy is not guarded                         -> "deploy is refused while db.lck exists"
 #     noslow           a crash loop restarts fast for ever, unsaid    -> "the crash loop is said ONCE"
+#     noupdatesaid     the notice leaves a running update out         -> "the notice says that a system update is running"
 #     nostale          a dead session's record is never cleared       -> "a dead session's record is cleared"
 #     staleflag        `binds` never calls a line STALE               -> "a bind running a command that is gone is STALE"
 #     cleanupkeepsuser the cleanup drops the user's comment lines too  -> "every line you wrote and every shell line stays"
@@ -78,6 +79,10 @@
 #               boost-serve: optional ("-") until silicon.jsonc asks, then TO DO; the step's lines run AS PRINTED on the fake root
 #               (sudo dropped), twice: the unit is the snapshot's template with your uid, systemctl asked to enable it; ok; a unit of
 #               another uid is TO DO; the undo takes it out (/etc byte for byte); an older helper gets the rebuild line
+#   cast        (after deploy) R9, casting's two rights: TO DO only while panorama.jsonc casts; the printed lines run on the fake root
+#   ltop        (after deploy) R8, ltop's collector: TO DO while the module is on; the printed install.sh line run on the fake root
+#               (LTOPD_ROOT, a stand-in binary), twice: binary, socket for your uid, the password-only PAM file; ok; another uid's
+#               unit TO DO; the printed undo: /etc byte for byte; the module off in lares.jsonc: "-" and no step
 #   namemove    (a second world, today's layout: our state / cache / data under the Quickshell names, a deployed shell of the OLD name under
 #               the real old supervisor) deploy refused before migrate-name; migrate-name: dry run, a no, a yes -- every directory of ours
 #               moves to its Lares name and a SYMLINK stays at the old path in ONE exchange (a reader asking ten old paths in a loop
@@ -160,7 +165,7 @@ outer() {
         XDG_RUNTIME_DIR="$W/rt" XDG_CONFIG_HOME="$W/home/.config" XDG_STATE_HOME="$W/home/.local/state" \
         XDG_CACHE_HOME="$W/home/.cache" XDG_DATA_HOME="$W/home/.local/share" \
         WAYLAND_DISPLAY=wayland-fake HYPRLAND_INSTANCE_SIGNATURE=fakesig LARES_FAKE="$W/fake" \
-        LARES_PROBE_INNER=1 W="$W" ARM="$arm" ONLY="${ONLY:-}" KEEP="${KEEP:-}" REAL="${REAL:-}" REALHOME="$HOME" \
+        LARES_PROBE_INNER=1 W="$W" ARM="$arm" ONLY="${ONLY:-}" KEEP="${KEEP:-}" REAL="${REAL:-}" REALHOME="$HOME" HELPERS_FROM="${MOCKUP_REPO:-$ROOT}" \
         "$ROOT/tools/dev/notifications_bus.sh" bash "$ROOT/tools/dev/lares_deploy_probe.sh" > "$LOG" 2>&1
     rc=$?
     after=$(outside_state "${OUTSIDE[@]}")
@@ -209,6 +214,7 @@ arm_needle() {
         switchfirst)      echo "stopped BEFORE current moved" ;;
         noguard)          echo "deploy is refused while db.lck exists" ;;
         noslow)           echo "the crash loop is said ONCE" ;;
+        noupdatesaid)     echo "the notice says that a system update is running" ;;
         nostale)          echo "a dead session's record is cleared" ;;
         staleflag)        echo "a bind running a command that is gone is STALE" ;;
         cleanupkeepsuser) echo "every line you wrote and every shell line stays" ;;
@@ -238,7 +244,7 @@ arm_scenarios() {
         noreexec) echo "deploy start" ;;
         switchfirst) echo "deploy start redeploy" ;;
         noguard) echo "deploy start pacman" ;;
-        noslow) echo "deploy start crashloop" ;;
+        noslow|noupdatesaid) echo "deploy start crashloop" ;;
         nostale) echo "deploy start stale" ;;
         staleflag) echo "deploy binds" ;;
         cleanupkeepsuser|chezwrite) echo "cleanup" ;;
@@ -293,6 +299,8 @@ elif arm == "noguard":
     patch("lares", '    guard_pacman "deploy" "$force" || exit 4\n', '')
 elif arm == "noslow":
     patch("lares-supervise", "        if (( n > RESTART_LIMIT )); then\n", "        if false; then\n")
+elif arm == "noupdatesaid":
+    patch("lares-supervise", '    [ -z "$upd" ] || text=', '    true || text=')
 elif arm == "nostale":
     patch("lares", "    [ -n \"$rec\" ] || return 1\n    [ \"$rec\" != \"${HYPRLAND_INSTANCE_SIGNATURE:-}\" ] || return 1\n    supervisor_alive && return 1\n    hypr_answers_on \"$rec\" && return 1\n    return 0\n}",
           "    return 1\n}")
@@ -346,7 +354,7 @@ else:
 PY
 }
 
-ALL_ARMS="editsfile devkit noreexec switchfirst noguard noslow nostale staleflag cleanupkeepsuser chezwrite portalblind portalnotinst portalwrong noshim shimalways nogate migrateown noputback qtshaderours naivemove nohandover cleanupnovenv cleanupnolines cleanuplock sddmfirst boostuid alwayscolour nocolour"
+ALL_ARMS="editsfile devkit noreexec switchfirst noguard noslow noupdatesaid nostale staleflag cleanupkeepsuser chezwrite portalblind portalnotinst portalwrong noshim shimalways nogate migrateown noputback qtshaderours naivemove nohandover cleanupnovenv cleanupnolines cleanuplock sddmfirst boostuid alwayscolour nocolour"
 if [ "${LARES_PROBE_INNER:-}" != 1 ]; then
     case ${ARM:-} in
         all)
@@ -440,7 +448,7 @@ home_up() {   # the user's configs as they were on 2026-11-09 (or REAL=1: copies
     printf '{"fixture": "lockscreen"}\n' > "$HOME/.config/quickshell/config/lockscreen.jsonc"
     printf '{\n  "theme": "eva",\n  "mode": "light"\n}\n' > "$HOME/.config/theme/state.json"
     old_record_up
-    rm -rf "$W/root"; mkdir -p "$W/root"; cp -a "$FIXD/root/." "$W/root/"
+    rm -rf "${W:?}/root"; mkdir -p "$W/root"; cp -a "$FIXD/root/." "$W/root/"
     mkdir -p "$W/dbus"   # a notification daemon D-Bus would start while the shell is down (mako's own service file)
     printf '[D-BUS Service]\nName=org.freedesktop.Notifications\nExec=/usr/bin/mako\nSystemdService=mako.service\n' > "$W/dbus/fr.emersion.mako.service"
 }
@@ -471,11 +479,11 @@ world_up() {
     if [ -d "$XDG_RUNTIME_DIR" ]; then chmod 700 "$XDG_RUNTIME_DIR"; else mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"; fi
     : > "$LOGF"
     home_up
-    rm -rf "$TOOLSRC"; cp -r "$ROOT/tools/shell" "$TOOLSRC"; rm -rf "$TOOLSRC/__pycache__"
+    rm -rf "$TOOLSRC"; cp -R "$ROOT/tools/shell" "$TOOLSRC"; rm -rf "$TOOLSRC/__pycache__"
     if [ -n "${ARM:-}" ]; then arm_patch "$TOOLSRC" "$ARM" || { echo "$NAME RESULT FAIL (the ARM could not be applied)"; exit 3; }; fi
     make_repo
     mkdir -p "$REPO/tools/shell"
-    cp -r "$TOOLSRC/." "$REPO/tools/shell/"
+    cp -R "$TOOLSRC/." "$REPO/tools/shell/"
     ( cd "$REPO" && git add -A tools/shell && git commit -q -m "fixture: the tool under test" )
     home_hash > "$OUT/home.pristine"
     state_hash > "$OUT/state.pristine"
@@ -587,8 +595,8 @@ sc_restart() {
 
 sc_redeploy() {
     note "redeploy: a new commit -- stop, current, start; lares-ime's source"
-    local old prev sha sup
-    old=$(shell_pid); prev=$(cur_rev); sup=$(jq -r .supervisor_rev "$RUN/deployed")
+    local old sha sup
+    old=$(shell_pid); sup=$(jq -r .supervisor_rev "$RUN/deployed")
     printf 'Item { property int value: 5 }\n' > "$REPO/modules/clock/ClockStyle.qml"
     printf '/* lares-ime, changed */\n' > "$REPO/tools/stt/ime/lares-ime.c"
     repo commit -qam "fixture: a change, lares-ime's too"
@@ -669,6 +677,9 @@ sc_crashloop() {
     local old sp
     old=$(shell_pid); sp=$(sup_pid)
     : > "$LARES_FAKE/ctl/lares_crash"
+    # a system update that runs (its marker, a pid that lives: this probe's) has nobody to ask for the password: the notice says so
+    mkdir -p "$HOME/.local/state/lares/system-update"
+    printf '{"state": "running", "pid": %s}\n' "$$" > "$HOME/.local/state/lares/system-update/last-run.json"
     mark crash
     kill -KILL "$old"
     waitfor 15 bash -c '[ "$(sed -n "/^MARK crash\$/,\$p" "$1" | grep -ac "^QUICKSHELL crash pid=")" -ge 5 ]' _ "$LOGF"
@@ -676,6 +687,9 @@ sc_crashloop() {
         [ "$(sed -n "/^MARK crash\$/,\$p" "$1" | grep -ac "^HYPRCTL notify 3 30000 0 The shell keeps crashing")" -eq 1 ] &&
         sed -n "/^MARK crash\$/,\$p" "$1" | grep -a "^HYPRCTL notify 3" | grep -aq "lares log" &&
         grep -aq "crash loop: the next try in 1.0s" "$2" && grep -aq "crash loop: the next try in 2.0s" "$2"' _ "$LOGF" "$RUN/supervise.log"
+    check "crashloop: the notice says that a system update is running, and its pid" bash -c '
+        sed -n "/^MARK crash\$/,\$p" "$1" | grep -a "^HYPRCTL notify 3" | grep -aq "A SYSTEM UPDATE IS RUNNING (pid $2)"' _ "$LOGF" "$$"
+    rm -f "$HOME/.local/state/lares/system-update/last-run.json"
     check "crashloop: nothing else is started (no compositor child), and the supervisor stays" bash -c '
         ! sed -n "/^MARK crash\$/,\$p" "$1" | grep -aq "HYPRCTL dispatch" && kill -0 "$2"' _ "$LOGF" "$sp"
     rm -f "$LARES_FAKE/ctl/lares_crash"
@@ -730,7 +744,7 @@ sc_binds() {
         grep -aE "^  STALE +Caps_Lock " "$1" | grep -aq "never fires on Hyprland 0.57" && grep -aE "^  STALE +Num_Lock " "$1" | grep -aq "never fires" &&
         grep -aqE "^  MISSING +CAPS \+ Caps_Lock " "$1" && grep -aqE "^  MISSING +MOD2 \+ Num_Lock " "$1"' _ "$OUT/last.out"
     check "binds: everything else of today's config is ok (25 keys, 5 layer rules, the environment line, 4 autostart lines), exit 1 for the rest" bash -c '
-        [ "$1" -eq 1 ] && [ "$(grep -acE "^  ok " "$2")" -eq 35 ] && grep -aq "^3 MISSING, 0 CONFLICT, 0 DIFFERS, 3 STALE -- nothing was written" "$2"' _ "$RC" "$OUT/last.out"
+        [ "$1" -eq 1 ] && [ "$(grep -acE "^  ok " "$2")" -eq 36 ] && grep -aq "^3 MISSING, 0 CONFLICT, 0 DIFFERS, 3 STALE -- nothing was written" "$2"' _ "$RC" "$OUT/last.out"
     check "binds: a config from before Panorama is MISSING its line, and the row names the one-time import" bash -c '
         grep -aE "^  MISSING +panorama " "$1" | grep -aq "lares panorama-import"' _ "$OUT/last.out"
     check "binds: the autostart's geoclue line is a note (lares start starts the agent too)" bash -c 'grep -aE "^  note +exec_cmd " "$1" | grep -aq "geoclue agent"' _ "$OUT/last.out"
@@ -773,7 +787,7 @@ sc_binds() {
 # ---- setup -------------------------------------------------------------------------------------------------------
 root_cmds() {   # root_cmds make|undo <setup output>: the printed command lines of that half, made to run on the fake root (sudo dropped)
     awk -v want="$1" '
-        /^R[567]  / { half = ""; next }   # R5 (snapshots), R6 (the boost) and R7 (the udev rule of a DisplayLink dock, only where evdi is loaded) have checks of their own or need the real udev
+        /^R[56789]  / { half = ""; next }   # R5 (snapshots), R6 (the boost), R7 (the udev rule of a DisplayLink dock, only where evdi is loaded), R8 (ltopd: a build) and R9 (casting) have checks of their own or need the real udev
         /^R[0-9]  / { half = "make"; next }
         /^    undo:/ { half = "undo"; next }
         /^If the first boot/ { half = "" }
@@ -834,9 +848,12 @@ sc_setup() {
     check "setup: with no lares in ~/.local/bin and no screentimed, both are TO DO, each with the line that makes it" bash -c '
         grep -aE "^  TO DO +the command " "$1" | grep -aqF "ln -s $2/tools/shell/lares" && grep -aE "^  TO DO +screen time " "$1" | grep -aqF "cargo build --release && ./install.sh"' _ "$OUT/last.out" "$REPO"
     mkdir -p "$HOME/.local/bin"; ln -s "$REPO/tools/shell/lares" "$HOME/.local/bin/lares"; printf '#!/bin/sh\n' > "$HOME/.local/bin/screentimed"; chmod +x "$HOME/.local/bin/screentimed"
+    ltop_run make "$OUT/setup.out"   # R8 builds as you first: its own scenario (ltop) proves it; here it only has to be in place
     T setup
+    cp "$OUT/last.out" "$OUT/setup.done.out"
     check "setup: with the steps run, the drop-ins written and mako masked, everything is in place (exit 0)" bash -c '
         [ "$1" -eq 0 ] && grep -aqE "^  ok +R1 the boot lock" "$2" && grep -aqE "^  ok +R2 PAM \+ keyring" "$2" && grep -aqE "^  ok +D-Bus activation" "$2" && grep -aqE "^  ok +portals in a session" "$2" && grep -aq "everything is in place" "$2"' _ "$RC" "$OUT/last.out"
+    ltop_run undo "$OUT/setup.out"; rmdir "$W/root/etc/systemd/system" "$W/root/etc/systemd" 2> /dev/null || true
     run_root_cmds "$OUT/root.undo"
     check "setup: the printed undo puts /etc back byte for byte and removes what was installed" bash -c '
         diff -r "$1/etc" "$2/etc" > /dev/null && [ ! -e "$2/usr/local/bin/lares-boot-lock" ] && [ ! -e "$2/usr/local/share/wayland-sessions/hyprland-lares.desktop" ]' _ "$FIXD/root" "$W/root"
@@ -877,7 +894,7 @@ sc_boost() {
     T setup
     cp "$OUT/last.out" "$OUT/boost1.out"
     check "boost: a helper with boost-serve and no unit: R6 is optional (-) while silicon.jsonc does not ask, and its step is printed" bash -c '
-        grep -aqE "^  - +R6 interaction boost +not installed" "$1" && grep -aq "^R6  THE INTERACTION BOOST" "$1" && ! sed -n "/^R6  /,\$p" "$1" | grep -aq "cargo build"' _ "$OUT/boost1.out"
+        grep -aqE "^  - +R6 interaction boost +not installed" "$1" && grep -aq "^R6  THE INTERACTION BOOST" "$1" && ! sed -n "/^R6  /,/^    undo/p" "$1" | grep -aq "cargo build"' _ "$OUT/boost1.out"
     mkdir -p "${sj%/*}"; printf '// the probe asks for the boost\n{ "interactionBoost": true }\n' > "$sj"
     T setup
     cp "$OUT/last.out" "$OUT/boost2.out"
@@ -906,8 +923,181 @@ sc_boost() {
     boost_helper old
     T setup
     check "boost: an installed helper without boost-serve: the step starts with the rebuild of the helper (TO DO: silicon.jsonc asks)" bash -c '
-        grep -aqE "^  TO DO +R6 interaction boost +the installed helper predates boost-serve" "$1" && sed -n "/^R6  /,\$p" "$1" | grep -aq "cargo build --release) && sudo .*/install.sh"' _ "$OUT/last.out"
+        grep -aqE "^  TO DO +R6 interaction boost +the installed helper predates boost-serve" "$1" && sed -n "/^R6  /,/^    undo/p" "$1" | grep -aq "cargo build --release) && sudo .*/install.sh"' _ "$OUT/last.out"
     boost_helper gone; rm -f "$sj"; [ "$had_dir" = 1 ] || rmdir "${sj%/*}" 2> /dev/null || true
+}
+# ---- ltop (R8) ----------------------------------------------------------------------------------------------------
+ltop_line() {   # ltop_line make|undo <setup output>: R8's printed install.sh line, sudo dropped, run on the fake root with a stand-in binary
+    local l
+    l=$(sed -n '/^R8  /,/^$/p' "$2" | grep -a "install.sh" | if [ "$1" = undo ]; then grep -a -- "--uninstall"; else grep -av -- "--uninstall"; fi | head -1)
+    l=${l##*&& }; l=${l#"${l%%[![:space:]]*}"}; l=${l#sudo }
+    printf '%s\n' "$l"
+}
+ltop_run() {   # ltop_run make|undo <setup output>: R8's printed line run on the fake root (LTOPD_ROOT; a stand-in binary: the probe builds nothing)
+    local bin=$OUT/ltopd.stand-in
+    [ -x "$bin" ] || { printf '#!/bin/sh\nexit 0\n' > "$bin"; chmod +x "$bin"; }
+    LTOPD_ROOT=$W/root LTOPD_USER=$(id -un) LTOPD_BIN=$bin bash -c "$(ltop_line "$1" "$2")" >> "$OUT/ltop.$1.out" 2>&1
+}
+sc_ltop() {
+    note "ltop: R8, ltop's collector: TO DO while the module is on, the printed install.sh line run on the fake root (a stand-in binary), ok, another uid TO DO, the undo, the module off"
+    local lj=$HOME/.config/quickshell/config/lares.jsonc had=0 unit=$W/root/etc/systemd/system/ltopd.service
+    [ -e "$lj" ] && { had=1; cp "$lj" "$OUT/lares.jsonc.before"; }
+    mkdir -p "$W/root/etc/systemd/system" "$W/root/etc/pam.d"
+    cp -a "$W/root/etc" "$OUT/etc.ltop.before"
+    T setup
+    cp "$OUT/last.out" "$OUT/ltop1.out"
+    check "ltop: not installed and the module on: R8 is TO DO and its step builds as you, then installs with sudo" bash -c '
+        grep -aqE "^  TO DO +R8 ltop.s collector +not installed" "$1" && sed -n "/^R8  /,\$p" "$1" | grep -aqE "cargo build --release .*Cargo.toml. && sudo .*/helpers/ltopd/install.sh"' _ "$OUT/ltop1.out"
+    local make undo
+    make=$(ltop_line make "$OUT/ltop1.out"); undo=$(ltop_line undo "$OUT/ltop1.out")
+    check "ltop: the printed lines are the installer, then its --uninstall" bash -c '[[ $1 == *"/helpers/ltopd/install.sh"* && $2 == *"install.sh"*"--uninstall"* ]]' _ "$make" "$undo"
+    ltop_run make "$OUT/ltop1.out"
+    ltop_run make "$OUT/ltop1.out"   # twice: safe to run again
+    check "ltop: installed on the fake root: the binary, the socket for your uid only, the password service" bash -c '
+        [ -x "$1/usr/local/libexec/ltopd" ] && grep -q "^SocketUser=$(id -un)$" "$1/etc/systemd/system/ltopd.socket" &&
+        grep -q -- "--allow-uid $(id -u) " "$1/etc/systemd/system/ltopd.service" && grep -q "pam_unix.so" "$1/etc/pam.d/lares-password" &&
+        ! grep -v "^#" "$1/etc/pam.d/lares-password" | grep -q "howdy\|pam_faillock"' _ "$W/root"
+    check "ltop: a re-install restarts a running ltopd (enable --now starts nothing that already runs)" \
+        grep -aq "systemctl try-restart ltopd.service" "$OUT/ltop.make.out"
+    T setup
+    check "ltop: with the step run, R8 is ok and its step is no longer printed" bash -c '
+        grep -aqE "^  ok +R8 ltop.s collector +installed" "$1" && ! grep -aq "^R8  " "$1"' _ "$OUT/last.out"
+    T setup R8 r6
+    check "ltop: 'lares setup R8 r6' prints those steps, done or not: R8's install line and undo, R6, and no checklist" bash -c '
+        [ "$2" = 0 ] && grep -aq "^R8  " "$1" && grep -aq "^R6  " "$1" && grep -aq "ltopd/install.sh. --uninstall" "$1" &&
+        grep -aq "restarts the daemon" "$1" && ! grep -aq "^R2  \|R8 ltop.s collector" "$1"' _ "$OUT/last.out" "$RC"
+    T setup R10
+    check "ltop: 'lares setup R10' is refused (status 2)" bash -c '[ "$2" = 2 ] && grep -aq "no step R10" "$1"' _ "$OUT/last.out" "$RC"
+    sed -i "s/--allow-uid $(id -u) /--allow-uid 4242 /" "$unit"
+    T setup
+    check "ltop: a unit written for another uid is TO DO, and the step is printed again" bash -c '
+        grep -aqE "^  TO DO +R8 ltop.s collector .*another uid" "$1" && grep -aq "^R8  LTOP" "$1"' _ "$OUT/last.out"
+    ltop_run undo "$OUT/ltop1.out"
+    check "ltop: the printed undo takes everything out: /etc is back byte for byte, the binary gone" bash -c '
+        diff -r "$1" "$2/etc" > /dev/null && [ ! -e "$2/usr/local/libexec/ltopd" ]' _ "$OUT/etc.ltop.before" "$W/root"
+    mkdir -p "${lj%/*}"; printf '// the probe switches ltop off\n{ "modules": { "ltop": false } }\n' > "$lj"
+    T setup
+    check "ltop: the module off: R8 is no TO DO (-) and no step is printed" bash -c '
+        grep -aqE "^  - +R8 ltop.s collector +not installed \(the ltop module is off" "$1" && ! grep -aq "^R8  " "$1"' _ "$OUT/last.out"
+    if [ "$had" = 1 ]; then cp "$OUT/lares.jsonc.before" "$lj"; else rm -f "$lj"; fi
+}
+# ---- cast (R9) ----------------------------------------------------------------------------------------------------
+cast_lines() {   # cast_lines make|undo <setup output>: R9's printed lines on the fake root, sudo dropped, systemctl left out
+    sed -n '/^R9  /,/^$/p' "$2" | awk -v want="$1" '/^    undo/ { u = 1; next } /^      (sed|sudo) / && (want == "undo") == (u == 1) { sub(/^ +/, ""); print }' \
+        | grep -v '^sudo systemctl' | sed -e 's/ && sudo systemctl.*//' -e 's/\(^\|[|&;] *\)sudo /\1/g' -e "s# /etc/# $W/root/etc/#g" -e "s# /usr/local/# $W/root/usr/local/#g"
+}
+sc_cast() {
+    note "cast: R9, casting's two rights: a TO DO only while panorama.jsonc casts, the printed lines run on the fake root, ok, the undo"
+    local pj=$HOME/.config/quickshell/config/panorama.jsonc had=0
+    [ -e "$pj" ] && { had=1; cp "$pj" "$OUT/panorama.jsonc.before"; }
+    mkdir -p "${pj%/*}" "$W/root/etc/systemd/system" "$W/root/etc/dbus-1/system.d" "$W/root/etc/polkit-1/rules.d"
+    cp -a "$W/root/etc" "$OUT/etc.cast.before"
+    printf '{ "cast": false }\n' > "$pj"
+    T setup
+    check "cast: off in panorama.jsonc: R9 is no TO DO and no step is printed" bash -c 'grep -aqE "^  - +R9 casting +not installed" "$1" && ! grep -aq "^R9  " "$1"' _ "$OUT/last.out"
+    printf '// on\n{ "cast": true }\n' > "$pj"
+    T setup
+    cp "$OUT/last.out" "$OUT/cast1.out"
+    check "cast: on and not installed: R9 is TO DO and its step is printed" bash -c 'grep -aqE "^  TO DO +R9 casting" "$1" && grep -aq "^R9  CASTING" "$1"' _ "$OUT/cast1.out"
+    cast_lines make "$OUT/cast1.out" > "$OUT/cast.make"
+    cast_lines undo "$OUT/cast1.out" > "$OUT/cast.undo"
+    check "cast: four files go in and nothing names the real root" bash -c '[ "$(wc -l < "$1")" = 4 ] && [ "$(wc -l < "$2")" = 1 ] && ! grep -qE "(^| )/(etc|usr)/|sudo" "$1" "$2"' _ "$OUT/cast.make" "$OUT/cast.undo"
+    bash -e "$OUT/cast.make" > /dev/null 2>&1
+    check "cast: both rights are for this user alone, one unit and one verb" bash -c '
+        grep -q "<policy user=\"$(id -un)\">" "$1/etc/dbus-1/system.d/org.lares.cast.conf" && python3 -c "import sys, xml.dom.minidom as x; x.parse(sys.argv[1])" "$1/etc/dbus-1/system.d/org.lares.cast.conf" &&
+        grep -q "subject.user == \"$(id -un)\"" "$1/etc/polkit-1/rules.d/50-lares-cast.rules" && grep -q "lares-wifi-renew.service" "$1/etc/polkit-1/rules.d/50-lares-cast.rules" &&
+        ! grep -rq "@USER@\" *>\|== \"@USER@" "$1/etc/dbus-1" "$1/etc/polkit-1" && [ -x "$1/usr/local/libexec/lares-wifi-renew" ] && [ -f "$1/etc/systemd/system/lares-wifi-renew.service" ]' _ "$W/root"
+    T setup
+    check "cast: with the step run, R9 is ok and its step is no longer printed" bash -c 'grep -aqE "^  ok +R9 casting +installed" "$1" && ! grep -aq "^R9  " "$1"' _ "$OUT/last.out"
+    bash -e "$OUT/cast.undo" > /dev/null 2>&1
+    check "cast: the printed undo takes everything out" bash -c 'diff -r "$1" "$2/etc" > /dev/null && [ ! -e "$2/usr/local/libexec/lares-wifi-renew" ]' _ "$OUT/etc.cast.before" "$W/root"
+    if [ "$had" = 1 ]; then cp "$OUT/panorama.jsonc.before" "$pj"; else rm -f "$pj"; fi
+}
+sc_btrfs_r5() {
+    note "btrfs_r5: R5 on a btrfs root, every printed root step run AS PRINTED (sudo stripped) on the fake root"
+    local prev_rev
+    prev_rev=$(repo rev-parse HEAD)
+    mkdir -p "$REPO/tools/snapshot" "$REPO/tools/lib"
+    cp -a "$ROOT/tools/snapshot/root" "$REPO/tools/snapshot/root"
+    cp -a "$ROOT/tools/lib/jsonc.py" "$REPO/tools/lib/jsonc.py"
+    repo add -A tools/snapshot/root tools/lib/jsonc.py && repo commit -q -m "fixture: snapshot root tool for btrfs R5"
+    T deploy
+    check "btrfs_r5: deploy placed tools/snapshot/root/install.sh and backend_btrfs.py in the deployed snapshot" bash -c '
+        [ -x "$1/current/tools/snapshot/root/install.sh" ] && [ -f "$1/current/tools/snapshot/root/backend_btrfs.py" ]' _ "$DDIR"
+
+    cp -a "$W/root" "$OUT/root.btrfs_before"
+    mkdir -p "$W/root/etc/snapper/configs" "$W/root/etc/polkit-1/rules.d" "$W/root/usr/share/polkit-1/actions" \
+             "$W/root/usr/share/libalpm/hooks" "$W/root/etc/pacman.d/hooks" "$W/root/etc/grub.d" "$W/root/usr/bin" "$OUT/btrfs_bin"
+    : > "$W/root/etc/snapper/configs/root"
+    : > "$W/root/usr/share/libalpm/hooks/05-snap-pac-pre.hook"
+    : > "$W/root/etc/pacman.d/hooks/zz-sc-bootbackup.hook"
+    : > "$W/root/etc/grub.d/45_lares_rescue"
+    for b in snapper btrfs python3; do printf '#!/bin/sh\nexit 0\n' > "$W/root/usr/bin/$b"; chmod +x "$W/root/usr/bin/$b"; done
+    cat > "$OUT/btrfs_bin/pacman" <<EOF
+#!/bin/sh
+if [ "\$1" = -Qq ] && [ "\$2" = snap-pac ]; then [ -f "$W/root/usr/share/libalpm/hooks/05-snap-pac-pre.hook" ]; exit \$?; fi
+if [ "\$1" = -Rns ] && [ "\$2" = snap-pac ]; then rm -f "$W/root/usr/share/libalpm/hooks/05-snap-pac-pre.hook"; exit 0; fi
+exit 0
+EOF
+    cat > "$OUT/btrfs_bin/id" <<'EOF'
+#!/bin/sh
+[ "$1" = -u ] && [ $# = 1 ] && { echo 0; exit 0; }
+exec /usr/bin/id "$@"
+EOF
+    chmod +x "$OUT/btrfs_bin/pacman" "$OUT/btrfs_bin/id"
+
+    LARES_ROOT_FSTYPE=btrfs T setup
+    cp "$OUT/last.out" "$OUT/btrfs_r5.out"
+    check "btrfs_r5: setup detects oldpart/snap-pac on btrfs as TO DO and prints the btrfs R5 step" bash -c '
+        grep -aqE "^  TO DO +R5 system snapshots +btrfs root:" "$1" &&
+        grep -aq "^R5  SYSTEM SNAPSHOTS (btrfs / snapper)" "$1" &&
+        grep -aqx "      sudo pacman -Rns snap-pac" "$1" &&
+        grep -aqx "      sudo $2/current/tools/snapshot/root/install.sh" "$1"' _ "$OUT/btrfs_r5.out" "$DDIR"
+
+    # Move the deployed install.sh and uninstall.sh root variables into $W/root (identical to snapshot_install_probe.sh) and run every printed root command AS PRINTED (sudo stripped)
+    mkdir -p "$OUT/snap_moved/tools/lib" "$OUT/snap_moved/tools/snapshot"
+    cp -a "$DDIR/current/tools/lib/jsonc.py" "$OUT/snap_moved/tools/lib/jsonc.py"
+    cp -a "$DDIR/current/tools/snapshot/root" "$OUT/snap_moved/tools/snapshot/root"
+    for s in install.sh uninstall.sh; do
+        sed -E -e "s#^(LIB|ETCLARES|PYTHON|HOOKDIR|POLICY|RULE|STATE|SNAPCFG|SNAPPER_BIN|BTRFS_BIN|GRUB_RESCUE|BOOT_RESCUE)=/#\\1=$W/root/#" \
+               -e "s#([ =\"])/(etc|usr|run|var)/#\\1$W/root/\\2/#g" -e "s/ -o root -g root//" \
+               "$OUT/snap_moved/tools/snapshot/root/$s" > "$OUT/snap_moved/tools/snapshot/root/$s.moved"
+        mv "$OUT/snap_moved/tools/snapshot/root/$s.moved" "$OUT/snap_moved/tools/snapshot/root/$s"
+        chmod +x "$OUT/snap_moved/tools/snapshot/root/$s"
+    done
+    step_cmds R5 make "$OUT/btrfs_r5.out" | sed "s|$DDIR/current/tools/snapshot/root/|$OUT/snap_moved/tools/snapshot/root/|g" > "$OUT/btrfs_r5.do"
+    step_cmds R5 undo "$OUT/btrfs_r5.out" | sed "s|$DDIR/current/tools/snapshot/root/|$OUT/snap_moved/tools/snapshot/root/|g" > "$OUT/btrfs_r5.undo"
+    check "btrfs_r5: extracted 2 root make commands (pacman -Rns snap-pac, install.sh) and 1 undo command (uninstall.sh), with no sudo or real /etc left" bash -c '
+        [ "$(wc -l < "$1")" -eq 2 ] && [ "$(wc -l < "$2")" -eq 1 ] &&
+        ! grep -qE "sudo|(^|[[:space:]])/(etc|usr/local|usr/share)/" "$1" "$2"' _ "$OUT/btrfs_r5.do" "$OUT/btrfs_r5.undo"
+
+    while IFS= read -r c; do
+        printf 'yes\nyes\n' | PATH="$OUT/btrfs_bin:$PATH" SUDO_USER="$(id -un)" LARES_INSTALL_FSTYPE=btrfs LARES_INSTALL_HOME="$HOME" bash -c "$c" > "$OUT/btrfs_cmd.out" 2>&1
+    done < "$OUT/btrfs_r5.do"
+    check "btrfs_r5: running the printed btrfs R5 commands removed snap-pac, zz-sc-bootbackup.hook and 45_lares_rescue, installed backend_btrfs.py and zzz-lares-snapshot-done.hook, and made no restic repo" bash -c '
+        [ ! -e "$1/usr/share/libalpm/hooks/05-snap-pac-pre.hook" ] &&
+        [ ! -e "$1/etc/pacman.d/hooks/zz-sc-bootbackup.hook" ] &&
+        [ ! -e "$1/etc/grub.d/45_lares_rescue" ] &&
+        [ -f "$1/usr/local/lib/lares/snapshot/backend_btrfs.py" ] &&
+        [ -f "$1/etc/pacman.d/hooks/00-lares-snapshot.hook" ] &&
+        [ -f "$1/etc/pacman.d/hooks/zzz-lares-snapshot-done.hook" ] &&
+        [ ! -e "$1/.lares-snapshots" ]' _ "$W/root"
+
+    LARES_ROOT_FSTYPE=btrfs T setup
+    check "btrfs_r5: after the printed steps run, R5 is ok on btrfs and its step is no longer printed" bash -c '
+        grep -aqE "^  ok +R5 system snapshots +installed \(btrfs/snapper" "$1" && ! grep -aq "^R5  " "$1"' _ "$OUT/last.out"
+
+    while IFS= read -r c; do
+        printf 'yes\n' | PATH="$OUT/btrfs_bin:$PATH" SUDO_USER="$(id -un)" LARES_INSTALL_FSTYPE=btrfs LARES_INSTALL_HOME="$HOME" bash -c "$c" > "$OUT/btrfs_undo.out" 2>&1
+    done < "$OUT/btrfs_r5.undo"
+    check "btrfs_r5: the printed undo removes the hooks and tool cleanly" bash -c '
+        [ ! -e "$1/etc/pacman.d/hooks/00-lares-snapshot.hook" ] &&
+        [ ! -e "$1/etc/pacman.d/hooks/zzz-lares-snapshot-done.hook" ] &&
+        [ ! -e "$1/usr/local/lib/lares/snapshot" ]' _ "$W/root"
+
+    rm -rf "${W:?}/root"; cp -a "$OUT/root.btrfs_before" "$W/root"
+    ( cd "$REPO" && git reset -q --hard "$prev_rev" )
+    T deploy > /dev/null 2>&1 || true
 }
 
 # ---- cleanup-marks -------------------------------------------------------------------------------------------------
@@ -915,6 +1105,7 @@ MARKED=".config/hypr/config/autostart.lua .config/hypr/config/layerrules.lua .co
 .config/hypr/hypridle.conf .local/bin/hyprlock .config/hypr/scripts/hyproled/hyproled-toggle.sh .config/quickshell/llm.jsonc"
 CZTMPL=.local/share/chezmoi/dot_config/hypr/executable_hypridle.conf.tmpl   # marked too, and left alone: chezmoi is not used
 c_keeps_user() {   # every line that is no mark stays, in order; only marks, commented-out lines and the blank runs they leave go
+    # shellcheck disable=SC2086   # one path per word
     python3 - "$OUT/pre" "$HOME" $MARKED << 'PY'
 import re, sys
 pre, home, files = sys.argv[1], sys.argv[2], sys.argv[3:]
@@ -1330,7 +1521,7 @@ sc_nameroot() {
 
 sc_namecleanup() {
     note "namecleanup: cleanup-old-name refuses while anything still names an old thing, then removes the symlinks"
-    local pre n holder
+    local pre n
     # still old: the user's lines, the venv; the old boot session in SDDM was switched by the root steps; a lock of the old name is up
     for f in config/autostart.lua config/keybinds.lua config/layerrules.lua config/environment.lua hypridle.conf scripts/hyproled/hyproled-toggle.sh; do
         cp -p "$FIX/deploy_old/home/.config/hypr/$f" "$NHOME/.config/hypr/$f"; sed -i "s|/home/user/|$NHOME/|g" "$NHOME/.config/hypr/$f"
@@ -1381,7 +1572,7 @@ sc_guard   # always first, whatever ONLY says: nothing below may run before the 
 SCENARIOS=${ONLY:-}
 if [ -z "$SCENARIOS" ]; then
     if [ -n "${ARM:-}" ]; then SCENARIOS=$(arm_scenarios "$ARM")
-    else SCENARIOS="dryrun deploy status start restart redeploy apply pacman fallback crashloop stale logcap binds setup boost cleanup namemove namedeploy namebinds nameroot namecleanup"; fi
+    else SCENARIOS="dryrun deploy status start restart redeploy apply pacman fallback crashloop stale logcap binds setup boost ltop btrfs_r5 cleanup namemove namedeploy namebinds nameroot namecleanup"; fi
 fi
 for s in $SCENARIOS; do   # a name that is no scenario is a failure, not a pass of fewer checks
     [ "$s" = guard ] && continue

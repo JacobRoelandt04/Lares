@@ -103,11 +103,11 @@ OUTPUTS=2 "$E" up > "$SCR/up.log" 2>&1 || { cat "$SCR/up.log"; echo "$NAME RESUL
 D="$("$E" dir)"
 mkdir -p "$D/state/lares-shell-mock/config"
 if [ "${CR_MODE:-}" = debug ]; then
-    printf '{ "theme": { "curtain": true, "curtainLive": true, "curtainRepaintDebug": true, "curtainRepaintDebugMs": 300 } }\n' > "$D/state/lares-shell-mock/config/shell.jsonc"
+    printf '{ "scale": { "global": 1 }, "theme": { "apply": "shell", "curtain": true, "curtainLive": true, "curtainRepaintDebug": true, "curtainRepaintDebugMs": 300 } }\n' > "$D/state/lares-shell-mock/config/shell.jsonc"
 elif [ "${CR_MODE:-}" = long ]; then
-    printf '{ "theme": { "curtain": true, "curtainLive": true, "curtainRepaintFrames": 60 } }\n' > "$D/state/lares-shell-mock/config/shell.jsonc"
+    printf '{ "scale": { "global": 1 }, "theme": { "apply": "shell", "curtain": true, "curtainLive": true, "curtainRepaintFrames": 60 } }\n' > "$D/state/lares-shell-mock/config/shell.jsonc"
 else
-    printf '{ "theme": { "curtain": true, "curtainLive": true, "curtainRepaintClassFrames": { "K3B": 30 } } }\n' > "$D/state/lares-shell-mock/config/shell.jsonc"
+    printf '{ "scale": { "global": 1 }, "theme": { "apply": "shell", "curtain": true, "curtainLive": true, "curtainRepaintFrames": 3, "curtainRepaintClassFrames": { "K3B": 30 } } }\n' > "$D/state/lares-shell-mock/config/shell.jsonc"
 fi
 SLOG="$SCR/shell.log"
 "$E" run env SHELL_SERVICES=mock SHELL_FOCUS=live SHELL_REPAINT=live QS_DISABLE_CRASH_HANDLER=1 QS_DISABLE_FILE_WATCHER=1 \

@@ -144,7 +144,7 @@ mkdir -p "$D/sysroot/class" && ln -sfn "$D/sys" "$D/sysroot/class/backlight"
 a1_up OUTPUTS=1 MODE="${MODE:-light}" || { echo "$PNAME RESULT FAIL (env)"; exit 1; }
 a1_fake_stop
 if [ -n "${STILL:-}" ]; then
-    # the env's desktop again, with plain text: distance-field text is not the same picture from process to process (CLAUDE.md), and
+    # the env's desktop again, with plain text: distance-field text is not the same picture from process to process, and
     # the fixture's big "SECRET" moved ~100 px of every shot by a level between two runs of one tree
     for p in $("$E" status | grep 'desktop_fixture.qml' | awk '{print $1}'); do kill "$p" 2> /dev/null; done
     sleep 0.5

@@ -29,11 +29,6 @@ function columns(width, o, prevCols) {
     return fit;
 }
 
-function tileWidth(width, o, cols) {
-    var w = (width - 2 * o.pad - (cols - 1) * o.gap) / cols;
-    return Math.floor(Math.max(40, Math.min(o.maxTile, w)));
-}
-
 function tileHeight(tileW, o) {
     return Math.round(tileW * o.aspect);
 }

@@ -78,7 +78,14 @@ ShellRoot {
             { name: "pad_net_portal", scenario: "portal", kind: "pad", key: "net", page: "pad" },
             { name: "pad_dns_fail", scenario: "errors", kind: "pad", key: "dns", page: "pad" },
             { name: "pad_gateway_ok", scenario: "home", kind: "pad", key: "gateway", page: "pad" },
-            { name: "usage", scenario: "home", kind: "usage", page: "usage" }
+            { name: "usage", scenario: "home", kind: "usage", page: "usage" },
+            { name: "watch_idle", scenario: "home", kind: "watch" },
+            { name: "watch_running", scenario: "home", kind: "watch", act: p => { mock.showWatch("faults", 27 * 60000, 3600000, true); } },
+            { name: "watch_faults", scenario: "home", kind: "watch", act: p => { mock.showWatch("faults", 3600000, 3600000, false); } },
+            { name: "watch_isp", scenario: "home", kind: "watch", act: p => { mock.showWatch("isp", 28800000, 28800000, false); } },
+            { name: "watch_clean", scenario: "home", kind: "watch", act: p => { mock.showWatch("clean", 900000, 900000, false); } },
+            { name: "pad_dns_watch_pick", scenario: "home", kind: "pad", key: "dns", page: "pad" },
+            { name: "pad_dns_watch_running", scenario: "home", kind: "pad", key: "dns", page: "pad", act: p => { mock.showWatch("faults", 12 * 60000, 3600000, true); } }
         ]
         readonly property var states: win.only.length > 0 ? win.all.filter(s => win.only.indexOf(s.name) >= 0) : win.all
 

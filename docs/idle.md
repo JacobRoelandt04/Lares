@@ -42,6 +42,7 @@ suspends and wake gently after.
 | a file being downloaded into the download folder | soft | the download would stall in a suspend |
 | files being sent to a phone (the bridge's send, over the cable) | soft | the transfer would be cut by a suspend |
 | a package job of someone else's (yay, pacman or an AUR build, run in a terminal) that has run 2 minutes | soft | the install would be cut mid-transaction |
+| a program listed in `autoClasses` (by Hyprland window class, open or focused) | per class | keeps the screen or machine awake for games and other apps that do not hold an inhibitor |
 
   A holder counts after it has held for 3 s and stops after it has let go for 15 s, so a paused video or a quick answer does not
   make the reel dance. When the auto layer raises the mode, changes its cause or lets go, **the reel opens by itself, travels the
@@ -198,6 +199,7 @@ The commented example `.examples/idle.jsonc` is the full list; every value in it
 | `packages.minMinutes` | how long a package build or install outside the popup runs before it counts | 2 |
 | `autoTell` | how a change the auto layer made is shown: `"cinematic"` (the strip comes out, turns the long way and says why) or `"quiet"` (the cell turns; the reason is beside the strip when the pointer brings it out) | `"cinematic"` |
 | `contentIgnore` | programs whose request to keep the screen on is NOT content (see below); your list replaces the default, `[]` ignores nothing | `["sdl-freerdp3", "sdl-freerdp", "com.freerdp.client.sdl3", "com.freerdp.client.sdl", "org.kdeconnect.daemon"]` |
+| `autoClasses` | per window-class auto-idle rules (see below): `"<class>": "<mode>"` or `{"mode": ..., "when": "open" \| "focused"}` | `{}` |
 
 ### Programs that ask for the screen but are not content
 
@@ -212,6 +214,28 @@ for a window's class), then put the whole list in `idle.jsonc`; it applies at on
 `org.kdeconnect.daemon` is on the default list because KDE Connect's "Inhibit screensaver" plugin asks for the screen for as long as a phone
 is CONNECTED, not while anything plays: with a phone always in reach the auto mode never let go ("org.kdeconnect.daemon is playing video",
 2026-11-19).
+
+### Per-class auto rules (`autoClasses`)
+
+Games and other programs that do not publish a ScreenSaver or Wayland idle inhibitor can still drive the auto layer through `autoClasses`
+in `idle.jsonc`. Keys are exact Hyprland window classes (trimmed, case-insensitive, never a substring; matched against a mapped client's
+`class` or `initialClass` from `hyprctl -j clients`), and each value is either a mode word (`"off" | "soft" | "normal" | "hard"`) or an
+object `{ "mode": "soft" | "normal" | "hard" | "off", "when": "open" | "focused" }`:
+
+- `"when": "open"` (the default when omitted or when using the shorthand mode word): active while any mapped window of that class exists.
+- `"when": "focused"`: active only while a window of that class holds Hyprland's focus.
+- When several rules match at once, the highest mode wins; ties break in favour of the focused window.
+- `mode` defaults to `"normal"` when omitted from the object form; `"off"` disables that entry. The file is read hot.
+
+```jsonc
+"autoClasses": {
+    "factorio": "normal",
+    "steam_app_1091500": { "mode": "normal", "when": "focused" }
+}
+```
+
+Watched via Hyprland's window and focus events (`modules/idle/ClassHold.qml`, `ClassRules.js`) only while `autoClasses` has at least one
+active rule. The reason card names the app from its desktop entry when one resolves, else its class (`"Factorio is running"`).
 
 The reel's look is tuned in `mockups/power.qml`; the whole shell with the idle mode it applies is `mockups/shell.qml`.
 
@@ -228,6 +252,7 @@ The reel's look is tuned in `mockups/power.qml`; the whole shell with the idle m
 | `modules/bar/reel/ReelReason.qml` | the reason: the strip's side popup (the gooey engine's REEL CHILD), the cause, one bold line in the tray label's look, its height even so it sits on whole pixels about the 3rd icon's middle |
 | `modules/idle/SoftIdle.qml`, `SoftRules.js` | the dimming rules of off and soft (and `panelGivenBack`: the sleep fade returned the panel to the brightness it saved) |
 | `modules/idle/ContentHold.qml`, `ContentRules.js` | who is asking the screen to stay on (watched all the time for the auto layer: the window and logind reads every 15 s) |
+| `modules/idle/ClassHold.qml`, `ClassRules.js` | per-class auto rules (`autoClasses`): Hyprland mapped and focused windows matched against configured classes |
 | `modules/idle/LidWatcher.qml`, `LidRules.js`, `LidDim.qml` | the lid, and the panel at 0 while it is closed in hard mode |
 | `modules/idle/IdleConfig.qml`, `IdleConfig.js` | `idle.jsonc` |
 | `modules/idle/sleep/` | the sleep fade: `SleepFade.qml` (the sequence), `SleepVeils.qml` / `SleepVeil.qml` / `SleepCapture.qml` / `SleepVeilEffect.qml` (the veil per screen), `SleepRules.js`, `sleep_guard.py`, `shaders/` |
@@ -239,7 +264,7 @@ Shared: `modules/bar/reel/` (the reel), `CommandRunner` (every command; recorded
 ## Limits
 
 - The mode is not remembered: the shell starts in `off`.
-- `shell.jsonc` `"modules": { "idle": false }`: no reel, no dimming, no hold of any kind; hypridle's own times are all there is.
+- `lares.jsonc` `"modules": { "idle": false }`: no reel, no dimming, no hold of any kind; hypridle's own times are all there is.
 - `soft` needs the brightness script; without it the mode is refused and says so.
 - `soft` and `off` dim the laptop panel only; an external screen is left alone, and a machine with no backlight dims nothing (`soft` still holds the screen on). Where the dimming cannot run (no brightness script or no brightnessctl) `off` dims nothing and does not say so; `soft` is refused.
 - A `hypridle.conf` that still has its own brightness listeners dims as well as an `off` shell: the two fight. The file is yours; nothing edits it.

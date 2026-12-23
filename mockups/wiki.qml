@@ -570,8 +570,6 @@ MockupWindow {
         implicitHeight: 620
         readonly property var _scene: clockLoader.item
         readonly property var owner: clockScene._scene ? clockScene._scene.owner : null
-        // Whether ClockBarOwner takes the wiki service yet (stage 4A).
-        readonly property bool supported: clockScene._scene ? clockScene._scene.supported : false
 
         Loader {
             id: clockLoader
@@ -586,7 +584,6 @@ MockupWindow {
         Item {
             id: clockRoot
             readonly property alias owner: clockOwner
-            readonly property bool supported: ("wikiService" in clockOwner) && ("wikiEnabled" in clockOwner)
 
             Rectangle {
                 anchors.fill: parent
@@ -637,37 +634,29 @@ MockupWindow {
                 id: clockOwner
                 engine: clockEngine
                 bar: clockBar
-                barId: "bar"
                 anchorItem: clockButton
-                calendarService: clockCalendar
-                timerService: clockTimers
+                calendarData: clockCalendar
+                timers: clockTimers
+                wiki: win.svc
             }
-            Text {
-                visible: !clockRoot.supported
-                anchors.horizontalCenter: parent.horizontalCenter
-                y: 72
-                width: parent.width - 96
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                color: "#F0AA0B"
-                font.family: "Audiowide"
-                font.pixelSize: 13
-                text: "ClockBarOwner has no wikiService / wikiEnabled yet (stage 4A). The clock popup below is the owner as it is; the wiki is not wired into it."
-            }
-            // The service the owner hands the popup: the mock, or the live one.
+            // the shell's part (ShellServices): what the owner says goes to the services, a request to the owner
             Binding {
-                target: clockOwner
-                property: "wikiService"
-                value: win.svc
-                when: clockRoot.supported
+                target: win.svc
+                property: "popupOpen"
+                value: clockOwner.popupMine
+            }
+            Binding {
+                target: clockTimers
+                property: "attended"
+                value: clockOwner.sharedFlags.timersAttended
+            }
+            Connections {
+                target: win.svc
+                function onOpenRequested(tab: string) {
+                    clockOwner.openWiki(tab);
+                }
             }
             Component.onCompleted: {
-                // The service first: with wikiEnabled on and none injected the
-                // owner would build a real one of its own.
-                if (clockRoot.supported) {
-                    clockOwner.wikiService = win.svc;
-                    clockOwner.wikiEnabled = true;
-                }
                 if ((Quickshell.env("OPEN") || "") !== "")
                     clockOpen.start();
             }
@@ -760,8 +749,6 @@ MockupWindow {
         } else if (win.sceneName === "compact") {
             lines.push("tear-off " + tearoffCard.width + " x " + tearoffCard.height + "   wide " + wideCard.width + " x " + wideCard.height
                        + "   lock " + lockCard.width + " x " + lockCard.height + "   teaser " + teaser.width + " x " + teaser.height);
-        } else {
-            lines.push("wiki wired into the clock owner: " + (clockScene.supported ? "yes" : "no (stage 4A)"));
         }
         lines.push("pool: " + sv.unseen("discover") + " discover / " + sv.unseen("deepen") + " deepen unseen"
                    + (sv.batch.running ? "   batch " + sv.batch.tab + " " + sv.batch.done + "/" + sv.batch.total : ""));

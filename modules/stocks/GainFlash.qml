@@ -12,14 +12,14 @@ import "../common/theme"
 // px of air either side of what the text actually draws (its contentWidth,
 // placed by its alignment), never a pixel of the text moved. A child at
 // z: -1 is drawn under its Text's glyphs and over everything the Text is
-// laid on (CLAUDE.md: a negative z goes behind the PARENT -- here that is
+// laid on (a negative z goes behind the PARENT -- here that is
 // the point, and a Text is not opaque).
 //
 // `strength` is the service's `realFlash` (0..1, ONE clock for the popup and
 // the detail: 1 on the flip, down to a faint hold while real stays on, out on
 // leave). The pill is the accent at `peak * strength` over whatever ground the
 // figure sits on, which is the ground mixed toward the accent by that much --
-// no colour is animated, the fraction is the clock (CLAUDE.md motion rules).
+// no colour is animated, the fraction is the clock (docs/design.md).
 // =============================================================================
 Rectangle {
     id: flash
@@ -40,7 +40,7 @@ Rectangle {
             return (t.width - t.contentWidth) / 2;
         return 0;
     }
-    // Whole pixels at the edges (CLAUDE.md: a box's edges, not its centre).
+    // Whole pixels at the edges (a box's edges, not its centre).
     x: Math.floor(flash._cx - flash.hPad)
     width: Math.ceil(flash._cx + flash.target.contentWidth + flash.hPad) - flash.x
     height: Math.min(flash.target.height, Math.ceil(flash.target.contentHeight))

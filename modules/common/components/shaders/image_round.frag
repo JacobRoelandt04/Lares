@@ -9,7 +9,7 @@
 // re-rasterise differently every time the image moved one pixel.
 //
 // Coverage is the box-filter area of the pixel: 0.5 - d / pixel. That is
-// right here, and not the bleed CLAUDE.md warns about, because the shape's
+// right here, and not a bleed, because the shape's
 // straight edges ARE the item's edges: nothing is ever drawn outside the
 // quad, and a pixel centre half a pixel inside the edge gets full ink, so the
 // image keeps its outermost row and column. Only the corners are cut, each

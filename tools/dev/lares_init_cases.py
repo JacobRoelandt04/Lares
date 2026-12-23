@@ -103,16 +103,17 @@ def run(arm=""):
         rc, out, files, _ = go("desktop")
         check("a desktop: silicon off, no keyboard light, DisplayPort, no power save",
               rc == 0 and files == {"airplay.jsonc": {"powersave": False}, "osd.jsonc": {"kbd": {"device": ""}},
-                                    "panorama.jsonc": {"portLabels": {"usbc": "DisplayPort"}}, "shell.jsonc": {"modules": {"silicon": False}}}, (rc, files, out))
+                                    "panorama.jsonc": {"portLabels": {"usbc": "DisplayPort"}}, "lares.jsonc": {"modules": {"silicon": False}}}, (rc, files, out))
         rc, out, files, _ = go("wireless")
-        check("a wireless mouse's battery is not the machine's", files.get("shell.jsonc") == {"modules": {"silicon": False}}, (files, out))
+        check("a wireless mouse's battery is not the machine's", files.get("lares.jsonc") == {"modules": {"silicon": False}}, (files, out))
         check("a panel connector with nothing on it is no internal panel", "panorama.jsonc" in files, (files, out))
         rc, out, files, _ = go("thinkpad")
         check("another laptop: only its keyboard light is named", rc == 0 and files == {"osd.jsonc": {"kbd": {"device": "tpacpi::kbd_backlight"}}}, (files, out))
         mine = '// mine\n{ "scale": { "global": 2 } }\n'
         rc, out, files, conf = go("desktop", pre={"shell.jsonc": mine})
-        check("a file of the user's is never touched, and what it wants is printed",
-              open(os.path.join(conf, "shell.jsonc")).read() == mine and "KEPT" in out and '"silicon": false' in out and "osd.jsonc" in files, (files, out))
+        check("a file of the user's is never touched, and what it wants is printed (its former name shell.jsonc: no lares.jsonc beside it)",
+              open(os.path.join(conf, "shell.jsonc")).read() == mine and "KEPT" in out and '"silicon": false' in out and "osd.jsonc" in files
+              and "lares.jsonc" not in files, (files, out))
         rc, out, files, conf = go("desktop", pre={"shell.jsonc": '// mine\n{ "modules": { "silicon": false, "wiki": false }, "scale": { "global": 2 } }\n'})
         check("a file that says it already is said to be right", "ok     " in out and "shell.jsonc says it already" in out and '"silicon": false' not in out, (files, out))
         rc, out, files, conf = go("desktop", pre={"../osd.json": "{}"})
@@ -126,7 +127,7 @@ def run(arm=""):
         build(os.path.join(d, "sys"), MACHINES["desktop"])
         env = {"PATH": "/usr/bin", "HOME": d, "XDG_CONFIG_HOME": os.path.join(d, "cfg"), "LARES_SYSFS": os.path.join(d, "sys")}
         subprocess.run([sys.executable, "-B", tool], env=env, capture_output=True, timeout=30)
-        p = os.path.join(d, "cfg/quickshell/config/shell.jsonc")
+        p = os.path.join(d, "cfg/quickshell/config/lares.jsonc")
         before = open(p).read() + "// and a line of the user's\n"
         open(p, "w").write(before)
         subprocess.run([sys.executable, "-B", tool], env=env, capture_output=True, timeout=30)

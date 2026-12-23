@@ -1,10 +1,10 @@
 .pragma library
 
 // =============================================================================
-// ScaleConfig.js -- the `scale` block of shell.jsonc, as pure functions.
+// ScaleConfig.js -- the `scale` block of lares.jsonc, as pure functions.
 //
 //     "scale": {
-//         "global": 1.0, "bar": 1.0, "popup": 1.0,
+//         "global": 1.25, "bar": 1.0, "popup": 1.0,
 //         "popups": { "silicon": 1.35, "aerial": 1.35, "llm": 1.1 }, "pills": { "osd": 1.0, "toast": 1.0 },
 //         "outputs": { "<connector>": { "global": 1.25, "bar": 1.0, "popup": 1.0, "popups": { ... }, "pills": { ... } } }
 //     }
@@ -36,6 +36,7 @@
 
 var GLOBAL_MIN = 0.5;
 var GLOBAL_MAX = 4;
+var GLOBAL_DEFAULT = 1.25;   // the default since 2026-12 (the user's: everything a quarter bigger than designed)
 var RATIO_MIN = 0.5;
 var RATIO_MAX = 2;
 
@@ -53,7 +54,7 @@ function _has(o, k) {
     return Object.prototype.hasOwnProperty.call(o, k);
 }
 
-// The parsed shell.jsonc (whatever shape, or nothing) -> { global, bar, popup, outputs: { name: { global?, bar?, popup? } } }.
+// The parsed lares.jsonc (whatever shape, or nothing) -> { global, bar, popup, outputs: { name: { global?, bar?, popup? } } }.
 // A map of ratios by id: the numbers it holds, clamped; whatever else is left out. Own keys only (an id like `constructor` is no entry).
 function _ratios(v) {
     const o = _obj(v), r = {};
@@ -84,7 +85,7 @@ function parse(raw) {
     const root = _obj(raw);
     const s = root && _obj(root.scale) ? root.scale : {};
     const out = {
-        global: _clamp(s.global, GLOBAL_MIN, GLOBAL_MAX, 1),
+        global: _clamp(s.global, GLOBAL_MIN, GLOBAL_MAX, GLOBAL_DEFAULT),
         bar: _clamp(s.bar, RATIO_MIN, RATIO_MAX, 1),
         popup: _clamp(s.popup, RATIO_MIN, RATIO_MAX, 1),
         popups: Object.assign({}, DEFAULT_POPUPS, _ratios(s.popups)),

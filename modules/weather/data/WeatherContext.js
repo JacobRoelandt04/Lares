@@ -576,10 +576,6 @@ var RULES = [
     { id: "wind", fn: ruleWind }
 ];
 
-function ruleIds() {
-    return RULES.map(function (r) { return r.id; });
-}
-
 // Every rule's answer, in priority order (null where it does not hold): what a
 // probe reads to prove an order without crafting a model per pair.
 function evaluate(model, F, nowMs, thresholds) {

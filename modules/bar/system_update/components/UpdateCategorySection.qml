@@ -1286,17 +1286,6 @@ Item {
         if (!item.expanded) section._measuredRowH = wrap._fullHeight;
     }
 
-    // The row model as plain text, one "name|kind|depth|state" per row (a probe's picture of it).
-    function modelDump() {
-        const out = [];
-        for (let i = 0; i < rowModel.count; i++) {
-            const r = rowModel.get(i);
-            out.push((r.isPhantom ? "(phantom)" : r.name) + "|" + r.kind + "|" + r.depth + "|" + r.rowState
-                     + (r.dropping ? "|dropping" : ""));
-        }
-        return out;
-    }
-
     function _groupHeadIndex(key) {
         for (let i = 0; i < rowModel.count; i++) {
             const r = rowModel.get(i);

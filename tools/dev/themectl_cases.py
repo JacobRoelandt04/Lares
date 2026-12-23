@@ -1839,9 +1839,38 @@ def c25():
     h = home(root)
     _png(h + "/Pictures/new.png")
     rc, out, _ = ctl(root, "wallpaper", "set", "--no-notify", h + "/Pictures/new.png")
-    got = rd(h + "/.config/quickshell/config/shell.jsonc") or ""
-    check("C25.no-shell-jsonc-makes-one-in-config", rc == 0 and got and J.loads(got)["theme"]["wallpapers"]["eva"]["light"] == "~/Pictures/new.png"
-          and not os.path.exists(h + "/.config/quickshell/shell.jsonc"), (rc, out[-200:], got))
+    got = rd(h + "/.config/quickshell/config/theme.jsonc") or ""
+    check("C25.no-settings-file-makes-theme-jsonc-in-config", rc == 0 and got and J.loads(got)["wallpapers"]["eva"]["light"] == "~/Pictures/new.png"
+          and not os.path.exists(h + "/.config/quickshell/shell.jsonc") and not os.path.exists(h + "/.config/quickshell/config/lares.jsonc"),
+          (rc, out[-200:], got))
+    # THE THEME'S OWN FILE (2026-12): theme.jsonc (its keys at the top level) wins over the shell's own file's "theme", and is the one edited;
+    # without it, lares.jsonc's "theme" (and the former shell.jsonc's, while no lares.jsonc exists) is read and edited
+    root = sandbox()
+    h = home(root)
+    _png(h + "/Pictures/new.png")
+    _png(h + "/Pictures/mine.png")
+    os.makedirs(h + "/.config/quickshell/config", exist_ok=True)
+    lares = h + "/.config/quickshell/config/lares.jsonc"
+    theme = h + "/.config/quickshell/config/theme.jsonc"
+    open(lares, "w").write('// mine\n{ "theme": { "wallpapers": { "eva": { "light": "~/Pictures/old.png" } } } }\n')
+    open(theme, "w").write('// the theme\n{ "wallpapers": { "eva": { "light": "~/Pictures/mine.png" } } }\n')
+    lares_before = rd(lares)
+    rc, out, _ = ctl(root, "wallpaper", "set", "--no-notify", h + "/Pictures/new.png")
+    tt = rd(theme) or ""
+    check("C25.theme-jsonc-wins-and-is-edited", rc == 0 and rd(lares) == lares_before and tt.startswith("// the theme")
+          and J.loads(tt)["wallpapers"]["eva"]["light"] == ["~/Pictures/mine.png", "~/Pictures/new.png"], (rc, out[-200:], tt))
+    os.remove(theme)
+    rc, out, _ = ctl(root, "wallpaper", "set", "--no-notify", h + "/Pictures/new.png")
+    lt = rd(lares) or ""
+    check("C25.without-theme-jsonc-lares-jsonc-theme-is-edited", rc == 0 and not os.path.exists(theme) and lt.startswith("// mine")
+          and J.loads(lt)["theme"]["wallpapers"]["eva"]["light"] == ["~/Pictures/old.png", "~/Pictures/new.png"], (rc, out[-200:], lt))
+    os.remove(lares)
+    shell = h + "/.config/quickshell/config/shell.jsonc"
+    open(shell, "w").write('{ "theme": { "wallpapers": { "eva": { "light": "~/Pictures/old.png" } } } }\n')
+    rc, out, _ = ctl(root, "wallpaper", "set", "--no-notify", h + "/Pictures/new.png")
+    st = rd(shell) or ""
+    check("C25.a-shell-jsonc-not-moved-yet-is-read-and-edited", rc == 0 and not os.path.exists(lares) and not os.path.exists(theme)
+          and J.loads(st)["theme"]["wallpapers"]["eva"]["light"] == ["~/Pictures/old.png", "~/Pictures/new.png"], (rc, out[-200:], st))
     # one still in the old place (not moved yet) is the one edited; once config/ has one, that one is
     root = sandbox()
     h = home(root)
@@ -2345,6 +2374,15 @@ def c33():
     rc, out, _ = ctl(root, "diff")
     ln = lines_of(out)
     check("C33.a-target-that-is-off-is-skipped-and-says-so", "skipped (off in shell.jsonc" in ln.get("kitty", "") and "skipped" not in ln.get("lares", ""), (ln.get("kitty"), ln.get("lares")))
+    # theme.jsonc beside it: its "targets" are the ones read (the shell.jsonc above says kitty off; theme.jsonc says btop off)
+    tconf = os.path.dirname(conf) + "/theme.jsonc"
+    with open(tconf, "w") as f:
+        f.write('// the theme\n{ "targets": { "btop": false } }\n')
+    rc, out, _ = ctl(root, "diff")
+    ln = lines_of(out)
+    check("C33.theme-jsonc-targets-win", "skipped (off in theme.jsonc targets" in ln.get("btop", "") and "off in" not in ln.get("kitty", ""),
+          (ln.get("kitty"), ln.get("btop")))
+    os.remove(tconf)
     rc, out, _ = ctl(root, "list", "--json")
     en = {t["name"]: t["enabled"] for t in json.loads(out)["targets"]}
     check("C33.list-knows-it", en["kitty"] is False and en["lares"] is True and en["btop"] is True, en)
@@ -2430,6 +2468,9 @@ ARMS = {
                  ["C7.keeps-the-original-file", "C7.symlink-recorded-as-a-link", "C7.btop-file-is-replaced-by-the-link-and-kept", "C7.btop-symlink-is-replaced-by-the-link-and-kept",
                   "C17.the-one-liner-keeps-the-originals-the-real-one-kept", "C17.the-first-toggle-keeps-nothing-more",
                   "C17.restore-undoes-the-whole-switch-over"]),
+    "themefile": ("`wallpaper set` writes the shell's own file's \"theme\" though theme.jsonc exists",
+                  [('    if os.path.exists(t):\n        return t, [], "theme.jsonc "', '    if False:\n        return t, [], "theme.jsonc "')],
+                  ["C25.theme-jsonc-wins-and-is-edited"]),
     "targetson": ("shell.jsonc's theme.targets is not read",
                   [('isinstance(off, dict) and off.get(spec["name"]) is False', 'False')],
                   ["C33.a-target-that-is-off-is-skipped-and-says-so", "C33.list-knows-it"]),

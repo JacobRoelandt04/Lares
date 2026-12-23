@@ -57,10 +57,6 @@ Item {
     function simulateSet(raw, max) {
         level.seed(raw, max);
     }
-    // One line of the helper's output: the Fn key set the LED to `raw`.
-    function simulateHw(raw) {
-        root._onHardware(String(raw));
-    }
 
     function adjust(dir) {
         level.read();

@@ -75,7 +75,7 @@ Item {
     // ---- the flourish (header) ----------------------------------------------
     property bool posing: false
     property real poseBeat: 0
-    readonly property real flourishBeats: setLoader.item && setLoader.item.flourishBeats !== undefined ? setLoader.item.flourishBeats : 0
+    readonly property real flourishBeats: setLoader.item && setLoader.item.flourishBeats !== undefined ? setLoader.item.flourishBeats : 0   // qmllint disable missing-property
 
     // ---- size --------------------------------------------------------------
     property real size: 48

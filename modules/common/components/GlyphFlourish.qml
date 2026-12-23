@@ -25,7 +25,7 @@ import "../system"
 //                   "ignore"   nothing
 //   hoverArea     the host's MouseArea. ONE PLAY PER POINTER ENTRY, and only once the pointer MOVES after it: a surface or an
 //                 item that comes up under a resting pointer brings an enter with no motion, and Qt re-delivers a resting
-//                 pointer's hover (CLAUDE.md): neither is the user hovering. Measured in the WINDOW's frame, so a button that
+//                 pointer's hover: neither is the user hovering. Measured in the WINDOW's frame, so a button that
 //                 slides under a resting pointer is no motion either. A hover never restarts a play in progress, and the
 //                 entry it came with is spent.
 //   pointerAt(inside, wx, wy)
@@ -36,7 +36,7 @@ import "../system"
 // ONE CLOCK, AND ONLY WHILE IT PLAYS: `t` runs linearly on the animation clock from the first kick to the last kick + `ms`;
 // at rest nothing ticks and nothing asks for a frame. The run STARTS one turn after the ask, so the host's bindings have
 // followed the event that asked (a profile's glyph and its length). It holds still while the theme crossfades: a still
-// picture of the old palette must not have a second, moving copy of the glyph under it (CLAUDE.md, the crossfade).
+// picture of the old palette must not have a second, moving copy of the glyph under it (the crossfade).
 // `held` (a harness): play() starts no run, and the harness writes `t`.
 //
 // THE REGISTRY (FlourishRegistry): every one registers itself, so the OLED care sees it -- a step of the pixel shift waits while any

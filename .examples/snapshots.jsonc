@@ -1,6 +1,8 @@
 // System snapshots (docs/snapshots.md). Copy this file to config/snapshots.jsonc and keep only the lines you want to change.
 // The root tool reads it as plain data; a wrong value falls back to its default and is listed in `lares-snapshot status`.
 {
+  // Which snapshot system: "auto" (btrfs when / is btrfs with a snapper config "root", else restic), "btrfs", "restic".
+  "backend": "auto",
   // false: no update makes a snapshot (a snapshot you ask for with `lares-snapshot create` still works).
   "enabled": true,
 
@@ -15,6 +17,8 @@
 
   // How many of the newest snapshots stay (1 to 50). A snapshot you mark as kept stays on top of these.
   "keep": 5,
+  // btrfs: how many snapshots marked important (a critical package changed) stay, on top of `keep` (1 to 50).
+  "keepImportant": 5,
   // The update stops with nothing installed when a snapshot would leave less than this much free disk space, in GB (1 to 500).
   "minFreeGB": 10,
   // A snapshot that adds more than this many GB to the repository is stopped (1 to 500). The first snapshot is never limited this way.
@@ -42,6 +46,21 @@
     "metered": false,
     // A copy at most every this many hours (1 to 720), and one soon after an update that made a snapshot.
     "everyHours": 24,
-    "afterUpdate": true
+    "afterUpdate": true,
+    // btrfs: also include ~/Music and ~/Videos in the Proton Drive backup (false leaves them out for two-way drive sync).
+    "includeMedia": false,
+    // btrfs: more folders or files inside your home to leave out of Proton Drive (relative to ~/, e.g. "Downloads/ISOs"; caches and Steam are already left out).
+    "excludeHome": [],
+    // btrfs: folders inside your home to include even when a built-in rule would leave them out (relative to ~/).
+    "includeHome": [],
+    // btrfs: how many offsite snapshots to keep on Proton Drive (restic forget --keep-daily / --keep-weekly / --keep-monthly).
+    "keep": {
+      // Daily snapshots to keep (1 to 90).
+      "daily": 7,
+      // Weekly snapshots to keep (0 to 52).
+      "weekly": 4,
+      // Monthly snapshots to keep (0 to 60).
+      "monthly": 6
+    }
   }
 }

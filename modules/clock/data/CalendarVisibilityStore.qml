@@ -37,10 +37,6 @@ Item {
 
     signal changed()
 
-    Component.onCompleted: {
-        Quickshell.execDetached(["mkdir", "-p", root.stateDir]);
-    }
-
     FileView {
         id: fv
         path: root.statePath

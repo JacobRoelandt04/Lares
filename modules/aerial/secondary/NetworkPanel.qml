@@ -198,7 +198,6 @@ PanelFrame {
 
     // ---- a revealed password ---------------------------------------------------------------------------------------------------------
     property string secretText: ""
-    readonly property bool _canShare: !!panel.net && (!panel.secured || panel.secretText !== "")
     readonly property string joinText: {
         if (!panel.net || panel.eap)
             return "";

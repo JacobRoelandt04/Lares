@@ -15,7 +15,7 @@ import "modules/notifications/sources"
 import "modules/notifications/sources/SuddenMove.js" as Sudden
 import "modules/notifications/sources/SourceGlyphs.js" as G
 import "modules/stocks/data/StocksFormat.js" as Fmt
-import "tools/dev/fixtures/stock_notif/cases.js" as Cases
+import "tools/dev/fixtures/stock_notif/cases.js" as Cases   // qmllint disable import
 // qmllint enable unused-imports
 
 // =============================================================================
@@ -71,7 +71,7 @@ ShellRoot {
 
     function load(name) {
         const fv = fileView.createObject(root, { path: root.caseDir + "/" + name + ".json" });
-        const t = fv.text();
+        const t = fv.text();   // qmllint disable missing-property
         fv.destroy();
         return JSON.parse(t);
     }

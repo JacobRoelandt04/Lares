@@ -1562,19 +1562,6 @@ Item {
         return !a.failed && a.includeImages !== false;
     }
 
-    // How many images a stored message would send if the budget were infinite.
-    function _wantedImages(m) {
-        let n = (m.images && m.images.length > 0) ? m.images.length : 0;
-        const atts = m.attachments || [];
-        for (let i = 0; i < atts.length; i++) {
-            const a = atts[i];
-            if (!a || !root._imagesRide(a)) continue;
-            if (a.b64) n++;
-            if (a.images) n += a.images.length;
-        }
-        return n;
-    }
-
     // What those images would COST -- the same walk, priced per attachment.
     function _wantedTokens(m) {
         let t = ((m.images && m.images.length > 0) ? m.images.length : 0)

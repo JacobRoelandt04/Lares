@@ -75,7 +75,6 @@ QtObject {
     readonly property color audioHover: root._c("audio.hover")
     readonly property color wifiOn: root._c("wifi.on")
     readonly property color btOn: root._c("bt.on")
-    readonly property color netHover: root._c("net.hover")
     readonly property color bridgeHover: root._c("bridge.hover")
     readonly property color panoramaOn: root._c("panorama.on")
     readonly property color panoramaHover: root._c("panorama.hover")

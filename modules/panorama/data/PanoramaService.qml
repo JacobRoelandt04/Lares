@@ -65,14 +65,14 @@ Item {
     readonly property var castFailure: root.cast ? root.cast.failure : null
     readonly property var castMode: root.cast ? root.cast.mode : null
     // idle | opening | starting | streaming | stopping | restarting  (CastKeeper: the ORDER of a cast)
-    readonly property string castPhase: castKeeper.phase
-    readonly property string castOutput: castKeeper.outputName
+    readonly property string castPhase: keeper.phase
+    readonly property string castOutput: keeper.outputName
     // the device the keeper is on (from the click to the end), "" when no cast is going on
-    readonly property string castActiveDevice: castKeeper.device
+    readonly property string castActiveDevice: keeper.device
     // a cast is going on, from the click to the end (the idle auto layer's cause: the screen is being shared)
-    readonly property bool castActive: castKeeper.phase !== "idle"
+    readonly property bool castActive: keeper.phase !== "idle"
     // it is being made or made again, the stream not up (the bar's glyph: its hover hue and its flourish over and over)
-    readonly property bool castWorking: root.castEnabled && castKeeper.working
+    readonly property bool castWorking: root.castEnabled && keeper.working
     // the stream's figures (CastStats: null unless a shower holds them)
     readonly property var castStats: root.cast ? root.cast.stats : null
     function castHoldStats(): void {
@@ -83,13 +83,13 @@ Item {
         if (root.cast)
             root.cast.releaseStats();
     }
-    readonly property var castNotice: castKeeper.notice
+    readonly property var castNotice: keeper.notice
     readonly property bool castScanning: root.cast ? root.cast.scanning : false
     function castStatusText(deviceId: string): string {
-        return castKeeper.statusText(deviceId);
+        return keeper.statusText(deviceId);
     }
     function castNoticeFor(deviceId: string): string {
-        return castKeeper.noticeFor(deviceId);
+        return keeper.noticeFor(deviceId);
     }
     // the TV's name for a cast identity (`cast:<device id>`), "" when the scan has not seen it
     function castNameOf(ident: string): string {
@@ -98,23 +98,23 @@ Item {
         return d ? d.name : "";
     }
     function castStart(deviceId: string): bool {
-        return castKeeper.start(deviceId);
+        return keeper.start(deviceId);
     }
     // a click on a chip whose notice stands: the notice goes
     function castDismissNotice(): void {
-        castKeeper.dismissNotice();
+        keeper.dismissNotice();
     }
     // the cast has no output of its own: it mirrors the laptop (the TV is then the stand-in display Staging.CAST_STANDIN)
-    readonly property bool castMirrored: castKeeper.virtual
+    readonly property bool castMirrored: keeper.virtual
     // the name the cast's display goes by in `displays` and the plan: its output, or the stand-in while it mirrors
-    readonly property string castDisplayName: castKeeper.virtual ? Staging.CAST_STANDIN : castKeeper.outputName
+    readonly property string castDisplayName: keeper.virtual ? Staging.CAST_STANDIN : keeper.outputName
     // Mirror the laptop on the TV, or give the TV a display of its own. NO TRIAL (like the quality: a cast is the user's click and stopping
-    // it is the revert): the TV's setup is stored and the keeper restarts the stream ONCE in its other shape -- a mirror has no output.
+    // it is the revert): the TV's setup is stored and the keeper gives the stream its other output -- a mirror has none of its own.
     function castSetMirror(on: bool): void {
-        const ident = castKeeper.identity;
+        const ident = keeper.identity;
         if (ident === "" || root.castDisplayName === "" || root._internalName() === "")
             return;
-        const d = Staging.castSetup(store.doc, root._plan, ident, root._autoName(), Math.floor(Date.now() / 1000), sp => {
+        const d = Staging.castSetup(setupStore.doc, root._plan, ident, root._autoName(), Math.floor(Date.now() / 1000), sp => {
             sp.mirror = on === true;
             sp.enabled = true;
         });
@@ -124,19 +124,19 @@ Item {
         root._commitData(d);
     }
     function castStop(): void {
-        castKeeper.stop();
+        keeper.stop();
     }
     // the stored quality of a cast display (resolution, fps, bitrate, audio), defaults filled
     function castQualityOf(name: string): var {
         const sp = root._plan.specs[name];
         return Staging.castQuality(sp && sp.cast ? sp.cast : {}, root.settings.castQuality);
     }
-    // Save the quality in the cast display's setup and restart the stream ONCE with it (the detail's "Apply to stream")
+    // Save the quality in the cast display's setup and give it to the stream (the detail's "Apply to stream"; what needs a new pairing: CastKeeper)
     function castApplyQuality(q: var): void {
-        const name = root.castDisplayName, ident = castKeeper.identity;
+        const name = root.castDisplayName, ident = keeper.identity;
         if (name === "" || ident === "")
             return;
-        const d = Staging.castSetup(store.doc, root._plan, ident, root._autoName(), Math.floor(Date.now() / 1000), sp => {
+        const d = Staging.castSetup(setupStore.doc, root._plan, ident, root._autoName(), Math.floor(Date.now() / 1000), sp => {
             sp.cast = { res: q.res, fps: q.fps, bitrate: q.bitrate, audio: q.audio !== false };
         });
         if (d === null)
@@ -144,7 +144,7 @@ Item {
         if (!d.displays[ident])
             d.displays[ident] = { label: root._labelOf(name), custom: false, internal: false, port: name, placeholder: false };
         root._commitData(d);
-        castKeeper.restart(q);
+        keeper.applyQuality(q);
     }
 
     // ---- outputs (contract section 4) ----
@@ -171,7 +171,7 @@ Item {
     // the engine's link (a probe writes its state to stand in for the engine's answers)
     readonly property var engineLink: link
     // the parts a probe reaches: the cast keeper (its calls to the engine are its signals) and the config (apply(obj) in place of a file)
-    readonly property alias castKeeper: castKeeper
+    readonly property alias castKeeper: keeper
     readonly property alias configObject: config
 
     // ---- methods ----
@@ -378,7 +378,7 @@ Item {
     property var panel: null
     readonly property int brightnessRev: root._brightRev
     function brightnessOf(name: string): var {
-        root._brightRev;
+        void root._brightRev;
         if (name === "" || Model.isInternal(name)) {
             if (root.panel === null)
                 return { capable: false, value: -1, pending: false, reason: "The laptop panel's brightness is on its keys." };
@@ -439,9 +439,9 @@ Item {
     }
 
     // ---- the parts ----
-    readonly property alias store: store
+    readonly property alias store: setupStore
     PanoramaStore {
-        id: store
+        id: setupStore
         live: root.live
         path: root.stateDir + "/panorama/setups.json"
     }
@@ -481,9 +481,9 @@ Item {
         ready: root.ready
     }
 
-    // the cast keeper: the ORDER of a cast (open the output, wait for it, stream it, close it once)
+    // the cast keeper: the ORDER of a cast (pair, make the output when the TV wants it, stream it, close it once)
     CastKeeper {
-        id: castKeeper
+        id: keeper
         cast: root.cast
         armed: root.castEnabled
         defaultQuality: root.settings.castQuality
@@ -492,7 +492,7 @@ Item {
         outputs: root._realOutputs
         castMap: root._castMap
         plan: root._plan
-        mirrorWanted: ident => Staging.castMirrorStored(root._realOutputs, root.store.doc, ident)
+        storedFor: ident => Staging.castStored(root._realOutputs, root.store.doc, ident)
         onOpenOutput: identity => link.castOpen(identity)
         // (the outputs are read again once the engine has had the time to remove it: no tile outlives its output on a missed event)
         onCloseOutput: name => {
@@ -535,12 +535,12 @@ Item {
 
     readonly property var _realOutputs: root._withDrivers(root.focusSource ? root.focusSource.outputs : [], root.drm ? root.drm.connectors : [])
     // (a cast that mirrors has no output: the TV's stand-in record joins the list)
-    readonly property var _outputs: castKeeper.virtual ? Staging.withStandIn(root._realOutputs, castKeeper.identity) : root._realOutputs
+    readonly property var _outputs: keeper.virtual ? Staging.withStandIn(root._realOutputs, keeper.identity) : root._realOutputs
     readonly property var _plan: Model.resolve(root._outputs, root.store.doc)
     readonly property var _displays: root._displayList(root._outputs, root._plan, root.store.serial, root._ddcRev)
     readonly property int _panes: root._outputs.filter(o => !Model.isIgnored(o.name) && o.enabled !== false && !o.mirrorOf).length
     readonly property bool _mirroring: root._outputs.some(o => !Model.isIgnored(o.name) && !!o.mirrorOf)
-    readonly property var _diagnostics: Model.diagnose({
+    readonly property var _diagFacts: ({
         now: root._now, outputs: root._outputs, plan: root._plan,
         drm: root.drm ? { connectors: (root.drm.connectors || []).filter(c => root._gone.indexOf(c.name) < 0), displayLinkUsb: root.drm.displayLinkUsb,
                           displayLinkSince: root.drm.displayLinkSince, evdiLoaded: root.drm.evdiLoaded,
@@ -549,6 +549,16 @@ Item {
         gpuMode: root.silicon && root.silicon.gpu && root.silicon.gpu.known && root.silicon.gpuMode === 0 ? "integrated" : "",
         verdict: root._trial.verdict
     })
+    readonly property var _diagnostics: Model.diagnose(root._diagFacts)
+    readonly property real _diagDue: Model.diagnoseDue(root._diagFacts)
+    on_DiagDueChanged: {
+        if (root._diagDue > 0) {
+            diagLook.interval = Math.max(20, root._diagDue - Date.now());
+            diagLook.restart();
+        } else {
+            diagLook.stop();
+        }
+    }
 
     function _withDrivers(outs: var, conns: var): var {
         const drv = {}, gone = {};
@@ -592,7 +602,7 @@ Item {
 
     function _displayList(outs: var, plan: var, serial: int, ddcRev: int): var {
         const auto = Model.labels(outs, config.settings.portLabels);
-        const known = store.doc.displays || {};
+        const known = setupStore.doc.displays || {};
         const res = [];
         for (let i = 0; i < outs.length; i++) {
             const o = outs[i];
@@ -619,7 +629,7 @@ Item {
     }
 
     function _setupList(serial: int, liveKey: string): var {
-        const setups = store.doc.setups || {}, displays = store.doc.displays || {};
+        const setups = setupStore.doc.setups || {}, displays = setupStore.doc.displays || {};
         const res = [];
         for (const key in setups) {
             const st = setups[key];
@@ -637,7 +647,7 @@ Item {
 
     // The data the trial asks for: this set's setup from the staged specs, every present display recorded, the split merged.
     function _candidate(): var {
-        const d = JSON.parse(JSON.stringify(store.doc));
+        const d = JSON.parse(JSON.stringify(setupStore.doc));
         d.v = 1;
         d.displays = d.displays || {};
         d.setups = d.setups || {};
@@ -879,13 +889,9 @@ Item {
         }
     }
     Timer {
-        // Only while a diagnostic waits on time (the dock's 8 s, a connector's 3 s): no clock otherwise.
-        interval: 1000
-        repeat: true
-        running: root.live && !!root.drm && (root.drm.displayLinkUsb
-                 || (root.drm.connectors || []).some(c => c.status === "connected"
-                     && !root._outputs.some(o => o.name === c.name && o.enabled !== false)))
-        onTriggered: root._now = Date.now()
+        // A diagnostic waits on time (the dock's 8 s, a connector's 3 s): one look when the wait is over, no clock before or after it.
+        id: diagLook
+        onTriggered: root._now = Math.max(Date.now(), root._diagDue)
     }
     Connections {
         target: root.panel

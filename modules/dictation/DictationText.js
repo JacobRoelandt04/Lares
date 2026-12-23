@@ -4,7 +4,7 @@
 // DictationText.js -- the pure half of DictationService: the config's defaults, how a piece of text joins the text before the
 // caret, what a field's content type allows, and the escaping of the input method's line protocol (tools/stt/ime/lares-ime.c).
 //
-//   config(raw)                          shell.jsonc's `dictation` block over the defaults (never null; `text` is an object or null)
+//   config(raw)                          lares.jsonc's `dictation` block over the defaults (never null; `text` is an object or null)
 //   joinPrefix(before, known, segs)      " " when the text must be spaced from what is before the caret, else ""
 //   fieldRule(purpose, hint)             "refuse" (password, pin, or a hidden / sensitive field) | "terminal" (no newline) | "text"
 //   shape(text, rule)                    the text as that field may take it
@@ -14,14 +14,14 @@
 // =============================================================================
 
 var DEFAULTS = {
-    enabled: false,
+    enabled: true,
     model: "auto",          // the bench's pick per device (tools/stt/lares_stt.py PICK), or `<id>` / `<live id>+<final id>` (sttlib/decoders.py)
     device: "auto",         // auto: the NVIDIA card when it is on the bus (Hybrid / Smart), else the Arc iGPU | cuda | gpu (the iGPU) | cpu
-    tidy: false,            // the tidy pass: a sentence's false starts, repeats and stutters removed (a small model, a guard; sttlib/tidy.py)
+    tidy: true,             // the tidy pass: a sentence's false starts, repeats and stutters removed (a small model, a guard; sttlib/tidy.py)
     endSilenceMs: 700,      // the pause that ends a sentence (it is then written for good)
-    thinkSilenceMs: 3000,   // ... unless the last word before it was a filler ("uh", "um"): thinking, the sentence waits this long
+    thinkSilenceMs: 3500,   // ... unless the last word before it was a filler ("uh", "um"): thinking, the sentence waits this long
     hopMs: 700,             // how often the sentence being spoken is decoded again
-    keepWarmMin: 10,        // the helper's models (~1-2 GB) stay loaded this long after the last take; then it runs light again
+    keepWarmMin: 5,         // the helper's models (~1-2 GB) stay loaded this long after the last take; then it runs light again
     dgpuKeepMin: 2,         // ... this long when the take ran on the NVIDIA card (the helper holds the card awake while it lives)
     preload: false,         // the helper's models stay loaded after the first take (never let go after keepWarmMin; a take on the NVIDIA card still is)
     typeInto: [],           // window classes with no text input (Xwayland apps) that get the final text typed
@@ -34,7 +34,7 @@ var DEFAULTS = {
     copy: "fallback",       // the text on the clipboard: what no field took | "always" all of it
     language: "auto",       // the plain key's: "auto" (detected) | "en" | "nl"
     altLanguage: "nl",      // the Shift key's: "en" | "nl"
-    logKeep: 100,           // how many takes the log keeps
+    logKeep: 300,           // how many takes the log keeps
     askEndMs: 2500,         // a voice ask (Alt+fn+F10) ends by itself this long after its last sentence was written; 0: only the key ends it
     text: null              // the rules for the final text (sttlib/policy.py, docs/dictation.md): handed to the helper verbatim
 };

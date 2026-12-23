@@ -2,7 +2,8 @@
 
 // The spec of config/idle.jsonc (the grammar: ../ConfigCheck.js). Its words are .examples/idle.jsonc's; the gate tools/dev/config_spec_check.js holds the two together.
 
-var MODE = d => ["word", d, ["off", "soft", "normal", "hard"]];
+var MODES = ["off", "soft", "normal", "hard"];
+var MODE = d => ["word", d, MODES];
 var SPEC = {
     dimAfter: ["num", 120, 0, 86400],
     deepAfter: ["num", 180, 0, 86400],
@@ -32,5 +33,12 @@ var SPEC = {
     download: { minMinutes: ["num", 2, 0, 120], folder: ["path", ""] },
     packages: { minMinutes: ["num", 2, 0, 120] },
     autoTell: ["word", "cinematic", ["cinematic", "quiet"]],
-    contentIgnore: ["list", ["sdl-freerdp3", "sdl-freerdp", "com.freerdp.client.sdl3", "com.freerdp.client.sdl", "org.kdeconnect.daemon"], ["text", undefined]]
+    contentIgnore: ["list", ["sdl-freerdp3", "sdl-freerdp", "com.freerdp.client.sdl3", "com.freerdp.client.sdl", "org.kdeconnect.daemon"], ["text", undefined]],
+    autoClasses: ["map", {}, ["either", undefined,
+        MODE(undefined),
+        ["obj", undefined, {
+            mode: MODE("normal"),
+            when: ["word", "open", ["open", "focused"]]
+        }]
+    ]]
 };

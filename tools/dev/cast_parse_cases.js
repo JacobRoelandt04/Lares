@@ -5,7 +5,7 @@
 //                                                figures come out with every key and text; `CAST_PARSE LINES RESULT PASS|FAIL`
 const fs = require("fs");
 const SRC = fs.readFileSync(__dirname + "/../../modules/panorama/data/CastParse.js", "utf8");
-const load = (src) => new Function(src.replace(".pragma library", "") + "\nreturn {parseLine, initial, begin, reduce, requestStop, parseScan, active, figures, figureText, ageText, FIGURES};")();
+const load = (src) => new Function(src.replace(".pragma library", "") + "\nreturn {parseLine, initial, begin, reduce, requestStop, shown, parseScan, active, figures, figureText, ageText, failureText, stepText, FIGURES};")();
 
 function cases(P, only) {
     const out = [];
@@ -35,6 +35,12 @@ function cases(P, only) {
     t("a stream that is lost is connecting again at once, with no mode, and is no retry yet", m.state === "connecting" && m.mode === null && m.retried === false && m.started, JSON.stringify(m));
     m = run([{ event: "lost" }], P.requestStop(run([{ event: "state", state: "streaming" }])));
     t("a lost link under a stop stays stopping", m.state === "stopping", m.state);
+    m = run([{ event: "state", state: "negotiating" }, { event: "step", step: "display" }, { event: "want-output" }]);
+    t("the step is known, a wanted output and the lock move nothing, the output named later is the cast's", m.step === "display" && m.state === "negotiating" && P.shown(m, "N").monitor === "N" && P.shown(m, "N").step === "display"
+        && JSON.stringify(P.reduce(m, { event: "hold", ok: true, why: "" })) === JSON.stringify(m), JSON.stringify(m));
+    t("why it ended is said by its reason, with the detail where only that says it", P.failureText({ reason: "not-found", detail: "x" }, "failed") === "The TV was not found" && P.failureText({ reason: "card", detail: "x" }) === "The Wi-Fi card crashed while pairing"
+        && P.failureText({ reason: "capture", detail: "no output X" }) === "The picture could not be made: no output X" && P.failureText({ reason: "tool", detail: "" }) === "Casting failed" && P.failureText(null, "peer-gone") === "The TV ended the stream");
+    t("a step in words, a second try as one until the TV talks", P.stepText("find", false) === "Looking for the TV…" && P.stepText("pair", true) === "Retrying…" && P.stepText("dialogue", true) === "Negotiating…" && P.stepText("", false) === "");
 
     // the figures
     const set = { event: "stats", age: 61, reconnects: 0, fps: 29.96, dropped: 3, repeated: 41, behindMs: 340, kbps: 8312, rttMs: 4.1, signalDbm: -52, linkMbps: 866.7 };
@@ -56,8 +62,8 @@ function cases(P, only) {
     t("an event that is none of the figures' leaves them as they are", P.figures(f, { event: "state", state: "streaming" }) === f && P.figures(f, null) === f);
     t("a round trip under a millisecond is 1 ms, a rate past a gigabit says so", P.figureText("rttMs", 0.2) === "1 ms" && P.figureText("linkMbps", 2401.9) === "2.4 Gbit/s");
     t("a beat touches nothing of the cast's model", JSON.stringify(run([set])) === JSON.stringify(P.begin("wfd:A", "M")));
-    const s = P.parseScan('{"devices":[{"id":"wfd:A","name":"TV","capable":true,"note":""}],"fluxcast":"0.3.0","shim":true,"protocols":["wfd"]}');
-    t("a scan answer gives facts and info", s.devices.length === 1 && s.devices[0].capable === true && s.info.shim === true, JSON.stringify(s));
+    const s = P.parseScan('{"devices":[{"id":"wfd:A","name":"TV","capable":true,"note":""}]}');
+    t("a scan answer gives facts", s.devices.length === 1 && s.devices[0].capable === true, JSON.stringify(s));
     t("a scan error line is an error", P.parseScan('{"event":"error","reason":"scan","detail":"no device"}').error === "scan: no device" && P.parseScan("").error !== undefined);
     return out;
 }
@@ -71,6 +77,9 @@ const ARMS = {
     stalefigures: ['n[k] = all || FIGURES[i].live ? null : f[k];', 'n[k] = all ? null : f[k];', "a lost link leaves the totals"],
     zeroed: ['n[k] = all || FIGURES[i].live ? null : f[k];', 'n[k] = null;', "a lost link leaves the totals"],
     nokey: ['            if (ev[k] !== undefined)\n                n[k] = _num(ev[k]);', '            n[k] = _num(ev[k]);', "a figure with no source"],
+    nostep: ['        n.step = String(ev.step || "");', '', "the step is known"],
+    nowhy: ['return WHY[r] || ', 'return ', "why it ended"],
+    alwaysretry: ['return retried && (step === "card" || step === "find" || step === "pair") ?', 'return retried ?', "a step in words"],
     flapping: ['return ev.same ? _blank(f, true) : null;', 'return null;', "a new cast to the same display"],
 };
 let fails = 0;
@@ -92,7 +101,7 @@ if (process.argv.includes("--arms")) {
 }
 if (process.argv.includes("--lines")) {
     const P = load(SRC), lines = fs.readFileSync(process.argv[process.argv.indexOf("--lines") + 1], "utf8").split("\n").filter(l => l !== "");
-    const known = ["state", "mode", "stats", "hold", "lost", "retry", "failed", "error", "ended"];
+    const known = ["state", "step", "want-output", "mode", "stats", "hold", "lost", "retry", "failed", "error", "ended"];
     let m = P.begin("wfd:A", "M"), f = null, strange = [], sets = 0, full = null;
     for (const l of lines) {
         const ev = P.parseLine(l);

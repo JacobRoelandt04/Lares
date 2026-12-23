@@ -1,6 +1,6 @@
 --- @since 26.8.15
 -- wallpapers.yazi -- a mark in the linemode column beside every picture of the CURRENT theme and mode's wallpaper list
--- (shell.jsonc theme.wallpapers.<theme>.<mode>), as themectl publishes it in ~/.local/state/theme/wallpapers-active.txt (one
+-- (theme.jsonc wallpapers.<theme>.<mode>), as themectl publishes it in ~/.local/state/theme/wallpapers-active.txt (one
 -- absolute path a line; `#` lines are comments). Installed and switched on by `themectl install`. What it is, how to check it after
 -- a yazi update and how to rebuild it by hand: tools/theme/yazi/CHEATSHEET.md in the quickshell repo.
 --

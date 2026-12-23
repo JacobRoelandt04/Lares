@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""themectl_programs_probe.py -- every theme on disk, both modes, read back by the REAL programs (CLAUDE.md: A TARGET'S `ok` COUNTS ONLY IF
-THE REAL PROGRAM REACTS).
+"""themectl_programs_probe.py -- every theme on disk, both modes, read back by the REAL programs.
 
     python3 tools/dev/themectl_programs_probe.py               kitty and btop          last line THEMECTL_PROGRAMS RESULT PASS|FAIL
     HYPR=1 python3 tools/dev/themectl_programs_probe.py        and Hyprland, in a nested tools/dev/lock_env.sh (LOCK_ENV=pdthemes by default)

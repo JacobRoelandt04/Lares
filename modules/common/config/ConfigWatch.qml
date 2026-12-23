@@ -93,7 +93,7 @@ Item {
         }
     }
 
-    // A 0 ms Timer: the notifier's slots do not exist yet at completion (CLAUDE.md), and the loaders have read their files by then.
+    // A 0 ms Timer: the notifier's slots do not exist yet at completion, and the loaders have read their files by then.
     Timer {
         interval: 0
         running: root.live

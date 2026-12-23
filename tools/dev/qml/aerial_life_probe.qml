@@ -526,6 +526,17 @@ Window {
             win.check("forgotten-question-is-cancelled", mock.speed.state === "idle", "state=" + mock.speed.state);
             win.popup.armMs = 5000;
         });
+        // ---- the watch toast's click asks the popup for the watch panel, and the ask is taken once
+        S.push(() => {
+            win.popup.closeSecondary();
+            tc.wait(80);
+            mock.watchPending = true;
+            tc.wait(120);
+            win.check("watch-toast-opens-its-panel", win.keyOf() === "watch" && !!sec.item && sec.item.shownKind === "watch", "key=" + win.keyOf());
+            win.check("watch-ask-is-taken", mock.watchPending === false, "pending=" + mock.watchPending);
+            win.popup.closeSecondary();
+            tc.wait(80);
+        });
         // ---- the sounds ----
         S.push(() => {
             win.resetSounds();

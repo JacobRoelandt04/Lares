@@ -212,7 +212,7 @@ MockupWindow {
     // The real one, at 1:1, top-left corner: the stage is a SECTION of the
     // screen, not a picture of the whole of it, so the bar's 40 px and the
     // reel's icons are the size they will actually be. It follows the theme:
-    // the picture shell.jsonc's theme.wallpapers names for the pair and mode
+    // the picture theme.jsonc's wallpapers names for the pair and mode
     // (MockupWallpaper).
     // =====================================================================
     MockupWallpaper {
@@ -641,7 +641,7 @@ MockupWindow {
 
             Label {
                 Layout.fillWidth: true
-                text: stageWall.fileName !== "" ? stageWall.fileName : "no wallpaper in shell.jsonc for this theme and mode"
+                text: stageWall.fileName !== "" ? stageWall.fileName : "no wallpaper in theme.jsonc for this theme and mode"
                 color: "#8A8A8C"
                 font.family: "Audiowide"
                 font.pixelSize: 12

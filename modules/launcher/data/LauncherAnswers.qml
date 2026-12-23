@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 
 import "../../common/components"
+import "../../common/system"
 
 // =============================================================================
 // LauncherAnswers.qml -- the quick answers of the launcher's query (math, currency, bases, units, dates,
@@ -46,7 +47,6 @@ QtObject {
     readonly property int serial: a._serial
     readonly property bool missing: a._missing
     readonly property bool running: a._stream.running
-    readonly property int latestId: a._id
     // A query was sent and its reply has not landed: an empty `items` then is not yet "no answer".
     readonly property bool waiting: a._wanted && a._lastLine !== "" && !a._replied && !a._missing && a.enabled
 

@@ -2,53 +2,16 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
-import "../common/components"
+import "../common/popup"
 
 // =============================================================================
-// StocksBarOwner.qml -- the stocks popup's bar-side owner.
-//
-// The engine builds a popup's content on open and destroys it on close, so
-// what must outlive the popup lives here: the StocksService (the quotes, the
-// portfolio, the watchlist, the caches and the market-aware cadence), the
-// alerts' notifier and the tunables the popup is built with. The
-// ClockBarOwner / NotesBarOwner pattern.
-//
-//   toggle() / open() / close()   from the bar button
-//   openSymbol(sym)               open the popup with that stock's detail out
-//                                 (an alert notification's "Open" action)
-//
-// A mockup or a probe hands its own `service` (a StocksMock) in; the bar
-// leaves it null and the owner runs a real StocksService of its own.
-//
-// SHELL-HOSTED (`shellHosted`, docs/contracts/shell.md section 4). The shell mounts one
-// owner per screen over ONE service: nothing is built here (the service, and the notifier
-// that posts its alerts, belong to the host), the owner writes no property of the service
-// (`sharedFlags.popupOpen` is what it would have written: the host ORs the screens') and
-// connects to no request (the host routes `alertOpenRequested` to the focused screen's
-// `openSymbol()`). Each screen's owner remembers its own detail (SecondaryMemory, for the
-// session). Off, this file is what it always was.
+// StocksBarOwner.qml -- the stocks popup's owner (docs/contracts/popup_owner.md). The quotes, the portfolio and the watchlist are the
+// StocksService's; here are the tunables the popup is built with, and the detail it had out (SecondaryMemory: each screen its own, for the
+// session). `openSymbol(sym)` opens the popup with that stock's detail out: an alert notification's "Open", routed by the host.
 // =============================================================================
-Item {
+PopupOwner {
     id: owner
-
-    property var engine: null                 // GooeyEngine
-    property var bar: null                    // GooeyBar
-    property string barId: ""
-    property string ownerId: "stocks"
-    property Item anchorItem: null            // the bar button the popup hangs from
-
-    // ---- the shell (CONTRACT section 4) --------------------------------------
-    property bool shellHosted: false
-    readonly property var sharedFlags: ({
-            popupOpen: owner.popupMine
-        })
-
-    // ---- the service: injected, else our own --------------------------------
-    property var service: null
-    readonly property var svc: owner.service ?? ownService.item
-
-    readonly property bool popupMine: !!owner.engine && owner.engine.popupOpen
-                                      && owner.engine.popupOwnerId === owner.ownerId
+    ownerId: "stocks"
 
     // ---- What the popup is built with (the mockup's panel writes these) --------
     property string fontFamily: "Inter"
@@ -96,53 +59,10 @@ Item {
         decayMs: owner.detailDecayMs
     }
 
-    // The service rotates its alerts over its own keys (one slot each). Only a service this owner
-    // runs needs one: an injected service has its notifier from whoever built it.
-    Loader {
-        id: ownNotifier
-        active: owner.service === null && !owner.shellHosted
-        sourceComponent: Component {
-            DesktopNotifier {
-                appName: "Stocks"
-                keys: owner.svc && owner.svc.alertKeys ? owner.svc.alertKeys : []
-            }
-        }
-    }
-    // By URL: the owner (and the bar) still load when the service cannot.
-    Loader {
-        id: ownService
-        active: owner.service === null && !owner.shellHosted
-        source: owner.service === null && !owner.shellHosted ? Qt.resolvedUrl("data/StocksService.qml") : ""
-    }
-    // A Binding, not the service's `onLoaded`: two Loaders of one item do not complete in the order
-    // they are declared, and the notifier's may not be there yet.
-    Binding {
-        target: ownService.item
-        property: "notifier"
-        value: ownNotifier.item
-        when: !!ownService.item && !!ownNotifier.item
-    }
-
-    Binding {
-        target: owner.svc
-        property: "popupOpen"
-        value: owner.popupMine
-        when: !owner.shellHosted && !!owner.svc
-    }
-
-    Connections {
-        target: owner.svc
-        enabled: !owner.shellHosted
-        ignoreUnknownSignals: true
-        function onAlertOpenRequested(symbol: string) {
-            owner.openSymbol(symbol);
-        }
-    }
-
-    readonly property Component popupComponent: Component {
+    popupComponent: Component {
         StocksPopup {
             id: pop
-            service: owner.svc
+            service: owner.service
             fontFamily: owner.fontFamily
             popupWidth: owner.popupWidth
             listRows: owner.listRows
@@ -185,32 +105,12 @@ Item {
         }
     }
 
-    function toggle() {
-        if (owner.popupMine)
-            owner.close();
-        else
-            owner.open();
-    }
-
-    function open() {
-        // Hosted with no service, the feature is absent: there is nothing to build a popup from.
-        if (!owner.engine || !owner.bar || !owner.anchorItem || owner.popupMine || (owner.shellHosted && !owner.svc))
-            return;
-        const centre = owner.anchorItem.mapToItem(owner.bar, owner.anchorItem.width / 2, owner.anchorItem.height / 2).x;
-        owner.engine.open(owner.ownerId, owner.barId, centre, null, null, false, owner.popupComponent, 1);
-    }
-
-    function close() {
-        if (owner.popupMine)
-            owner.engine.close();
-    }
-
     function openSymbol(sym) {
         if (!sym)
             return;
         const key = {
             symbol: sym,
-            from: owner.svc && owner.svc.position && owner.svc.position(sym) ? "holding" : "watch"
+            from: owner.service && owner.service.position && owner.service.position(sym) ? "holding" : "watch"
         };
         const content = owner.popupMine && owner.engine.thePopup ? owner.engine.thePopup.contentItem : null;
         if (content && content.openDetail) {

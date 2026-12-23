@@ -8,7 +8,7 @@
     "scriptsRoot": "",     // the scripts folder. Default "" = ~/.config/quickshell/launcher; "~/..." and absolute
                            // paths as written, anything else relative to ~/.config/quickshell
     // Icons are the icon theme the desktop uses (what GTK reports: themectl writes it; lares-supervise hands it to the shell at start).
-    // There is no icon-theme key here. To show a different picture for one app, shell.jsonc "icons": { "overrides": { "kitty": "~/path.png" } }.
+    // There is no icon-theme key here. To show a different picture for one app, lares.jsonc "icons": { "overrides": { "kitty": "~/path.png" } }.
 
     // The confirm flourish -- the row that lifts out of the launcher on a launch, the strand it is pulled from, its
     // snap, and the throw: the card shoots up, slows to nothing at its apex high on the screen, hangs there and falls, speeding up

@@ -23,13 +23,14 @@ set -u
 cd "$(dirname "$0")/../.." || exit 1
 NAME=SU_SNAPSHOT
 declare -A NEEDLE=([noskipkeep]='S5.kept' [doubleerror]='S4.oneError' [outsidehooks]='S6.outside' [latenotch]='S1.rail'
-                   [nosnapraw]='S1.atSnapshot' [figback]='S10.figureUp' [nocatch]='S7.official' [nonull]='S9.noline' [norefresh]='S11.undoRefresh')
+                   [nosnapraw]='S1.atSnapshot' [figback]='S10.figureUp' [nocatch]='S7.official' [nonull]='S9.noline' [norefresh]='S11.undoRefresh'
+                   [btrfsfailword]='S13.snapperErr')
 if [ "${ARM:-}" = all ] && [ -z "${SSP_INNER:-}" ]; then
     . tools/dev/result_lib.sh
     bad=0
-    for a in ${ONLY_ARMS:-noskipkeep doubleerror outsidehooks latenotch nosnapraw figback nocatch nonull norefresh}; do
+    for a in ${ONLY_ARMS:-noskipkeep doubleerror outsidehooks latenotch nosnapraw figback nocatch nonull norefresh btrfsfailword}; do
         sb="/tmp/lares-sbx-ssp-arm-$a"
-        # each arm in a FRESH copy of the tree this stands in (CLAUDE.md: an ARM=all loop in one copy carries every earlier arm's patch)
+        # each arm in a FRESH copy of the tree this stands in (an ARM=all loop in one copy carries every earlier arm's patch)
         res=$(SANDBOX="$sb" tools/dev/sandbox.sh QT_QPA_PLATFORM=offscreen SSP_INNER=1 ARM=$a SCRATCH="${SCRATCH:-}" bash tools/dev/su_snapshot_probe.sh 2>&1)
         rm -rf "$sb"
         if rl_isnoresult "$res"; then echo "  ARM $a: the armed copy did not load -- it proves nothing"; bad=1
@@ -49,7 +50,7 @@ fi
 ARM="${ARM:-}"
 SCR="${SCRATCH:-/tmp}"
 WORK=$(mktemp -d "$SCR/ssp.XXXXXX")
-KEEP_W=0   # a run with no result keeps its log: the verdict names it (CLAUDE.md, "A RUNNER WHOSE WORK DIR HOLDS ITS LOG")
+KEEP_W=0   # a run with no result keeps its log: the verdict names it (docs/laws/testing.md, The verdict)
 trap '[ "$KEEP_W" = 1 ] || rm -rf "$WORK"' EXIT
 if [ -n "$ARM" ]; then
     [ -e .git ] && { echo "refusing to arm the real tree"; exit 2; }
@@ -80,6 +81,7 @@ PY
                 availableUpdates.refresh();' 'if (root.refreshAfterRun && root.runKind !== "undo")
                 availableUpdates.refresh();' ;;
         nonull) arm $Q 'readonly property bool _snapLineOn: root._idle && root._snapReady && !root._snapFailed' 'readonly property bool _snapLineOn: root._idle && !root._snapFailed' ;;
+        btrfsfailword) arm modules/bar/system_update/components/SystemUpdateWork.js '        case "snapper":  head = "Snapper could not take the snapshot"; break;' '' ;;
         *) echo "unknown ARM $ARM"; exit 2 ;;
     esac
 fi

@@ -1,5 +1,5 @@
 // probe.cpp -- Qt's incremental collector loses live QML objects when a component root gets its parent between two slices of
-// one cycle. tools/dev/qt_gc_attach_probe.sh builds and runs it; CLAUDE.md "A GC CYCLE THAT STARTS INSIDE A COMPONENT'S BUILD".
+// one cycle. tools/dev/qt_gc_attach_probe.sh builds and runs it.
 //
 // THE FAULT (Qt 6.12, src/qml/memory/qv4mm.cpp, read 2026-11-14). The collector keeps a QObject's JS wrapper -- and through it the
 // object's property / function storage, which is only a WEAK reference of the object -- alive in two ways:

@@ -903,7 +903,6 @@ Item {
     function _saveState(): void {
         if (!root.live)
             return;
-        Quickshell.execDetached(["mkdir", "-p", root.stateDir]);
         stateFile.setText(JSON.stringify(root.settings, null, 2) + "\n");
     }
     function setSetting(key: string, value: var): void {

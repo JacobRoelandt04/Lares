@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Stub ip: the group's address is this machine's own loopback one, which is where the fake TV calls (unless the world has `elsewhere`).
+[ -e "$CAST_WORLD/elsewhere" ] || echo "7: ${7}    inet 127.0.0.1/8 brd 127.255.255.255 scope global ${7}"

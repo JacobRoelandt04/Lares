@@ -17,7 +17,7 @@
 //              "image"  image
 //              "pinned" the pinned ones, of any kind
 //       (files show under "all" and "pinned" only)
-//       no query: pinned first (`pinnedFirst` false: where their time puts them), then `last` descending
+//       no query: `last` descending, pinned or not (`pinnedFirst` true: the pinned ones first; clipboard.jsonc's default is false)
 //       a query: FuzzyMatch.bestScore over [title, text (first 2 KB), source.cls]
 //       weighted 1 / 0.6 / 0.35; best score first, and among EQUAL scores the
 //       pinned one (unless `pinnedFirst` is false), then the newer
@@ -35,7 +35,7 @@
 //   secretView(secret)             what a secret shows: always 8 dots
 // =============================================================================
 
-var PREFS = { enter: "paste", joiner: "\n", copyOnClose: true, pinnedFirst: true, openOn: "all" };
+var PREFS = { enter: "paste", joiner: "\n", copyOnClose: true, pinnedFirst: false, openOn: "all" };
 var TEXT_INDEX_CHARS = 2048;
 var W_TITLE = 1;
 var W_TEXT = 0.6;

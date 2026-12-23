@@ -122,6 +122,14 @@ Item {
     property real endFade: 24
     // What the end fades into: the surface the text stands on.
     property color ground: Theme.surface
+    // Device px per px of this item (the frame's scale times the window's ratio): the end fade's seal is one of them.
+    property real renderScale: 1
+    // THE SEAL. The cut end has two edges on one line: the clip (a scissor, rounded on the CPU) and the band's opaque end
+    // (rasterised by pixel centres). They need not land on the same device column, and where the clip's is one further
+    // the last column of the text shows at full ink past the fade (feedback/window+tray.md, the user's laptop at 1.25 x 1.25:
+    // the last stroke of an `n`). The band runs one device px past the clip, on the ground it fades into, so whatever
+    // column the clip keeps is under it. tools/dev/title_fade_probe.sh.
+    readonly property real _seal: 1 / Math.max(0.25, root.renderScale)
     // "drift" | "wipe" | "swap"
     property string mode: "drift"
     property int durationMs: 220
@@ -408,44 +416,6 @@ Item {
     }
 
     // ---- what a probe reads ----------------------------------------------------------
-    function debugState() {
-        const piece = (face, clip) => ({
-            text: face.text,
-            x: (clip ? clip.x : 0) + face.x,
-            y: face.y,
-            opacity: face.opacity,
-            visible: face.visible && (clip ? clip.width > 0 : true),
-            clipL: clip ? clip.x : face.x,
-            clipR: clip ? clip.x + clip.width : face.x + face.width
-        });
-        return {
-            morphing: root._morphing, u: root._u, mode: root.mode, shown: root._shown,
-            from: root._from, to: root._to, width: root.implicitWidth,
-            keyFrom: root._keyFrom, keyShown: root._keyShown, replacing: root.replacing,
-            truncated: root.truncated, slack: root._slack,
-            gs: root._gs, tailX: root._tailX, tailOldX: root._tailOldX, tailNewX: root._tailNewX,
-            midOldX: root._midOldX, midNewX: root._midNewX, front: root._front,
-            clipOn: root._clipOn, band: bandRect.visible ? bandRect.opacity : 0,
-            pre: piece(preFace, null),
-            oldMid: piece(oldFace, oldClip),
-            newMid: piece(newFace, newClip),
-            tail: piece(tailFace, null)
-        };
-    }
-    function debugPlan() {
-        return { pre: root._pre, oldMid: root._oldMid, newMid: root._newMid, tail: root._tail };
-    }
-    // A probe holds the clock where it asks, then lets it go (the last morph
-    // frame cannot otherwise be caught: the handover is in the same tick).
-    function debugSeek(v) {
-        if (!root._morphing)
-            return;
-        clock.stop();
-        root._u = v;
-    }
-    function debugRelease() {
-        root._endMorph();
-    }
 
     // ---- drawing -----------------------------------------------------------------------
     component Face: Text {
@@ -564,14 +534,17 @@ Item {
     // would tint the band grey).
     Rectangle {
         id: bandRect
+        objectName: "endFadeBand"     // tools/dev/qml/title_fade_probe.qml reads where it ends
         visible: root._bandOpacity > 0.004
         opacity: root._bandOpacity
-        width: Math.min(root.endFade, root.width)
+        readonly property real ramp: Math.min(root.endFade, root.width)
+        width: bandRect.ramp + root._seal
         height: root.implicitHeight
-        x: root.width - bandRect.width
+        x: root.width - bandRect.ramp
         gradient: Gradient {
             orientation: Gradient.Horizontal
             GradientStop { position: 0; color: Qt.rgba(root.ground.r, root.ground.g, root.ground.b, 0) }
+            GradientStop { position: bandRect.ramp / Math.max(1e-3, bandRect.width); color: root.ground }
             GradientStop { position: 1; color: root.ground }
         }
     }

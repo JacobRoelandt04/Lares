@@ -21,7 +21,7 @@ import QtQuick
 //
 // There is no battery event here.
 // DND SUPPRESSES EVERY ONE (the effect asks to be acknowledged, which DND forbids), and nothing plays unless
-// shell.jsonc's shadow block says `"aura": true` (`armed`, the host binds ShellConfig.auraEnabled).
+// lares.jsonc's shadow block says `"aura": true` (`armed`, the host binds ShellConfig.auraEnabled).
 //
 // The host injects the sources (null = that event is off, as for every shell-hosted piece) and `play(palette, group)`, the
 // hook (ShellServices.playAura). Every ASK is logged in `plays` (event, palette, group, the hook's answer), oldest first, so a probe
@@ -41,7 +41,7 @@ Item {
     property var timers: null           // TimerService: finished(kind, info)
     property var notifications: null    // NotificationService: dnd, holds.screencast
 
-    // Which events there are (shell.jsonc shadow.auraEvents): `llm` is the least seconds of an answer, false is never.
+    // Which events there are (lares.jsonc shadow.auraEvents): `llm` is the least seconds of an answer, false is never.
     property var events: ({ llm: 60, update: true, timer: true, screencast: true })
     // An answer that took this long (wall time from the ask to the answer) earns the aura.
     property int llmMinMs: typeof root.events.llm === "number" ? Math.round(root.events.llm * 1000) : 60000

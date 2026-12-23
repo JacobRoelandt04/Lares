@@ -109,11 +109,13 @@ Item {
         page._coverOut = false;
         return true;
     }
+    function _rowAt(i: int): var { return rowRep.itemAt(i); }
+    function _linkAt(i: int): var { return artistLinks.itemAt(i); }
     // What a page opened from this one grows out of: an album's or a song's row, or an artist's link (null: not on show).
     function tileOf(kind, a, b) {
         if (kind === "song") {
             for (let i = 0; i < rowRep.count; i++) {
-                const r = rowRep.itemAt(i);
+                const r = page._rowAt(i);
                 if (!r || r.modelData.k !== "song" || r.modelData.file !== a)
                     continue;
                 const top = r.mapToItem(pageFlick, 0, 0).y;
@@ -123,14 +125,14 @@ Item {
         }
         if (kind === "artist") {
             for (let i = 0; i < artistLinks.count; i++) {
-                const t = artistLinks.itemAt(i);
+                const t = page._linkAt(i);
                 if (t && t.modelData === a)
                     return t;
             }
             return null;
         }
         for (let i = 0; i < rowRep.count; i++) {
-            const r = rowRep.itemAt(i);
+            const r = page._rowAt(i);
             if (!r || r.modelData.k !== "album" || r.modelData.album !== b || r.modelData.albumArtist !== a)
                 continue;
             const top = r.mapToItem(pageFlick, 0, 0).y;

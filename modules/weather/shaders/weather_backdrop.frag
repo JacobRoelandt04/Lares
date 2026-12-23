@@ -48,7 +48,7 @@
 // an hour: every period here divides 3600 except the per-column streak speeds,
 // whose one-frame jump at the hour is below what a 30 Hz field shows.
 //
-// No arrays: every hash is a named value (CLAUDE.md: a GLSL scratch array is
+// No arrays: every hash is a named value (a GLSL scratch array is
 // spilled on iris).
 // =============================================================================
 

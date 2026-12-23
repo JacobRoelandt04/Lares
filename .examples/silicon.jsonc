@@ -90,6 +90,6 @@
     // THE LOOK of the board: "family" is "material" (carved; the old "eva" still works) or "blueprint"; "secondarySide" is WHERE THE POPUP'S SECONDARIES OPEN --
     // the CPU tuning and GPU panels and the three dialogs (the restart card, the keep prompt, the question about apps on the dGPU):
     // "far" (away from the bar), or "start" / "end" (along it). The mockup's panel tries them live. How LARGE the popup is drawn is
-    // shell.jsonc's "scale": { "popups": { "silicon": 1.35 } }.
+    // lares.jsonc's "scale": { "popups": { "silicon": 1.35 } }.
     "look": { "family": "material", "secondarySide": "far" }
 }

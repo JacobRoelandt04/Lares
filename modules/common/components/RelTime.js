@@ -60,8 +60,8 @@
 //     re-arms on waking until the boundary is reached.
 //
 // NOWMS IS AN ARGUMENT, NOT Date.now(): a binding that calls Date.now()
-// captures nothing and never re-runs, which is how a relative time freezes
-// (CLAUDE.md). An invalid ms or nowMs answers { text: "", nextMs: -1 }.
+// captures nothing and never re-runs, which is how a relative time freezes.
+// An invalid ms or nowMs answers { text: "", nextMs: -1 }.
 //
 // Names are English and fixed (Mon, Sep), whatever the locale: the shell's
 // wording is English everywhere, and a figure slot measured for "Tue" must not

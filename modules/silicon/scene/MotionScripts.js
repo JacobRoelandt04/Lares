@@ -409,10 +409,6 @@ function entranceDuration() {
 function entrancePower(t) {
     return span(t, ENTRANCE_LEAD, ENTRANCE_END);
 }
-// the time at which the entrance has reached power `p` (0 .. 1)
-function entranceTimeAt(p) {
-    return ENTRANCE_LEAD + clamp01(p) * (ENTRANCE_END - ENTRANCE_LEAD);
-}
 
 // ---- a zone's daemon appears or goes: its hologram powers on / off over the entrance's own span ----
 var ZONE_SECONDS = 1.1;

@@ -25,9 +25,9 @@ import "modules/shell/ShellLayout.js" as ShellLayout
 //
 //   Run          the output's size, the bars toggle, a popup out of every module, toasts, an OSD, the
 //                readouts of what the reels and the volume halves did
-//   Layout       two sub-tabs. shell.jsonc: FILE-BACKED to the mock config's shell.jsonc -- the islands / continuous
+//   Layout       two sub-tabs. lares.jsonc: FILE-BACKED to the mock config's lares.jsonc -- the islands / continuous
 //                switch, the island lengths, the title's slot, the zone order; written as the rows move, the shell
-//                reads it hot; "Copy to the desktop's shell.jsonc" (Run) is the user's deliberate act: two clicks.
+//                reads it hot; "Copy to the desktop's lares.jsonc" (Run) is the user's deliberate act: two clicks.
 //                Constants: ShellConfig's own numbers (the island, the slots, the workspaces, the joint, the halo),
 //                which Save writes into ShellConfig.qml.
 //
@@ -37,9 +37,9 @@ import "modules/shell/ShellLayout.js" as ShellLayout
 //      continuous | volume>   (open:<module> also takes wiki: the clock's card)   STAGE_GRAB=<png> GRAB_MS=<ms> (the stage alone, then quit)
 //              THEME_SYNC=<dir> (the theme sync's four frames of the window, then quit)
 //      ZOOM  WALL=<url>
-//      SCALE=<k>          the shell's global scale (shell.jsonc `scale.global`): the frame and the OSD pill sit in a ScaleRoot of k, as in ShellScreen,
+//      SCALE=<k>          the shell's global scale (lares.jsonc `scale.global`): the frame and the OSD pill sit in a ScaleRoot of k, as in ShellScreen,
 //                         so a render shows the screen as the glass would at that scale
-//      BAR_RATIO=<r> POPUP_RATIO=<r>   the bar's and the popups' RATIOS on it (shell.jsonc `scale.bar` / `scale.popup`, 1 by default; ShellFrame):
+//      BAR_RATIO=<r> POPUP_RATIO=<r>   the bar's and the popups' RATIOS on it (lares.jsonc `scale.bar` / `scale.popup`, 1 by default; ShellFrame):
 //                         the bar and its modules laid out in their own units and drawn r times larger, every popup's content likewise
 // =============================================================================
 MockupWindow {
@@ -56,7 +56,7 @@ MockupWindow {
             layoutConsts: shellServices.shellConfig
         })
     fileBackedLists: ({
-            layoutParams: "shell.jsonc"
+            layoutParams: "lares.jsonc"
         })
     fitContent: true
     zoom: Number(Quickshell.env("ZOOM") || 0.45)
@@ -76,7 +76,7 @@ MockupWindow {
             name: "Layout",
             subs: [
                 {
-                    name: "shell.jsonc",
+                    name: "lares.jsonc",
                     lists: ["layoutParams"]
                 },
                 {
@@ -286,7 +286,7 @@ MockupWindow {
                 }
             }
             TipRow {
-                tip: "The launcher and the clipboard come out of the bottom bar's middle on Alt+Space / Alt+V; the router sends the key to the focused screen's owner (shortcutPressed / toggle). Here the router is called directly -- the compositor's keys are the platform probe's."
+                tip: "The launcher and the clipboard come out of the bottom bar's middle on Alt+Space / Alt+V; the router sends the key to the focused screen's owner (toggleByKey). Here the router is called directly -- the compositor's keys are the platform probe's."
                 Button {
                     text: "Alt+Space"
                     onClicked: {
@@ -374,9 +374,9 @@ MockupWindow {
                 }
             }
             TipRow {
-                tip: "Writes the Layout tab's shell.jsonc to the desktop's own ~/.config/quickshell/config/shell.jsonc, which the real shell reads hot. Two clicks within four seconds: the first arms it. The mockup never writes the desktop's file any other way."
+                tip: "Writes the Layout tab's lares.jsonc to the desktop's own ~/.config/quickshell/config/lares.jsonc (its shell.jsonc while that is the file it has; without a \"theme\" when the desktop has a theme.jsonc), which the real shell reads hot. Two clicks within four seconds: the first arms it. The mockup never writes the desktop's file any other way."
                 Button {
-                    text: win.armedCopy ? "Confirm: copy to the desktop" : "Copy to the desktop's shell.json"
+                    text: win.armedCopy ? "Confirm: copy to the desktop" : "Copy to the desktop's lares.jsonc"
                     onClicked: {
                         if (!win.armedCopy) {
                             win.armedCopy = true;
@@ -384,8 +384,13 @@ MockupWindow {
                             return;
                         }
                         win.armedCopy = false;
-                        desktopFile.setText(JSON.stringify(shellServices.shellConfig.raw, null, 2) + "\n");
-                        win.runStatus = "wrote " + desktopFile.activePath;
+                        // the file the desktop's shell reads (ShellConfig's rule): lares.jsonc, or shell.jsonc while that is its only one
+                        const f = desktopFile.exists || !desktopFormer.exists ? desktopFile : desktopFormer;
+                        const o = Object.assign({}, shellServices.shellConfig.raw);
+                        if (desktopTheme.exists)
+                            delete o.theme;
+                        f.setText(JSON.stringify(o, null, 2) + "\n");
+                        win.runStatus = "wrote " + f.activePath;
                     }
                 }
                 Item {
@@ -395,15 +400,26 @@ MockupWindow {
         }
     ]
 
-    // The desktop's own shell.jsonc: only ever written by the button above.
+    // The desktop's own lares.jsonc (or shell.jsonc, its former name): only ever written by the button above; theme.jsonc only looked at.
+    readonly property string _desktopConf: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/quickshell/config/"
     ConfigFile {
         id: desktopFile
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/quickshell/config/shell.jsonc"
+        path: win._desktopConf + "lares.jsonc"
+        watchChanges: false
+    }
+    ConfigFile {
+        id: desktopFormer
+        path: win._desktopConf + "lares.jsonc"
+        watchChanges: false
+    }
+    ConfigFile {
+        id: desktopTheme
+        path: win._desktopConf + "theme.jsonc"
         watchChanges: false
     }
 
     // =====================================================================
-    //  THE LAYOUT KNOBS: shell.jsonc's keys. The panel writes the mock config's file as they move (only the
+    //  THE LAYOUT KNOBS: lares.jsonc's keys. The panel writes the mock config's file as they move (only the
     //  keys changed, over what the file held); ShellConfig reads it back hot, and the frame follows.
     // =====================================================================
     QtObject {
@@ -426,7 +442,7 @@ MockupWindow {
     }
     property var _layoutBase: ({})
     property bool _layoutReady: false
-    // The shell.jsonc object for the knobs: what the file held, with the knobs' values over it.
+    // The lares.jsonc object for the knobs: what the file held, with the knobs' values over it.
     function layoutObject(): var {
         const o = JSON.parse(JSON.stringify(win._layoutBase || {}));
         const d = ShellLayout.defaults();
@@ -701,7 +717,7 @@ MockupWindow {
             prop: "topMode",
             group: "Top bar",
             blurb: "Islands (the plan's first arrangement) or one continuous bar. The same modules stand in either; none is rebuilt.",
-            tip: "islands: three 40 px islands (left, centre, right) with the wallpaper showing between them. continuous: one bar across the whole edge, the three zones laid out along it. Kept in shell.jsonc as topMode.",
+            tip: "islands: three 40 px islands (left, centre, right) with the wallpaper showing between them. continuous: one bar across the whole edge, the three zones laid out along it. Kept in lares.jsonc as topMode.",
             val: 0,
             choices: ["islands", "continuous"]
         },
@@ -717,7 +733,7 @@ MockupWindow {
             label: "left island px",
             prop: "lengthLeft",
             group: "Lengths of this output",
-            blurb: "0 is what the modules need. Per output: the stage's connector name is the key (eDP-1 or DP-3). These and the rows above are shell.jsonc's keys: the panel writes the mock config's file as they move.",
+            blurb: "0 is what the modules need. Per output: the stage's connector name is the key (eDP-1 or DP-3). These and the rows above are lares.jsonc's keys: the panel writes the mock config's file as they move.",
             tip: "The left island's length in px for the stage's output; 0 takes the natural length (the room at the ends, the modules, the gaps and the title's slot).",
             val: 0,
             from: 0,
@@ -777,7 +793,7 @@ MockupWindow {
             prop: "notesAlong",
             group: "Outlets",
             blurb: "Where the popups of notes and the LLM come out of the left bar.",
-            tip: "0 is the bar's top end, under the left island: the popup rests flush in the corner (THE WALL). 1 is its foot. Kept in shell.jsonc's outlets.",
+            tip: "0 is the bar's top end, under the left island: the popup rests flush in the corner (THE WALL). 1 is its foot. Kept in lares.jsonc's outlets.",
             val: 0,
             from: 0,
             to: 1,
@@ -795,14 +811,14 @@ MockupWindow {
         }
     ]
 
-    // THE LAYOUT'S CONSTANTS: ShellConfig.qml's property defaults, not keys of shell.jsonc. The panel sets them on the mock shell's
+    // THE LAYOUT'S CONSTANTS: ShellConfig.qml's property defaults, not keys of lares.jsonc. The panel sets them on the mock shell's
     // ShellConfig as they move, and Save writes them into ShellConfig.qml (the module's own file).
     readonly property var layoutConsts: [
         {
             label: "ink gap",
             prop: "inkGap",
             group: "Island",
-            blurb: "How the modules stand inside an island. A constant of the shell (ShellConfig.qml), not a key of shell.jsonc: Save writes it there.",
+            blurb: "How the modules stand inside an island. A constant of the shell (ShellConfig.qml), not a key of lares.jsonc: Save writes it there.",
             tip: "THE spacing rule: the clear space between the ink of two neighbouring modules and between an island's first and last glyph and its edge, one number for all of them (ShellLayout.INK says how much room each button leaves inside its own box). 22 is the shell's.",
             val: 22,
             from: 0,
@@ -888,7 +904,7 @@ MockupWindow {
             label: "halo reach",
             prop: "shadowReach",
             group: "Halo",
-            blurb: "The shell's edge: the halo round everything the surface is, when shell.jsonc's \"shadow\" turns it on (\"halo\"). The mock shell draws it only in a cfg=user state.",
+            blurb: "The shell's edge: the halo round everything the surface is, when lares.jsonc's \"shadow\" turns it on (\"halo\"). The mock shell draws it only in a cfg=user state.",
             tip: "Px past the surface's edge where the halo is gone, 0 .. 96. 28.",
             val: 28,
             from: 0,

@@ -58,14 +58,6 @@ Scope {
     function layout() {
         return st._d.layout;
     }
-    // { count, recent } (a copy) or null.
-    function frecencyOf(id) {
-        const r = st._d.frecency[id];
-        return r ? {
-            count: r.count,
-            recent: r.recent.slice()
-        } : null;
-    }
     function scoreOf(id, nowMs) {
         return F.score(st._d.frecency[id], nowMs);
     }
@@ -186,9 +178,7 @@ Scope {
     property int _serial: 0
     property var _recent: []
     property bool _dirty: false
-    property bool _dirReady: false
     property bool _loggedCorrupt: false
-    readonly property string _dir: st.path.substring(0, st.path.lastIndexOf("/"))
 
     function _fresh() {
         return {
@@ -251,10 +241,6 @@ Scope {
         writeTimer.stop();
         if (!st._dirty)
             return;
-        if (!st._dirReady) {
-            mkdir.running = true;
-            return;
-        }
         st._dirty = false;
         const txt = JSON.stringify(st._d, null, 1) + "\n";
         const r = st._recent.slice(-3);
@@ -268,28 +254,12 @@ Scope {
         interval: st.writeDelayMs
         onTriggered: st.flush()
     }
-    Process {
-        id: mkdir
-        command: ["mkdir", "-p", "--", st._dir]
-        running: false
-    }
-    Connections {
-        target: mkdir
-        function onExited(exitCode) {
-            st._dirReady = exitCode === 0;
-            if (st._dirReady)
-                st.flush();
-            else
-                console.log("LauncherState: could not create " + st._dir + "; " + st.path + " is not written");
-        }
-    }
 
     function _onDisk(txt, initial) {
         if (st._recent.indexOf(txt) >= 0)
             return;
         if (!txt || txt.length === 0)
             return;
-        st._dirReady = true;
         const d = st._parse(txt);
         if (d === null) {
             if (!st._loggedCorrupt) {

@@ -24,7 +24,7 @@ import "data/WeatherModel.js" as WM
 // THE WIDTH NEVER MOVES. Audiowide has no tabular figures, so the figure stands in a slot measured for the widest it can
 // be -- a sign, two of the widest digits and the degree sign ("-00°"), measured as the cells the figure is drawn in -- and is
 // left-aligned against the glyph; a temperature
-// that changes, or crosses zero, changes no pixel of the layout (CLAUDE.md, Figures never jitter). The figure's digits are
+// that changes, or crosses zero, changes no pixel of the layout (docs/design.md). The figure's digits are
 // centred on the glyph by their INK (a Text's line box is not its ink), rounded once.
 //
 // STATES. Loading, offline with nothing cached, or no `current`: the glyph (a plain cloud) and "--°" at 45 % -- the fraction

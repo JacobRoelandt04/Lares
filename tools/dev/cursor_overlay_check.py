@@ -6,7 +6,7 @@
     ARM=nowindow ...                                        the toast pill's window without its CursorCover: it must FAIL and name it
 
 Qt 6.12 gives every MouseArea an Arrow cursor of its own, and the window's cursor is the topmost item under the pointer that has
-one -- enabled or not (CLAUDE.md, EVERY MouseArea OWNS AN ARROW CURSOR FROM BIRTH). A MouseArea that lets the LEFT button through
+one -- enabled or not (docs/laws/input.md, Who sets the cursor). A MouseArea that lets the LEFT button through
 (acceptedButtons: Qt.NoButton -- a wheel or swipe reader --, or only the right, middle or back button) sits over controls whose hand
 cursor it would turn into Arrow. Such an area says `cursorShape: <something>`: `undefined` (the reset: the cursor is what lies under
 it) or a shape of its own on purpose.

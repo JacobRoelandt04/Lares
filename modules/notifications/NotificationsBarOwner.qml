@@ -4,22 +4,16 @@ import QtQuick
 import Quickshell
 
 import "parts"
-import "../common/components"
+import "../common/popup"
 import "../common/components/BarSpot.js" as BarSpot
 
-
 // =============================================================================
-// NotificationsBarOwner.qml -- the notifications module on ONE screen's bar.
+// NotificationsBarOwner.qml -- the notifications module on ONE screen's bar (docs/contracts/popup_owner.md). The service is one per shell
+// (it owns org.freedesktop.Notifications); this owner does the two things that happen on a screen:
 //
-// The service is one per shell (it owns org.freedesktop.Notifications); this
-// owner is one per screen and does the two things that happen on a screen:
-//
-//   the manager   in thePopup, hung from the bell (`anchorItem`): toggle() /
-//                 open() / close(), and the service's open/close requests
-//                 (IPC, "+N more", a held-summary toast) when they name this
-//                 screen (or none). A pointer that rests on the bell builds it
-//                 ahead of the click (HoverIntent -> engine.prebuild, the
-//                 content honouring `parked`);
+//   the manager   in thePopup, hung from the bell: the owner's popup. The service's open request (IPC, "+N more", a held-summary toast)
+//                 opens it as a key does, there being no pointer on the bell: on the screen it names, or, unaddressed, on the screen the
+//                 service holds for it (`managerScreen`);
 //   the lane      theNotification, the toast stack: open on THIS screen while
 //                 the scheduler shows toasts, the service's `laneScreen` is
 //                 this screen and the manager is not open (opening the
@@ -45,49 +39,29 @@ import "../common/components/BarSpot.js" as BarSpot
 // binding that read them would re-enter itself from its own change handler (a
 // "Binding loop detected for property laneWanted").
 //
-// A mockup without the engine's lane hosts the toast content
-// itself; `useLane: false` keeps this owner off the engine's lane API.
-//
-// SHELL-HOSTED (`shellHosted`, CONTRACT section 4). One owner per screen on the shell's ONE
-// service: the owner then writes no property of the service. `sharedFlags.managerOpen` is
-// what its Binding would have written -- the host sets `service.managerOpen` to the OR over
-// its screens -- and the lane's "wanted and not out" goes to the service as a REPORT
-// (`reportLaneUnseen(screenName, unseen)`: the service blocks the scheduler's clocks while any
-// screen says yes). An unaddressed `openManagerRequested("")` opens the manager on the lane's
-// screen only, not on every screen; a screen-addressed one opens it on that screen.
+// `useLane: false` keeps this owner off the engine's lane API (a mockup that hosts the toast content itself).
 // =============================================================================
-Item {
+PopupOwner {
     id: owner
+    ownerId: "notifications"
+    popup.prebuild: true
 
-    property var engine: null
-    property var bar: null
-    property string barId: ""
-    property string ownerId: "notifications"
-    property Item anchorItem: null
     property string screenName: ""
-    // The shell's mode (see the header): no write of any service property.
-    property bool shellHosted: false
     // The bars are hidden (the shell's toggle): the stack has no bar to hang from, so it is a floating pill (toast/ToastPill, the host's
     // pill window) -- the lane is not asked for, the pill is. Both are the host's: with null / false the owner has no pill and uses the lane.
     property var pill: null
     property bool barsHidden: false
-    property var service: null
     property var clock: null
-    // The wiki's service, by injection (the clock owner builds the shell's one):
-    // an empty manager shows today's Discover as a card. This owner never
-    // builds one; null (the default) is a manager with no card.
+    // The wiki's service: an empty manager shows today's Discover as a card. Null is a manager with no card.
     property var wiki: null
 
-    // What the contents are built with: one style object, handed down to every
-    // card (the mockup's panel writes into it).
-    // A host may hand its own (a mockup's panel writes into it).
+    // What the contents are built with: one style object, handed down to every card. A host may hand its own (a mockup's panel writes into it).
     property NotificationStyle style: NotificationStyle {}
-    // A device pixel of the drain's step: the engine's renderScale, which is DEVICE px per design px (the shell's configured scale; a
-    // mockup's stage zoom). Not times the attached Screen's ratio: the shell's frame already absorbs the window's.
+    // a device pixel of the drain's step
     Binding {
         target: owner.style
         property: "renderScale"
-        value: owner.engine && owner.engine.renderScale ? owner.engine.renderScale : 1
+        value: owner.renderScale
     }
     property bool useLane: true
     // Where the stack stands, from notifications.jsonc's `spot` (null: no bar
@@ -96,98 +70,35 @@ Item {
         owner.service && owner.service.config ? owner.service.config.spot : null,
         owner.engine ? owner.engine.barsList : null)
 
-    readonly property bool popupMine: !!owner.engine && owner.engine.popupOpen
-        && owner.engine.popupOwnerId === owner.ownerId
     readonly property string laneOwnerId: owner.ownerId + "/toast"
     readonly property bool laneMine: !!owner.engine && !!owner.engine.laneOpen
         && owner.engine.laneOwnerId === owner.laneOwnerId
-
-    property bool _openedByKeyboard: false
-
-    // What this owner would have written on the service (shell-hosted: the host ORs them).
-    readonly property var sharedFlags: ({ managerOpen: owner.popupMine })
-
-    Binding {
-        target: owner.service
-        property: "managerOpen"
-        value: true
-        when: !owner.shellHosted && !!owner.service && owner.popupMine
-        restoreMode: Binding.RestoreBindingOrValue
-    }
 
     Connections {
         target: owner.service
         ignoreUnknownSignals: true
         function onOpenManagerRequested(screenName: string) {
-            // Addressed: that screen's owner. Unaddressed (""): one owner alone -- today's
-            // single-screen host opens whatever it is; a shell's owners answer for ONE screen
-            // only (the service's managerScreen), or every screen would open a manager.
-            const mine = owner.shellHosted
-                ? (screenName === "" ? owner.service.managerScreen === owner.screenName : screenName === owner.screenName)
-                : (screenName === "" || screenName === owner.screenName);
-            if (mine) {
-                owner._openedByKeyboard = true;
-                owner.open();
-            }
+            if ((screenName === "" ? owner.service.managerScreen : screenName) === owner.screenName)
+                owner.openByKey();
         }
         function onCloseManagerRequested() {
             owner.close();
         }
     }
 
-    readonly property Component managerComponent: Component {
+    popupComponent: Component {
         NotificationManagerPopup {
             service: owner.service
             clock: owner.clock
             wiki: owner.wiki
             style: owner.style
-            openedByKeyboard: owner._openedByKeyboard
+            openedByKeyboard: owner.keyOpened
             popupRadius: owner.engine && owner.engine.maxR > 0 ? owner.engine.maxR : 20
             // The corners as the engine draws them (a corner beside a bar's
             // end is the fillet into the bar, rounder than maxR): the side
             // cut and the pin flight's cut follow them.
             cornerRadii: owner.engine ? owner.engine.popupCornerRadii : null
         }
-    }
-
-    // Where along the bar the item stands. A GooeyBar's frame is ROTATED with its edge (x runs
-    // along the bar, y inward, whatever edge it is on -- GooeyBar), so the item mapped into the
-    // bar is already in that frame and x is the answer on every edge (y would put the
-    // bell's manager that far off along a left or right bar).
-    function _alongOf(item) {
-        return item.mapToItem(owner.bar, item.width / 2, item.height / 2).x;
-    }
-    function toggle() {
-        if (owner.popupMine)
-            owner.close();
-        else {
-            owner._openedByKeyboard = false;
-            owner.open();
-        }
-    }
-    function open() {
-        if (!owner.engine || !owner.bar || !owner.anchorItem || owner.popupMine)
-            return;
-        owner.engine.open(owner.ownerId, owner.barId, owner._alongOf(owner.anchorItem), null, null, false,
-                          owner.managerComponent, 1);
-    }
-    function close() {
-        if (owner.popupMine)
-            owner.engine.close();
-    }
-    // HOVER INTENT. The pointer has rested ~80 ms on the bell: the engine builds the
-    // manager into its parked place, so the click finds it built and adopts it -- nothing is built in the
-    // click's frame. The content is built WITH `parked: true` (an initial property: NotificationManagerPopup
-    // runs nothing, asks the service for nothing and takes no key while it is parked) and the engine writes
-    // `parked` from then on. Armed while the manager is not open, so a close under a resting pointer builds
-    // the next one; a key-opened manager has no pointer and never asks. A host whose engine has no `prebuild`
-    // (a mockup's stand-in) is asked nothing. Nothing is handed over at the build that the open must decide
-    // later: `openedByKeyboard` is a live binding to this owner, read when the content is adopted.
-    HoverIntent {
-        target: owner.anchorItem
-        enabled: !!owner.anchorItem && !!owner.service
-        armed: !!owner.engine && typeof owner.engine.prebuild === "function" && !owner.popupMine
-        onIntent: owner.engine.prebuild(owner.ownerId, owner.managerComponent, { parked: true })
     }
 
     // ---- the lane -------------------------------------------------------------------
@@ -285,22 +196,13 @@ Item {
     function _settleUnseen() {
         owner.laneUnseen = owner._laneUnseenNow;
     }
-    Binding {
-        target: owner.service ? owner.service.toasts : null
-        property: "blocked"
-        value: owner.laneUnseen
-        when: !owner.shellHosted && !!owner.service && owner.useLane
+    // told to the service, one report per screen (it blocks the scheduler's clocks while any screen says yes)
+    onLaneUnseenChanged: owner._reportUnseen(owner.laneUnseen)
+    function _reportUnseen(unseen: bool): void {
+        if (owner.service && owner.useLane)
+            owner.service.reportLaneUnseen(owner.screenName, unseen);
     }
-    // Shell-hosted: the same fact as a report, one per screen (the service ORs them).
-    onLaneUnseenChanged: owner._reportUnseen()
-    function _reportUnseen() {
-        if (owner.shellHosted && owner.service && owner.useLane)
-            owner.service.reportLaneUnseen(owner.screenName, owner.laneUnseen);
-    }
-    Component.onDestruction: {
-        if (owner.shellHosted && owner.service)
-            owner.service.reportLaneUnseen(owner.screenName, false);
-    }
+    Component.onDestruction: owner._reportUnseen(false)
 
     Component.onCompleted: {
         // Quickshell scans the desktop entries lazily, from the first lookup,

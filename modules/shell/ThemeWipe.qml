@@ -5,9 +5,10 @@ import Quickshell
 import Quickshell.Wayland
 import "../common/theme"
 import "../common/components"
+import "CurtainFade.js" as CurtainFade
 
 // =============================================================================
-// ThemeWipe.qml -- THE LIVE CURTAIN, one screen's. (A prototype behind shell.jsonc `"theme": { "curtain": true, "curtainLive": true }`; ThemeControl runs
+// ThemeWipe.qml -- THE LIVE CURTAIN, one screen's. (A prototype behind theme.jsonc `{ "curtain": true, "curtainLive": true }`; ThemeControl runs
 // the sequence, ShellScreen builds this for the length of a run, and at rest none of it exists.)
 //
 // WHAT IT IS FOR. The shell stays live through a theme switch -- the vinyl and the board keep moving, the OSD's opening is seen, a popup can
@@ -75,10 +76,15 @@ Item {
     readonly property real seed: wipe.control.curtainSeed
     readonly property real soft: 28
     readonly property string styleName: wipe.control.curtainStyleNow
-    readonly property real styleIndex: wipe.styleName === "peel" ? 1 : wipe.styleName === "louvres" ? 2 : 0
-    // The line's start in this window: the theme button, where the pointer was; the middle of the output when it is on another.
-    readonly property real originX: wipe.control.curtainCursor && wipe.screen ? wipe.control.curtainCursor.x - wipe.screen.x : wipe.width / 2
-    readonly property real originY: wipe.control.curtainCursor && wipe.screen ? wipe.control.curtainCursor.y - wipe.screen.y : wipe.height / 2
+    readonly property real styleIndex: CurtainFade.styleIndex(wipe.styleName)
+    // the name of the style's own pack (curtain_<half>_<name>.frag.qsb: one style compiled, not all eight behind `style`); an unknown name is radial
+    readonly property string packName: CurtainFade.STYLES[wipe.styleIndex]
+    // The line's start in this window: the run's share of the output (theme.curtainOrigin static / dynamic); else the theme button, where the
+    // pointer was; the middle of the output when it is on another.
+    readonly property real originX: wipe.control.curtainOriginFrac ? wipe.control.curtainOriginFrac.x * wipe.width
+        : wipe.control.curtainCursor && wipe.screen ? wipe.control.curtainCursor.x - wipe.screen.x : wipe.width / 2
+    readonly property real originY: wipe.control.curtainOriginFrac ? wipe.control.curtainOriginFrac.y * wipe.height
+        : wipe.control.curtainCursor && wipe.screen ? wipe.control.curtainCursor.y - wipe.screen.y : wipe.height / 2
     // True from the moment the reveal asks for the commit until the run ends: the upper half is up, and it IS this window's picture.
     readonly property bool engaged: wipe.control.wipeEngaged
 
@@ -90,38 +96,10 @@ Item {
     property real revealMaxGap: 0
 
     // A FadeColor's clock (a live thing inside an island has one colour at a time, so its colour goes as the line crosses it): 0 before the line reaches the
-    // rect, 1 when it has passed all of it, in the window's item px. The inverse of curtain_reveal.glsl's fronts, with the same numbers.
+    // rect, 1 when it has passed all of it, in the window's item px. The inverse of curtain_reveal.glsl's fronts, with the same numbers
+    // (CurtainFade.js: the one function the curtain_styles probe holds to the shader).
     function localFade(x0: real, y0: real, x1: real, y1: real): real {
-        const p = wipe.progress;
-        const w = wipe.width, h = wipe.height, ox = wipe.originX, oy = wipe.originY;
-        let a = 0, b = 1;
-        if (wipe.styleName === "louvres") {
-            const reach = Math.max(ox, w - ox, 1);
-            const near = x0 <= ox && ox <= x1 ? 0 : Math.min(Math.abs(x0 - ox), Math.abs(x1 - ox));
-            const far = Math.max(Math.abs(x0 - ox), Math.abs(x1 - ox));
-            a = 0.5 * Math.min(1, near / reach);
-            b = 0.5 * Math.min(1, far / reach) + 0.5;
-        } else if (wipe.styleName === "peel") {
-            const tx = w / 2 - ox, ty = h / 2 - oy;
-            const tl = Math.hypot(tx, ty);
-            const dl = Math.hypot(1, 0.35);
-            const dx = tl < 8 ? 1 / dl : tx / tl, dy = tl < 8 ? 0.35 / dl : ty / tl;
-            const along = (x, y) => x * dx + y * dy;
-            const s0 = Math.min(along(0, 0), along(w, 0), along(0, h), along(w, h)) - 64;
-            const s1 = Math.max(along(0, 0), along(w, 0), along(0, h), along(w, h)) + 40;
-            const lo = Math.min(along(x0, y0), along(x1, y0), along(x0, y1), along(x1, y1));
-            const hi = Math.max(along(x0, y0), along(x1, y0), along(x0, y1), along(x1, y1));
-            a = (lo - s0) / (s1 - s0);
-            b = (hi - s0) / (s1 - s0);
-        } else {
-            const reach = Math.hypot(Math.max(ox, w - ox), Math.max(oy, h - oy)) + 1;
-            const f0 = -(wipe.soft + 5 + 0.06 * reach), f1 = 1.06 * reach + 36 + wipe.soft;
-            const nx = Math.max(x0 - ox, 0, ox - x1), ny = Math.max(y0 - oy, 0, oy - y1);
-            const fx = Math.max(Math.abs(x0 - ox), Math.abs(x1 - ox)), fy = Math.max(Math.abs(y0 - oy), Math.abs(y1 - oy));
-            a = (Math.hypot(nx, ny) - f0) / (f1 - f0);
-            b = (Math.hypot(fx, fy) - f0) / (f1 - f0);
-        }
-        return b > a ? Math.max(0, Math.min(1, (p - a) / (b - a))) : (p >= a ? 1 : 0);
+        return CurtainFade.localFade(wipe.styleName, wipe.progress, wipe.width, wipe.height, wipe.originX, wipe.originY, wipe.soft, x0, y0, x1, y1);
     }
 
     anchors.fill: parent
@@ -275,7 +253,7 @@ Item {
         textureSize: wipe._texSize
     }
     // The shell's two pictures. A grab runs in the renderer's preprocess of a node that is drawn: a place outside the window keeps these drawn and
-    // unseen, with or without a consumer (CLAUDE.md, A SHADEREFFECTSOURCE GRABS ITS SOURCE...).
+    // unseen, with or without a consumer (docs/laws/drawing.md, Captures).
     ShaderEffectSource {
         id: thenTex
         x: -4
@@ -338,7 +316,9 @@ Item {
         property real soft: wipe.soft
         property real seed: wipe.seed
         property real style: wipe.styleIndex
-        fragmentShader: "../common/components/shaders/curtain_under.frag.qsb"
+        // the path is computed (one pack per style): the effect may hold Qt's built-in shader, which samples `source`, until it lands
+        property var source: null
+        fragmentShader: Qt.resolvedUrl("../common/components/shaders/curtain_under_" + wipe.packName + ".frag.qsb")
     }
 
     // ---- the upper half: the old shell, cut by the same line --------------------------------------------------------
@@ -369,6 +349,7 @@ Item {
         property vector4d holeD: wipe.host._hD
         property vector4d holeR: wipe.host._hR
         property vector4d holeH: wipe.host._hH
-        fragmentShader: "../common/components/shaders/curtain_over.frag.qsb"
+        property var source: null
+        fragmentShader: Qt.resolvedUrl("../common/components/shaders/curtain_over_" + wipe.packName + ".frag.qsb")
     }
 }

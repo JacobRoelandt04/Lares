@@ -24,7 +24,7 @@ import "../common/components/LiveMarkdown.js" as LM
 // sideways; a table is the exception, as in Obsidian.
 //
 // The TextEdit never takes focus by itself (`activeFocusOnPress: false`) and
-// is never flipped read-only (that moves its cursor, CLAUDE.md): only the
+// is never flipped read-only (that moves its cursor): only the
 // caret's line is focused, by the editor.
 // =============================================================================
 Item {

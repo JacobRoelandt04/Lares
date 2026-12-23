@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""themectl_libadwaita_probe.py -- the `libadwaita` target's colours, drawn by the REAL libadwaita (CLAUDE.md: A TARGET'S `ok` COUNTS ONLY IF THE REAL
-PROGRAM REACTS).
+"""themectl_libadwaita_probe.py -- the `libadwaita` target's colours, drawn by the REAL libadwaita.
 
     tools/dev/notifications_bus.sh python3 tools/dev/themectl_libadwaita_probe.py     last line THEMECTL_LIBADWAITA RESULT PASS|FAIL
     ARM=skip ...                                                                   the libadwaita target is not run: every colour check must FAIL

@@ -260,14 +260,12 @@ Item {
                     color: Theme.warn
                     font.pixelSize: 12
                     font.family: root.fontFamily
+                    // each failed calendar with its feed's own reason (CalendarFeed.lastError, in words)
                     text: {
-                        const names = [];
-                        let offline = false;
-                        for (const f of failedLine._failed) {
-                            names.push(f.name);
-                            offline = offline || /curl exit/.test(f.reason);
-                        }
-                        return "Could not load " + names.join(", ") + (offline ? " (no connection)" : " (the feed could not be read)");
+                        const parts = [];
+                        for (const f of failedLine._failed)
+                            parts.push(f.name + " (" + f.reason + ")");
+                        return "Could not load " + parts.join(", ");
                     }
                 }
             }

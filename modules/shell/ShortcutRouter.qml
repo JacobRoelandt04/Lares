@@ -1,3 +1,4 @@
+// qmllint disable import unresolved-type required
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -9,21 +10,16 @@ import "../common/flourish"
 // =============================================================================
 // ShortcutRouter.qml -- the shell's keys, registered ONCE (CONTRACT section 2).
 //
-// GlobalShortcuts of the appid "lares", bound in Hyprland's Lua config (keybinds.lua; `lares binds`
-// prints the lines and checks them):
+// GlobalShortcuts of the appid "lares", bound in Hyprland's Lua config (keybinds.lua; `lares binds` prints the lines and checks them).
+// `keys` is the whole table: a popup's key is one row naming its owner, and does one thing: `toggleByKey()` on the focused screen's
+// (docs/contracts/popup_owner.md). The others say what they do in `_acts`:
 //
-//   launcher   Alt+Space   the focused screen's launcher `shortcutPressed()` (it asks hyprctl for a
-//                          fullscreen window first, opens from the bottom bar, takes the keyboard by a focus grab)
-//   clipboard  Alt+V       the focused screen's clipboard `toggle()` (its owner already holds the grab)
-//   picker     Alt+Period    the focused screen's emoji / symbol picker `toggle()` (replaces rofimoji; same path as the clipboard)
-//   notes      Alt+N       the focused screen's notes `shortcutPressed()`: a popup opened by a KEY, keyboard
-//                          by a grab; a click on the button stays `toggle()`
-//   bars       Super+F2    every screen's bars hide / show together
-//   lock       Super+L     the lock, through the power reel's own path (ReelActions.firePower("lock"): the same command, and every
-//                          screen's padlock plays its flourish while the lock comes up); nothing while the session is locked.
-//                          The user binds it: hl.bind("SUPER + L", hl.dsp.global("lares:lock"))
-//   popup-escape           (no config bind) the runtime bind on a bare Escape that EscapeBind holds while a popup is open
-//                          (and its keys are not let go to a window): the focused screen's popup closes (or its content's `handleEscape()` takes the key)
+//   bars       every screen's bars hide / show together
+//   lock       the lock, through the power reel's own path (ReelActions.firePower("lock"): the same command, and every
+//              screen's padlock plays its flourish while the lock comes up); nothing while the session is locked.
+//              The user binds it: hl.bind("SUPER + L", hl.dsp.global("lares:lock"))
+//   escape     no config bind: EscapeBind holds a bare Escape while a popup is open (and its keys are not let go to a window): the
+//              focused screen's popup closes (or its content's `handleEscape()` takes the key)
 //
 // A KEY THAT OPENS A POPUP PLAYS THE MODULE'S BAR GLYPH, as a hover would (`_keyFlourish`): the glyph's flourish is registered in
 // FlourishRegistry under its `group`, and a key opens the popup of the owner whose key name IS that group ("notes"), so the entry under
@@ -32,11 +28,9 @@ import "../common/flourish"
 // none: nothing plays). A module that gets a key later needs NOTHING here when its flourish `group` is its key's name; a different group
 // is one more line in `_flourishGroup`. The lock key has its own (every padlock plays through ReelActions.firePower).
 //
-// One registration per name per shell, however many screens: a hosted owner (`shellHosted`) registers none of its own (the
-// launcher and the clipboard are also told `shortcutEnabled: false`; the notes owner has no shortcut member at all). A shortcut acts on PRESS (`hyprctl dispatch` of a global sends a press and
-// no release; a held key sends both). The linter cannot resolve GlobalShortcut ("PostReloadHook was not
-// found": Quickshell 0.3.1's _GlobalShortcuts qmldir does not declare `depends Quickshell`); it resolves at
-// runtime (LauncherBarOwner has the same note).
+// One registration per name per shell, however many screens. A shortcut acts on PRESS (`hyprctl dispatch` of a global sends a press and
+// no release; a held key sends both). The linter cannot resolve GlobalShortcut (Quickshell's _GlobalShortcuts qmldir does not declare
+// `depends Quickshell`), hence line 1; it resolves at runtime.
 // =============================================================================
 Scope {
     id: root
@@ -76,39 +70,43 @@ Scope {
         return n;
     }
 
-    function press(name: string): void {
-        root.presses = root.presses.concat([name]);
-        if (!root.services)
-            return;
-        if (name === "escape") {
-            root.services.escapePressed();
-            return;
-        }
-        if (name === "bars") {
-            root.services.barsShown = !root.services.barsShown;
-            return;
-        }
-        if (name === "lock") {
+    readonly property var keys: [
+        { name: "launcher", does: "Open the application launcher", owner: "launcher" },
+        { name: "clipboard", does: "Open the clipboard shelf", owner: "clipboard" },
+        { name: "picker", does: "Open the emoji and symbol picker", owner: "picker" },
+        { name: "ltop", does: "Open ltop, the system monitor", owner: "ltop" },
+        { name: "notes", does: "Open the notes", owner: "notes" },
+        { name: "popup-escape", does: "Close the open popup (Escape, bound while one is open)", act: "escape" },
+        { name: "bars", does: "Hide or show all the bars", act: "bars" },
+        { name: "lock", does: "Lock the session (the power reel's Lock)", act: "lock" }
+    ]
+    readonly property var _acts: ({
+        escape: () => root.services.escapePressed(),
+        bars: () => root.services.barsShown = !root.services.barsShown,
+        lock: () => {
             if (root.services.reelActions && !(root.services.lock && root.services.lock.locked))
                 root.services.reelActions.firePower("lock");
+        }
+    })
+
+    function press(name: string): void {
+        root.presses = root.presses.concat([name]);
+        const row = root.keys.find(k => k.name === name || k.act === name);
+        if (!root.services || !row)
+            return;
+        if (row.act) {
+            root._acts[row.act]();
             return;
         }
-        const key = name === "launcher" ? "launcher" : name === "clipboard" ? "clipboard" : name === "picker" ? "picker" : "notes";
-        // a module that is switched off (shell.jsonc `modules`) has no popup to open
+        const key = row.owner;
+        // a module that is switched off (lares.jsonc `modules`) has no popup to open
         if (root.services.moduleOn && !root.services.moduleOn(key))
             return;
         const o = root.services.focusedOwner(key);
         if (!o)
             return;
         const was = o.popupMine === true;
-        if (name === "launcher")
-            o.shortcutPressed();
-        else if (name === "clipboard" || name === "picker")
-            o.toggle();
-        else if (o.shortcutPressed)
-            o.shortcutPressed();
-        else
-            o.toggle();
+        o.toggleByKey();
         // a key that OPENED the popup plays its module's glyph, if it has a flourish
         if (!was && o.popupMine === true)
             root._keyFlourish(key, o);
@@ -116,49 +114,14 @@ Scope {
 
     LazyLoader {
         active: root.enabled
-        Scope {
-            GlobalShortcut {
+        Variants {
+            model: root.keys
+            delegate: GlobalShortcut {
+                required property var modelData
                 appid: "lares"
-                name: "launcher"
-                description: "Open the application launcher"
-                onPressed: root.press("launcher")
-            }
-            GlobalShortcut {
-                appid: "lares"
-                name: "clipboard"
-                description: "Open the clipboard shelf"
-                onPressed: root.press("clipboard")
-            }
-            GlobalShortcut {
-                appid: "lares"
-                name: "picker"
-                description: "Open the emoji and symbol picker"
-                onPressed: root.press("picker")
-            }
-            GlobalShortcut {
-                appid: "lares"
-                name: "notes"
-                description: "Open the notes"
-                onPressed: root.press("notes")
-            }
-            // Not bound in the config: EscapeBind adds the bare-Escape bind at runtime while a popup holds the keys
-            GlobalShortcut {
-                appid: "lares"
-                name: "popup-escape"
-                description: "Close the open popup (Escape, bound while one is open)"
-                onPressed: root.press("escape")
-            }
-            GlobalShortcut {
-                appid: "lares"
-                name: "bars"
-                description: "Hide or show all the bars"
-                onPressed: root.press("bars")
-            }
-            GlobalShortcut {
-                appid: "lares"
-                name: "lock"
-                description: "Lock the session (the power reel's Lock)"
-                onPressed: root.press("lock")
+                name: modelData.name
+                description: modelData.does
+                onPressed: root.press(modelData.name)
             }
         }
     }

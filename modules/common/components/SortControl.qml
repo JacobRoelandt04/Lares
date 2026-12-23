@@ -25,7 +25,7 @@ import "Mix.js" as Mix
 //                for a host whose keys reach it
 //
 // The menu is a FloatingMenu in `overlayItem` (anything floating lives in the
-// popup's overlay, or it takes no clicks outside its ancestors -- CLAUDE.md):
+// popup's overlay, or it takes no clicks outside its ancestors):
 // the modes as a radio group (a rail down the menu's leading column, the ball
 // rolling to the mode picked), then -- when any mode has a direction -- the
 // direction, grey under a mode that has none, then the extra rows as check

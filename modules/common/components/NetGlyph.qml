@@ -39,7 +39,7 @@ import "NetGlyphParts.js" as Parts
 // separate because a part drawn over it would shade it, and because
 // an activity lamp blinks: a uniform changing several times a second would
 // repaint every pixel the socket covers instead of the eight the lamp does
-// (CLAUDE.md, the weather backdrop's lesson).
+// (the weather backdrop's lesson).
 //
 // `size` is the socket's square and its implicit size. `renderScale` is what a
 // host MAGNIFIES the item by (a mockup stage's zoom); the shader measures its

@@ -10,7 +10,7 @@ import "../theme"
 // The material and the dismissals of LlmGrantsMenu / LlmPdfMenu, made
 // general for a right-click menu: a carved panel floating in the host's
 // `overlayItem` (anything painted outside an ancestor's bounds gets no input
-// there -- CLAUDE.md), a full-bleed layer one z below it that shuts it on any
+// there), a full-bleed layer one z below it that shuts it on any
 // outside click, Escape through a Shortcut, placement clamped inside the
 // host and flipped when there is no room below.
 //
@@ -18,7 +18,7 @@ import "../theme"
 // a floating popup); what stays here is what a menu DECIDES: the keys, the
 // confirm, keepOpen, the dismissals. Rows are FACTS, never colours (a Repeater's
 // model is compared by value; a themed colour in it rebuilds every delegate on
-// every frame of a theme fade -- CLAUDE.md):
+// every frame of a theme fade):
 //   { id, label, danger: bool, confirm: "Delete?" } -- a row that asks first:
 //        a click turns it into "<confirm>  Yes  No" in place (the LLM
 //        sidebar's inline confirm); Yes emits triggered(id)

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tray_label_edges.sh -- the tray's name label has whole-pixel edges. The engine centres the label on its icon's middle (a whole
 # pixel), so an ODD extent along the strip (29 for one 12 px line + 7 padding) put both edges, and the text, on half pixels
-# (CLAUDE.md: a box's edges must be whole pixels, not its centre). Renders mockups/windowtray.qml at 1x (OPEN=top HOVER=1: icon 1's
+# (docs/laws/layout.md, Whole pixels). Renders mockups/windowtray.qml at 1x (OPEN=top HOVER=1: icon 1's
 # label, one line) offscreen and reads the label's rows down a column through it: a row is whole when it is the label's fill or the
 # ground, never a mix.
 #

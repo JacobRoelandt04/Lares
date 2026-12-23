@@ -17,7 +17,7 @@ PLAN.md`); the measured facts are `S0.md` beside it. A name here changes only wi
 
 ## 2. AerialService / AerialMock members (identical; `AerialModel.MEMBERS` lists them; a probe fails on any one missing)
 Every fact is a PLAIN object or array (no colours, no QObjects), replaced whole when it changes (never mutated in place), and
-`serial` is bumped LAST in the same turn (CLAUDE.md: identity written last). `live` defaults FALSE (a host that forgets cannot reach
+`serial` is bumped LAST in the same turn (identity written last). `live` defaults FALSE (a host that forgets cannot reach
 the machine). Times are ms since the epoch (`real`, never `int`).
 
 ### Properties
@@ -54,6 +54,8 @@ Wi-Fi: `scan()`, `connect(key, opts)` (opts: `{ password, profileUuid, hiddenSsi
 Wired: `connectWired(iface)`, `disconnectWired(iface)`. Hotspot: `startHotspot()`, `stopHotspot()`, `configureHotspot({ ssid, password, band })`.
 Bluetooth: `setBtPowered(on)`, `btSearch()`, `btStopSearch()`, `btVisible()`, `btHide()` (round 6: SCAN and BEACON are toggles: the owner ends what runs on a second press), `btConnect(a)`, `btDisconnect(a)`, `btPair(a)`, `btCancelPair(a)`, `btTrust(a, on)`, `btBlock(a, on)`, `btForget(a)`, `btRename(a, name)`, `btSetProfile(a, profile)`, `btAnswer(rid, accept, value)`.
 VPN: `vpnConnect({ country, city, server, feature })`, `vpnDisconnect()`, `vpnSet(key, value)`, `setAutoTunnel(on)`, `refreshCatalog()`.
+The network watch (docs/aerial.md): fact `watch` `{ state: "idle"|"running"|"done", startMs, endMs, runFile, crashed, serial, spanStartMs, spanEndMs, layers, faults, events, verdict }`, flag `watchPending` (a toast's click asks the popup for the watch panel), intents `startWatch(seconds)` (0 = until stopped), `stopWatch()`, `openWatchReport(run)`.
+
 Health / speed / misc: `testPad(id)` (`"all"` too), `openPortal()`, `armSpeedTest()`, `runSpeedTest()`, `cancelSpeedTest()`, `setAirplane(on)`, `dismissError(id)`, `touch()`, `refresh()`.
 
 ## 3. The helper's protocol (`tools/aerial/aerial-helper`)
@@ -120,9 +122,9 @@ a `reply` with `ok: false` and NetworkManager's own error text; the helper never
 that raises is logged and the loop goes on (a dead loop is a stuck module); it exits on stdin EOF.
 
 ## 4. The shell's side
-One `AerialService` (or `AerialMock`) in `ShellServices`; owners are `shellHosted` (they build no service and write no service
-property; `sharedFlags.aerialPopupOpen` is OR-ed and written once). The id is `aerial`; `network` stays an accepted alias in
-`shell.jsonc` `zones` and `scale.popups`.
+One `AerialService` (or `AerialMock`) in `ShellServices`; the owners are [PopupOwner](popup_owner.md)s (they build no service and write no service
+property; `sharedFlags.popupOpen` is OR-ed and written once). The id is `aerial`; `network` stays an accepted alias in
+`lares.jsonc` `zones` and `scale.popups`.
 
 ## 5. `config/aerial.jsonc` (example `.examples/aerial.jsonc`)
 `{ "autoTunnel": true, "searchSeconds": 30, "visibleSeconds": 180, "speedTest": { "capMB": 200 }, "portalCheckUrl": "http://ping.archlinux.org/nm-check.txt", "usage": { "enabled": true }, "look": { "secondarySide": "start" } }` (`secondarySide`: `"start"` the left of a horizontal bar's popup (the default; the detail is long and tall, so its long edge joins the main popup's, as the stocks' detail does), `"end"` the right, `"far"` away from the bar)

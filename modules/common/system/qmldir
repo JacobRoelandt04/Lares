@@ -13,3 +13,6 @@ singleton PanelBacklight 1.0 PanelBacklight.qml
 DrmWatch 1.0 DrmWatch.qml
 ProcLane 1.0 ProcLane.qml
 singleton InkWhole 1.0 InkWhole.qml
+ScreenLuma 1.0 ScreenLuma.qml
+ScreenLumaShot 1.0 ScreenLumaShot.qml
+WindowUnder 1.0 WindowUnder.qml

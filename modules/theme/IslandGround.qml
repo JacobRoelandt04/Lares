@@ -53,5 +53,5 @@ ShaderEffect {
     // The ROOT of this file: a literal path would resolve against the file that instantiates it, so the path is a Qt.resolvedUrl, and
     // `source` is declared for Qt's built-in shader, which samples it and which the effect can hold before that binding lands.
     property var source: null
-    fragmentShader: Qt.resolvedUrl("../common/components/shaders/curtain_ground.frag.qsb")
+    fragmentShader: Qt.resolvedUrl("../common/components/shaders/curtain_ground_" + (g.w ? g.w.packName : "radial") + ".frag.qsb")
 }

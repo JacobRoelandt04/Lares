@@ -31,6 +31,8 @@ import "EventIn.js" as EventIn
 //                  … title …
 //                  [ details card ]
 //
+//   No pill for an event with no duration (14:00 until 14:00): there is nothing to say in it. Its times and title stay.
+//
 // Multi-day layout:
 //
 //   Pill shows dayIndex/totalDays (e.g. "0/3" on first day of a 3-day event).
@@ -82,7 +84,7 @@ Item {
     property bool expanded: false
     property string fontFamily: "Audiowide"
     // The wall clock, epoch ms, from the list's ONE BoundaryClock (0: no clock -- the stripe stays whole). It moves on the
-    // minute boundaries somebody is showing and never in a binding of its own (CLAUDE.md: Date.now() in a binding captures nothing).
+    // minute boundaries somebody is showing and never in a binding of its own (Date.now() in a binding captures nothing).
     property real nowMs: 0
     // That clock (a BoundaryClock): an open row asks it for the instant its `in <time>` words change. null: nothing ticks.
     property var clock: null
@@ -154,8 +156,17 @@ Item {
 
     readonly property bool _stackedTime: expanded
 
-    readonly property bool _pillVisible:
-        !!ev && (_isMultiDay || !_isAllDay)
+    // what the pill says: the day of a multi-day event, else how long it lasts; "" (all day, no duration) is no pill
+    readonly property string _pillText: {
+        if (!row.ev)
+            return "";
+        if (row._isMultiDay)
+            return (row.ev.dayIndex + 1) + "/" + row.ev.totalDays;
+        return row._isAllDay ? "" : row._fmtDuration(row.ev.start, row.ev.end);
+    }
+    readonly property bool _pillVisible: row._pillText !== ""
+    // the line of times and pill over the title
+    readonly property bool _metaVisible: row._showTimes || row._pillVisible
 
     readonly property real _detailsTarget:
         expanded && _hasBody ? detailsCol.implicitHeight + 16 : 0
@@ -276,11 +287,11 @@ Item {
 
         Item {
             id: metaRow
-            visible: row._pillVisible
+            visible: row._metaVisible
             width: parent.width
             height: Math.max(
                 row._showTimes ? timeBlock.height : 0,
-                durationPill.visible ? durationPill.height : 0)
+                row._pillVisible ? durationPill.height : 0)
 
             Item {
                 id: timeBlock
@@ -451,11 +462,7 @@ Item {
                 Text {
                     id: durationText
                     anchors.centerIn: parent
-                    text: row.ev
-                        ? (row._isMultiDay
-                            ? ((row.ev.dayIndex + 1) + "/" + row.ev.totalDays)
-                            : row._fmtDuration(row.ev.start, row.ev.end))
-                        : ""
+                    text: row._pillText
                     color: row._accentColor
                     font.pixelSize: row._metaSize - 2
                     font.family: row.fontFamily
@@ -492,15 +499,15 @@ Item {
     // of that. It sits at the right edge, level with where the title's first
     // line is while the row is collapsed -- a place computed from the
     // collapsed metrics, so it never moves.
-    readonly property real _collapsedMetaH: row._pillVisible
-        ? Math.max(row._showTimes ? timeBlock.lineH : 0, durationPill.visible ? durationPill.height : 0)
+    readonly property real _collapsedMetaH: row._metaVisible
+        ? Math.max(row._showTimes ? timeBlock.lineH : 0, row._pillVisible ? durationPill.height : 0)
         : 0
     Common.Chevron {
         id: expandIndicator
         objectName: "apptChevron"
         visible: row._hasBody
         x: Math.round(row.width - width)
-        y: Math.round(baseCol.y + row._collapsedMetaH + (row._pillVisible ? baseCol.spacing : 0)
+        y: Math.round(baseCol.y + row._collapsedMetaH + (row._metaVisible ? baseCol.spacing : 0)
                       + (titleMetrics.height - height) / 2)
         color: Qt.rgba(row._accentColor.r, row._accentColor.g, row._accentColor.b, 0.75)
         rotation: row._expandFraction * 180
@@ -642,8 +649,8 @@ Item {
     function _fmtDuration(start, end) {
         if (!start || !end) return "";
         let ms = end.getTime() - start.getTime();
-        if (ms <= 0) return "";
         let mins = Math.round(ms / 60000);
+        if (mins < 1) return "";
         if (mins < 60) return mins + "m";
         let h = Math.floor(mins / 60);
         let m = mins % 60;

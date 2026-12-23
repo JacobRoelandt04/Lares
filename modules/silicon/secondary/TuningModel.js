@@ -56,10 +56,6 @@ function eppTabs(choices) {
         .map(function (e) { return { id: e, label: EPP_LABEL[e] }; });
 }
 
-function eppName(id) {
-    return EPP_LABEL.hasOwnProperty(id) ? EPP_LABEL[id].replace("\n", " ") : _title(id);
-}
-
 // The kernel's governors, the known ones in reading order, then any other the kernel lists.
 function orderedGovernors(names) {
     var n = names || [];

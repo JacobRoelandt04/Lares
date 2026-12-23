@@ -90,7 +90,7 @@ Item {
         font.bold: true
     }
     // The widest figure is "100"; "%" is its own advance. Read with the metrics' font first (a method call in
-    // a binding captures nothing: CLAUDE.md).
+    // a binding captures nothing).
     readonly property int digitsW: {
         const f = fm.font;
         return Math.ceil(fm.advanceWidth("100")) + 1;

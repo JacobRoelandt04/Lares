@@ -48,13 +48,7 @@ case "${ARM:-}" in
     "") ;;
     imgregex) arm $MD '(<[^<>\n]*>|[^\s)<]+)' '([^\s)]+)'
               NEEDLE='NEP FAIL image: the pasted link renders as an image in a plain note' ;;
-    escback)  arm $POP '        if (popup.store.query !== "")
-            popup.store.setQuery("");
-        return false;' '        if (popup.store.view === "editor") {
-            popup.goBack();
-            return;
-        }
-        return false;'
+    escback)  arm $POP 'active: popup.escapeBack && !!popup.store' 'active: !!popup.store'
               NEEDLE='NEP FAIL escape: the open note stays open' ;;
     shiftsplit) arm $ED '        if (shift) {
             const end' '        if (false) {
@@ -69,7 +63,7 @@ case "${ARM:-}" in
               NEEDLE='NEP FAIL words: a note that is not UTF-8' ;;
     nonomatch) arm $GRID 'grid.searchKeys.length === 0 && grid.service' 'grid.searchKeys.length === 99 && grid.service'
               NEEDLE="NEP FAIL words: a search with no hit" ;;
-    backcloses) arm $POP 'if (popup.escapeBack && ' 'if (false && '
+    backcloses) arm $POP 'active: popup.escapeBack && ' 'active: false && '
               NEEDLE="NEP FAIL config: escape 'back'" ;;
     arriveout) arm modules/notes/NotesStore.qml '        if (where === "last" || store.holders > 0)' '        if (where === "last")'
               NEEDLE='NEP FAIL config: openAt changes nothing' ;;

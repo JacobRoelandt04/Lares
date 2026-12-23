@@ -32,7 +32,7 @@ import "modules/silicon/scene"
 //     entrance the popup is OPENED inside the measured window (made 150 ms after the start mark, `entranceEnabled`, the board
 //              powering on over 1.2 s): what a first second of the popup costs. The verdict is exact: the cached board is handed NO
 //              changed uniform after the first 0.3 s (each change renders the whole board again: ~40 ms of GPU a frame in a Wayland
-//              client -- CLAUDE.md's cached-layer law; the swap module's fade was the case that taught it, removed in round 3); the
+//              client: the cached-layer rule; the swap module's fade was the case that taught it, removed in round 3); the
 //              GPU time the runner sums over the window is for the record
 //   ABLATE=plates,holos,particles,glow,board   hide those parts of the popup (the measurement says what each costs:
 //                ablate before optimising)

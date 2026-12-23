@@ -13,6 +13,7 @@ import "../../../common/theme"
 import "../../../common/auth"
 import "../../../auth/data"
 import "../../../common/components"
+import "../../../common/popup"
 import "../snapshots"
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -33,7 +34,7 @@ import QtQuick.Layouts
 //   - verbose : header + split view: TerminalView (70%) + same summary
 //               panel (30%) on the right.
 //
-// Palette is eva-light (CLAUDE.md table + ~/.config/kitty/themes/evalight.conf)
+// Palette is eva-light (themes/eva.json, from ~/.config/kitty/themes/evalight.conf)
 // so terminal ANSI colours and popup UI read as one design.
 //
 // Drop-in contract:
@@ -407,21 +408,17 @@ Item {
     // moment when the field appears, so a question that arrives mid-run can be
     // answered by typing (the notes popup's idiom, NotesPopup.qml). The host
     // binds its window's keyboard focus to this (the engine: `popupKeyboard`).
-    // UNVERIFIED on a real layer surface: the desktop checklist. `grabKeyboard:
-    // false` turns the pulse off.
-    property bool grabKeyboard: true
-    property bool _focusPulse: false
-    readonly property string keyboardFocusRequest: root._focusPulse ? "exclusive" : "onDemand"
-    function pulseKeyboard() {
-        if (!root.grabKeyboard)
-            return;
-        root._focusPulse = true;
-        focusPulse.restart();
+    // PopupKeys "hoverPulse" with no pulse on hover: only the field's arrival pulses.
+    PopupKeys {
+        id: popupKeys
+        mode: "hoverPulse"
+        pulseOnHover: false
+        target: root
+        live: true
     }
-    Timer {
-        id: focusPulse
-        interval: 120
-        onTriggered: root._focusPulse = false
+    readonly property string keyboardFocusRequest: popupKeys.request
+    function pulseKeyboard() {
+        popupKeys.pulse();
     }
 
     // ---- The snapshots page: this popup's secondary (the engine's content contract, as StocksPopup) -----------
@@ -431,6 +428,7 @@ Item {
     // the rows and the busy state are the SnapshotService's.
     property real _pageW: 360
     property real _pageH: 300
+    property var _snapshotsPage: null
     property Component secondaryComponent: Component {
         SnapshotsPage {
             service: root.snapshots
@@ -439,7 +437,8 @@ Item {
             // Placed by its NATURAL size, which the engine cannot move (the live one includes the cutout).
             onNaturalHeightChanged: root._pageH = naturalHeight
             onImplicitWidthChanged: root._pageW = implicitWidth
-            Component.onCompleted: { root._pageH = naturalHeight; root._pageW = implicitWidth; }
+            Component.onCompleted: { root._snapshotsPage = this; root._pageH = naturalHeight; root._pageW = implicitWidth; }
+            Component.onDestruction: if (root._snapshotsPage === this) root._snapshotsPage = null
             // The run belongs to the service; the page closes with the ask.
             onUndoRequested: short => {
                 root.secondaryOpen = false;
@@ -457,11 +456,14 @@ Item {
         if (root._snapReady)
             root.secondaryOpen = !root.secondaryOpen;
     }
-    // Escape's step back (GooeyEngine.stepBack): the page goes; true when one was open.
+    // An open confirmation or folder in the snapshots page goes first, then the page.
+    EscapeLayers {
+        id: escapes
+        EscapeLayer { detail: true; active: root.secondaryOpen; tries: () => !!root._snapshotsPage && root._snapshotsPage.stepBack() }
+        EscapeLayer { detail: true; active: root.secondaryOpen; onBack: root.secondaryOpen = false }
+    }
     function stepBack(): bool {
-        const was = root.secondaryOpen;
-        root.secondaryOpen = false;
-        return was;
+        return escapes.stepBack();
     }
     // No page without a service that can fill it.
     // (and a service that becomes ready mid-run is asked the rule at once)
@@ -3081,8 +3083,8 @@ Item {
                 // glides, a touchpad follows the fingers and coasts after their lift.
                 // A MouseArea laid OVER the viewport (taking no button and no hover),
                 // not a handler inside the Flickable and not a child of its content:
-                // a WheelHandler never hears a purely sideways event or the lift
-                // (CLAUDE.md), and a content child would have to win delivery against every
+                // a WheelHandler never hears a purely sideways event or the lift,
+                // and a content child would have to win delivery against every
                 // row and header MouseArea above it. Laid over the box nothing grows
                 // over it. `scrollSpeed` multiplies the feel's own speed.
                 KineticScroll {
@@ -3420,7 +3422,7 @@ Item {
             // Owner FIRST, then the flag. Raising `_gestureActive` grows
             // the area to the hold rect, and `x/y` are in the frame
             // the area had when the event arrived -- mapped through the
-            // grown one they miss the terminal (CLAUDE.md).
+            // grown one they miss the terminal.
             root._gestureOwnedByTerminal = swipeArea._overScrollableTerminal(root._beginX, root._beginY);
             root._gestureActive = true;
         }
@@ -3481,6 +3483,8 @@ Item {
         preDropDelayMs: root.flightPreDropDelayMs
         minTravel: root.flightMinTravel
         backingColor: root.surfaceColor
+        returnAfterLanding: root.flightReturn
+        returnDelayMs: root.flightReturnDelayMs
 
         // ---- What the popup answers -------------------------------------
         findDest: (name) => root._findPackageRow(name)
@@ -4067,6 +4071,11 @@ Item {
     property real flightVisibleInset: 0.08
     property real flightBlurRefDistance: 700
     property real flightBlurMax: 0.55
+    // THE WAY BACK (RowFlight.returnAfterLanding): once a starred row has landed far above (or below) where it was clicked,
+    // the list glides back to where it stood, on the trip's curve and blur, so the next star is one click away
+    // (feedback/system_update.md "Favoriting tweak", solution 1). Only here: the other lists keep the plain flight.
+    property bool flightReturn: true
+    property int  flightReturnDelayMs: 120
     // Long enough for the sections' queued re-sync AND the resulting Column
     // relayout to land, since no lift runs first to cover it.
     property int  flightSettleMs: 90
@@ -4406,6 +4415,7 @@ Item {
     // part of the inset shadow instead of a hard 1 px edge, so the box reads
     // as sunk into the list rather than drawn on top of it.
     component ErrorRow: ShadowBox {
+        id: errRow
         property var err: null
         Layout.fillWidth: true
         implicitHeight: errRowCol.implicitHeight + 12
@@ -4439,7 +4449,7 @@ Item {
                     horizontalAlignment: Text.AlignHCenter
                 }
                 Text {
-                    text: err ? err.pkg : ""
+                    text: errRow.err ? errRow.err.pkg : ""
                     // THEMED. Eva-light literals here (a very dark red on a pale pink tint)
                     // would leave the package name all but invisible on the dark theme, where the
                     // tint is a dark maroon (#53363B). The mark beside it already says
@@ -4455,7 +4465,7 @@ Item {
             }
             Text {
                 Layout.fillWidth: true
-                text: err ? err.reason : ""
+                text: errRow.err ? errRow.err.reason : ""
                 color: root.mutedText
                 font.family: root.fontFamily
                 font.pixelSize: 10

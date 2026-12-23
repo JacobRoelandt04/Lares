@@ -7,7 +7,7 @@ import "FloatMotion.js" as Float
 
 // =============================================================================
 // FloatClock.qml -- the ONE clock of a popup's floating cards (FloatCard). Every card registers with it and is stepped by it; nothing else in a card
-// runs a clock (CLAUDE.md: one clock per motion; a FrameAnimation per card would be N clocks and N wakes).
+// runs a clock (one clock per motion; a FrameAnimation per card would be N clocks and N wakes).
 //
 //   running          the host's word that the cards are on screen: the popup present, not parked, its window shown. False: no tick at all, every card
 //                    holds where it is (a closed or parked popup costs nothing).
@@ -24,8 +24,8 @@ import "FloatMotion.js" as Float
 //                    0 .. bareDeals - 1: the clock stays on every frame until they have landed
 //
 //   live             running, as the cards may rely on it (a sheet's HOLD pins it false)
-//   layers           live, one turn later: what a card's held face follows (below). Never flipped inside an event's delivery (CLAUDE.md:
-//                    a layer.enabled that flips there destroys items the delivery agent is walking).
+//   layers           live, one turn later: what a card's held face follows (below). Never flipped inside an event's delivery
+//                    (a layer.enabled that flips there destroys items the delivery agent is walking).
 //   dealAge          seconds since the deal began (restartDeal(): an open of a recycled popup; skipDeal(): a popup that opens on another page)
 //   sway             1 - the calm, eased: what the cards multiply their sway by
 //   wake()           a card's asks changed (the pointer came, went, moved): every frame again, at once

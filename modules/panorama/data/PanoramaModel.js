@@ -622,15 +622,28 @@ function luaRule(name, spec) {
 
 // ---- Diagnostics --------------------------------------------------------------------------------------------------------
 
+// The first instant after facts.now at which one of diagnose's waits is over (0: nothing waits): a host asks again then, and needs no clock.
+function diagnoseDue(facts) {
+    var f = facts || {}, drm = f.drm || {}, now = f.now || 0, due = 0;
+    function wait(at) { if (at > now && (due === 0 || at < due)) due = at; }
+    if (drm.displayLinkUsb && drm.displayLinkSince) wait(drm.displayLinkSince + DOCK_WAIT_MS);
+    (drm.connectors || []).forEach(function (c) {
+        var since = (f.connectedSince || {})[c.name];
+        if (c.status === "connected" && since !== undefined) wait(since + CONNECTOR_WAIT_MS);
+    });
+    return due;
+}
+
 // Decision 23. facts: { now, outputs, plan (resolve's, or null), drm: { connectors: [{ name, driver, status }],
 //   displayLinkUsb: bool, displayLinkSince: ms, evdiLoaded, displayLinkActive }, gpuMode, verdict, connectedSince: { name: ms } }
 // -> [{ id, kind, severity: "info" | "warn" | "error", title, body, command, action, output }]
+var DOCK_WAIT_MS = 8000, CONNECTOR_WAIT_MS = 3000;     // how long a dock without a picture, a connector without an output, is given
 function diagnose(facts) {
     var res = [], f = facts || {}, drm = f.drm || {}, now = f.now || 0;
     var conns = drm.connectors || [];
     var hasEvdi = conns.some(function (c) { return c.driver === "evdi"; });
     var evdiShown = conns.some(function (c) { return c.driver === "evdi" && c.status === "connected"; });
-    if (drm.displayLinkUsb && now - (drm.displayLinkSince || now) >= 8000) {
+    if (drm.displayLinkUsb && now - (drm.displayLinkSince || now) >= DOCK_WAIT_MS) {
         if (!drm.displayLinkActive)
             res.push({ id: "dl-service", kind: "displaylink", severity: "warn", title: "DisplayLink dock, no picture",
                        body: "The DisplayLink service is not running.",
@@ -650,7 +663,7 @@ function diagnose(facts) {
         var o = byName[c.name];
         var askedOff = f.plan && f.plan.specs && f.plan.specs[c.name] && !f.plan.specs[c.name].enabled;
         var since = (f.connectedSince || {})[c.name];
-        if ((!o || o.enabled === false) && !askedOff && since !== undefined && now - since >= 3000)
+        if ((!o || o.enabled === false) && !askedOff && since !== undefined && now - since >= CONNECTOR_WAIT_MS)
             res.push({ id: "off-" + c.name, kind: "connected-off", severity: "warn", title: "A display is connected but off",
                        body: labelOf({ name: c.name, driver: c.driver }) + " is plugged in, but the desktop does not use it.",
                        command: "", action: "enable", output: c.name });

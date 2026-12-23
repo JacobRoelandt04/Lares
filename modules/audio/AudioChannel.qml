@@ -80,7 +80,7 @@ Item {
         ballShadowColor: line.muted ? Theme.textFaint : Theme.accent
 
         // The hand: from the first value it sets until a moment after the last. Quickshell writes the value itself on a drag, so `value` is a
-        // Binding that lets go while held, never a plain binding (CLAUDE.md, "A plain binding onto a property the component assigns ITSELF").
+        // Binding that lets go while held, never a plain binding (docs/laws/qml.md, Self-assigned properties).
         property bool held: false
         Binding {
             target: slider

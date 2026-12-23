@@ -169,6 +169,7 @@ SwipeVerbCard {
     NotificationCard {
         id: face
         d: row.d
+        linkClosesManager: true
         service: row.service
         clock: row.clock
         overlayItem: row.overlayItem

@@ -1,7 +1,7 @@
 """Where everything lives (CONTRACT.md "Paths") and how an entry id becomes a file name.
 
 Every directory is computed at CALL time from XDG_STATE_HOME / XDG_CACHE_HOME / XDG_CONFIG_HOME, so a
-probe that sets private ones (it must: CLAUDE.md, a test must never write the user's state) is
+probe that sets private ones (it must: a test must never write the user's state) is
 honoured whenever it sets them. Getters never create anything; the writers (atomic.py) make the
 parent directory.
 """

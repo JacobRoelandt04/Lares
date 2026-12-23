@@ -12,6 +12,7 @@
 #     nouserdefault  TimerService posts no `default` action                     -> "R1 the countdown toast is the clock's, with a body-click default"
 #     nofocus        the clock route takes the FIRST screen, not the focused    -> "R1 countdown: the click opens the clock on DP-2"
 #     norightclick   ShellFrame drops the right-click branch of the disc        -> "R3 a right click on the disc plays"
+#     noscreentimeroute  NotificationService has no route for the digest's app  -> "R4 a click on the screentime digest opens the clock on DP-2"
 #
 # Private XDG dirs (theme state seeded), no real daemon: the mock mpd, the mock aerial, a private bus-less notification service.
 set -u
@@ -35,6 +36,7 @@ arm_needle() {
         nouserdefault) echo "R1 the countdown toast is the clock's, with a body-click default" ;;
         nofocus) echo "R1 countdown: the click opens the clock on DP-2" ;;
         norightclick) echo "R3 a right click on the disc plays" ;;
+        noscreentimeroute) echo "R4 a click on the screentime digest opens the clock on DP-2" ;;
     esac
 }
 patch() {   # patch <file> <old> <new>: exactly one match, or the run says so
@@ -63,6 +65,7 @@ arm_apply() {
             if (o && o.openTimers)' '            const o = services.ownerOn(services.screenNames[0], "clock");
             if (o && o.openTimers)' ;;
         norightclick) patch modules/shell/ShellFrame.qml '                else if (button === Qt.RightButton && frame.services.mpd)' '                else if (false)' ;;
+        noscreentimeroute) patch modules/notifications/data/NotificationService.qml '        const route = root.openRoutes[rec.appKey];' '        const route = "";' ;;
     esac
 }
 
@@ -98,10 +101,10 @@ judge() {   # judge <arm|"">
 if [ -n "${ARM:-}" ]; then
     if [ "$ARM" = all ]; then
         bad=0
-        ARMED=(modules/shell/ShellServices.qml modules/common/components/DesktopNotifier.qml modules/clock/data/TimerService.qml modules/shell/ShellFrame.qml)
+        ARMED=(modules/shell/ShellServices.qml modules/common/components/DesktopNotifier.qml modules/clock/data/TimerService.qml modules/shell/ShellFrame.qml modules/notifications/data/NotificationService.qml)
         ORIG="$(mktemp -d "${TMPDIR:-/tmp}/toastr-orig.XXXXXX")"
         for f in "${ARMED[@]}"; do mkdir -p "$ORIG/$(dirname "$f")" && cp -p "$f" "$ORIG/$f"; done
-        for a in ${ONLY_ARMS:-notimersroute noaerialroute nodefault nouserdefault nofocus norightclick}; do
+        for a in ${ONLY_ARMS:-notimersroute noaerialroute nodefault nouserdefault nofocus norightclick noscreentimeroute}; do
             for f in "${ARMED[@]}"; do cp -p "$ORIG/$f" "$f"; done
             ( cd "$(pwd)" && ARM=$a TOASTR_INNER=1 bash tools/dev/toast_routes_probe.sh ) || bad=1
         done

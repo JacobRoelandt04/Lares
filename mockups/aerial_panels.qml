@@ -159,7 +159,7 @@ MockupWindow {
     readonly property var panelParams: [
         { label: "width", prop: "panelWidth", group: "Size", blurb: "The panel's box.", tip: "Width of every aerial panel. 360 carries the facts table of a network (a name column and a value column) without wrapping; silicon's dialogs are 300 because they hold a sentence.", val: 360, from: 280, to: 520, step: 4 },
         { label: "tallest", prop: "maxHeight", group: "Size", tip: "The tallest a panel grows before its page scrolls (with the shell's fades). The popup's own room is the real limit; 560 leaves the Wi-Fi pages whole on a 1080p screen.", val: 560, from: 300, to: 1000, step: 10 },
-        { label: "padding", prop: "padding", group: "Spacing", blurb: "CLAUDE.md layout numbers: 12 on every side.", tip: "Space between the panel's edge and its head, tabs and cards, and between the tab row and the first card. 12 is the shell's popup padding; the space above equals the space below.", val: 12, from: 6, to: 24, step: 1 },
+        { label: "padding", prop: "padding", group: "Spacing", blurb: "The shell's layout number: 12 on every side.", tip: "Space between the panel's edge and its head, tabs and cards, and between the tab row and the first card. 12 is the shell's popup padding; the space above equals the space below.", val: 12, from: 6, to: 24, step: 1 },
         { label: "card gap", prop: "gap", group: "Spacing", tip: "Space between cards of a page. 12, the one gap of the shell.", val: 12, from: 6, to: 24, step: 1 },
         { label: "row gap", prop: "rowGap", group: "Spacing", tip: "Space between blocks inside a card (a fact, a field, a button row). 8 keeps a card of eleven facts under a screen's height.", val: 8, from: 2, to: 16, step: 1 }
     ]

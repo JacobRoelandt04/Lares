@@ -16,7 +16,7 @@ import ".."
 // A card is POOLED. The shelf builds one per kind it shows, hands it its
 // record with assign(), and takes it back with release(): a card is not built
 // and torn down per row crossing the view's edge (LauncherGrid's lesson, and
-// CLAUDE.md's "a Loader that hands its item its data runs every binding
+// "a Loader that hands its item its data runs every binding
 // twice" -- the kind is an initial property, the Loader's component is
 // chosen once, and the face's bindings read the card they are in).
 //

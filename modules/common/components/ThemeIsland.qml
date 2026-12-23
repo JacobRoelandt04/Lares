@@ -8,7 +8,7 @@ import "../theme"
 //
 // A light/dark switch shows a still picture of the frame before, faded out over
 // the new palette, and anything that keeps moving under it is a second copy of
-// itself while it is opaque (CLAUDE.md), so everything holds still for the 420 ms.
+// itself while it is opaque, so everything holds still for the 420 ms.
 // An ISLAND is the opt-in exception: its shape is CUT OUT of the picture (the
 // host's theme_hole shader), so the live thing shows through the hole, and the
 // thing brings its own old colours to the new ones (FadeColor) on the same clock.
@@ -56,8 +56,10 @@ Item {
             id: cut
             property var source
             readonly property var w: island.wipe
-            readonly property point at: (Theme.fadeProgress, cut.mapToItem(null, 0, 0))
-            readonly property point end: (Theme.fadeProgress, cut.mapToItem(null, cut.width, cut.height))
+            // read again on every step of the fade: a place in the window notifies nobody
+            function _place(step: real, x: real, y: real): point { return cut.mapToItem(null, x, y); }
+            readonly property point at: cut._place(Theme.fadeProgress, 0, 0)
+            readonly property point end: cut._place(Theme.fadeProgress, cut.width, cut.height)
             property vector2d size: cut.Window.window ? Qt.vector2d(cut.Window.window.width, cut.Window.window.height) : Qt.vector2d(1, 1)
             property vector2d origin: cut.w ? Qt.vector2d(cut.w.originX, cut.w.originY) : Qt.vector2d(0, 0)
             property real progress: cut.w ? cut.w.progress : 1
@@ -65,7 +67,7 @@ Item {
             property real seed: cut.w ? cut.w.seed : 0
             property real style: cut.w ? cut.w.styleIndex : 0
             property vector4d place: Qt.vector4d(cut.at.x, cut.at.y, cut.end.x - cut.at.x, cut.end.y - cut.at.y)
-            fragmentShader: "shaders/curtain_ghost.frag.qsb"
+            fragmentShader: Qt.resolvedUrl("shaders/curtain_ghost_" + (cut.w ? cut.w.packName : "radial") + ".frag.qsb")
         }
     }
     property bool _armed: false

@@ -59,7 +59,6 @@ Item {
     signal closeRequested()
     signal presetLoadStarted()
 
-    readonly property alias tabSelector: tabSel
     readonly property var displaysTab: panoLoader.item
     readonly property var presetsTab: presLoader.item
 

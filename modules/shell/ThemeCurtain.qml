@@ -6,7 +6,7 @@ import Quickshell.Wayland
 
 // =============================================================================
 // ThemeCurtain.qml -- ONE SCREEN'S CURTAIN: a layer-shell window that holds a picture of the output as it was, and lets the new
-// desktop through as a shader takes the picture away. (A PROTOTYPE behind shell.jsonc `"theme": { "curtain": true }`, off by
+// desktop through as a shader takes the picture away. (A PROTOTYPE behind theme.jsonc `{ "curtain": true }`, off by
 // default; ThemeControl runs the sequence, this is the window.)
 //
 // WHAT IT IS. A PanelWindow on the OVERLAY layer over the whole output (`exclusionMode: Ignore`), namespace `lares-curtain` (the
@@ -14,9 +14,10 @@ import Quickshell.Wayland
 //   - an EMPTY INPUT REGION and no keyboard: every click, key and wheel goes to the real windows under it. The curtain takes no
 //     input, which is the whole answer to interacting during the transition (ThemeControl fast-forwards it instead);
 //   - a ScreencopyView of the output (one frame, `live: false`), copied through a ShaderEffectSource (a ScreencopyView fed straight
-//     into a shader reads black: CLAUDE.md, lockscreen DesktopLayer);
-//   - a ShaderEffect that draws that picture with an alpha that follows `progress` through one of three reveal shaders
-//     (modules/common/components/shaders/curtain_*.frag: radial, peel, louvres). The shader outputs the picture where
+//     into a shader reads black: lockscreen DesktopLayer);
+//   - a ShaderEffect that draws that picture with an alpha that follows `progress` through one of the eight reveal shaders
+//     (modules/common/components/shaders/curtain_<style>.frag: radial, peel, louvres, herringbone, hexes, argyle, chevron, truchet; the
+//     five newest are thin shells over curtain_reveal.glsl). The shader outputs the picture where
 //     it still covers and NOTHING where it has opened, so the live desktop under the window shows there: the curtain never needs to
 //     sample the desktop beneath itself, which it cannot.
 //
@@ -36,7 +37,7 @@ PanelWindow {
 
     // ---- injected by ThemeControl -----------------------------------------------------------------------------
     property bool armed: false
-    // "radial" | "peel" | "louvres"
+    // "radial" | "peel" | "louvres" | "herringbone" | "hexes" | "argyle" | "chevron" | "truchet" (an unknown name has no shader: the caller's list)
     property string style: "radial"
     // 0 = the old picture covers the output, 1 = gone. One clock, ThemeControl's.
     property real progress: 0

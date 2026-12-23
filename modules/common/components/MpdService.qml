@@ -1134,15 +1134,6 @@ Item {
     function _thumbed(url) {
         return root.thumbCovers && url.length > 0 ? root._thumbs.thumbFor(url) : url;
     }
-    // Whether the FILE's own picture is settled -- a picture, or known to hold
-    // none. `coverUrlFor` answers "" for both "nothing yet" and "there is
-    // none", and a view that must not flash a placeholder needs to know which
-    // of the two it is holding. False whenever the directory answered, because
-    // then the file was never asked.
-    function coverArtKnown(file) {
-        if (!root.embedArt || !file) return false;
-        return root._art.isKnown(root.musicDir + "/" + String(file));
-    }
     function _coverUrlOf(dir, name) {
         return "file://" + root._encodePath(root.musicDir + "/" + dir + "/" + name);
     }

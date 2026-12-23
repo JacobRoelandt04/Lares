@@ -295,6 +295,17 @@ ShellRoot {
             root.check("s8 a dock with no service: the hint and its command", !!d && d.command === "sudo systemctl enable --now displaylink.service",
                        JSON.stringify(svc.diagnostics));
         },
+        // s8b the wait ends by itself: a dock seen 7.6 s ago says nothing yet, and is told when its 8 s are over, with no clock beside it
+        () => {
+            drm.displayLinkUsb = false;
+            drm.displayLinkSince = Date.now() - 7600;
+            drm.displayLinkUsb = true;
+            root.check("s8b a dock still inside its 8 s: no hint", !svc.diagnostics.some(x => x.id === "dl-service"), JSON.stringify(svc.diagnostics));
+        },
+        () => svc.diagnostics.some(x => x.id === "dl-service") ? "" : "wait",
+        () => {
+            root.check("s8b its 8 s are over: the hint, by itself", svc.diagnostics.some(x => x.id === "dl-service") && svc._diagDue === 0, "due " + svc._diagDue);
+        },
         // ---- k the mock: the same facts on PanoramaMock
         () => {
             const lap = mock.plan.ids["eDP-1"], ext = mock.plan.ids["DVI-I-1"];

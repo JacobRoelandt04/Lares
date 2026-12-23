@@ -12,7 +12,7 @@ import "../sources/SourceSettings.js" as SourceSettings
 // NotificationConfig.qml -- the user's notifications.jsonc, READ ONLY, hot.
 //
 // Path: $XDG_CONFIG_HOME/quickshell/config/notifications.jsonc (`configPath`, set
-// once: a FileView is never repointed -- see CLAUDE.md). Every key is
+// once: a FileView is never repointed). Every key is
 // optional; `config` is NotifyPolicy.merge() of the file over the code's
 // defaults, so a missing file IS the defaults. .examples/notifications.jsonc at
 // the config root documents every key.

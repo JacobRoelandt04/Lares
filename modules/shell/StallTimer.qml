@@ -9,7 +9,7 @@ import QtQuick
 //     render thread) lets a 2.5 s timeout expire without anything having had the chance to answer,
 //     and the timeout then fires the moment the thread is back -- the curtain loses its capture to it ("DROPPED: the capture did not
 //     finish in 2500 ms", 435 ms after it was asked for);
-//   - a timer's interval runs on the animation clock, which is not the wall clock (CLAUDE.md, OFFSCREEN, FRAMES ARE NOT A CLOCK).
+//   - a timer's interval runs on the animation clock, which is not the wall clock (docs/laws/testing.md, Waiting).
 // So: the deadline is `interval` of WALL time from start(), plus every stall the heartbeat saw while waiting, up to `maxCreditMs`
 // (a freeze that long is something else, and the watchdog is allowed to fire). A stall is a gap between two beats longer than
 // `graceMs`; the beat is 25 ms. The API is the part of Timer that the curtain uses: start/restart/stop, `interval`, `triggered`.

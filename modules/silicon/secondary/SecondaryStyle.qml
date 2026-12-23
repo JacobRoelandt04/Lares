@@ -1,7 +1,7 @@
 import QtQuick
 
 // =============================================================================
-// SecondaryStyle.qml -- the numbers the two panels share (CLAUDE.md "Design language": popup
+// SecondaryStyle.qml -- the numbers the two panels share (docs/design.md: popup
 // padding 12 on every side, card padding 12, one gap between things, container radius 14, title 16
 // bold, body 12, figures 11). One object, handed down, so a panel never carries a number of its own.
 // =============================================================================

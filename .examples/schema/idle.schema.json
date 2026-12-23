@@ -359,6 +359,51 @@
    ],
    "x-wants": "a list of texts",
    "description": "CONTENT THAT IS NOT CONTENT: programs whose request to keep the screen on does not count as something being watched (the auto layer\nwould raise the mode, soft would not dim). SDL programs call ScreenSaver.Inhibit for their whole life whatever they show, FreeRDP's\nSDL client (the Windows VM's window) included. Exact names, any case, never a substring; matched against a D-Bus holder's application\nname (the shell's log says `LARES idle content holds: <name>` / `ignored: <name>`), a window's class and logind's `who`. Your list\nREPLACES this one: keep the entries you still want. [] ignores nothing.\n\nTakes a list of texts. Default: [\"sdl-freerdp3\",\"sdl-freerdp\",\"com.freerdp.client.sdl3\",\"com.freerdp.client.sdl\",\"org.kdeconnect.daemon\"]."
+  },
+  "autoClasses": {
+   "type": "object",
+   "additionalProperties": {
+    "anyOf": [
+     {
+      "enum": [
+       "off",
+       "soft",
+       "normal",
+       "hard"
+      ],
+      "x-wants": "\"off\", \"soft\", \"normal\" or \"hard\""
+     },
+     {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "mode": {
+        "enum": [
+         "off",
+         "soft",
+         "normal",
+         "hard"
+        ],
+        "default": "normal",
+        "x-wants": "\"off\", \"soft\", \"normal\" or \"hard\""
+       },
+       "when": {
+        "enum": [
+         "open",
+         "focused"
+        ],
+        "default": "open",
+        "x-wants": "\"open\" or \"focused\""
+       }
+      },
+      "x-wants": "an object"
+     }
+    ],
+    "x-wants": "\"off\", \"soft\", \"normal\" or \"hard\", or an object"
+   },
+   "default": {},
+   "x-wants": "an object",
+   "description": "PER-CLASS AUTO RULES: raise the idle mode automatically for specific programs (such as games) by Hyprland window class (`hyprctl -j clients`\nlists `class` and `initialClass`). Exact class names, trimmed, any case, never a substring. Each entry is either a mode word\n(\"off\" | \"soft\" | \"normal\" | \"hard\", defaulting to active while any mapped window of that class is open) or an object\n{ \"mode\": \"soft\" | \"normal\" | \"hard\" | \"off\", \"when\": \"open\" | \"focused\" } (\"open\": any mapped window; \"focused\": only while focused).\nWhen several entries match at once, the highest mode wins. Examples:\n  \"factorio\": \"normal\",\n  \"steam_app_1091500\": { \"mode\": \"normal\", \"when\": \"focused\" }\n\nDefault: {}."
   }
  }
 }

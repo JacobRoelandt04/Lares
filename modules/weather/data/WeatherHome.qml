@@ -24,9 +24,9 @@ import Quickshell.Io
 // record (WeatherConfig.homeLocation) and the service then learns nothing.
 // Delete the file to learn again.
 //
-// The FileView rule (CLAUDE.md): one FileView, a static path, never repointed;
+// The FileView rule: one FileView, a static path, never repointed;
 // a write skips an equal text, so the file is only touched when the record
-// changes. The directory is made by `mkdir -p` before the first write.
+// changes.
 // =============================================================================
 Item {
     id: root
@@ -34,19 +34,13 @@ Item {
     property string path: ""
 
     property var record: null
-    readonly property bool settled: root._read && root._dirReady
+    readonly property bool settled: root._read
     signal updated()
 
     property bool _read: false
-    property bool _dirReady: false
 
-    function _dir() {
-        const i = root.path.lastIndexOf("/");
-        return i > 0 ? root.path.slice(0, i) : "";
-    }
-
-    // Read once, at completion, synchronously: a file that does not exist fires nothing a service could wait for
-    // (CLAUDE.md), and text() of one is "".
+    // Read once, at completion, synchronously: a file that does not exist fires nothing a service could wait for,
+    // and text() of one is "".
     FileView {
         id: view
         path: root.path
@@ -56,26 +50,7 @@ Item {
         printErrors: false
     }
 
-    Process {
-        id: mkdirProc
-        running: false
-        command: ["mkdir", "-p", root._dir()]
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
-    }
-    Connections {
-        target: mkdirProc
-        function onExited() { root._dirReady = true; }
-    }
-
-    Component.onCompleted: {
-        root._parse(root.path === "" ? "" : view.text());
-        if (root.path === "") {
-            root._dirReady = true;
-            return;
-        }
-        mkdirProc.running = true;
-    }
+    Component.onCompleted: root._parse(root.path === "" ? "" : view.text())
 
     function _parse(txt) {
         let o = null;

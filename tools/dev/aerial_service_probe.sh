@@ -18,6 +18,8 @@
 #     noretest       a failed pad is never asked again by itself                      -> retest.asks.again.by.itself FAILS
 #     quietshown     the quiet re-test shows the helper's `testing`                   -> retest.still.failing.stays.fail.no.testing FAILS
 #     deafkeyring    an opened keyring asks nothing again                              -> keyring.open.asks.again FAILS
+#     shutbusy       the shut beat reads the dBm and folds every fact for it           -> beat.shut.says.the.rates.alone FAILS
+#     resetlost      counters that start over drop what the last sample missed        -> beat.open.has.every.byte FAILS
 #     persist        an error is never pruned: it stays in a fact a part would draw    -> error.cause.gone.net FAILS
 #
 # Nothing here touches the machine: private XDG dirs, a stub for the helper, a fake adapter, a stub opener, `true` for rfkill and pactl.
@@ -28,7 +30,7 @@ NAME=AERIAL_SERVICE
 if [ "${ARM:-}" = all ] && [ -z "${AS_INNER:-}" ]; then
     . tools/dev/result_lib.sh
     bad=0
-    for a in ${ONLY_ARMS:-noparity trustall flap portalrace dummyprimary dayms pile persist fastestalways nopersistfast noretest quietshown deafkeyring}; do
+    for a in ${ONLY_ARMS:-noparity trustall flap portalrace dummyprimary dayms pile persist fastestalways nopersistfast noretest quietshown deafkeyring shutbusy resetlost}; do
         sb="/tmp/lares-sbx-aerial-s-arm-$a"
         res=$(ARM=$a SANDBOX="$sb" SCRATCH="${SCRATCH:-}" ONLY_ARMS='' bash tools/dev/aerial_service_probe.sh 2>&1)
         rm -rf "$sb"
@@ -104,6 +106,12 @@ PY
         deafkeyring) arm $D/AerialService.qml '            if (m.locked !== true)
                 root._askProton();
 ' '' ;;
+        shutbusy) arm $D/AerialService.qml '        if (root.popupOpen) {
+            wirelessFile.reload();' '        if (true) {
+            wirelessFile.reload();' ;;
+        resetlost) arm $D/AerialService.qml '        if (usageOn && over)
+' '        if (false)
+' ;;
         *) echo "unknown ARM $ARM"; exit 2 ;;
     esac
 fi
@@ -119,6 +127,7 @@ printf '// the probe -- comments survive a switch written by the service\n{\n  /
 echo '{}' > "$OUT/scenario.json"
 : > "$OUT/control.jsonl"
 printf '#!/bin/sh\necho "$@" >> "%s/open.log"\n' "$OUT" > "$OUT/open_stub.sh"; chmod +x "$OUT/open_stub.sh"
+printf '#!/bin/sh\necho "$@" >> "%s/netwatch.args"\n[ "$1" = start ] && [ -e "%s/netwatch.refuse" ] && { echo "lares-netwatch: a watch is already running" >&2; exit 3; }\nexit 0\n' "$OUT" "$OUT" > "$OUT/netwatch_stub.sh"; chmod +x "$OUT/netwatch_stub.sh"
 echo '5000.00 0.00' > "$OUT/proc/uptime"
 echo '{"theme":"eva","mode":"light"}' > "$OUT/xdg/config/theme/state.json"
 echo '{}' > "$OUT/serverlist.json"

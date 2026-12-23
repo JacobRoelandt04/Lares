@@ -84,6 +84,14 @@ SH
     chmod +x "$r/tools/dev/lock_env.sh"
     mkdir -p "$r/.examples" "$r/helpers/silicon_helper/polkit"
     cp "$FIX"/polkit_standins/* "$r/helpers/silicon_helper/polkit/"   # R3 of `setup` installs them from the snapshot (stand-ins: a sandbox copy has no helpers/)
+    # R8's installer and units are the REAL ones (what the check proves), taken from the tree the sandbox was made from: a copy has no
+    # helpers/ (sandbox.sh exports MOCKUP_REPO, the runner hands it in as HELPERS_FROM). The installer builds nothing: LTOPD_BIN.
+    local hf=${HELPERS_FROM:-$ROOT}
+    if [ -f "$hf/helpers/ltopd/install.sh" ]; then
+        mkdir -p "$r/helpers/ltopd/units" "$r/tools/shell/root"
+        cp "$hf/helpers/ltopd/install.sh" "$r/helpers/ltopd/"; cp "$hf/helpers/ltopd/units/"* "$r/helpers/ltopd/units/"
+        [ -f "$r/tools/shell/root/lares-password.pam" ] || cp "$hf/tools/shell/root/lares-password.pam" "$r/tools/shell/root/"
+    fi
     ln -s "${QMLLS_TARGET:-${XDG_RUNTIME_DIR:-/nonexistent}/quickshell/vfs/fakeid/.qmlls.ini}" "$r/.qmlls.ini"   # an older tree tracked it: the snapshot leaves it out either way
     for n in modules/clock/ClockStyle.qml modules/clock/Other.qml modules/stocks/StocksStyle.qml; do
         printf 'Item { property int value: 1 }\n' > "$r/$n"

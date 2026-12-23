@@ -49,11 +49,6 @@ Item {
     function simulateReady(name, mode) {
         root._observe(name, mode);
     }
-    function simulateTheme(name, mode) {
-        root._observe(name, mode);
-        fold.stop();
-        root._fire();
-    }
 
     function _fire() {
         if (root._wantName === root._name && root._wantMode === root._mode)

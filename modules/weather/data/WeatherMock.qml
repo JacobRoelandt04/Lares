@@ -37,7 +37,7 @@ import "WeatherModel.js" as WM
 // fog the clearing time, rain the stop time, the capture itself the next wet
 // spell (drizzle tomorrow afternoon).
 //
-// One FileView per fixture, static path, never repointed (CLAUDE.md: a
+// One FileView per fixture, static path, never repointed (a
 // FileView loads on its FIRST path only). `blockLoading` makes text() a
 // synchronous read, so the model exists before the first frame.
 // =============================================================================
@@ -72,17 +72,7 @@ Item {
     function refresh() {
         root._rebuild();
     }
-    // A fetch landing for the place on screen: its scenario becomes `scenario` (the data the cache did not have) and the model
-    // carries a new `dataSerial`, which is what the real service does and what makes the popup's cards MOVE to it.
-    function landFetch(scenarioName) {
-        const l = root.locationScenarios.slice();
-        while (l.length <= root.locationIndex)
-            l.push("");
-        l[root.locationIndex] = scenarioName;
-        root.locationScenarios = l;
-        root.dataSerial++;
-        root._rebuild();
-    }
+    // The model's `dataSerial`: a new one is data landing for the place on screen, which makes the popup's cards MOVE to it.
     property int dataSerial: 0
     // False: the model carries no `dataSerial` (a host that predates it): a fetch then SNAPs.
     property bool stampData: true

@@ -4,7 +4,7 @@ import QtQuick
 import Quickshell
 
 // =============================================================================
-// InkWhole.qml -- "something draws outside the engine's ink now": the ONE registry the visible region reads (shell.jsonc
+// InkWhole.qml -- "something draws outside the engine's ink now": the ONE registry the visible region reads (lares.jsonc
 // `workarounds.visibleInk`, GooeyInk, ShellScreen). The bar window's visible region holds the engine's bands, slots and tiles; a
 // part that can draw elsewhere (a glyph's flourish throwing a wave past its bar) holds this while it does, and every window keeps
 // its whole surface visible until the last hold lets go. A hold is cheap, so a part that cannot tell holds it for its whole run.

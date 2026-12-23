@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
 import Quickshell.Io
 import "../../common/power"
 import "FanGuardMath.js" as Fgm
@@ -265,7 +264,6 @@ Item {
             return;
         store.reload();
         root._base = Fgm.parse(store.text());
-        mkdir.running = true;
     }
     function flush() {
         if (root.statePath === "" || !root.persist || !root._dirty)
@@ -282,11 +280,6 @@ Item {
         atomicWrites: true
         printErrors: false
         watchChanges: false
-    }
-    Process {
-        id: mkdir
-        command: ["mkdir", "-p", root.statePath.substring(0, root.statePath.lastIndexOf("/"))]
-        running: false
     }
     Component.onCompleted: root._load()
     Component.onDestruction: root.flush()

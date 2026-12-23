@@ -28,8 +28,7 @@ import "../../common/theme"
 // slowing (a veil that multiplied its phase by `speed` would jump).
 //
 // A theme crossfade is a still picture of the frame before, so the clock holds
-// while Theme.crossfading (CLAUDE.md: anything that keeps moving under it is a
-// second copy of itself for the fade).
+// while Theme.crossfading (docs/laws/motion.md, The theme crossfade).
 // =============================================================================
 Item {
     id: root

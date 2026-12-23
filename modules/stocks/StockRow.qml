@@ -25,11 +25,11 @@ import "data/StocksFormat.js" as F
 // which comes back when the regular session opens.
 //
 // Every figure sits in a right-aligned slot as wide as its template, so the
-// columns never move when a digit does (CLAUDE.md: figures never jitter).
+// columns never move when a digit does (docs/design.md).
 //
 // ONE MouseArea is the row's hover, its click and its gain hover: whether the
 // pointer is over a GAIN figure is decided by arithmetic on the slots' own
-// rects (CLAUDE.md: a hover handler stacked over a link steals its hover), and
+// rects (a hover handler stacked over a link steals its hover), and
 // that asks the service for real figures (`realHover`), which flips every gain
 // figure of the popup and the detail at once -- and a pale pill flashes behind
 // each figure that flipped (GainFlash, on the service's `realFlash` clock): a

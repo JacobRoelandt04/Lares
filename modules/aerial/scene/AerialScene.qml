@@ -11,7 +11,7 @@ import "AerialFacts.js" as Facts
 // lever, the button, the plug: the union of their rects, which is also the board's hole), the live label and the silk laid over it, and the live light on top. It shows the
 // facts the popup hands it (`state`, AerialFacts.describe) and eases between them on its own clocks; it asks the service for nothing.
 //
-// THE SCHEME (CLAUDE.md "cached layer + hole + live patch"): the board is a layer that renders again only when a uniform changes. While something moves, the board
+// THE SCHEME (cached layer, hole, live patch): the board is a layer that renders again only when a uniform changes. While something moves, the board
 // holds every moving group where it stood and leaves the patch's rect transparent (`hole`); the patch draws the SAME scene, whole, in that rect, uncached, with the live
 // poses. When everything has settled the patch hides and the board takes the final poses in the same frame. A light (LEDs, lit segments, the beacon's ring) is never in a
 // layer: GlowLayer is a live shader over the whole scene. The label is QML under the card's affine map (the shield plane), so it tilts with the card, crisp.
@@ -38,7 +38,7 @@ Item {
     property real lightElevation: 0.52
     property real shadowStrength: 0.62
     // what the board shows (AerialFacts.describe): null = the board at rest, everything off
-    property var state: null
+    property var state: null   // qmllint disable property-override
     property var silkTexts: ({})            // engraved names that replace a label whole (the popup: the speed test's question on RATE)
     property bool animate: true             // false snaps every pose (a popup that opens, a gate)
     property bool halted: false             // a still picture at once: no clock runs (a theme crossfade, a closed popup, a harness)
@@ -161,9 +161,6 @@ Item {
     }
     function pickPart(x: real, y: real): string {
         return Cam.pickPart(root.geo, root.cam, x, y, root.pickState());
-    }
-    function boardPoint(p: var): var {
-        return Cam.project(p, root.cam);
     }
 
     // ---- the cached board ----

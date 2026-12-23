@@ -9,7 +9,7 @@
     clients     how many distinct DRM clients the process holds
     rc6_ms      the iGPU's rc6 (sleep) residency, ms: the WHOLE GPU's busy share is
                 1 - d(rc6)/d(wall), shared with the desktop (the fallback when fdinfo
-                reads 0 on a kernel; CLAUDE.md says it may here -- the runner checks that
+                reads 0 on a kernel; it may here -- the runner checks that
                 it moves before it trusts it)
     freq_mhz    the iGPU's clock now as the firmware's SLPC has it set (rps_cur_freq_mhz;
                 800 .. 2350 MHz on this machine -- rps_act_freq_mhz reads 0 whenever the

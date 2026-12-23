@@ -117,7 +117,6 @@ ShellRoot {
             id: owner
             engine: laneEngine
             bar: topBar
-            barId: "top"
             anchorItem: bell
             screenName: svc.laneScreen
             service: svc
@@ -388,8 +387,8 @@ ShellRoot {
                 if (f === 6 && !root.ctx.pw) {
                     root.ctx.pw = true;
                     root.mark("prewarm asked");
-                    laneEngine.prewarm([{ ownerId: owner.ownerId, component: owner.managerComponent, initial: { parked: true } },
-                                    { ownerId: owner.ownerId, component: owner.managerComponent, initial: { parked: true } }]);
+                    laneEngine.prewarm([{ ownerId: owner.ownerId, component: owner.popupComponent, initial: { parked: true } },
+                                    { ownerId: owner.ownerId, component: owner.popupComponent, initial: { parked: true } }]);
                 }
                 return root._resultIn(sess) && f > 20;
             }, judge: sess => {

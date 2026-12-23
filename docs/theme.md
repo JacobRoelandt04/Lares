@@ -32,9 +32,11 @@ recolours the rest of the desktop (kitty, the window borders, GTK, btop, the wal
   closes it like any popup.
 - **Watch it switch**: the whole shell crossfades to the new palette in 420 ms on one clock. Parts that keep moving through the fade
   (the player's vinyl, silicon's board, the theme cards) recolour live instead of being frozen in the fade's picture.
-- **The curtain** (optional, off by default): a picture of every screen is laid over the desktop, the switch runs behind it, and the
+- **The curtain** (on by default since December 2026; `"curtain": false` turns it off): a picture of every screen is laid over the desktop, the switch runs behind it, and the
   picture is taken away when the desktop has settled, so windows, bars and apps change in the same moment. The picture is uncovered
-  from the pointer (`radial`), travels across the screen (`peel`), opens in strips (`louvres`), or the next style each time (`cycle`).
+  from the pointer (`radial`), travels across the screen (`peel`), opens in strips (`louvres`), folds parquet planks flat (`herringbone`), shrinks a honeycomb (`hexes`), collapses diamonds (`argyle`), retracts zig-zag bands (`chevron`), opens quarter-arc tiles along their arcs (`truchet`), or the next style each time (`cycle`). The five patterns are tilings: each cell closes on its own clock, delayed by its distance from the origin (one shader, `curtain_reveal.glsl`; the mockup `theme`, tab Curtains, plays them).
+  Where it starts is `curtainOrigin`: the pointer (`cursor`), the middle of each screen (`static`), or a new place each switch near
+  the middle (`dynamic`).
   The curtain takes no input: clicks and keys reach the windows under it. Anything that would make the picture a lie (a workspace
   switch, a window opening, closing or moving, an output plugged, the session locking, another click on the button) ends it at once.
   It is never used while the session is locked. With `curtainLive` the shell stays live behind the picture and changes with the
@@ -76,7 +78,7 @@ recolours the rest of the desktop (kitty, the window borders, GTK, btop, the wal
   | `tokyo-night` | Tokyo Night Light | Tokyo Night Storm | custom / stock tokyo-storm |
 
   `monokai` was `monokai-pro` until 2026-11-08: `themectl install` carries a home over (RENAMES in themectl: the old copy goes into the
-  backup -- or, when you edited it, becomes `monokai.json` --, `state.json`, the `shell.jsonc` wallpaper key, the wallpaper bag and the
+  backup -- or, when you edited it, becomes `monokai.json` --, `state.json`, the `theme.jsonc` wallpaper key, the wallpaper bag and the
   btop / fastfetch files follow; no ghost `monokai-pro` stays behind, not even after a `restore`). `themectl doctor` says when one waits.
   Each pair's `note` says where its colours come from and where the shell's rules made it depart from its source. A theme file has a `light` and a `dark`
   block of colour tokens (and an `assets` block for the desktop's programs: GTK theme, icon theme, btop theme, VS Code theme,
@@ -132,7 +134,7 @@ desktop's portal; every variable the template sets is checked against the instal
 purple, slate) nearest to the pair's `accent` by CIEDE2000 with the lightness taken out, for anything else that reads that key; libadwaita reads it
 only when no portal answers (`tools/dev/themectl_accent_probe.py`), and the stylesheet's exact accent wins over it.
 
-**Several wallpapers per theme.** `theme.wallpapers.<theme>.<mode>` in `shell.jsonc` is a path or a list of paths. Of a list, the
+**Several wallpapers per theme.** `wallpapers.<theme>.<mode>` in `theme.jsonc` is a path or a list of paths. Of a list, the
 `wallpaper` target draws one from the slot's SHUFFLE BAG -- the lock's veil bag ported to Python (`modules/lockscreen/lock/VeilBag.js`;
 `tools/dev/themectl_bag_parity.py` holds the two to one case table): a round shows each picture once, a new round never starts with the
 picture the last one ended on, so any 2N-1 switches in a row show all N; a picture added mid-round shows within that round, one taken out
@@ -142,7 +144,7 @@ of the draw and named. The bags and each slot's pick are `~/.local/state/theme/w
 [mode]]` prints a slot, its pick (`*`) and what is still to come in this round.
 
 **Set as wallpaper (`themectl wallpaper set <image>`).** Exactly one image (jpeg, png, webp, jxl, bmp, judged by its first bytes) is ADDED
-to the current theme and mode's list -- by an edit of `shell.jsonc`'s text (comments, layout and every other key stay; a string slot becomes
+to the current theme and mode's list -- by an edit of `theme.jsonc`'s text (comments, layout and every other key stay; a string slot becomes
 a list of two, one a line; a slot, a theme block, `wallpapers` or `theme` that is not there yet is inserted; a picture already listed is
 not added twice; the path is written `~/...` under the home) -- and shown now (it counts as drawn), through the `wallpaper` target; a
 notification with a **Revert** button says so (a detached copy of themectl waits for the answer, so the file manager is not blocked).
@@ -241,19 +243,23 @@ folders the upstream install scripts make, read and not built here for lack of `
 
 ## Settings
 
-The `theme` block of `~/.config/quickshell/config/shell.jsonc` (read by `modules/shell/ThemeControl.qml` and `modules/shell/ShellConfig.qml`;
-the commented example is `.examples/shell.jsonc`):
+`~/.config/quickshell/config/theme.jsonc`, the keys at its top level (read hot by `modules/shell/ShellConfig.qml` and
+`modules/shell/ThemeControl.qml`, and by `tools/theme/themectl`; the commented example is `.examples/theme.jsonc`). Until December 2026
+these were the `theme` block of the shell's own file (`shell.jsonc`, now `lares.jsonc`), and they are read there while `theme.jsonc` does
+not exist; `lares config migrate` moves both files once, with a diff and a typed yes. A `theme` block left in `lares.jsonc` beside a
+`theme.jsonc` is not read (the log says so).
 
 | Key | Meaning | Default |
 |---|---|---|
-| `apply` | `"shell"`: the button switches the shell alone; `"themectl"`: the whole desktop through `themectl` | `"shell"` |
-| `curtain` | the curtain over the switch | `false` |
-| `curtainStyle` | `"radial"`, `"peel"`, `"louvres"` or `"cycle"` | `"radial"` |
-| `curtainLive` | with the curtain on, keep the shell live behind it | `false` |
+| `apply` | `"shell"`: the button switches the shell alone; `"themectl"`: the whole desktop through `themectl` | `"themectl"` |
+| `curtain` | the curtain over the switch | `true` |
+| `curtainStyle` | `"radial"`, `"peel"`, `"louvres"`, `"herringbone"`, `"hexes"`, `"argyle"`, `"chevron"`, `"truchet"` or `"cycle"` | `"cycle"` |
+| `curtainOrigin` | where the style starts: `"cursor"` (the pointer), `"static"` (each screen's middle), `"dynamic"` (a new place each switch, near the middle) | `"cursor"` |
+| `curtainLive` | with the curtain on, keep the shell live behind it | `true` |
 | `targets` | which programs a switch by themectl touches: `{ "evince": false }` leaves one as it is (`lares` cannot be switched off; `--only` runs a target whatever this says) | all |
 | `pairs` | the pairs the popup offers and `next` cycles, in this order; the pair in force is shown even when it is not listed | all, by name |
 | `curtainRepaint` | with the curtain on, show the hidden workspaces and tabs under it so they repaint | `true` |
-| `curtainRepaintFrames` | frames a window stays on show (1-60) when its class has no entry below | `3` |
+| `curtainRepaintFrames` | frames a window stays on show (1-60) when its class has no entry below | `2` |
 | `curtainRepaintClassFrames` | window class -> frames (1-60); the class exactly as `hyprctl clients` says it, any case | `{}` |
 | `curtainRepaintDebug` | switch without the curtain and run the repaint slowed and named, to watch it | `false` |
 | `curtainRepaintDebugMs` | ms a step stays in the debug run (200-5000) | `900` |
@@ -331,6 +337,6 @@ Shared pieces: `ThemeCrossfade` (each window's crossfade), `ThemeIsland` + `Fade
   the run's two ends; no card is ever drawn over the card in front; the glyph is the same in dark: ARMs swatchlate, overfront,
   darkoutline). After a Nerd Font update: `python3 tools/dev/flourish_parts.py`
   (`--check` says when the outlines are stale). To keep it out of the random turns: `"oled": { "flourishes": { "glyphs": { "theme":
-  false } } }` in `config/shell.jsonc` (a hover still plays it).
+  false } } }` in `config/lares.jsonc` (a hover still plays it).
 
 Contract (for developers): [contracts/theme.md](contracts/theme.md).

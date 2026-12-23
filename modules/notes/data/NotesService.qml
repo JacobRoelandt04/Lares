@@ -105,7 +105,7 @@ QtObject {
         const p = parentKey || "";
         // The cache is one object MUTATED IN PLACE: children() is called from
         // bindings, and a binding that assigns a property it reads is a
-        // binding loop (CLAUDE.md's counting-instrument law). Reading
+        // binding loop (a counter a binding reads is a dependency). Reading
         // `_serial` is what makes the binding follow changes.
         const cc = svc._childCache;
         if (cc.serial !== svc._serial) {

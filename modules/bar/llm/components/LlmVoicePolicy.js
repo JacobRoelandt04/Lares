@@ -545,9 +545,6 @@ function quoteArgv(argv) {
 
 // ---- the other tools in a spoken turn --------------------------------------
 
-// Tools whose results bring nothing from the machine into the turn.
-var CLEAN_TOOLS = { calculator: 1, web_search: 1 };
-
 // toolVerdict(name, kind, norm, f) -> { mode: "free"|"ask", reason, extraGlobs }
 // for every tool but run_command (which is `check()`), in a spoken turn.
 //   f.home, f.cwd, f.resolved ({ path: realpath } from the preflight), f.tainted

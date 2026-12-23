@@ -10,7 +10,7 @@
 //   lengthsFor(cfg, name, W, widths)   the three island lengths of an output (in BAR units: see THE BAR'S RATIO)
 //   place(ids, widths, length, o)      where a zone's modules stand in its island
 //   budget(list, slots)        the engine's body arithmetic for the layout
-//   SHADOW_PRESETS, BORDER_WIDTH   the shell's edge (below): what `shadow` and `border` mean in shell.jsonc
+//   SHADOW_PRESETS, BORDER_WIDTH   the shell's edge (below): what `shadow` and `border` mean in lares.jsonc
 //
 // THE LAYOUT (PLAN.md "The layout"). A 40 px main bar along the top as three
 // ISLANDS (topL, topC, topR: the left one from the screen's left edge, the
@@ -32,7 +32,7 @@
 // exists), the slot is the cap. The ease is ShellFrame's one clock
 // (`lengthsMs`); this file only says where the lengths are going.
 //
-// THE BAR'S RATIO (shell.jsonc `scale.bar`, a ratio on the global scale). The main bar and its modules live in BAR
+// THE BAR'S RATIO (lares.jsonc `scale.bar`, a ratio on the global scale). The main bar and its modules live in BAR
 // UNITS -- the design px the layout above is written in: 40 thick, island lengths and module widths in them, the screen `W / ratio` wide --
 // and are drawn `ratio` times larger in the frame: thickness TOP x ratio, the reserve the same, every island `ratio` times its length.
 // ShellFrame lays the modules out in a row scaled by the ratio (ZoneRow), so everything that is measured (`lengthsFor`, `centreAt`,
@@ -69,7 +69,6 @@ var SHADOW_MODES = ["off", "halo"];
 // The waybar's: `box-shadow: inset 0 0 0 3px` (style-evalight.css / style-evadark.css, .modules-left/centre/right).
 var BORDER_WIDTH = 3;
 
-var ISLAND_IDS = ["topL", "topC", "topR"];
 var ZONES = ["left", "centre", "right"];
 // Module ids the file may still spell as they were: `network` is aerial (round 10: the module was rebuilt and renamed; a user's `zones` keeps working).
 var ID_ALIAS = { network: "aerial" };
@@ -82,13 +81,13 @@ var ZONE_DEFAULTS = {
     centre: ["weather", "clock", "stocks"],
     right: ["player", "volume", "aerial", "bridge", "panorama", "silicon", "update", "notifications"]
 };
-// THE MODULES THAT CAN BE SWITCHED OFF (shell.jsonc `modules`: `{ "silicon": false }`). Off, a module is not loaded: its button is in no zone, its
+// THE MODULES THAT CAN BE SWITCHED OFF (lares.jsonc `modules`: `{ "silicon": false }`). Off, a module is not loaded: its button is in no zone, its
 // popup and its keys do nothing and its service is not built (ShellServices.moduleOn). The clock (the workspaces, and what the lock's popup hangs
 // from), the window title with the tray and the bell (the notification server) are the shell itself and are not on the list; the launcher needs no
 // switch (it is a key that is not bound), the OSD, dictation and session restore have files of their own.
 var MODULES = ["power", "idle", "theme", "notes", "llm", "weather", "stocks", "player", "volume", "aerial", "bridge", "panorama", "silicon", "update",
-               "clipboard", "picker", "wiki", "screentime"];
-// `modules` as shell.jsonc says it: { off: { id: true }, problems: [words] }. Only an exact `false` switches a module off; a value that is neither true
+               "clipboard", "picker", "wiki", "screentime", "ltop"];
+// `modules` as lares.jsonc says it: { off: { id: true }, problems: [words] }. Only an exact `false` switches a module off; a value that is neither true
 // nor false, or a name that is no module (or one that cannot be switched), is a problem and changes nothing. The picker pastes through the
 // clipboard, so it goes with it.
 function modulesOf(v) {
@@ -122,7 +121,6 @@ var TITLE_MIN = 120;
 // groove is 2 * pitch + 64 + 100 * scale wide, pitch being the px between the two dots of one half (`workspacesScale`,
 // `workspacesPitch`, `workspacesWidth`: ShellConfig.qml's constants).
 var CLOCK_SLOT_W = 64;
-var CLOCK_SLOT_H = 18;
 function workspacesWidth(cfg) {
     return cfg.workspacesWidth > 0 ? cfg.workspacesWidth : Math.round(2 * cfg.workspacesPitch + CLOCK_SLOT_W + 100 * cfg.workspacesScale);
 }
@@ -181,7 +179,7 @@ var NOMINAL = {
 };
 
 // THE CONSTANTS. The spacing rule's `inkGap`, the least void, the title's cap, the groove's scale, pitch and width, the joint's
-// overrides and the halo's numbers are no keys of shell.jsonc: they are ShellConfig.qml's property defaults (tuned on mockups/shell.qml's
+// overrides and the halo's numbers are no keys of lares.jsonc: they are ShellConfig.qml's property defaults (tuned on mockups/shell.qml's
 // Layout tab, written there by Save), handed in as `c` -- { inkGap, minVoid, titleSlot, workspacesScale, workspacesPitch, workspacesWidth,
 // jointRounding, jointBorder, shadowReach, shadowStrength, shadowSpread, shadowSoftness, shadowBlend } -- and clamped here as the file's
 // numbers were. A joint override below 0 asks Hyprland (null).
@@ -225,10 +223,10 @@ function defaults(c) {
         // islands[output] = { left, centre, right } in px; "default" for any output not named.
         islands: {},
         // Where notes and the LLM open: a bar and where along it (0 = its start on the screen: the top of a side bar).
-        outlets: { notes: { bar: "left", along: 0 }, llm: { bar: "left", along: 0 } },
-        // THE SHELL'S EDGE (above): off, and a ring's width in px (0 is none).
-        shadow: { mode: "off", reach: 0, strength: 0, spread: 0, softness: 1, color: null, blend: null },
-        border: { width: 0, color: null },
+        outlets: { notes: { bar: "left", along: 0 }, llm: { bar: "left", along: 0 }, ltop: { bar: "bottom", along: 0 } },
+        // THE SHELL'S EDGE (above): the halo, and the ring (BORDER_WIDTH px) -- the defaults since 2026-12.
+        shadow: shadowOf(undefined, k.halo),
+        border: borderOf(undefined),
         joint: k.joint
     };
 }
@@ -245,7 +243,7 @@ function _clamp(v, lo, hi, d) {
     return isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d;
 }
 
-// A colour as shell.jsonc may say it (header of SHADOW_PRESETS): "#rgb" / "#rrggbb" / "#aarrggbb", or the name of a Theme token
+// A colour as lares.jsonc may say it (header of SHADOW_PRESETS): "#rgb" / "#rrggbb" / "#aarrggbb", or the name of a Theme token
 // (letters and digits). Anything else is null: the theme's own.
 function colourOf(v) {
     if (typeof v !== "string")
@@ -258,7 +256,9 @@ function colourOf(v) {
 // is not a preset, or a reach or strength of nothing, is off.
 function shadowOf(v, halo) {
     let mode = "off", o = null;
-    if (typeof v === "string")
+    if (v === undefined || v === null)
+        mode = "halo";
+    else if (typeof v === "string")
         mode = v;
     else if (v === true)
         mode = "halo";
@@ -278,7 +278,7 @@ function shadowOf(v, halo) {
 // `border` in any of its forms: { width, color } (0 is none; color as colourOf, null the theme's).
 function borderOf(v) {
     let w = 0, c = null;
-    if (v === true || v === "on")
+    if (v === undefined || v === null || v === true || v === "on")
         w = BORDER_WIDTH;
     else if (typeof v === "number")
         w = v;
@@ -338,9 +338,10 @@ function merge(inp, c, off) {
         }
     }
     if (o.outlets && typeof o.outlets === "object") {
-        for (const k of ["notes", "llm"]) {
+        for (const k of ["notes", "llm", "ltop"]) {
             const e = o.outlets[k];
-            if (e && typeof e === "object" && typeof e.bar === "string")
+            // ltop has no button to hang from: "top" is no place for it.
+            if (e && typeof e === "object" && typeof e.bar === "string" && !(k === "ltop" && e.bar === "top"))
                 d.outlets[k] = { bar: e.bar, along: Math.max(0, Math.min(1, _num(e.along, 0))) };
         }
     }
@@ -358,7 +359,7 @@ function workspacesKept(ids, list, screen) {
     return ids.filter(id => !list.some(w => w.id === id && w.screen !== "" && w.screen !== screen));
 }
 
-// Which of the outputs `names` get the bars (shell.jsonc bars.outputs): "all", "internal" (a laptop's own panel), or a list of names, "!" before
+// Which of the outputs `names` get the bars (lares.jsonc bars.outputs): "all", "internal" (a laptop's own panel), or a list of names, "!" before
 // one leaving it out (a list of nothing but those is all the others). None of them there: all of them.
 function barOutputs(names, want) {
     let out = names;

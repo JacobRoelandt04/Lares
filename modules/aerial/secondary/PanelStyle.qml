@@ -1,7 +1,7 @@
 import QtQuick
 
 // =============================================================================
-// PanelStyle.qml -- the numbers every aerial panel shares (CLAUDE.md "Design language": popup padding 12 on every side, card padding
+// PanelStyle.qml -- the numbers every aerial panel shares (docs/design.md: popup padding 12 on every side, card padding
 // 12, one gap between things, container radius 14, title 16 bold, body 12, figures 11). One object handed down; a panel never carries a
 // number of its own. The dialog width is the shell's secondary width (silicon's SecondaryStyle.dialogWidth is 300; a network's pages
 // carry a table of facts, so a panel is 360).

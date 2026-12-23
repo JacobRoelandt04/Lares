@@ -28,7 +28,8 @@ SNAPSRC=$PWD/tools/snapshot
 if [ "${ARM:-}" = all ]; then
     bad=0
     for a in "nodrain wrapper.reads.every.target" "hookfirst order.hooks.last" "crashblocks wrapper.crash.lets.pacman.go" "norule polkit.rule" "deletefree polkit.rule" \
-             "noetclares install.etc.lares" "etcleft uninstall.removes.everything" "hookslate uninstall.hooks.first" "rmstate uninstall.keeps.snapshots" "realpath install.sh.paths.all.in.the.fake.root"; do
+             "noetclares install.etc.lares" "etcleft uninstall.removes.everything" "hookslate uninstall.hooks.first" "rmstate uninstall.keeps.snapshots" "realpath install.sh.paths.all.in.the.fake.root" \
+             "rollbackfree polkit.rule" "keyfree polkit.rule" "homereplacefree polkit.rule" "btrfsrepo btrfs.install.no.restic.repo"; do
         arm=${a% *}; chk=${a#* }
         res=$(ARM=$arm bash "$0" 2>&1)
         if printf '%s\n' "$res" | tail -1 | grep -q 'RESULT PASS'; then echo "  ARM $arm: PASSED (it must fail)"; bad=1
@@ -83,12 +84,17 @@ case $ARM in
     deletefree) patch_file "$SRC/50-lares-snapshot.rules.in" 'action.id == "org.lares.snapshot.keep")' 'action.id == "org.lares.snapshot.keep" || action.id == "org.lares.snapshot.delete")' ;;
     noetclares) patch_file "$SRC/install.sh" 'install -d -m 0755 -o root -g root "$LIB" "$ETCLARES"' 'install -d -m 0755 -o root -g root "$LIB"' ;;
     etcleft) patch_file "$SRC/uninstall.sh" 'rmdir "$ETCLARES" 2> /dev/null || true      # only while empty: a snapshot.off in it stays' ':' ;;
-    hookslate) patch_file "$SRC/uninstall.sh" 'rm -f "$HOOKDIR/00-lares-snapshot.hook" "$HOOKDIR/zz-lares-snapshot-done.hook"' ':'
-               patch_file "$SRC/uninstall.sh" 'rmdir /usr/local/lib/lares' 'rm -f "$HOOKDIR/00-lares-snapshot.hook" "$HOOKDIR/zz-lares-snapshot-done.hook"
+    hookslate) patch_file "$SRC/uninstall.sh" 'rm -f "$HOOKDIR/00-lares-snapshot.hook" "$HOOKDIR/zzz-lares-snapshot-done.hook" "$HOOKDIR/zz-lares-snapshot-done.hook"' ':'
+               patch_file "$SRC/uninstall.sh" 'rmdir /usr/local/lib/lares' 'rm -f "$HOOKDIR/00-lares-snapshot.hook" "$HOOKDIR/zzz-lares-snapshot-done.hook" "$HOOKDIR/zz-lares-snapshot-done.hook"
 rmdir /usr/local/lib/lares' ;;
     rmstate) patch_file "$SRC/uninstall.sh" 'rm -rf "$LIB"' 'rm -rf "$LIB" "$STATE"' ;;
     realpath) patch_file "$SRC/install.sh" 'install -d -m 0755 -o root -g root "$LIB"' 'touch	/etc/lares-snapshot-arm
 install -d -m 0755 -o root -g root "$LIB"' ;;
+    rollbackfree) patch_file "$SRC/50-lares-snapshot.rules.in" '|| action.id == "org.lares.snapshot.keep")' '|| action.id == "org.lares.snapshot.keep" || action.id == "org.lares.snapshot.rollback")' ;;
+    keyfree) patch_file "$SRC/50-lares-snapshot.rules.in" '|| action.id == "org.lares.snapshot.keep")' '|| action.id == "org.lares.snapshot.keep" || action.id == "org.lares.snapshot.offsite-key")' ;;
+    homereplacefree) patch_file "$SRC/50-lares-snapshot.rules.in" '|| action.id == "org.lares.snapshot.keep")' '|| action.id == "org.lares.snapshot.keep" || action.id == "org.lares.snapshot.home-replace")' ;;
+    btrfsrepo) patch_file "$SRC/install.sh" '    install_tool_and_polkit' '    install_tool_and_polkit
+    "$PYTHON" -I "$LIB/lares-snapshot-root" init' ;;
     *) echo "unknown ARM $ARM"; exit 2 ;;
 esac
 
@@ -97,31 +103,37 @@ check syntax.sh bash -c 'for f in install.sh uninstall.sh hook; do bash -n "$1/$
 check syntax.python python3 -B -c '
 import ast, sys
 for f in sys.argv[1:]:
-    ast.parse(open(f).read(), f)' "$SNAPSRC/root/lares-snapshot-root" "$SNAPSRC/root/snaprules.py" "$SNAPSRC/lares-snapshot"
+    ast.parse(open(f).read(), f)' "$SNAPSRC/root/lares-snapshot-root" "$SNAPSRC/root/common.py" "$SNAPSRC/root/backend_btrfs.py" "$SNAPSRC/root/rollback.py" "$SNAPSRC/root/home_history.py" "$SNAPSRC/root/offsite_btrfs.py" "$SNAPSRC/root/backend_restic.py" "$SNAPSRC/root/snaprules.py" "$SNAPSRC/lares-snapshot"
 check policy.xml python3 -B -c '
 import sys, xml.etree.ElementTree as ET
 t = ET.parse(sys.argv[1]); ids = sorted(a.get("id") for a in t.getroot().iter("action"))
-assert ids == ["org.lares.snapshot.create", "org.lares.snapshot.delete", "org.lares.snapshot.keep"], ids
+assert ids == ["org.lares.snapshot.create", "org.lares.snapshot.delete", "org.lares.snapshot.files",
+               "org.lares.snapshot.home", "org.lares.snapshot.home-replace", "org.lares.snapshot.keep",
+               "org.lares.snapshot.list", "org.lares.snapshot.offsite", "org.lares.snapshot.offsite-key",
+               "org.lares.snapshot.plan", "org.lares.snapshot.rollback", "org.lares.snapshot.status",
+               "org.lares.snapshot.tidy"], ids
 for a in t.getroot().iter("action"):
     assert a.find("defaults/allow_active") is not None and a.find("defaults/allow_any").text == "auth_admin"
     ann = {n.get("key"): n.text for n in a.iter("annotate")}
-    # pkexec picks the action by the tool AND its first argument
     assert ann == {"org.freedesktop.policykit.exec.path": "/usr/local/lib/lares/snapshot/lares-snapshot-root",
                    "org.freedesktop.policykit.exec.argv1": a.get("id").split(".")[-1]}, ann
-d = [a for a in t.getroot().iter("action") if a.get("id").endswith("delete")][0]
-assert d.find("defaults/allow_active").text == "auth_admin_keep"' "$SNAPSRC/root/org.lares.snapshot.policy"
+for end in ("delete", "rollback", "home-replace", "offsite-key"):
+    d = [a for a in t.getroot().iter("action") if a.get("id").endswith(end)][0]
+    assert d.find("defaults/allow_active").text == "auth_admin_keep"' "$SNAPSRC/root/org.lares.snapshot.policy"
 check hook.files.shape python3 -B -c '
-import sys, configparser
+import os, sys, configparser
 def load(p):
     c = configparser.ConfigParser(allow_no_value=True, strict=False); c.optionxform = str; c.read_string(open(p).read()); return c
-pre = load(sys.argv[1] + "/00-lares-snapshot.hook"); done = load(sys.argv[1] + "/zz-lares-snapshot-done.hook")
+assert not os.path.exists(sys.argv[1] + "/zz-lares-snapshot-done.hook")
+assert "zzz-lares-snapshot-done.hook" > "zz-sbctl.hook" and "zzz-lares-snapshot-done.hook" > "zz-sc-bootbackup.hook"
+pre = load(sys.argv[1] + "/00-lares-snapshot.hook"); done = load(sys.argv[1] + "/zzz-lares-snapshot-done.hook")
 assert pre["Action"]["When"] == "PreTransaction" and "AbortOnFail" in pre["Action"] and "NeedsTargets" in pre["Action"]
 assert pre["Action"]["Exec"] == "/usr/local/lib/lares/snapshot/hook pre"
 assert done["Action"]["When"] == "PostTransaction" and "AbortOnFail" not in done["Action"] and "NeedsTargets" in done["Action"]
 assert done["Action"]["Exec"] == "/usr/local/lib/lares/snapshot/hook done"
 t = open(sys.argv[1] + "/00-lares-snapshot.hook").read()
-assert "Operation = Remove" not in t and "Operation = Install" in t and "Operation = Upgrade" in t     # a removal alone never asks
-assert "Operation = Remove" in open(sys.argv[1] + "/zz-lares-snapshot-done.hook").read()' "$SNAPSRC/root"
+assert "Operation = Remove" in t and "Operation = Install" in t and "Operation = Upgrade" in t
+assert "Operation = Remove" in open(sys.argv[1] + "/zzz-lares-snapshot-done.hook").read()' "$SNAPSRC/root"
 
 # ==================================================== the polkit rule, evaluated by node ==========================================
 sed 's/@USER@/tester/g' "$SRC/50-lares-snapshot.rules.in" > "$W/rule.js"
@@ -135,9 +147,19 @@ const ok = { user: "tester", local: true, active: true };
 const act = (id, kv) => ({ id, lookup: (k) => (kv || {})[k] });
 const exec = (cl) => act("org.freedesktop.policykit.exec", { program: T, command_line: cl });
 const cases = [
+    ["status action", ok, act("org.lares.snapshot.status"), "yes"],
+    ["list action", ok, act("org.lares.snapshot.list"), "yes"],
+    ["plan action", ok, act("org.lares.snapshot.plan"), "yes"],
+    ["files action", ok, act("org.lares.snapshot.files"), "yes"],
+    ["home action", ok, act("org.lares.snapshot.home"), "yes"],
+    ["offsite action", ok, act("org.lares.snapshot.offsite"), "yes"],
+    ["tidy action", ok, act("org.lares.snapshot.tidy"), "yes"],
     ["create action", ok, act("org.lares.snapshot.create"), "yes"],
     ["keep action", ok, act("org.lares.snapshot.keep"), "yes"],
     ["delete action asks", ok, act("org.lares.snapshot.delete"), undefined],
+    ["rollback action asks", ok, act("org.lares.snapshot.rollback"), undefined],
+    ["home-replace action asks", ok, act("org.lares.snapshot.home-replace"), undefined],
+    ["offsite-key action asks", ok, act("org.lares.snapshot.offsite-key"), undefined],
     ["pkexec's own action asks (no rule for a verb by its command line)", ok, exec(T + " create"), undefined],
     ["pkexec's own action asks for tidy", ok, exec(T + " tidy"), undefined],
     ["another user asks", { user: "other", local: true, active: true }, act("org.lares.snapshot.create"), undefined],
@@ -165,6 +187,8 @@ exec /usr/bin/id "\$@"
 EOF
 cat > "$W/bin/pacman" <<EOF
 #!/bin/sh
+if [ "\$1" = -Qq ] && [ "\$2" = snap-pac ]; then [ -f "$FR/.has_snappac" ] && exit 0 || exit 1; fi
+if [ "\$1" = -Rns ] && [ "\$2" = snap-pac ]; then rm -f "$FR/.has_snappac"; fi
 echo "pacman \$* lib=\$([ -e "$FR/usr/local/lib/lares/snapshot" ] && echo yes || echo no) hooks=\$(ls "$FR/etc/pacman.d/hooks" 2>/dev/null | tr '\n' ' ')" >> "$CALLS"
 EOF
 # install / rm log what they are asked to do, then do it (the order of the hooks and of the removals is what is proven)
@@ -180,7 +204,7 @@ EOF
 chmod +x "$W"/bin/* "$FR/usr/bin/python3"
 
 to_fake_root() {   # to_fake_root <script>: its path variables and every /etc /usr /run /var path after a space, = or " moved into the fake root
-    sed -E -e "s#^(LIB|ETCLARES|PYTHON|HOOKDIR|POLICY|RULE|STATE)=/#\\1=$FR/#" -e "s#([ =\"])/(etc|usr|run|var)/#\\1$FR/\\2/#g" -e 's/ -o root -g root//' "$1"
+    sed -E -e "s#^(LIB|ETCLARES|PYTHON|HOOKDIR|POLICY|RULE|STATE|SNAPCFG|SNAPPER_BIN|BTRFS_BIN|GRUB_RESCUE|BOOT_RESCUE)=/#\\1=$FR/#" -e "s#([ =\"])/(etc|usr|run|var)/#\\1$FR/\\2/#g" -e 's/ -o root -g root//' "$1"
 }
 paths_all_moved() {   # no line of the moved script (comments and printed text aside) still names a real path
     sed -e "s#$FR/#@FR@/#g" "$1" | grep -vE '^[[:space:]]*(#|echo|printf)' | grep -nE '(^|[^[:alnum:]_.$}/@-])/(etc|usr|run|var|opt|home|boot)/' > "$W/refused.txt" && { cat "$W/refused.txt"; return 1; }
@@ -220,11 +244,11 @@ else
     modes() { stat -c '%a %U' "$@"; }
     check install.files bash -c '
         L=$1; R=$2
-        [ -x "$L/lares-snapshot-root" ] && [ -x "$L/hook" ] && [ -f "$L/snaprules.py" ] && [ -f "$L/jsonc.py" ] && [ -f "$L/defaults.json" ] \
+        [ -x "$L/lares-snapshot-root" ] && [ -x "$L/hook" ] && [ -f "$L/common.py" ] && [ -f "$L/backend_btrfs.py" ] && [ -f "$L/rollback.py" ] && [ -f "$L/home_history.py" ] && [ -f "$L/offsite_btrfs.py" ] && [ -x "$L/btrfs_rescue/build" ] && [ -x "$L/btrfs_rescue/rescue.sh" ] && [ -f "$L/backend_restic.py" ] && [ -f "$L/snaprules.py" ] && [ -f "$L/jsonc.py" ] && [ -f "$L/defaults.json" ] \
           && [ "$(cat "$L/user")" = tester ] && cmp -s "$R/tools/lib/jsonc.py" "$L/jsonc.py" && cmp -s "$R/tools/snapshot/root/snaprules.py" "$L/snaprules.py" \
           && [ "$(stat -c %a "$L/lares-snapshot-root")" = 755 ] && [ "$(stat -c %a "$L/snaprules.py")" = 644 ]' _ "$LIBD" "$W"
     check install.hooks.in.place bash -c '
-        H=$1/etc/pacman.d/hooks; cmp -s "$H/00-lares-snapshot.hook" "$2/00-lares-snapshot.hook" && cmp -s "$H/zz-lares-snapshot-done.hook" "$2/zz-lares-snapshot-done.hook"' _ "$FR" "$SRC"
+        H=$1/etc/pacman.d/hooks; cmp -s "$H/00-lares-snapshot.hook" "$2/00-lares-snapshot.hook" && cmp -s "$H/zzz-lares-snapshot-done.hook" "$2/zzz-lares-snapshot-done.hook"' _ "$FR" "$SRC"
     check install.etc.lares bash -c '[ -d "$1/etc/lares" ] && [ "$(stat -c %a "$1/etc/lares")" = 755 ]' _ "$FR"
     check install.polkit.in.place bash -c '
         cmp -s "$1/usr/share/polkit-1/actions/org.lares.snapshot.policy" "$2/org.lares.snapshot.policy" && grep -q "subject.user != \"tester\"" "$1/etc/polkit-1/rules.d/50-lares-snapshot.rules" && ! grep -q "@USER@" "$1/etc/polkit-1/rules.d/50-lares-snapshot.rules"' _ "$FR" "$SRC"
@@ -235,7 +259,7 @@ else
     check order.hooks.last bash -c '
         # the last two installs of the run are the done hook, then the pre hook; nothing is installed after them; init and the rescue came before
         mapfile -t i < <(grep -n "^install " "$1" | cut -d: -f1); n=${#i[@]}
-        z=$(grep -n "^install .*zz-lares-snapshot-done.hook" "$1" | tail -1 | cut -d: -f1); p=$(grep -n "^install .*00-lares-snapshot.hook" "$1" | tail -1 | cut -d: -f1)
+        z=$(grep -n "^install .*zzz-lares-snapshot-done.hook" "$1" | tail -1 | cut -d: -f1); p=$(grep -n "^install .*00-lares-snapshot.hook" "$1" | tail -1 | cut -d: -f1)
         t=$(grep -n "^init " "$1" | cut -d: -f1); r=$(grep -n "^rescue-install" "$1" | cut -d: -f1)
         [ -n "$z" ] && [ -n "$p" ] && [ "$z" -lt "$p" ] && [ "$p" -eq "${i[$((n-1))]}" ] && [ "$z" -gt "$t" ] && [ "$z" -gt "$r" ] && [ "$p" -gt "$r" ]' _ "$CALLS"
     check install.password.once.at.the.end bash -c '
@@ -254,16 +278,59 @@ else
     check uninstall.runs bash -c '[ "$1" = 0 ]' _ "$rc"
     check uninstall.hooks.first bash -c '
         # the first rm of the run names both hooks; the rescue uninstall sees no hook; the tool goes after
-        first=$(grep -n "^rm " "$1" | head -1); echo "$first" | grep -q "00-lares-snapshot.hook" && echo "$first" | grep -q "zz-lares-snapshot-done.hook" \
+        first=$(grep -n "^rm " "$1" | head -1); echo "$first" | grep -q "00-lares-snapshot.hook" && echo "$first" | grep -q "zzz-lares-snapshot-done.hook" \
           && grep -q "^rescue-uninstall hooks= *$" "$1" && [ "$(grep -n "^rm " "$1" | head -1 | cut -d: -f1)" -lt "$(grep -n "rm -rf .*lares/snapshot" "$1" | head -1 | cut -d: -f1)" ]' _ "$CALLS"
     check uninstall.removes.everything bash -c '
-        [ ! -e "$1/usr/local/lib/lares/snapshot" ] && [ ! -e "$1/etc/pacman.d/hooks/00-lares-snapshot.hook" ] && [ ! -e "$1/etc/pacman.d/hooks/zz-lares-snapshot-done.hook" ] \
+        [ ! -e "$1/usr/local/lib/lares/snapshot" ] && [ ! -e "$1/etc/pacman.d/hooks/00-lares-snapshot.hook" ] && [ ! -e "$1/etc/pacman.d/hooks/zzz-lares-snapshot-done.hook" ] \
           && [ ! -e "$1/etc/lares" ] && [ ! -e "$1/etc/polkit-1/rules.d/50-lares-snapshot.rules" ] && [ ! -e "$1/usr/share/polkit-1/actions/org.lares.snapshot.policy" ]' _ "$FR"
     check uninstall.keeps.snapshots bash -c '[ -f "$1/.lares-snapshots/repo/config" ] && [ -f "$1/.lares-snapshots/key" ] && grep -q "sudo rm -rf $1/.lares-snapshots" "$2"' _ "$FR" "$W/run.out"
     # a break-glass file in /etc/lares is never removed with it
     run "$SRC/.install.moved" yes SUDO_USER=tester; touch "$FR/etc/lares/snapshot.off"; run "$SRC/.uninstall.moved" ""
     check uninstall.keeps.the.off.file bash -c '[ -f "$1/etc/lares/snapshot.off" ]' _ "$FR"
     rm -rf "$FR/etc/lares" "$FR/.lares-snapshots"
+
+    # ---- the btrfs install & uninstall (D2, D5, D11) ----
+    printf '#!/bin/sh\nexit 0\n' > "$FR/usr/bin/snapper"; chmod +x "$FR/usr/bin/snapper"
+    run "$SRC/.install.moved" yes SUDO_USER=tester LARES_INSTALL_FSTYPE=btrfs; rc=$?
+    check btrfs.install.refuses.without.root.config bash -c '[ "$1" != 0 ] && grep -q "never runs" "$2"' _ "$rc" "$W/run.err"
+    mkdir -p "$FR/etc/snapper/configs" "$FR/etc/grub.d" "$FR/boot/lares" "$FR/etc/pacman.d/hooks" "$FR/etc/lares" "$FR/usr/local/lib/lares/snapshot/rescue"
+    printf 'SUBVOLUME="/"\n' > "$FR/etc/snapper/configs/root"
+    printf 'UUID=fake-btrfs-uuid\t/\tbtrfs\trw,noatime,subvol=@\t0\t0\n' > "$FR/etc/fstab"
+    : > "$FR/.has_snappac"
+    : > "$FR/etc/pacman.d/hooks/zz-sc-bootbackup.hook"
+    : > "$FR/etc/pacman.d/hooks/zz-lares-snapshot-done.hook"
+    : > "$FR/etc/grub.d/45_lares_rescue"
+    : > "$FR/boot/lares/rescue.img"
+    : > "$FR/usr/local/lib/lares/snapshot/rescue/old"
+    : > "$FR/etc/lares/snapshot.off"
+    : > "$CALLS"
+    run "$SRC/.install.moved" "$(printf 'yes\nyes')" SUDO_USER=tester LARES_INSTALL_FSTYPE=btrfs; rc=$?
+    check btrfs.install.runs bash -c '[ "$1" = 0 ]' _ "$rc"
+    check btrfs.install.cleans.leftovers bash -c '
+        [ ! -f "$1/.has_snappac" ] && [ ! -e "$1/etc/pacman.d/hooks/zz-sc-bootbackup.hook" ] \
+          && [ ! -e "$1/etc/pacman.d/hooks/zz-lares-snapshot-done.hook" ] && [ ! -e "$1/etc/grub.d/45_lares_rescue" ] \
+          && [ ! -e "$1/boot/lares" ] && [ ! -e "$1/usr/local/lib/lares/snapshot/rescue" ] && [ ! -e "$1/etc/lares/snapshot.off" ] \
+          && [ -f "$1/etc/pacman.d/hooks/zzz-lares-snapshot-done.hook" ] && [ -f "$1/etc/pacman.d/hooks/00-lares-snapshot.hook" ]' _ "$FR"
+    check btrfs.install.no.restic.repo bash -c '[ ! -e "$1/.lares-snapshots" ] && ! grep -q "^init " "$2"' _ "$FR" "$CALLS"
+    check btrfs.install.offsite_mount_unit bash -c '
+        u="$1/etc/systemd/system/\x2elares\x2doffsite.mount"
+        w="$1/etc/systemd/system/local-fs.target.wants/\x2elares\x2doffsite.mount"
+        [ -f "$u" ] && [ -L "$w" ] && grep -q "^What=/dev/disk/by-uuid/fake-btrfs-uuid$" "$u" \
+          && grep -q "^Where=/.lares-offsite$" "$u" && grep -q "^ConditionPathIsDirectory=/.lares-offsite$" "$u" \
+          && grep -q "^Options=rw,noatime,subvol=/@lares_offsite$" "$u" && ! grep -q "compress=zstd" "$u"' _ "$FR"
+    # keeping snapshot.off when answered no
+    : > "$FR/etc/lares/snapshot.off"
+    run "$SRC/.install.moved" "$(printf 'yes\nno')" SUDO_USER=tester LARES_INSTALL_FSTYPE=btrfs; rc=$?
+    check btrfs.install.keeps.off.when.asked bash -c '[ "$1" = 0 ] && [ -f "$2/etc/lares/snapshot.off" ]' _ "$rc" "$FR"
+    rm -f "$FR/etc/lares/snapshot.off"
+    : > "$CALLS"
+    run "$SRC/.uninstall.moved" ""; rc=$?
+    check btrfs.uninstall.prints.restore.hints bash -c '
+        [ "$1" = 0 ] && [ -f "$2/etc/snapper/configs/root" ] \
+          && [ ! -e "$2/etc/systemd/system/\x2elares\x2doffsite.mount" ] \
+          && [ ! -e "$2/etc/systemd/system/local-fs.target.wants/\x2elares\x2doffsite.mount" ] \
+          && grep -q "pacman -S snap-pac" "$3" && grep -q "zz-sc-bootbackup.hook" "$3" && ! grep -q "^pacman " "$4"' _ "$rc" "$FR" "$W/run.out" "$CALLS"
+    rm -rf "$FR/etc/snapper" "$FR/etc/grub.d" "$FR/etc/fstab" "$FR/etc/systemd" "$FR/usr/bin/snapper"
     check uninstall.touched.nothing.real bash -c '[ "$1" = "$2" ]' _ "$REAL0" "$(real_before)"
 fi
 

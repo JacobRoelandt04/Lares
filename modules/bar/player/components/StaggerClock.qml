@@ -14,7 +14,7 @@ import QtQuick
 // own animation clock (they have started), the rows that had not started wait their turn on this one.
 //
 // It runs only while something waits on it (`hold()` / `release()`): a FrameAnimation that runs makes every
-// window of the process render at vsync (CLAUDE.md), so an idle list must hold none.
+// window of the process render at vsync, so an idle list must hold none.
 // =============================================================================
 Item {
     id: clk

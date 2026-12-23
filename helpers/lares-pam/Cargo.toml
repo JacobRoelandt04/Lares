@@ -1,0 +1,15 @@
+[package]
+name = "lares-pam"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+description = "Lares' central password check for root helpers: the lares-password PAM service (pam_unix only: no face, no lockout). See docs/contracts/password_auth.md"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "lares_pam"
+path = "src/lib.rs"
+
+[dependencies]
+libc = "0.2"

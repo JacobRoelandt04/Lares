@@ -181,7 +181,7 @@ function run(arm) {
     {
         const m = S.merge({ islands: { "eDP-1": { left: 700.4, centre: 0, right: "x", bogus: 9 }, "default": { left: 800, centre: 600, right: 500 }, "bad": 5 } });
         eq("config: island lengths are positive integers per zone; nothing else", m.islands, { "eDP-1": { left: 700 }, "default": { left: 800, centre: 600, right: 500 } });
-        eq("config: outlets default to the left bar's top", cfg.outlets, { notes: { bar: "left", along: 0 }, llm: { bar: "left", along: 0 } });
+        eq("config: outlets default to the left bar's top (ltop: the bottom bar's start)", cfg.outlets, { notes: { bar: "left", along: 0 }, llm: { bar: "left", along: 0 }, ltop: { bar: "bottom", along: 0 } });
     }
 
     // ---- the bars: 2880 x 1620 (the laptop), islands --------------------------
@@ -485,11 +485,11 @@ function run(arm) {
             want += cfg.inkGap - S.INK[R[i - 1]][1] - S.INK[R[i]][0];
         eq("traffic: a grown pill is a paint, not a width: the right island's natural length counts the pill's slot only", natural, want);
     }
-    // ---- .examples/shell.jsonc documents the defaults exactly -----------------------------------------------------
+    // ---- .examples/lares.jsonc documents the defaults exactly -----------------------------------------------------
     {
         const jc = {}; vm.createContext(jc);
         vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "..", "modules", "common", "components", "JsonComments.js"), "utf8").replace(/^\.pragma.*$/m, "") + "\nthis.JC = { strip };", jc);
-        const text = fs.readFileSync(path.join(__dirname, "..", "..", ".examples", "shell.jsonc"), "utf8");
+        const text = fs.readFileSync(path.join(__dirname, "..", "..", ".examples", "lares.jsonc"), "utf8");
         let ex = null;
         try { ex = JSON.parse(jc.JC.strip(text)); } catch (e) { ok("example: parses with comments stripped", false, String(e)); }
         if (ex) {
@@ -502,7 +502,7 @@ function run(arm) {
             eq("example: names every module once, each at its default (on)", [Object.keys(ex.modules).slice().sort(), Object.keys(ex.modules).every(k => ex.modules[k] === true)],
                [S.MODULES.slice().sort(), true]);
             eq("example: its modules switch nothing off", S.modulesOf(ex.modules), { off: {}, problems: [] });
-            eq("example: geoclueAgent is documented at its default (off)", ex.geoclueAgent, false);
+            eq("example: geoclueAgent is documented at its default (on, since 2026-12)", ex.geoclueAgent, true);
             eq("example: hoverCursor is documented at its default (off)", ex.hoverCursor, false);
         }
     }

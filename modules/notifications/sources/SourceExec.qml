@@ -11,7 +11,7 @@ import Quickshell.Io
 //
 // One Process per call, destroyed when it ends. The callback gets the exit code,
 // stdout and stderr as text. A program that does not exist emits neither `started`
-// nor `exited` (CLAUDE.md), so every call also has a limit: past it the process is
+// nor `exited`, so every call also has a limit: past it the process is
 // killed and the callback is told code -1 and "timed out" -- a source that waits on
 // an answer can never wait for ever.
 //

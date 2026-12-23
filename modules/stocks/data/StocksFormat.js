@@ -2,7 +2,7 @@
 
 // =============================================================================
 // StocksFormat.js -- every figure the stocks module prints, and the template
-// that sizes its slot (CLAUDE.md "figures never jitter": a slot is as wide as
+// that sizes its slot (figures never jitter: a slot is as wide as
 // its template at the current font, never as the text in it).
 //
 //     price(v, currency, hint)   "1,497.40 EUR", "124.95 GBp"   (hint = priceHint digits, 2)
@@ -127,12 +127,4 @@ function signedMoneyTemplate(v) {
 
 function pctTemplate(v) {
     return _tmpl(pct(_ok(v) && !_isZero(v, 2) ? Math.abs(v) : 88.88));
-}
-
-function volumeTemplate(v) {
-    return _tmpl(volume(_ok(v) ? v : 888.8e6));
-}
-
-function sharesTemplate(v) {
-    return _tmpl(shares(_ok(v) ? v : 8888));
 }

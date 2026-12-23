@@ -4,6 +4,7 @@ import QtQuick
 
 import "../common/theme"
 import "../common/components"
+import "../common/popup"
 import "../common/components/EditKeys.js" as EK
 import "data/ClipboardModel.js" as Model
 import "shelf"
@@ -34,12 +35,9 @@ import "shelf"
 //   closeRequested()       a paste (the service sends the key after the popup
 //                          has let go of the keyboard), or Escape at the end
 //                          of its chain
-//   handleEscape()         the whole Escape chain as one call, returning true:
-//                          what the shell's Escape bind (a runtime Hyprland bind
-//                          that swallows the key before any window hears it) asks
-//                          of the primary content before it closes anything. A
-//                          key that does reach the popup takes the same path, so
-//                          the two meet in one function (see KEYS)
+//   handleEscape()         one layer of Escape (EscapeLayers); false: the popup
+//                          may close. The shell's bind and the popup's own key
+//                          (`_escaped`) both come here
 //
 // WHAT THE SHELF SHOWS (`items`): the service's entries ranked by
 // ClipboardModel.rank(query, filter, pinnedFirst), the sealed copies in front of them,
@@ -95,12 +93,11 @@ FocusScope {
     property string fontFamily: "Inter"
     property int undoMs: 8000
     readonly property var prefs: popup.service && popup.service.prefs ? popup.service.prefs : Model.PREFS
-    // The popup is opened by a shortcut: the keyboard is its at once.
-    property bool grabbed: false
-    readonly property string keyboardFocusRequest: popup.grabbed ? "none" : "exclusive"
+    // The popup is opened by a shortcut: the keyboard is its at once (the owner's PopupKeys; none handed in: exclusive).
+    property PopupKeys keys: null
+    readonly property string keyboardFocusRequest: popup.keys ? popup.keys.request : "exclusive"
 
     signal closeRequested
-    signal contentGone
 
     // ---- Numbers ------------------------------------------------------------------
     readonly property real pad: 12
@@ -175,7 +172,7 @@ FocusScope {
     onItemsChanged: popup._reconcile()
     onCurrentIndexChanged: {
         // Read the list itself: a change handler runs before the binding
-        // `currentItem` has followed the index (CLAUDE.md).
+        // `currentItem` has followed the index.
         const it = popup.currentIndex >= 0 && popup.currentIndex < popup.items.length ? popup.items[popup.currentIndex] : null;
         popup._focusKey = it ? it.key : "";
         popup.clearPeek();
@@ -245,7 +242,6 @@ FocusScope {
     }
     Component.onDestruction: {
         popup.clearPeek();
-        popup.contentGone();
     }
 
     // A reopen that finds this content still closing: the engine takes it back
@@ -590,36 +586,34 @@ FocusScope {
     }
 
     // ---- Keys -------------------------------------------------------------------------------
-    function _escape() {
-        if (popup.query !== "")
-            popup.setQuery("");
-        else if (popup.marks.length > 0)
-            popup.marks = [];
-        else {
-            const it = popup.currentItem;
-            if (popup._picked && it && popup.service && popup.prefs.copyOnClose) {
-                popup.clearPeek();
-                popup.service.paste([it.key], {
-                    mode: "copy",
-                    via: "copy"
-                });
-            }
-            popup.closeRequested();
-        }
+    // The last layer takes nothing: it copies what was picked as the popup closes.
+    EscapeLayers {
+        id: escapes
+        EscapeLayer { active: popup.editing; onBack: editor.saveNow() }
+        EscapeLayer { active: popup._renameKey !== ""; onBack: popup._endRename(false) }
+        EscapeLayer { active: menu.open; onBack: menu.open = false }
+        EscapeLayer { active: popup.query !== ""; onBack: popup.setQuery("") }
+        EscapeLayer { active: popup.marks.length > 0; onBack: popup.marks = [] }
+        EscapeLayer { tries: () => popup._copyPicked() }
     }
-    // Escape as ONE call, for a host that hears the key itself (the shell's Escape bind swallows it
-    // before the popup's focus does): every state the key means something in, then the chain. The
-    // editor is checked first -- its own handler is on its text area, which the bind starves.
-    function handleEscape() {
-        if (popup.editing)
-            editor.saveNow();
-        else if (popup._renameKey !== "")
-            popup._endRename(false);
-        else if (menu.open)
-            menu.open = false;
-        else
-            popup._escape();
-        return true;
+    function handleEscape(): bool {
+        return escapes.handleEscape();
+    }
+    function _copyPicked(): bool {
+        const it = popup.currentItem;
+        if (popup._picked && it && popup.service && popup.prefs.copyOnClose) {
+            popup.clearPeek();
+            popup.service.paste([it.key], {
+                mode: "copy",
+                via: "copy"
+            });
+        }
+        return false;
+    }
+    // Escape pressed in the popup's own keys.
+    function _escaped(): void {
+        if (!popup.handleEscape())
+            popup.closeRequested();
     }
     function _printable(e) {
         if (e.text.length !== 1)
@@ -682,7 +676,7 @@ FocusScope {
             if (!e.isAutoRepeat)
                 popup.startPeek();
         } else if (k === Qt.Key_Escape)
-            popup._escape();
+            popup._escaped();
         else if (EK.queryActionOf(k, m) !== null) {
             // Ctrl+Backspace / Alt+Backspace (a word), Ctrl+W (back to the blank), Ctrl+U (the lot).
             if (popup.query !== "")

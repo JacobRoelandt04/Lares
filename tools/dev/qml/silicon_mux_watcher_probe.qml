@@ -62,16 +62,16 @@ Item {
             for (const k in r)
                 if (r[k].key === key && r[k].source === source) {
                     delete r[k];
-                    bus.toasts.shown = bus.toasts.shown.filter(u => u !== k);
-                    bus.toasts.serial++;
+                    bus.toasts.shown = bus.toasts.shown.filter(u => u !== k);   // qmllint disable missing-property
+                    bus.toasts.serial++;   // qmllint disable missing-property
                 }
             bus.records = r;
         }
         function attend() {}
         // the lane takes the toast (or loses it): what the scheduler's `shown` says
         function lane(uid, on) {
-            bus.toasts.shown = on ? [uid] : [];
-            bus.toasts.serial++;
+            bus.toasts.shown = on ? [uid] : [];   // qmllint disable missing-property
+            bus.toasts.serial++;   // qmllint disable missing-property
         }
         function invoke(uid, id) {
             const s = bus.records[uid];

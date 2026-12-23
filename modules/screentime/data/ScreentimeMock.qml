@@ -687,7 +687,7 @@ QtObject {
     }
     // One shot at the next day boundary, re-armed by every roll check (a
     // clock offset, a reset). A repeating timer would wake the mockup every
-    // second -- offscreen every Timer start renders a frame (CLAUDE.md) -- and
+    // second -- offscreen every Timer start renders a frame -- and
     // the card's idle probe measures exactly that.
     function _armRoll(): void {
         const m = root._m;

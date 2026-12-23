@@ -930,7 +930,7 @@ Window {
     function _testStep3() {
         const picks = root._test.picks;
         console.log("PANEL_TEST save: " + store.saveStatus.replace(/\n/g, " | "));
-        // A mockup whose every list is FILE-BACKED (test_shell: shell.jsonc) has nothing Save may write: it says so and changes nothing -- no module
+        // A mockup whose every list is FILE-BACKED (test_shell: lares.jsonc) has nothing Save may write: it says so and changes nothing -- no module
         // line, no new defaults, every pick still modified (the file keeps them). Otherwise the module side planned and reported (or blocked, with its
         // reason) -- and wrote nothing of the module.
         const nothing = picks.every(p => registry.isFileBacked(p.id));

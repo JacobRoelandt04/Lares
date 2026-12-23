@@ -268,11 +268,6 @@ Item {
         root._ensureChipVisible(true);
         return true;
     }
-    // Harness stills: the day morph at linear time t (select, then pin).
-    function pinDayMorph(t) {
-        chart.pinMorph(t);
-        glyphStrip.pinMorph(t);
-    }
 
     // ---- THE SWIPE (see the header) ----------------------------------------------
     readonly property bool swipeGestureActive: root._gestureActive

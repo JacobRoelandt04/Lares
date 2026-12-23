@@ -40,7 +40,7 @@ import "../../notifications/sources/SourceGlyphs.js" as Glyphs
 // NumberAnimation on the one property, re-aimed from wherever it is.
 //
 // Rows are ListModels with one role `rec`: a QtObject { property var d } kept
-// by pointer, only `d` re-assigned (CLAUDE.md, the ListModel-mirror law).
+// by pointer, only `d` re-assigned (the ListModel-mirror law).
 // `d` is a Row (docs/stocks.md) -- facts only, never a colour.
 // =============================================================================
 Item {

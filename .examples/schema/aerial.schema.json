@@ -132,6 +132,67 @@
    "x-wants": "true or false",
    "description": "The popup's sounds (the globe, the drawers). How loud they are is the mockup's.\n\nTakes true or false. Default: true."
   },
+  "watch": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "publicResolvers": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F:.]+$",
+      "default": "",
+      "x-wants": "a text like an IP address"
+     },
+     "maxItems": 4,
+     "default": [
+      "1.1.1.1",
+      "9.9.9.9"
+     ],
+     "x-wants": "a list of texts",
+     "description": "Takes a list of texts. Default: [\"1.1.1.1\",\"9.9.9.9\"]."
+    },
+    "thresholds": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "gatewayMs": {
+       "type": "integer",
+       "minimum": 5,
+       "maximum": 5000,
+       "default": 100,
+       "x-wants": "a whole number 5 .. 5000",
+       "description": "Takes a whole number 5 .. 5000. Default: 100."
+      },
+      "dnsMs": {
+       "type": "integer",
+       "minimum": 20,
+       "maximum": 10000,
+       "default": 1000,
+       "x-wants": "a whole number 20 .. 10000",
+       "description": "Takes a whole number 20 .. 10000. Default: 1000."
+      },
+      "tcpMs": {
+       "type": "integer",
+       "minimum": 20,
+       "maximum": 10000,
+       "default": 500,
+       "x-wants": "a whole number 20 .. 10000",
+       "description": "Takes a whole number 20 .. 10000. Default: 500."
+      }
+     }
+    },
+    "keepDays": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 365,
+     "default": 30,
+     "x-wants": "a whole number 1 .. 365",
+     "description": "Takes a whole number 1 .. 365. Default: 30."
+    }
+   },
+   "description": "The network watch (`lares net watch start`, or \"Watch for a while\" in the popup): a long test that logs every layer and names a\nlikely culprit. \"publicResolvers\" are asked directly (they tell a dead router DNS from a dead internet; [] asks none, at most four);\n\"thresholds\" are the answers (milliseconds) past which a sample counts as bad: the gateway's ping, a DNS answer, a TCP connect to\na resolver; runs older than \"keepDays\" days are deleted when a watch starts."
+  },
   "look": {
    "type": "object",
    "additionalProperties": false,

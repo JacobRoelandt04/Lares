@@ -307,10 +307,4 @@ Item {
     function simulateState(state) {
         root._observeState(state);
     }
-    function simulateArt(file, url) {
-        const s = root._song;
-        if (s && s.file === file)
-            root._song = Object.assign({}, s, { coverUrl: url });
-        root._artLanded(file);
-    }
 }

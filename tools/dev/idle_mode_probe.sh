@@ -29,7 +29,7 @@ case "${ARM:-}" in
     normaldims)  NEEDLE="normal: nothing dims"
                  ARMCMD="sed -i 's|^    readonly property bool dims: .*|    readonly property bool dims: root.mode !== \"hard\" \&\& root.softAvailable|' modules/idle/IdleService.qml" ;;
     nopause)     NEEDLE="off: a video (ContentHold) pauses"
-                 ARMCMD="sed -i 's|const idle = content.held ? Rules.FULL : wanted;|const idle = wanted;|' modules/idle/SoftIdle.qml" ;;
+                 ARMCMD="sed -i 's|const idle = contentHold.held ? Rules.FULL : wanted;|const idle = wanted;|' modules/idle/SoftIdle.qml" ;;
     panelblind)  NEEDLE="soft needs no script"
                  ARMCMD="sed -i 's/ || root.panelless$//' modules/idle/IdleService.qml" ;;
     *) echo "unknown ARM=$ARM"; exit 2 ;;

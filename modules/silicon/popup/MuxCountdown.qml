@@ -62,7 +62,8 @@ Item {
     // Read the clock, show what it says, arm for the next boundary. Idempotent: any driver may call it.
     function sample() {
         tick.stop();
-        const ms = Model.muxRemainingMs(root.mux, Date.now(), root._uptimeMs());
+        // (no keep awaited, nothing to count: the facts are published several times a second with a popup open, and /proc is not read for each)
+        const ms = root.mux && root.mux.state === "awaiting-keep" ? Model.muxRemainingMs(root.mux, Date.now(), root._uptimeMs()) : null;
         root._rem = ms;
         if (!root.running)
             return;

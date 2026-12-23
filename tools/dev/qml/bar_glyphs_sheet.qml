@@ -119,7 +119,7 @@ ShellRoot {
         }
         QtObject {
             id: stocksOwner
-            readonly property var svc: stocksSvc
+            readonly property var service: stocksSvc
             property bool popupMine: false
             function toggle() {}
         }
@@ -272,13 +272,13 @@ ShellRoot {
                     source: "modules/bridge/BridgeBarButton.qml"
                     onLoaded: {
                         // the cells are the icon's STATES: its flourish (a hover plays it) is the strip's
-                        bridgeLoader.item.flourishEnabled = false;
+                        bridgeLoader.item.flourishEnabled = false;   // qmllint disable missing-property
                         // ... and each state is taken at once, a cast's car held at mid span (a sheet repeats to the pixel)
                         if ("motion" in bridgeLoader.item) {
-                            bridgeLoader.item.motion = false;
-                            bridgeLoader.item.holdCastStep = 5;
+                            bridgeLoader.item.motion = false;   // qmllint disable missing-property
+                            bridgeLoader.item.holdCastStep = 5;   // qmllint disable missing-property
                         }
-                        bridgeLoader.item.service = bridgeStand;
+                        bridgeLoader.item.service = bridgeStand;   // qmllint disable missing-property
                     }
                 }
             }
@@ -290,7 +290,7 @@ ShellRoot {
                     anchors.centerIn: parent
                     active: !win.noPano
                     source: "modules/panorama/bar/PanoramaBarButton.qml"
-                    onLoaded: panoLoader.item.flourishEnabled = false
+                    onLoaded: panoLoader.item.flourishEnabled = false   // qmllint disable missing-property
                 }
             }
             Cell {
@@ -428,8 +428,8 @@ ShellRoot {
             bridgeStand.jobs = [];
             bridgeStand.pairing = [];
             if (panoLoader.item) {
-                panoLoader.item.panes = 1;
-                panoLoader.item.mirroring = false;
+                panoLoader.item.panes = 1;   // qmllint disable missing-property
+                panoLoader.item.mirroring = false;   // qmllint disable missing-property
             }
             bUpdate.updatesAvailable = 0;
             bUpdate.outcome = "";

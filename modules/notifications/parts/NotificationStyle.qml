@@ -6,7 +6,7 @@ import QtQuick
 // NotificationStyle.qml -- every tunable of the notifications module's look
 // and motion, in ONE object the owner holds and hands down to the toast and
 // the manager (and they to every card, header, reader and fade). The mockup's
-// panel writes here; the defaults are the shell's layout numbers (CLAUDE.md
+// panel writes here; the defaults are the shell's layout numbers (docs/design.md
 // "Layout numbers": padding 12, card padding 12, container radius 14, list
 // row inset 6) and the numbers each part was built and gated with.
 //
@@ -69,7 +69,7 @@ QtObject {
     property real glyphScale: 1.0
     property int maxLines: 3
     property real idleMarkPx: 12
-    // The card's carve (a container's: inset 3, bevel 1 -- CLAUDE.md Material).
+    // The card's carve (a container's: inset 3, bevel 1 -- docs/design.md).
     property real cardBevelWidth: 1
     property real cardShadowWidth: 3
     // The group colour in the carve (ShadowBox's progress tint): its depth,

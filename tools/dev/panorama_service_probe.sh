@@ -14,7 +14,11 @@
 #   The cast glue (modules/panorama/data/CastKeeper.qml, tools/dev/qml/panorama_cast_probe.qml) runs as a second harness after the first, in
 #   the clean run; its ARMs run that harness alone:
 #     closeearly   the output is closed when Stop is pressed AND when the stream ends (two closes)
-#     startearly   the stream starts when the output is listed, before the resolved setup has landed
+#     startearly   the output is shown when it is listed, before the resolved setup has landed
+#     openearly    the output is made at the click, before the TV wants a picture (the workspaces move for a cast that fails)
+#     nolimit      a tool that hangs is waited on for ever          hungstop     a stop the tool does not hear keeps the output
+#     repair       a new bitrate pairs again
+#     restartloop  a restart that fails is made again, and again    deafrestart  a change while the stream is made again is lost
 #     scanalways   a scan on every open of the view (no 30 s throttle)
 #     (no arm for "never a scan while casting": CastService / CastMock refuse it too, so the keeper's own check cannot be seen alone)
 #     castoffleak  the keeper is armed whatever the config says (cast false still scans and casts)
@@ -82,10 +86,9 @@ case "${ARM:-}" in
     mockkeep) file=$MOCK; from='        // as the service: the staged edit goes with every revert and the picture is the one in force
         root._drop();'; to='        // (armed)' ;;
     mockrename) file=$MOCK; from='        st.custom = n !== "";'; to='        st.custom = true;' ;;
-    closeearly) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        root._phase = "stopping";
-        root.cast.stop(false);'; to='        root._phase = "stopping";
-        root.closeOutput(root._name);
-        root.cast.stop(false);' ;;
+    closeearly) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        stopWait.restart();
+        root.cast.stop();'; to='        root.closeOutput(root._name);
+        root.cast.stop();' ;;
     startearly) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        if (!out || !sp || Model.liveDiff(out, sp) !== "")
             return;'; to='        if (!out || !sp)
             return;' ;;
@@ -93,25 +96,31 @@ case "${ARM:-}" in
             return false;'; to='' ;;
     castoffleak) file=$SVC; HARNESS=panorama_cast_probe.qml; from='        armed: root.castEnabled'; to='        armed: root.cast !== null' ;;
     noclosefail) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        if (reason !== "stopped")
-            root._setNotice(root._noticeText(root.cast.failure, reason));
+            root._setNotice(CP.failureText(root.cast.failure, reason));
         root._finish();'; to='        if (reason !== "stopped") {
-            root._setNotice(root._noticeText(root.cast.failure, reason));
+            root._setNotice(CP.failureText(root.cast.failure, reason));
             root._phase = "idle";
             return;
         }
         root._finish();' ;;
-    mirrortarget) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        if (root._phase === "streaming" && root._wantMirror() !== root._virtual)'; to='        if (false)' ;;
-    mirroroutput) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        root._held = false;
-        if (root._wantMirror()) {'; to='        root._held = false;
-        if (false) {' ;;
+    mirrortarget) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        if (root._phase !== "streaming" || root._wantMirror() === root._virtual)'; to='        if (true)' ;;
+    openearly) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        root._phase = "opening";
+        root._enter();'; to='        root._phase = "opening";
+        root._closed = false;
+        root.openOutput(root._ident);
+        root._enter();' ;;
+    nolimit) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        running: root.active && root.working'; to='        running: false' ;;
+    hungstop) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        onTriggered: root._closeOutput()'; to='' ;;
+    repair) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        if (root._phase === "streaming" && now !== null && want.res'; to='        if (false && want.res' ;;
+    restartloop) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        if (root._phase === "restarting" && root._again) {'; to='        if (root._phase === "restarting") {' ;;
+    deafrestart) file=$KEEP; HARNESS=panorama_cast_probe.qml; from=' && root._phase !== "starting" && root._phase !== "restarting")'; to=' && root._phase !== "starting")' ;;
+    mirroroutput) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        return root._internalName() !== "" && root._stored().mirror === true;'; to='        return false;' ;;
     silentrefuse) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        root._notice = { device: deviceId, text: text };
         noticeTimer.interval = root.noticeMs;
         noticeTimer.restart();
         return false;'; to='        return false;' ;;
-    scanswallows) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        if (root.cast.scanning) {
-            root._held = true;
-            return;
-        }'; to='        if (root.cast.scanning) {
+    scanswallows) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        if (root._held)
+            return;'; to='        if (root._held) {
             root._finish();
             return;
         }' ;;
@@ -128,6 +137,7 @@ rl_clean "$D/log" | grep -a '^ *DEBUG qml: PS ' | sed 's/^ *DEBUG qml: //' | gre
 rl_clean "$D/log" | grep -a -E '^\s*(WARN|ERROR)' | grep -a -v -E 'QT_QPA_PLATFORM|window masks|WAYLAND_DISPLAY|actually running' | head -5
 if [ -n "${ARM:-}" ]; then
     rl_has "$D/log" 'ARM anchor gone' && { echo "PANORAMA_SERVICE RESULT FAIL (ARM $ARM: its anchor is gone)"; exit 1; }
+    rl_has "$D/log" 'PS RESULT' || { KEEP=1; rl_noresult PANORAMA_SERVICE "$D/log"; exit 1; }
     if rl_has "$D/log" 'PS FAIL'; then echo "ARM $ARM: failed as it must"; echo "PANORAMA_SERVICE RESULT FAIL (armed $ARM)"; exit 1; fi
     echo "ARM $ARM: STILL PASSES"; echo "PANORAMA_SERVICE RESULT PASS (armed $ARM: the arm did not bite)"; exit 0
 fi

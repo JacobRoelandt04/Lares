@@ -25,7 +25,7 @@ import Quickshell.Hyprland
 // the keyboard is NOT given the focus, and when the layer lets go the compositor refocuses the LAST window (the old one) -- on an empty
 // desktop, none: `activewindow` stays empty and the typing goes nowhere. So after an effective release the shell focuses the window that
 // opened (`focusWindow`), and puts the pointer back where it was: `hl.dsp.focus({ window })` warps the pointer to the window's centre
-// (CLAUDE.md, the Lua laws), and a pointer that jumps because a window opened is a bug of its own.
+// (the Lua laws), and a pointer that jumps because a window opened is a bug of its own.
 //
 //   live        true listens to the compositor's event line; false hears nothing (a fake drives `handleEvent`)
 //   focusSource the shell's FocusedScreen (its `name` and `monitors`)

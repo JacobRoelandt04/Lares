@@ -57,12 +57,10 @@ Window {
     // (an owner with no engine: what it writes on its button needs none)
     PanoramaBarOwner {
         anchorItem: a
-        shellHosted: true
         service: desk
     }
     PanoramaBarOwner {
         anchorItem: b
-        shellHosted: true
         service: desk
     }
     // a screen that comes while a cast is being made: its button and owner are built then
@@ -78,8 +76,7 @@ Window {
             }
             PanoramaBarOwner {
                 anchorItem: lb
-                shellHosted: true
-                service: desk
+                        service: desk
             }
         }
     }
@@ -235,7 +232,7 @@ Window {
 
         late.active = true;
         tc.wait(60);
-        win.check(!!late.item && late.item.button.working && late.item.button.flourish.playing && late.item.button.flourish.why === "cast", "loop: a screen that comes meanwhile shows it too");
+        win.check(!!late.item && late.item.button.working && late.item.button.flourish.playing && late.item.button.flourish.why === "cast", "loop: a screen that comes meanwhile shows it too");   // qmllint disable missing-property
         late.active = false;
 
         // ---- alone: in a turn, then in the rest
@@ -313,7 +310,7 @@ Window {
         win.until(() => desk.castPhase === "idle", 3000);
 
         // ---- ends: a failure, a stop, a cast something else started
-        cm.script("cancelled");
+        cm.script("refused");
         cm.stepMs = 60000;
         desk.castStart(win.tv);
         win.until(() => a.flourish.t > 100, 3000);

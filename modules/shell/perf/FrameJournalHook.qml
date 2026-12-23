@@ -53,6 +53,11 @@ import "../../common/theme"
 // the bars toggling, a FrameJournal.mark(.., true)) times the first swap after it; later than 2.5 periods and 20 ms is a "latency"
 // record (the first frame of an open is where a build, a first draw or a decode is paid).
 //
+// WHAT DREW. A miss says what went wrong; the energy goes where the FRAMES are, missed or not (the bar clock's seconds under a parked
+// pointer: 41 frames a second for hours, and not a line about it). So the frames are also counted by what was on show: `by` in the
+// summary, { "<slot>:<owner>[:moving]+..." | "bar": [frames, runs] }. A key changes only with a body's phase, the crossfade or the
+// prewarm, so the count is taken there and at the summary, never on a frame.
+//
 // tools/dev/perf/frame_journal_report.py reads what a day wrote.
 // =============================================================================
 Item {
@@ -104,6 +109,7 @@ Item {
             cur: null, curAt: 0, post: 0,               // a candidate collecting the swaps after it
             pendT: 0, pendL: "",                        // a transition waiting for its first frame
             tr: [],                                     // the transitions: [time, label], newest last
+            by: {}, byN: 0, byKey: "bar", byFrames: 0, byRuns: 0,   // WHAT DREW (see the header): the counts, and up to where they are taken
             paced: Qt.platform.pluginName === "wayland",
             born: Date.now()
         };
@@ -354,8 +360,9 @@ Item {
             return true;
         if (f && f.hideT > 0 && f.hideT < 1 && s.barsAt > 0 && s.barsAt < prevS)
             return true;
-        // the title's morph (TextMorph, 220 ms) outlasts the island move (180 ms), and a morph that changes no width (a terminal's spinner) moves no island
-        if (s.titleAt > 0 && s.titleAt < prevS && prevS - s.titleAt < 260)
+        // the title's morph (TextMorph, 220 ms) outlasts the island move (180 ms), and a morph that changes no width (a terminal's spinner) moves no island.
+        // Its last frame comes 230-243 ms after the note: a gap that begins there is the rest after it (up to 4.9 s of it once read as "590 frames missed")
+        if (s.titleAt > 0 && s.titleAt < prevS && prevS - s.titleAt < 220)
             return true;
         return false;
     }
@@ -490,15 +497,48 @@ Item {
         });
     }
 
+    // The frames since the last count go to what was on show while they were drawn; then the key of what is on show now.
+    function _tally(): void {
+        const s = hook._s;
+        if (s.frames > s.byFrames) {
+            let key = s.byKey;
+            if (!s.by[key] && s.byN >= 48)
+                key = "other";
+            if (!s.by[key]) {
+                s.by[key] = [0, 0];
+                s.byN++;
+            }
+            s.by[key][0] += s.frames - s.byFrames;
+            s.by[key][1] += s.runs - s.byRuns;
+        }
+        s.byFrames = s.frames;
+        s.byRuns = s.runs;
+        s.byKey = hook._onShow();
+    }
+    function _onShow(): string {
+        const on = [];
+        for (let i = 0; i < hook._bodies.length; i++) {
+            const b = hook._bodies[i];
+            if (b.phase !== "closed")
+                on.push(hook._slotName(b) + ":" + b.ownerId + (b.phase === "open" ? "" : ":moving"));
+        }
+        if (hook.engine && hook.engine.prewarming)
+            on.push("prewarm");
+        if (Theme.crossfading)
+            on.push("fade");
+        return on.length > 0 ? on.join("+") : "bar";
+    }
+
     function lastFrameAt(): double {
         return hook._s.lastFrame;
     }
     // What this window drew and missed since it was mounted (a flush writes one per window).
     function summary(): var {
         const s = hook._s;
+        hook._tally();
         return { k: "sum", t: Date.now(), w: hook.windowName, scr: hook.screenName, since: s.born, frames: s.frames, runs: s.runs,
                  stutters: s.stutters, missed: s.missed, idle: s.idle, jitter: s.jitter, cadence: s.cadence, lats: s.lats, worst: s.worst,
-                 p: s.p, ref: s.ref, paced: s.paced, idleGap: s.idleGap.slice(), idleWait: s.idleWait.slice() };
+                 p: s.p, ref: s.ref, paced: s.paced, idleGap: s.idleGap.slice(), idleWait: s.idleWait.slice(), by: s.by };
     }
 
     // ---- the transitions' sources: rare signals, nothing at rest ---------------------------------------------------------------
@@ -527,6 +567,7 @@ Item {
             const fn = () => {
                 const ph = b.phase;
                 hook._s.phaseAt[i] = Date.now();
+                hook._tally();
                 hook.note(hook._slotName(b) + ":" + ph + ":" + b.ownerId, ph === "opening" || ph === "closing" || ph === "moving");
             };
             b.phaseChanged.connect(fn);
@@ -549,6 +590,7 @@ Item {
         target: hook.engine
         ignoreUnknownSignals: true
         function onPrewarmingChanged() {
+            hook._tally();
             hook.note(hook.engine.prewarming ? "prewarm:on" : "prewarm:off", false);
         }
         function onParkedOwnerIdChanged() {
@@ -558,6 +600,7 @@ Item {
     Connections {
         target: Theme
         function onCrossfadingChanged() {
+            hook._tally();
             if (Theme.crossfading)
                 hook._s.fadeAt = Date.now();
             hook.note(Theme.crossfading ? "theme:fade" : "theme:settled", Theme.crossfading);

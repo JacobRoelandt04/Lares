@@ -366,12 +366,6 @@ function compass(deg) {
     return COMPASS[Math.round((((d % 360) + 360) % 360) / 22.5) % 16];
 }
 
-// KMI's `windDirection` is where the wind blows TO; meteorology says FROM.
-function kmiWindFrom(deg) {
-    const d = num(deg);
-    return d === null ? null : (((d + 180) % 360) + 360) % 360;
-}
-
 function bftOf(kmh) {
     const b = Scales.beaufort(kmh);
     return b ? b.bft : null;

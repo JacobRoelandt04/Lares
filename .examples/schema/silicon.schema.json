@@ -417,7 +417,7 @@
      "description": "Takes \"far\", \"start\" or \"end\". Default: \"far\"."
     }
    },
-   "description": "THE LOOK of the board: \"family\" is \"material\" (carved; the old \"eva\" still works) or \"blueprint\"; \"secondarySide\" is WHERE THE POPUP'S SECONDARIES OPEN --\nthe CPU tuning and GPU panels and the three dialogs (the restart card, the keep prompt, the question about apps on the dGPU):\n\"far\" (away from the bar), or \"start\" / \"end\" (along it). The mockup's panel tries them live. How LARGE the popup is drawn is\nshell.jsonc's \"scale\": { \"popups\": { \"silicon\": 1.35 } }."
+   "description": "THE LOOK of the board: \"family\" is \"material\" (carved; the old \"eva\" still works) or \"blueprint\"; \"secondarySide\" is WHERE THE POPUP'S SECONDARIES OPEN --\nthe CPU tuning and GPU panels and the three dialogs (the restart card, the keep prompt, the question about apps on the dGPU):\n\"far\" (away from the bar), or \"start\" / \"end\" (along it). The mockup's panel tries them live. How LARGE the popup is drawn is\nlares.jsonc's \"scale\": { \"popups\": { \"silicon\": 1.35 } }."
   }
  }
 }

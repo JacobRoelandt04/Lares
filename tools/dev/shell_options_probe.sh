@@ -13,11 +13,12 @@
 #   ARM=pillhalf ... the accent goes to the first half on its tab   -> "audio.jsonc pill"
 #   ARM=hide ...     the audio lists hide nothing                   -> "audio.jsonc hide"
 #   ARM=weatherview  a parked weather popup keeps the view it was left on -> "weather.jsonc view.remember"
+#   ARM=autoclasses  idle.jsonc autoClasses is not read                      -> "idle.jsonc autoClasses"
 #   ARM=all          every one of them: SHELL_OPTIONS ARMS RESULT PASS | FAIL
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 . tools/dev/result_lib.sh
-ARMS="items noaway awayall shown waits sounds remember pillhalf hide weatherview"
+ARMS="items noaway awayall shown waits sounds remember pillhalf hide weatherview autoclasses"
 if [ "${ARM:-}" = all ]; then
     bad=""
     for a in $ARMS; do
@@ -46,7 +47,7 @@ cat > "$C/shell.jsonc" <<'J'
 J
 printf '{ "items": ["reboot", "sleep"], "rest": "sleep", "commands": { "sleep": ["systemctl", "hibernate"] }, "waitForFlourish": false, "leftClickFires": true }\n' > "$C/power.jsonc"
 printf '{ "shown": [1, 2, 5] }\n' > "$C/workspaces.jsonc"
-printf '{ "start": "normal", "autoTell": "quiet", "download": { "minMinutes": 5, "folder": "~/Inbox" }, "packages": { "minMinutes": 0 } }\n' > "$C/idle.jsonc"
+printf '{ "start": "normal", "autoTell": "quiet", "download": { "minMinutes": 5, "folder": "~/Inbox" }, "packages": { "minMinutes": 0 }, "autoClasses": { "factorio": "normal", "steam_app_1": { "mode": "hard", "when": "focused" } } }\n' > "$C/idle.jsonc"
 printf '{ "open": "timers", "seconds": "always", "timers": { "snoozeMin": 4, "sounds": { "countdown": "not-there.oga", "pomodoro": "none" }, "ringSec": 5, "soundUnderDnd": false, "countdownMin": 2 }, "look": { "secondarySide": "far" } }\n' > "$C/clock.jsonc"
 printf '{ "open": { "view": "mini", "remember": false }, "prevRestartSec": 0, "musicSparks": false, "shuffle": { "artistGap": 1 } }\n' > "$C/player.jsonc"
 printf '{ "pill": { "speakerOpens": "playback", "micOpens": "playback" }, "hide": ["alsa_output.pci-*HDMI*", "alsa_output.usb-*", "alsa_output.pci-*Speaker*"] }\n' > "$C/audio.jsonc"
@@ -70,10 +71,11 @@ case "${ARM:-}" in
     shown) arm $F 'workspaceIds: frame._workspacesShown' 'workspaceIds: [1, 2, 3, 4]' 'workspaces.jsonc shown' ;;
     waits) arm modules/shell/ShellServices.qml 'minAgeMs: Math.round(idleService.checked.download.minMinutes * 60000)' 'minAgeMs: 120000' 'idle.jsonc download' ;;
     sounds) arm modules/clock/data/TimerService.qml 'plays[k] = seen[i] === "1" ? soundCheck.asked[k] : svc.defaultSounds[k];' 'plays[k] = soundCheck.asked[k];' 'clock.jsonc timers.sounds' ;;
-    remember) arm modules/bar/player/PlayerBarOwner.qml 'if (!owner.openRemember) {' 'if (false) {' 'player.jsonc open.remember' ;;
+    remember) arm modules/bar/player/PlayerBarOwner.qml 'if (owner.openRemember)' 'if (true)' 'player.jsonc open.remember' ;;
     pillhalf) arm modules/audio/AudioBarOwner.qml ': owner.section === owner.halfOpens[owner._half] ? owner._half' ': owner.section === owner.halfOpens[0] ? 0' 'audio.jsonc pill' ;;
     hide) arm modules/audio/data/AudioModel.js 'const hide = o.hide || [];' 'const hide = [];' 'audio.jsonc hide' ;;
     weatherview) arm modules/weather/WeatherPopup.qml 'if (root.resetView !== "")' 'if (false)' 'weather.jsonc view.remember' ;;
+    autoclasses) arm modules/idle/IdleService.qml 'rules: root.checked.autoClasses' 'rules: ({})' 'idle.jsonc autoClasses' ;;
     *) echo "unknown ARM=$ARM"; exit 2 ;;
 esac
 run='set -e; '"${ARMCMD:+$ARMCMD; }"'env -u WAYLAND_DISPLAY QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=rhi SHELL_SERVICES=mock XDG_CONFIG_HOME='"$D"'/config XDG_STATE_HOME='"$D"'/state XDG_CACHE_HOME='"$D"'/cache timeout 150 quickshell -p tools/dev/qml/shell_options_probe.qml'

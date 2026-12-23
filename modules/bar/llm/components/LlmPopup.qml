@@ -135,27 +135,16 @@ FocusScope {
     // the popup appears and whenever the pointer comes back onto it: a pointer already resting on the surface when
     // the mode flips gets nothing from OnDemand, and the pulse is what hands it the keys at once (the notes popup's
     // idiom, NotesPopup.qml). Skipped while the window already has the keys. The host
-    // maps the engine's `popupKeyboard` onto its layer surface; a plain window ignores all of this.
-    // `grabKeyboard: false` turns the pulse off.
-    property bool grabKeyboard: true
-    property bool _focusPulse: false
-    readonly property string keyboardFocusRequest: root._focusPulse ? "exclusive" : "onDemand"
+    // maps the engine's `popupKeyboard` onto its layer surface; a plain window ignores all of this. PopupKeys "hoverPulse".
+    PopupKeys {
+        id: popupKeys
+        mode: "hoverPulse"
+        target: root
+        live: true
+    }
+    readonly property string keyboardFocusRequest: popupKeys.request
     function pulseKeyboard() {
-        if (!root.grabKeyboard || root.Window.active)
-            return;
-        root._focusPulse = true;
-        focusPulse.restart();
-    }
-    Timer {
-        id: focusPulse
-        interval: 120
-        onTriggered: root._focusPulse = false
-    }
-    HoverHandler {
-        onHoveredChanged: {
-            if (hovered)
-                root.pulseKeyboard();
-        }
+        popupKeys.pulse();
     }
 
     // THE OVERLAY LAYER. Qt Quick prunes pointer delivery at ancestor bounds

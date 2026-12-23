@@ -46,7 +46,7 @@ import "../components"
 // LARES_SLEEP_MONITOR=off the shell would run two gdbus monitors (measured with
 // the createComponent pattern). So only the config's OWN copy builds a watcher:
 // the one at `qs:@/qs/`, or -- the shell's body is created from a `file:` URL
-// (shell.qml's stub, shell.jsonc `workarounds.fileRoot`) -- the one at
+// (shell.qml's stub, lares.jsonc `workarounds.fileRoot`) -- the one at
 // `file://<shellDir>/`; the shell loads one of the two, never both. Any other
 // copy hands out the own one of its own scheme (a `qs:` copy the `qs:@/qs/` one,
 // a `file:` copy the one under shellDir), looked up by its URL at runtime --

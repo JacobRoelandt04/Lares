@@ -120,9 +120,7 @@ case "${ARM:-}" in
     bracket) PHASE=cast
         arm "$SB/modules/panorama/data/EngineGenerate.js" 1 '(text + "]").indexOf(' 'text.indexOf(' ;;
     mirroroutput) PHASE=cast
-        arm "$SB/modules/panorama/data/CastKeeper.qml" 1 '        root._held = false;
-        if (root._wantMirror()) {' '        root._held = false;
-        if (false) {' ;;
+        arm "$SB/modules/panorama/data/CastKeeper.qml" 1 '        return root._internalName() !== "" && root._stored().mirror === true;' '        return false;' ;;
     *) echo "unknown ARM=$ARM"; exit 2 ;;
 esac
 
@@ -133,9 +131,11 @@ main_phase() {
     "$E" hyprctl eval 'hl.layer_rule({ name = "lares_bar_noanim", match = { namespace = "^lares-bar$" }, no_anim = true })' > /dev/null
     python3 tools/dev/panorama_engine/shell_probe.py seed "$ROOT" "$SB" "$LOCK_ENV" || { echo "$NAME RESULT FAIL (the engine did not load)"; return 1; }
 
+    # the checks aim at places of an unscaled shell: the shipped defaults are the user's own sizes (2026-12-14)
+    mkdir -p "$("$E" dir)/state/lares-shell-mock/config"
+    echo '{ "scale": { "global": 1, "popups": {} }, "border": false }' > "$("$E" dir)/state/lares-shell-mock/config/lares.jsonc"
     # NO_TOASTS=1 (a diagnosis, not a gate): the service's never-seen / unplug toasts off, to tell a toast's cause from a plug's
     if [ "${NO_TOASTS:-0}" = 1 ]; then
-        mkdir -p "$("$E" dir)/state/lares-shell-mock/config"
         echo '{ "toasts": { "newDisplay": false, "unplug": false } }' > "$("$E" dir)/state/lares-shell-mock/config/panorama.jsonc"
     fi
     SLOG="$SCR/shell.log"

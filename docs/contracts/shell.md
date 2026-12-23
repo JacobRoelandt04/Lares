@@ -36,9 +36,8 @@ A file not listed is nobody's: ask. `modules/battery/` is untouched (the user's 
 - IPC target `shell`: `ping()` -> `"ok"`; `bars(on: string)` ("1"/"0"/"toggle").
 - Layer: every bar window `WlrLayershell.layer: Top`, namespace `lares-bar`, `exclusionMode: Ignore`.
 - barIds: islands `topL` `topC` `topR`, continuous `top`; slim `right` `bottom` `left`.
-- GlobalShortcuts (appid `lares`), registered ONCE by `ShortcutRouter`: `launcher`, `clipboard`, `picker`,
-  `notes`, `bars` (-> the focused screen's launcher `shortcutPressed()`, clipboard / picker `toggle()` (their owners already
-  grab), notes `shortcutPressed()`: section 10's keyboard map); the OSD's 15 by one `OsdShortcuts`.
+- GlobalShortcuts (appid `lares`), registered ONCE by `ShortcutRouter`, whose `keys` is the table: `launcher`, `clipboard`, `picker`,
+  `ltop`, `notes` (-> the focused screen's owner, `toggleByKey()`), `bars`, `lock`, `popup-escape`; the OSD's 15 by one `OsdShortcuts`.
 - Owner keys (ShellFrame's `owners` map, ShellServices' routing): `clock`, `stocks`, `silicon`, `bridge`, `panorama` (the machine popup: Displays and Presets tabs, one PresetsService handed in),
   `notes`, `launcher`, `clipboard`, `picker`, `osd`, `notifications`, `aerial`, `windowtray`, `weather`,
   `player`, `llm`, `update`, `power`, `idle`.
@@ -67,19 +66,16 @@ Cross-screen glue (F2 implements, the owners only expose what it reads):
 
 | service.property written by the host | from owner key . sharedFlags flag |
 |---|---|
-| `wiki.popupOpen` | `clock.wikiPopupOpen` |
+| `wiki.popupOpen` | `clock.popupOpen` |
 | `timers.attended` | `clock.timersAttended` |
-| `stocks.popupOpen` | `stocks.popupOpen` |
-| `silicon.popupOpen` | `silicon.popupOpen` |
-| `bridge.popupOpen` | `bridge.popupOpen` |
-| `panorama.popupOpen` | `panorama.popupOpen` |
-| `notifications.managerOpen` | `notifications.managerOpen` |
-| `aerial.popupOpen` | `aerial.aerialPopupOpen` |
-| `aerial.ratesWatched` (when the service has it: the mock has no beat) | `aerial.aerialRatesWatch` |
-| `clipboard.hostOpen` | `clipboard.hostOpen` OR `picker.hostOpen` (the picker pastes through the clipboard service; `picker.forwardHostOpen` is false, the host writes the clipboard service once) |
-| `weather.popupOpen` | `weather.popupOpen` |
+| `stocks`, `silicon`, `bridge`, `weather`, `player`, audio `.popupOpen` | the owner's `popupOpen` |
+| `panorama.popupOpen` | `panorama.popupOpen` (true on the Displays tab only) |
+| `notifications.managerOpen` | `notifications.popupOpen` |
+| `aerial.popupOpen` | `aerial.popupOpen` |
+| `aerial.ratesWatched` (when the service has it: the mock has no beat) | `aerial.ratesWatch` |
+| `clipboard.hostOpen` | `clipboard.popupOpen` OR `picker.popupOpen` (the picker pastes through the clipboard service; `picker.forwardHostOpen` is false, the host writes the clipboard service once) |
 | `updates.popupOpen` | `update.popupOpen` |
-| `llm.attended` (LlmAttention) | `llm.attended` |
+| `llm.attended` (LlmAttention) | `llm.popupOpen` |
 
 | request (signal) | routed to |
 |---|---|
@@ -87,53 +83,31 @@ Cross-screen glue (F2 implements, the owners only expose what it reads):
 | `stocks.alertOpenRequested(sym)` | `focusedOwner("stocks").openSymbol(sym)` |
 | `llm.attention.showRequested()` / `openConversation(id)` | `focusedOwner("llm").open()` / `.openConversation(id)` |
 | silicon MUX keep prompt due at login | none (round 11): a toast through the notification service, no popup (the watcher's `MuxKeepPrompt`) |
-| `ShortcutRouter` launcher / clipboard / picker / notes / bars | `focusedOwner("launcher").shortcutPressed()` / `clipboard.toggle()` / `picker.toggle()` / `notes.shortcutPressed()` (a key-opened notes popup: section 10) / the frames' bars toggle |
+| `ShortcutRouter`: a popup's key | `focusedOwner(<its row's owner>).toggleByKey()` |
 | `notifications.openManagerRequested(screenName)` | unchanged: already screen-addressed, the owner keeps its own Connections |
 
-## 4. The owner contract in shell-hosted mode (M1, M2, M3; the new owners follow it natively)
+## 4. The owners
 
-Every existing owner gains `property bool shellHosted: false`. When TRUE the owner:
-1. builds NO service of its own -- every service is injected; a null one means the feature is
-   absent, never a self-built live service (no `Loader` that would start one);
-2. registers NO GlobalShortcut (`shortcutEnabled` is also set false by the host);
-3. writes NO property of a SERVICE (its Bindings onto services carry `when: !owner.shellHosted &&
-   ...`); Bindings onto its OWN button or its screen's Workspaces stay;
-4. connects to NO unaddressed request signal of a service (the host routes them -- section 3);
-5. hosts NO once-per-shell watcher or notifier (section 3 lists them);
-6. exposes `readonly property var sharedFlags` -- a plain object with the values it would have
-   written (keys as in section 3), and keeps `popupMine`, `toggle()`, `open()`, `close()`.
-With `shellHosted: false` (the default) the owner is byte-for-byte today's.
+An owner is a [PopupOwner](popup_owner.md): that page holds the contract (it builds no service, writes nothing on one, registers no shortcut,
+answers no unaddressed request; a null service is an absent module). `ShellFrame` mounts one per screen with `host: frame`, its button and its
+services. What else the host must know:
 
-| owner (stream) | members added | `sharedFlags` |
-|---|---|---|
-| `ClockBarOwner` (M1) | `shellHosted` | `{ wikiPopupOpen, timersAttended }` |
-| `ClockBarButton` (M1) | `fontFamily` (default today's look), fixed digit slots; fits E2's Workspaces clock slot | -- |
-| `StocksBarOwner` (M1) | `shellHosted` | `{ popupOpen }` |
-| `SiliconBarOwner` (M1) | `shellHosted`, `prewarmArmed: bool` (default = `ownsService`, the host sets true per window) | `{ popupOpen }` |
-| `NotesBarOwner` (M1) | `shellHosted`, `store` (an injected NotesStore; null = build its own, today's) | `{}` (the store's own state is per store, once) |
-| `SecondaryMemory` users (M1 stocks) | one memory per owner, in memory for the session (no file since 2026-11-12) | -- |
-| `LauncherBarOwner` (M2) | `shellHosted`, `service` + `iconStore` injectable (null = build its own); the atlas page Images stay per window | `{}` |
-| `ClipboardBarOwner` (M2) | `shellHosted` (`style` is passed by the host) | `{ hostOpen }` |
-| `PickerBarOwner` (round 8) | `shellHosted`, `service` = the shell's one `PickerService` (`live`, `clipboard` injected; `style` by the host); writes only `service.origin`, once, by opening | `{ hostOpen }` |
-| `BridgeBarOwner` (2026-11-16) | `shellHosted`, `service` = the shell's one `BridgeService` (`live`, `notifier`, `runner`, `clipboard` injected by the host); writes nothing of it; not hosted and with none handed in it runs its own, never live | `{ popupOpen }` |
-| `OsdOwner` (M2) | `active: bool` (default true; the host sets true only on the focused screen); spot / fullscreenMode / timings bound by the host from `osd.json` | -- |
-| `NotificationsBarOwner` (M2) | `shellHosted` | `{ managerOpen }` |
-| `AuthOwner` (M2) | none -- ONE instance; the host binds `screenName` to `focus.name` | -- |
-| `AerialBarOwner` (M3, round 10) | `shellHosted`, `service` = the shell's one `AerialService` (`live` by the host; null = the feature is absent: the owner never builds one, hosted or not); writes nothing of it; one popup for any click on its pill | `{ aerialPopupOpen, aerialRatesWatch }` |
-| `WindowTrayOwner` (M3) | `shellHosted` (no service writes today; the flag is for symmetry) | `{}` |
+| owner | |
+|---|---|
+| `OsdOwner` | not a popup: `active` (the host sets it on the focused screen only); spot, fullscreen mode and timings bound from `osd.jsonc` |
+| `AuthOwner` | ONE instance; the host binds `screenName` to `focus.name` |
+| `WindowTrayOwner` | the reel slot's: its strip and menus are not the popup |
+| the sources of `OsdService` | keep `shellHosted`: true, a source with no backend handed in builds none and says so once |
 
 Keyboard: every popup that types or reads keys declares `keyboardFocusRequest` (clock: "onDemand";
 aerial: the detail panels' fields (the password field: stream P); LLM, system update: "onDemand" with
 the exclusive pulse on open; the player's Space via HoverArm). The notifications manager, when
 "exclusive", declares `maskCatchAll: true` + `function outsidePress()` so a click elsewhere
-releases it. HyprlandFocusGrab users (launcher, clipboard, windowtray) get `grabWindows: [<this
-screen's window>]` from the host.
+releases it. A `"keyGrab"` holds the host's `keyGrabWindows` (this screen's window).
 
 ## 5. New owners and services (N1, N2, N3)
 
-Every new owner: `engine`, `bar`, `barId`, `ownerId`, `anchorItem` (the button, or an OutletAnchor),
-`readonly popupMine`, `sharedFlags`, `toggle()`, `open()`, `close()`, opening with
-`engine.open(ownerId, barId, anchorItem.mapToItem(bar, w/2, h/2).x, null, null, false, component, 1)`.
+Every new owner is a [PopupOwner](popup_owner.md).
 
 | file (stream) | members |
 |---|---|
@@ -211,9 +185,7 @@ chain, `tools/dev/perf/*`, the shell probe in `tools/dev/lock_env.sh`, the rende
   on it: it takes a `HyprlandFocusGrab` on the host's `grabWindows` (keys whatever the mode, closes on an
   outside click, the click is not delivered) or holds Exclusive for as long as it is open with its own
   outside-click dismissal (`maskCatchAll` + `outsidePress`; under Exclusive no window receives any pointer).
-  ShortcutRouter therefore calls launcher `shortcutPressed()`, clipboard `toggle()` (ClipboardBarOwner already
-  holds a HyprlandFocusGrab) and NOTES `shortcutPressed()` (new in NotesBarOwner: toggle as a key-opened popup,
-  keyboard by a grab on `grabWindows`); notes' `toggle()` stays the click path (the pulse). The compositor's view of a layer's
+  ShortcutRouter therefore calls `toggleByKey()`, and each popup says in its profile (`popup.keyMode`) which of the two it is. The compositor's view of a layer's
   keyboard mode is `hl.get_layers()[i].interactivity` (0 none / 1 exclusive / 2 on-demand), not
   `hyprctl -j layers`.
 - **Layer fade.** Every `lares-bar` surface fades ~0.5 s in and out unless
@@ -322,7 +294,7 @@ behaviour) and what it may be (the grammar is at the top of `modules/common/conf
 | What | Where | Reads |
 |---|---|---|
 | the toast that says a mistake (one per file, with the line; withdrawn when the file is right) | `modules/common/config/ConfigWatch.qml`, one in `ShellServices` | every `ConfigFile`'s text through `ConfigTell.js`; `extra` for a file no loader of the shell reads |
-| the loader of a new file: `settings` with every key, right from the first turn, hot; a key marked `start` keeps its first value | `JsonConfig.qml` (`services.powerConfig`, `workspacesConfig`, `clockConfig`, `playerConfig`, `audioConfig`, `notesConfig`, `pickerConfig`, `lockscreenConfig`, the LLM's) | the spec |
+| the loader of a new file: `settings` with every key, right from the first turn, hot; a key marked `start` keeps its first value | `JsonConfig.qml` (`services.powerConfig`, `workspacesConfig`, `clockConfig`, `playerConfig`, `audioConfig`, `notesConfig`, `pickerConfig`, the lock's, the LLM's) | the spec |
 | `lares config` (check, `set`, `find`) | `tools/shell/lares-config-check.py` | the schemas |
 | VS Code's completion, hover words and underlines | `.examples/schema/<name>.schema.json`, `.vscode/settings.json` (written by `node tools/dev/config_schema.js`) | the spec and the comments of `.examples/<name>.jsonc` |
 

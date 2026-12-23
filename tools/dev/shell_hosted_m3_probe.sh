@@ -11,10 +11,10 @@
 #   VERBOSE=1                                   every sub-check, not only the verdicts
 #
 # THE ARMS, each patching the sandbox copy (never the tree), each watched red:
-#   selfwrite     a hosted owner keeps writing the service's popupOpen (the Binding ignores
-#                 shellHosted): two screens' owners would overrule each other
+#   selfwrite     the owner writes the service's popupOpen itself: two screens' owners would
+#                 overrule each other
 #                                                                      -> h1.writes-nothing
-#   noflag        the owner's `aerialPopupOpen` flag is never up (the host would never hear a popup)
+#   noflag        the owner's `popupOpen` flag is never up (the host would never hear a popup)
 #                                                                      -> h1.a.flags-open
 #   openonly      a click on the pill only ever opens (a second click does not close the popup)
 #                                                                      -> h3.second-click-closes
@@ -62,10 +62,11 @@ PYARM
 }
 apply_arm() {  # name
     case "$1" in
-        selfwrite)    arm "$OWNER" 1 '        value: owner.sharedFlags.aerialPopupOpen
-        when: !owner.shellHosted && !!owner.svc' '        value: owner.sharedFlags.aerialPopupOpen
-        when: !!owner.svc' ;;
-        noflag)       arm "$OWNER" 1 '            aerialPopupOpen: owner.popupMine,' '            aerialPopupOpen: false,' ;;
+        selfwrite)    arm "$OWNER" 1 '    popup.prebuild: true
+' '    popup.prebuild: true
+    Binding { target: owner.service; property: "popupOpen"; value: owner.popupMine; when: !!owner.service }
+' ;;
+        noflag)       arm "$OWNER" 1 '            popupOpen: owner.popupMine,' '            popupOpen: false,' ;;
         openonly)     arm "$OWNER" 1 '        onClicked: owner.toggle()' '        onClicked: owner.open()' ;;
         scanonce)     arm "$OWNER" 1 '            s.bt.discovering ? s.btStopSearch() : s.btSearch();' '            s.btSearch();' ;;
         noescstep)    arm modules/bar/gooey/GooeyEngine.qml 1 '        if (engine.escapeDetailFirst && it && typeof it.stepBack === "function" && it.stepBack() === true)' '        if (false)' ;;

@@ -30,7 +30,7 @@
 #   P3  the wiring checker (--root the copy) on every mockup: UNSEEN/MISSING/DEAD/CLASH 0, and every DRIFT row left
 #       says "promotion refuses" -- none says "promotion writes it" (DRIFT 0 but for what is refused)
 #   P4  idempotence: apply again writes nothing, dry plans no write
-#   P5  the bindings that must survive did (ClipboardBarOwner.openOverFullscreen, GooeyBar radius / thickness,
+#   P5  the bindings that must survive did (the clipboard owner's openOverFullscreen, GooeyBar radius / thickness,
 #       GooeyEngine.blendRadius): never overwritten
 #   P6  a real SAVE from a mockup run from the copy (PANEL_SAVE_TEST): the module's files are written, the mockup's
 #       val: too, the STUB is called with `apply --commit <module> <exactly those files>`, the commit holds just them,
@@ -264,9 +264,10 @@ W2=$(sed -n 's/^MOCKUP_PROMOTE dry run \([0-9]*\) write.*/\1/p' "$WORK/dry2.txt"
 check P4 "idempotent: apply again writes $(grep -c '^FILE ' "$WORK/apply2.txt") files, dry plans ${W2:-?} writes" "$([ "$(grep -c '^FILE ' "$WORK/apply2.txt")" = 0 ] && [ "${W2:-1}" = 0 ] && echo 0 || echo 1)"
 git add -A > /dev/null 2>&1; git -c user.email=probe@qs -c user.name=probe commit -qm "promoted" 2> /dev/null
 
-# P5 the bindings that must survive
+# P5 the bindings that must survive (this one is declared by the clipboard owner's base)
+kept_binding() { grep -q 'property bool openOverFullscreen: !!owner.service' modules/common/popup/PastePopupOwner.qml && ! grep -q 'openOverFullscreen' modules/clipboard/ClipboardBarOwner.qml; }
 bad=0
-grep -q 'property bool openOverFullscreen: !!owner.service' modules/clipboard/ClipboardBarOwner.qml || { bad=1; echo "    ClipboardBarOwner.openOverFullscreen lost its binding"; }
+kept_binding || { bad=1; echo "    ClipboardBarOwner.openOverFullscreen lost its binding"; }
 grep -qE 'property real radius: root\.engine \? root\.engine\.' modules/bar/gooey/GooeyBar.qml || { bad=1; echo "    GooeyBar.radius lost its binding"; }
 grep -q 'thickness: root.engine ? root.engine.thickness' modules/bar/gooey/GooeyBar.qml || { bad=1; echo "    GooeyBar.thickness lost its binding"; }
 grep -q 'blendRadius: engine.maxR' modules/bar/gooey/GooeyEngine.qml || grep -q 'blendRadius:.*engine.maxR' modules/bar/gooey/GooeyEngine.qml || { bad=1; echo "    GooeyEngine.blendRadius lost its binding"; }
@@ -311,7 +312,7 @@ out=$(qs "$REPO" mockups/clipboard.qml PANEL_SAVE_TEST='{"popupParams":{"openOve
 echo "$out" | cut -c1-300 | sed 's/^/    /'
 bad=0
 case "$out" in *REFUSE*"binding default"*) ;; *) bad=1; echo "    the refusal is not in the report" ;; esac
-grep -q 'property bool openOverFullscreen: !!owner.service' modules/clipboard/ClipboardBarOwner.qml || { bad=1; echo "    the binding was overwritten by a Save"; }
+kept_binding || { bad=1; echo "    the binding was overwritten by a Save"; }
 grep -qE 'val: true' mockups/clipboard.qml || { bad=1; echo "    the mockup's val: did not take the refused value"; }
 check P8 "a binding default is refused in a Save (reported, the file untouched), the mockup's own val: still saved" $bad
 git -C "$REPO" checkout -q -- . 2> /dev/null; git -C "$REPO" clean -fdq 2> /dev/null     # the refused Save committed nothing: its val: stays dirty

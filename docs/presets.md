@@ -12,7 +12,7 @@ you delete it. The popup shows one card per preset, each with a small drawing of
   panorama glyph (`modules/panorama/popup/PanoramaTabs.qml`; docs/panorama.md "The popup"): one popup, two tabs, each at its own size
   (Displays 460 wide; Presets 596, or 304 -- one column -- while no preset is saved). A click opens it on the tab the situation gives: Presets while only the laptop's own screen is there,
   Displays once another display is connected or a mirror is up; the tab you click or swipe to is yours until the next click decides
-  again. Loading a preset closes the popup and the glyph plays its flourish once (its windows go and are dealt in again). The old `presets` id in `shell.jsonc`'s
+  again. Loading a preset closes the popup and the glyph plays its flourish once (its windows go and are dealt in again). The old `presets` id in `lares.jsonc`'s
   `zones` is still read and ignored.
 - **The popup** (`modules/presets/PresetsPopup.qml`, a drop-in; PanoramaTabs mounts it unchanged): a grid of cards, two across, up to three rows before it scrolls.
   With no preset saved there is only the save card and the popup is one column wide; the first save widens it to two (the new card and the

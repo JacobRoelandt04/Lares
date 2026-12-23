@@ -50,8 +50,8 @@ Item {
     property bool figuresShown: false         // the zone has its figures row now (the GPU's, while its card is awake): the row's slot opens
     property real plateWidth: 240             // the tail's and the figures' room
     property real arrowSpan: 190              // the arrows' centres, apart: wide enough for the longest head
-    property int fadeMs: 160                  // a presence fades (CLAUDE.md: text swaps are instant, only presence fades)
-    property int slideMs: 260                 // the layout moves (CLAUDE.md: resize eases 260 ms OutCubic)
+    property int fadeMs: 160                  // a presence fades (docs/design.md)
+    property int slideMs: 260                 // the layout moves (docs/design.md)
 
     // The figures go here (their slot's foot); the plate's width and the row's height are theirs to fill.
     default property alias figures: figuresBox.data

@@ -149,7 +149,7 @@ Item {
         root._say("quality " + ident + " " + JSON.stringify(q));
         Eng.apply(S, root._now(), "quality");
         root._refresh();
-        castKeeper.restart(q);
+        castKeeper.applyQuality(q);
     }
 
     readonly property alias castKeeper: castKeeper
@@ -165,7 +165,7 @@ Item {
         outputs: root._outs
         castMap: root._castMap
         plan: root.plan
-        mirrorWanted: ident => Staging.castMirrorStored(root._S.outs.filter(o => o.standIn !== true), root._S.data, ident)
+        storedFor: ident => Staging.castStored(root._S.outs.filter(o => o.standIn !== true), root._S.data, ident)
         // a cast that mirrors has no output: the TV's stand-in joins (and leaves) the fake compositor's list
         onVirtualChanged: {
             const S = root._S;
@@ -251,7 +251,6 @@ Item {
     property string _verdict: ""
     property bool _ready: false
     property int _tokenN: 0
-    property int _toastN: 0
 
     function _now(): real {
         return Date.now();
@@ -758,9 +757,5 @@ Item {
             root.quick(id, key.slice(5));
         else if (id === "arrange")
             root.openRequested(key.slice(5));
-    }
-
-    function toastDismiss(key: string): void {
-        root._unpost(key);
     }
 }

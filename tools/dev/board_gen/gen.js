@@ -11,7 +11,7 @@
 // Every shader that looks at the board is built from:
 //   <scene.srcDir>/<name>.frag.in | .vert.in   its own template (whoever owns that shader)
 //   the scene's geometry module                the boxes, traces, zone, anchors, written here as UNROLLED literal calls: a loop over a constant or
-//                                              uniform array is scratch memory on an iGPU (CLAUDE.md "A LOCAL GLSL ARRAY ...")
+//                                              uniform array is scratch memory on an iGPU (docs/laws/drawing.md, The cost of a big shader)
 //   *.glsl                                     pieces a template pulls in by name, from scene.includeDirs in order: the scene's own, then the toolkit's
 //                                              (modules/common/board/shaders/)
 // Markers in a template (a line by itself):

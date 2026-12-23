@@ -41,9 +41,11 @@ DEFAULTS = {
     "adb": {"start": "onDemand", "idleKillS": 300, "port": 5555},
     "shots": {"dir": "~/Pictures/Screenshots"},
     "flip": {"onOpen": True},
-    # unlock, keys, sleepAtEnd, the files' pickDir and lookKey are the shell's (BridgeModel.parseConfig): here so the example is the defaults
+    # unlock, keys, sleepAtEnd, landscapePort, the files' pickDir and lookKey are the shell's (BridgeModel.parseConfig): here so the example is
+    # the defaults
     "cast": {"closeAfterS": 120, "reloadOnResize": True, "desktopScale": 1.0, "desktopMinDp": 320, "desktopMinPx": 640, "holdMin": 30,
-             "unlock": "start+touch", "keys": {"back": "Left", "home": "Down", "recents": "Right"}, "sleepAtEnd": True},
+             "unlock": "start+touch", "keys": {"back": "Left", "home": "Down", "recents": "Right"}, "sleepAtEnd": True,
+             "landscapePort": "right"},
     "relight": True,
     "lookKey": "alt",
     "devices": {},

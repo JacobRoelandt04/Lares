@@ -58,7 +58,7 @@ import "../../common/system"
 //   "geoclue: refused (<the client's error line>)"
 //   "geoclue: fix too coarse (N m > M m)"
 //   "geoclue: <the client's own error line>"
-// The agent is not started here: `lares start` starts it at login when shell.jsonc asks ("geoclueAgent": true).
+// The agent is not started here: `lares start` starts it at login when lares.jsonc asks ("geoclueAgent": true).
 // =============================================================================
 Item {
     id: root
@@ -275,7 +275,7 @@ Item {
                           "geoclue's where-am-i is not installed (" + root._client + "), so the weather stays at your hometown. Install the geoclue package, or switch currentLocation off in weather.jsonc.");
             else if (refused && root.refusals >= root.refusalsToNotice)
                 root._say("Weather: geoclue keeps refusing",
-                          noAgent ? "No geoclue agent is running for your session, so the weather cannot learn where you are and stays at your hometown. Start geoclue's agent (shell.jsonc: geoclueAgent), or switch currentLocation off in weather.jsonc."
+                          noAgent ? "No geoclue agent is running for your session, so the weather cannot learn where you are and stays at your hometown. Start geoclue's agent (lares.jsonc: geoclueAgent), or switch currentLocation off in weather.jsonc."
                                   : "geoclue refuses the weather's location request (see /etc/geoclue/conf.d), so it stays at your hometown. Allow where-am-i there, or switch currentLocation off in weather.jsonc.");
         }
         again.interval = root.nextAskMs(root._gotFix, root.failures);

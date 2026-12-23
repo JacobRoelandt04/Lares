@@ -126,7 +126,8 @@ rebake() {  # a shader of the COPY, baked again after an arm patched it
 prep() {  # deadline_ms [veil]
     a1_build_pam > /dev/null || return 1
     rm -rf "$T"; mkdir -p "$T"
-    rsync -a --exclude '.git' --exclude '.qmlls.ini' --exclude '.claude' --exclude 'screenshots' "$TREE/" "$T/" || return 1
+    # (without the user's own config/: its lockscreen.jsonc sets the card's wait, which the scenarios set)
+    rsync -a --exclude-from "$ROOT/tools/dev/copy_excludes.txt" --exclude '/config/' "$TREE/" "$T/" || return 1
     local f="$T/modules/lockscreen/lock/AuthController.qml"
     [ "$(grep -c 'property string pamDirectory: "/etc/pam.d"' "$f")" = 1 ] || { echo "prep: pamDirectory anchor missing"; return 1; }
     sed -i "s|property string pamDirectory: \"/etc/pam.d\"|property string pamDirectory: \"$W/pam.d\"|" "$f"

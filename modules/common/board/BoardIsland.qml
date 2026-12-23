@@ -9,7 +9,7 @@ import "../theme"
 // BoardIsland.qml -- the board keeps moving through a theme switch (the toolkit's; silicon's SiliconIsland and aerial's are this with their ghost scene).
 //
 // A light/dark switch shows a still picture of the frame before, faded out over the new palette, and what keeps moving under
-// it is a second copy of itself (CLAUDE.md), so everything is held still for the fade. The board is not: it is a THEME ISLAND (ThemeIsland): a rect of it is cut out of
+// it is a second copy of itself, so everything is held still for the fade. The board is not: it is a THEME ISLAND (ThemeIsland): a rect of it is cut out of
 // the picture, and what shows through is live.
 //
 // WHY A GHOST, NOT A MIX OF COLOURS. The board's shaders branch on dark and light (the families' own looks, the lights and the
@@ -48,8 +48,6 @@ Item {
     // what the ghost's content reads: the old palette (ThemeOld: the tokens as they stood at the ask) and where the hole's rect sits in the scene
     readonly property var oldMap: old.map
     readonly property bool oldDark: old.dark
-    readonly property real ghostX: ghostLoader.x
-    readonly property real ghostY: ghostLoader.y
 
     x: 0
     y: 0

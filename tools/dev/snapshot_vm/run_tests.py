@@ -18,7 +18,7 @@ GUEST = os.path.join(HERE, "guest")
 DEFAULTS = os.path.join(REPO, "tools/snapshot/root/defaults.json")
 SSH_PORT = 2222
 PROTECTED = ["/usr/local/lib/lares/snapshot/lares-snapshot-root", "/etc/pacman.d/hooks/00-lares-snapshot.hook",
-             "/etc/pacman.d/hooks/zz-lares-snapshot-done.hook", "/etc/lares/marker",
+             "/etc/pacman.d/hooks/zzz-lares-snapshot-done.hook", "/etc/lares/marker",
              "/usr/share/polkit-1/actions/org.lares.snapshot.policy", "/etc/polkit-1/rules.d/50-lares-snapshot.rules", "/etc/crypttab"]
 ANSI = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]|\x1b[()][A-Z0-9]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)")
 STATS = {}

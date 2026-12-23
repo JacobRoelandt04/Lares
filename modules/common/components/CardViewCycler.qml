@@ -322,11 +322,6 @@ Item {
     function _alongOf(i) {
         return root._start + root.dotSize / 2 + i * root.dotPitch;
     }
-    // A dot's centre, for hosts and probes.
-    function _dotCentre(i) {
-        const a = root._alongOf(i);
-        return root._vertical ? Qt.point(root._across, a) : Qt.point(a, root._across);
-    }
 
     FontMetrics {
         id: fmLabel

@@ -1,74 +1,57 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
-import Quickshell.Hyprland
 
 import "../common/float"
+import "../common/popup"
 import "browse"
 
 // =============================================================================
-// NotesBarOwner.qml -- the notes popup's bar-side owner.
+// NotesBarOwner.qml -- the notes popup's owner (docs/contracts/popup_owner.md). The view, the open documents and their undo, the sizes and
+// the session are the NotesStore's (`store`, one for every screen: a second one would watch the same folder twice); here are the tunables
+// the popup is built with. Everything is written the moment the popup stops being ours.
 //
-// The bar engine builds a popup's content on open and destroys it on close,
-// so what must outlive the popup lives here: the NotesStore (the view, the
-// open documents and their undo, the sizes, the session) and the tunables
-// the popup is built with. The ClockBarOwner pattern.
+//   openNew()       a new note (lares.jsonc "clicks": "new")
+//   springLoad()    a file dragged onto the bar button opens the popup so it can be dropped on it (never on a new note)
 //
-//   toggle() / open() / close()   from the bar button (a click: the pointer
-//                                 rests on the bar, so the popup may take the
-//                                 keyboard with the short pulse NotesPopup does)
-//   shortcutPressed()             the shell's Alt+N: opens a KEY-opened popup,
-//                                 closes it when it is already out (below)
-//   springLoad()                  a file dragged onto the bar button opens the
-//                                 popup so it can be dropped on it (never on a new note)
-//
-// Everything is written the moment the popup stops being ours.
-//
-//   shown / floatStyle            the tiles' float (modules/common/float): it runs while the
-//                                 popup is on screen (present, `shown`, its window visible),
-//                                 with the notes' numbers (NotesFloatStyle; the mockup hands its own)
-//
-// THE STORE. `store` hands an injected NotesStore in (the shell holds ONE for every
-// screen; its files are the user's notes, and a second store would watch the same
-// folder twice); null builds the owner's own from `notesRoot` / `statePath`.
-// `activeStore` is the one in use. Hosted (`shellHosted`, CONTRACT section
-// 4) the owner builds none, whatever `store` is: a null one is a feature that is absent.
-// There is nothing to aggregate (`sharedFlags` is empty: the store's state is the
-// store's, once) and nothing to route but the shortcut.
-//
-// OPENED BY A KEY. A popup opened by Alt+N has no pointer on it, and the pulse would
-// hand the keyboard straight back to whatever window lies under the pointer.
-// So `shortcutPressed()` opens it with the keyboard held by a
-// HyprlandFocusGrab over the host's `grabWindows` (the bar window of this screen):
-// the keys come to the popup whatever the surface's keyboard mode, and a click outside
-// clears the grab, which closes the popup (as the clipboard shelf does). That is
-// `keyOpened`. The pulse is off for such a popup. With no `grabWindows` (a mockup is an
-// ordinary window) there is no grab. The grab itself can only be proved in a compositor;
-// offscreen the owner's half is: `keyOpened`, and `cleared` -> close.
+// THE KEYS HELD (notes.jsonc `holdKeys`, on by default; feedback/notes.md "Scrolling while open"). While the popup is out
+// it asks the layer for an EXCLUSIVE keyboard and takes no focus grab, however it was opened: everything typed is the
+// note's (no hover first), the compositor's binds still fire, and the pointer is the other windows' -- a click or a wheel
+// in the browser beside it reaches the browser and closes nothing (measured on Hyprland 0.57.2: an exclusive layer
+// keyboard leaves the pointer alone and a click in a window does not even move the compositor's focus; the old focus grab
+// ate a click on the focused window and closed notes, and let a click on another window through with the keys). A window that OPENS, or the focus moved by a keybind, takes the keys as
+// for every popup (the engine's KEYS LET GO), and the pointer moving back into the note gives them back.
+// tools/dev/notes_keys_env_probe.sh.
+// Off, a click opens it with the pulse, and the key with the keyboard held by a focus grab ("keyGrab"): a popup opened by Alt+N has no
+// pointer on it, and the pulse would hand the keyboard straight back to whatever window lies under the pointer. A click outside clears
+// the grab, which closes the popup.
 // =============================================================================
-Item {
+PopupOwner {
     id: owner
+    ownerId: "notes"
+    ready: !!owner.store
+    popup { keys: owner.holdKeys ? "held" : "hoverPulse"; keyMode: owner.holdKeys ? "held" : "keyGrab" }
+    onGrabCleared: owner.close()
+    onOpening: {
+        owner.store.arriveAt(owner._arriveAt !== "" ? owner._arriveAt : owner.openAt);
+        owner._arriveAt = "";
+    }
+    onPopupMineChanged: {
+        if (!owner.popupMine && owner.store)
+            owner.store.saveAll();
+    }
+    Component.onDestruction: {
+        if (owner.store)
+            owner.store.saveAll();
+    }
 
-    property var engine: null
-    property var bar: null
-    property string barId: ""
-    property string ownerId: "notes"
-    property Item anchorItem: null
-
-    // ---- the shell (CONTRACT section 4) ----------------------------------------------------
-    property bool shellHosted: false
-    readonly property var sharedFlags: ({})
-    // "Send to LLM" in a note's menu: offered when the host says the chat is there (`llmEnabled`), and
-    // answered by `sendToLlm(path)` -- the host (ShellFrame) hands the path to the LLM owner of its own
-    // screen. The owner builds nothing of the chat: it only asks.
+    property var store: null                  // NotesStore
+    // "Send to LLM" in a note's menu: offered when the host says the chat is there (`llmEnabled`), and answered by the host, which hands
+    // the path to the LLM owner of its own screen.
     property bool llmEnabled: false
     signal sendToLlm(string path)
-    // The windows a key-opened popup holds the keyboard for (this screen's bar window).
-    property var grabWindows: []
-
-    property string notesRoot: (Quickshell.env("HOME") || "") + "/Documents/Notes"
-    property string statePath: (Quickshell.env("XDG_STATE_HOME") || ((Quickshell.env("HOME") || "") + "/.local/state")) + "/lares/notes/session.json"
+    // notes.jsonc `holdKeys` (THE KEYS HELD, above)
+    property bool holdKeys: true
 
     // ---- What notes.jsonc says -------------------------------------------------------------------
     // What the popup opens on: "last" | "root" | "new" (NotesStore.arriveAt).
@@ -85,16 +68,11 @@ Item {
     property string editorFontFamily: "Inter"
     property real editorBodySize: 12
     property real editorTitleSize: 22
-    // Landscape tiles (longer than they are high), three across
-    // the default browse size, which is wider than it is tall for that.
+    // Landscape tiles (longer than they are high), three across the default browse size (NotesStore), which is wider than it is tall for that.
     property real minTile: 150
     property real maxTile: 210
     property real tileAspect: 0.7
     property real tileGap: 12
-    property real browseWidth: 560
-    property real browseHeight: 440
-    property real noteWidth: 420
-    property real noteHeight: 480
     property real minWidth: 300
     property real minHeight: 280
     // Opening a tile and going back (NotesPopup's morph), and the two-finger
@@ -104,64 +82,12 @@ Item {
     property real swipeBackSign: 1
 
     // ---- the tiles' float -----------------------------------------------------------------------
-    property bool shown: true
     property FloatStyle floatStyle: NotesFloatStyle {}
-    // The content lives until the close ends, and it is on screen all that time.
-    readonly property bool popupPresent: !!owner.engine && owner.engine.thePopup.ownerId === owner.ownerId && owner.engine.thePopup.phase !== "closed"
-    readonly property bool _windowShown: owner.Window.window ? owner.Window.window.visible : true
 
-    // ---- the store: injected, else our own ---------------------------------------------------
-    property var store: null
-    readonly property var activeStore: owner.store ?? ownStore.item
-    readonly property bool popupMine: !!owner.engine && owner.engine.popupOpen && owner.engine.popupOwnerId === owner.ownerId
-
-    Loader {
-        id: ownStore
-        active: owner.store === null && !owner.shellHosted
-        sourceComponent: Component {
-            NotesStore {
-                root: owner.notesRoot
-                statePath: owner.statePath
-                defaultBrowseSize: ({
-                        w: owner.browseWidth,
-                        h: owner.browseHeight,
-                        shift: 0
-                    })
-                defaultNoteSize: ({
-                        w: owner.noteWidth,
-                        h: owner.noteHeight,
-                        shift: 0
-                    })
-            }
-        }
-    }
-
-    // ---- opened by a key ------------------------------------------------------------------------
-    property bool _keyOpened: false
-    readonly property bool keyOpened: owner._keyOpened && owner.popupMine
-    readonly property alias keyGrab: keyGrab
-    HyprlandFocusGrab {
-        id: keyGrab
-        active: owner.keyOpened && owner.grabWindows.length > 0
-        windows: owner.grabWindows
-        onCleared: owner.close()
-    }
-
-    onPopupMineChanged: {
-        if (!owner.popupMine) {
-            owner._keyOpened = false;
-            if (owner.activeStore)
-                owner.activeStore.saveAll();
-        }
-    }
-    Component.onDestruction: {
-        if (owner.activeStore)
-            owner.activeStore.saveAll();
-    }
-
-    readonly property Component popupComponent: Component {
+    popupComponent: Component {
         NotesPopup {
-            store: owner.activeStore
+            id: notesContent
+            store: owner.store
             fontFamily: owner.fontFamily
             editorFontFamily: owner.editorFontFamily
             editorBodySize: owner.editorBodySize
@@ -172,9 +98,8 @@ Item {
             morphMs: owner.morphMs
             swipeBackUnits: owner.swipeBackUnits
             swipeBackSign: owner.swipeBackSign
-            // The grab holds a key-opened popup's keyboard: no pulse (it would hand the keys to
-            // the window under the pointer at the switch).
-            grabKeyboard: !owner._keyOpened
+            keys: owner.keys
+            Component.onCompleted: owner.adopt(notesContent)
             gridOptions: ({
                     pad: 12,
                     gap: owner.tileGap,
@@ -187,62 +112,25 @@ Item {
             confirmDelete: owner.confirmDelete
             linkClick: owner.linkClick
             llmEnabled: owner.llmEnabled
-            motionRunning: owner.popupPresent && owner.shown && owner._windowShown
+            motionRunning: owner.motionRunning
             floatStyle: owner.floatStyle
             onSendToLlm: path => owner.sendToLlm(path)
             onCloseRequested: owner.close()
         }
     }
 
-    // The click path: the pointer rests on the bar, so the popup's pulse may take the keyboard.
-    function toggle() {
-        if (owner.popupMine)
-            owner.close();
-        else {
-            owner._keyOpened = false;
-            owner.open();
-        }
-    }
-
-    // The shell's Alt+N: a key-opened popup, its keyboard held by the grab; pressed again it closes.
-    function shortcutPressed() {
-        if (owner.popupMine) {
-            owner.close();
-            return;
-        }
-        owner._keyOpened = true;
+    // where this open arrives instead of `openAt` ("" = there)
+    property string _arriveAt: ""
+    function _openOn(where: string): void {
+        owner._arriveAt = where;
         owner.open();
-        if (!owner.popupMine)
-            owner._keyOpened = false;
+        owner._arriveAt = "";
     }
-
-    function open() {
-        owner._openOn(owner.openAt);
-    }
-
-    function _openOn(where: string) {
-        // Hosted with no store, the feature is absent: there is nothing to build a popup from.
-        if (!owner.engine || !owner.bar || !owner.anchorItem || owner.popupMine || (owner.shellHosted && !owner.activeStore))
-            return;
-        // A whole pixel: the engine rests the box about this point, and an outlet (or a button of odd width) whose
-        // middle falls on a half pixel put the box's edges there too -- everything in it then shimmers (CLAUDE.md:
-        // a box's edges must be whole pixels). The popup's sizes are whole numbers (the store rounds them).
-        const centre = Math.round(owner.anchorItem.mapToItem(owner.bar, owner.anchorItem.width / 2, owner.anchorItem.height / 2).x);
-        owner.activeStore.arriveAt(where);
-        owner.engine.open(owner.ownerId, owner.barId, centre, null, null, false, owner.popupComponent, 1);
-    }
-
-    function close() {
-        if (owner.popupMine)
-            owner.engine.close();
-    }
-
-    // A new note (shell.jsonc "clicks": "new"): the popup opens on one; one that is out already is left as it is.
-    function openNew() {
+    // the popup opens on a new note; one that is out already is left as it is
+    function openNew(): void {
         owner._openOn("new");
     }
-
-    function springLoad() {
+    function springLoad(): void {
         owner._openOn(owner.openAt === "new" ? "root" : owner.openAt);
     }
 }

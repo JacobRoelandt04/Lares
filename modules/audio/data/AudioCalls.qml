@@ -9,7 +9,7 @@ import Quickshell.Io
 //
 //   EVERY CALL HAS A DEADLINE, TWICE. `timeout -k 1 <s>` ends a child that hangs (exit 124, 137 when it had to KILL). And a wall-clock backstop
 //   stands behind it: a child stuck in the kernel survives SIGKILL and `timeout` waits for it for ever, so at deadline + 2.5 s the call is
-//   ANSWERED as hung and the child ABANDONED. Wall clock, not a Timer's interval: offscreen a Timer's interval runs ~3x fast (CLAUDE.md).
+//   ANSWERED as hung and the child ABANDONED. Wall clock, not a Timer's interval: offscreen a Timer's interval runs ~3x fast.
 //
 //   ONE CHILD PER SLOT, NEVER A QUEUE BEHIND A HANG. A read on a busy slot returns false and starts nothing; the caller asks again when the
 //   slot answers. An abandoned child keeps its slot until it really exits: a hung backend costs one process, not one per heartbeat, however

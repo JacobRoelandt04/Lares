@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# Builds and signs the Lares btrfs boot-time rescue UKI (`/boot/EFI/Linux/lares-rescue.efi`).
+#
+#   build [--out DIR] [--kernel VERSION] [--luks-uuid UUID] [--root-uuid UUID] [--esp-uuid UUID]
+#         [--serial] [--no-sign] [--no-bootbackup]
+#
+# Uses `linux-lts` first (so a broken mainline kernel update never breaks the rescue entry), else `linux`.
+# Never embeds Secure Boot private keys inside the UKI; when `sbctl` is enrolled (`"installed": true`), signs the finished UKI on
+# the ESP via `sbctl sign -s` and syncs `/boot/` to `/.bootbackup/`.
+set -euo pipefail
+
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+out=/boot/EFI/Linux
+kver=
+luks_uuid=
+root_uuid=
+esp_uuid=
+want_serial=0
+no_sign=0
+no_bootbackup=0
+
+while [ $# -gt 0 ]; do
+    case $1 in
+        --out) out=$2; shift 2 ;;
+        --kernel) kver=$2; shift 2 ;;
+        --luks-uuid) luks_uuid=$2; shift 2 ;;
+        --root-uuid) root_uuid=$2; shift 2 ;;
+        --esp-uuid) esp_uuid=$2; shift 2 ;;
+        --serial) want_serial=1; shift ;;
+        --no-sign) no_sign=1; shift ;;
+        --no-bootbackup) no_bootbackup=1; shift ;;
+        *) echo "usage: build [--out DIR] [--kernel VERSION] [--luks-uuid UUID] [--root-uuid UUID] [--esp-uuid UUID] [--serial] [--no-sign] [--no-bootbackup]" >&2; exit 2 ;;
+    esac
+done
+
+pick_kernel() {
+    local d v
+    for d in /usr/lib/modules/*/; do
+        [ -d "$d" ] || continue
+        v=$(basename "$d")
+        [ -f "$d/vmlinuz" ] && [ -f "$d/pkgbase" ] && grep -qx linux-lts "$d/pkgbase" && { echo "$v"; return; }
+    done
+    for d in /usr/lib/modules/*/; do
+        [ -d "$d" ] || continue
+        v=$(basename "$d")
+        [ -f "$d/vmlinuz" ] && { echo "$v"; return; }
+    done
+}
+
+[ -n "$kver" ] || kver=$(pick_kernel || true)
+[ -n "$kver" ] && [ -f "/usr/lib/modules/$kver/vmlinuz" ] || { echo "No installed kernel found under /usr/lib/modules." >&2; exit 1; }
+command -v mkinitcpio >/dev/null || { echo "mkinitcpio is not installed." >&2; exit 1; }
+command -v ukify >/dev/null || { echo "ukify (systemd-ukify) is not installed." >&2; exit 1; }
+command -v btrfs >/dev/null || { echo "btrfs-progs is not installed." >&2; exit 1; }
+
+extract_existing_cmdline() {
+    local efi txt
+    for efi in /boot/EFI/Linux/arch-linux-lts.efi /boot/EFI/Linux/arch-linux.efi; do
+        if [ -r "$efi" ]; then
+            txt=$(ukify inspect "$efi" --section .cmdline:text 2>/dev/null || true)
+            if [ -n "$txt" ]; then
+                printf '%s\n' "$txt"
+                return
+            fi
+        fi
+    done
+    [ -r /etc/kernel/cmdline ] && cat /etc/kernel/cmdline && return
+    [ -r /proc/cmdline ] && cat /proc/cmdline && return
+}
+
+existing_cmd=$(extract_existing_cmdline || true)
+if [ -z "$luks_uuid" ] && [ -n "$existing_cmd" ]; then
+    luks_uuid=$(printf '%s\n' "$existing_cmd" | grep -oE 'rd\.luks\.name=[0-9a-fA-F-]+' | head -1 | cut -d= -f2 || true)
+    if [ -z "$luks_uuid" ]; then
+        luks_uuid=$(printf '%s\n' "$existing_cmd" | grep -oE 'cryptdevice=UUID=[0-9a-fA-F-]+' | head -1 | cut -d= -f3 || true)
+    fi
+fi
+if [ -z "$root_uuid" ] && [ -n "$existing_cmd" ]; then
+    root_uuid=$(printf '%s\n' "$existing_cmd" | grep -oE 'root=UUID=[0-9a-fA-F-]+' | head -1 | cut -d= -f3 || true)
+fi
+if [ -z "$root_uuid" ] && command -v findmnt >/dev/null; then
+    root_uuid=$(findmnt -no UUID / 2>/dev/null | head -1 || true)
+fi
+if [ -z "$esp_uuid" ] && command -v findmnt >/dev/null; then
+    esp_uuid=$(findmnt -no UUID /boot 2>/dev/null | head -1 || true)
+fi
+
+mkdir -p "$out"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+echo "Building Lares btrfs rescue UKI for kernel $kver ..."
+MKINITCPIO_INSTALL="$here/install:/etc/initcpio/install:/usr/lib/initcpio/install" \
+MKINITCPIO_HOOKS="$here/hooks:/etc/initcpio/hooks:/usr/lib/initcpio/hooks" \
+LARES_BTRFS_RESCUE_DIR="$here" \
+    mkinitcpio -c "$here/mkinitcpio.conf" -k "$kver" -g "$work/rescue.img" -t "$work" -n >"$work/mkinitcpio.log" 2>&1 \
+    || { cat "$work/mkinitcpio.log" >&2; echo "mkinitcpio failed." >&2; exit 1; }
+grep -E "^(==> WARNING|==> ERROR)" "$work/mkinitcpio.log" | grep -v "Possibly missing firmware" || true
+
+cmdline="console=tty0 fbcon=font:TER16x32 loglevel=3"
+[ -n "$luks_uuid" ] && cmdline="$cmdline lares.luks=$luks_uuid"
+[ -n "$root_uuid" ] && cmdline="$cmdline lares.root=$root_uuid"
+[ -n "$esp_uuid" ] && cmdline="$cmdline lares.esp=$esp_uuid"
+[ "$want_serial" = 1 ] && cmdline="$cmdline console=ttyS0,115200 lares.serial=ttyS0"
+printf '%s\n' "$cmdline" > "$work/cmdline"
+
+# ID=zzz-lares-rescue (no VERSION_ID) guarantees systemd-boot sorts lares-rescue.efi AFTER arch-linux.efi and arch-linux-lts.efi
+# (`sortKey` ascending A->Z in sd-boot, where ID=arch + numeric VERSION_ID would beat Arch's BUILD_ID=rolling and steal default boot!).
+cat > "$work/os-release" <<EOF
+ID=zzz-lares-rescue
+NAME="Lares Btrfs Rescue"
+PRETTY_NAME="Lares Btrfs Rescue"
+ANSI_COLOR="38;2;68;128;244"
+EOF
+
+ukify_args=(build --linux "/usr/lib/modules/$kver/vmlinuz")
+for uc in /boot/intel-ucode.img /boot/amd-ucode.img; do
+    if [ -r "$uc" ]; then
+        ukify_args+=(--initrd "$uc")
+        break
+    fi
+done
+ukify_args+=(
+    --initrd "$work/rescue.img"
+    --os-release "@$work/os-release"
+    --cmdline "@$work/cmdline"
+    --uname "$kver"
+    --output "$work/lares-rescue.efi"
+)
+ukify "${ukify_args[@]}" >/dev/null
+
+chmod 0644 "$work/lares-rescue.efi"
+cp "$work/lares-rescue.efi" "$out/.lares-rescue.efi.new"
+sync
+mv -f "$out/.lares-rescue.efi.new" "$out/lares-rescue.efi"
+
+signed=false
+if [ "$no_sign" = 0 ] && command -v sbctl >/dev/null 2>&1; then
+    sb_status=$(sbctl --json status 2>/dev/null || echo "{}")
+    if grep -q '"installed":[[:space:]]*true' <<< "$sb_status"; then
+        sbctl sign -s "$out/lares-rescue.efi" >/dev/null
+        sb_ver=$(sbctl --json verify "$out/lares-rescue.efi" 2>/dev/null || echo "[]")
+        if grep -qE '"is_signed":[[:space:]]*(1|true)' <<< "$sb_ver"; then
+            signed=true
+        else
+            echo "sbctl failed to verify signature on $out/lares-rescue.efi" >&2
+            exit 1
+        fi
+    fi
+fi
+
+built_ts=$(date +%s)
+if [ "$out" = /boot/EFI/Linux ]; then
+    printf '{"built":%s,"kernel":"%s","signed":%s}\n' "$built_ts" "$kver" "$signed" > "$here/built.json.new"
+    mv -f "$here/built.json.new" "$here/built.json"
+    if [ "$no_bootbackup" = 0 ] && [ -d /boot/EFI ] && command -v rsync >/dev/null 2>&1; then
+        mkdir -p /.bootbackup
+        rsync -rt --delete /boot/ /.bootbackup/
+    fi
+fi
+sync
+
+uki_mb=$(( $(stat -c %s "$out/lares-rescue.efi") / 1048576 ))
+printf 'Lares btrfs rescue UKI: %s (%d MB, kernel %s, signed=%s).\n' "$out/lares-rescue.efi" "$uki_mb" "$kver" "$signed"
+[ "$uki_mb" -le 180 ] || echo "Warning: rescue UKI is larger than 180 MB ($uki_mb MB)." >&2

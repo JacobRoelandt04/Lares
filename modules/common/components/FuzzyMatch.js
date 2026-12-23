@@ -36,7 +36,6 @@ var BONUS_BOUNDARY = 8;
 var BONUS_CAMEL = 7;
 var BONUS_CONSECUTIVE = 8;
 var PENALTY_GAP_START = 3;
-var PENALTY_GAP_EXTEND = 1;
 
 // Separators, as char codes: space - _ . / ( ) : + ,
 var _SEP = {

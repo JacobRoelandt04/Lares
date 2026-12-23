@@ -17,7 +17,7 @@ import "VeilBag.js" as VeilBag
 // undefined that a shader or a timer would choke on -- the lock must come up
 // whatever is in that file.
 //
-// EACH FILE HAS ITS OWN FileView (CLAUDE.md: a FileView loads synchronously only
+// EACH FILE HAS ITS OWN FileView (a FileView loads synchronously only
 // on its FIRST path; repointing one hands back the previous file's bytes).
 // `printErrors: false`: the user's file legitimately may not exist.
 // =============================================================================

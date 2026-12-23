@@ -46,16 +46,12 @@ Scope {
     property int autosaveMs: 800
     property int autosaveMaxMs: 5000
     property int keepOpen: 5
-    property var defaultBrowseSize: ({
-            w: 560,
-            h: 440,
-            shift: 0
-        })
-    property var defaultNoteSize: ({
-            w: 420,
-            h: 480,
-            shift: 0
-        })
+    property real browseWidth: 560
+    property real browseHeight: 440
+    property real noteWidth: 420
+    property real noteHeight: 480
+    property var defaultBrowseSize: ({ w: store.browseWidth, h: store.browseHeight, shift: 0 })
+    property var defaultNoteSize: ({ w: store.noteWidth, h: store.noteHeight, shift: 0 })
     readonly property alias service: svc
 
     // ---- The view ------------------------------------------------------------------------------
@@ -589,10 +585,6 @@ Scope {
         atomicWrites: true
         printErrors: false
     }
-    Process {
-        id: mkdir
-        command: ["mkdir", "-p", store.statePath.substring(0, store.statePath.lastIndexOf("/"))]
-    }
 
     function rememberPlace(id, caret, anchor, scroll) {
         if (!id)
@@ -625,8 +617,6 @@ Scope {
                 root: store.root,
                 notes: keep
             };
-            if (!mkdir.running)
-                mkdir.running = true;
             sessionFile.setText(JSON.stringify(obj, null, 1) + "\n");
         }
     }

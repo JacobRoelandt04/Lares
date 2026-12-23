@@ -28,7 +28,7 @@ DEFAULTS = {
     "joiner": "\n",
     "copyOnClose": True,
     "restoreAtStart": True,
-    "pinnedFirst": True,
+    "pinnedFirst": False,
     "openOn": "all",
     "undoSec": 8,
 }

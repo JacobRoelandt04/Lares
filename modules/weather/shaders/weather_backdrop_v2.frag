@@ -18,7 +18,7 @@
 // inlined per call site -- 11.5k instructions -- and a bound the compiler can
 // prove, like `sky.z > 0.0 ? 3 : 0`, is unrolled). A
 // layer's parameters come from an if-chain on the index, never from an array
-// (CLAUDE.md: a scratch array indexed by a loop counter is spilled on iris).
+// (a scratch array indexed by a loop counter is spilled on iris).
 //
 // STATELESS, like v1: everything is a function of (pixel, time), so the host
 // runs it from a Timer at ambientHz with one uniform write per tick.

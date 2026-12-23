@@ -20,6 +20,7 @@ player	cmd:mpd	mpd	repo	the music player
 player	cmd:ffprobe	ffmpeg	repo	what a track is
 brightness	cmd:brightnessctl	brightnessctl	repo	a laptop panel's and a keyboard's light
 brightness	cmd:ddcutil	ddcutil	repo	an external display's own brightness
+casting to a TV	cmd:wf-recorder	wf-recorder	repo	the picture that is sent (with ffmpeg, NetworkManager and wpa_supplicant)
 network	cmd:nmcli	networkmanager	repo	the network popup
 network	py:dbus	python-dbus	repo	the network popup
 network	py:gi	python-gobject	repo	the network popup, the bridge

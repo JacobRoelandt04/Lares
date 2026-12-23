@@ -44,7 +44,7 @@ import "PlaceMerge.js" as PM
 // refetch every refreshMinutes.nowcastWhileOpen (the radar sequence moves).
 //
 // FileViews: one per file, a static path, created for the place and destroyed
-// on switch, never repointed (CLAUDE.md).
+// on switch, never repointed.
 // =============================================================================
 Item {
     id: root
@@ -207,7 +207,7 @@ Item {
     KmiSource {
         id: kmi
         wanted: cfg.sources.kmi.enabled
-        active: root._dirReady
+        active: cfg.dirReady
         everyMs: cfg.refreshMinutes.kmi * 60000
         todayKey: root.todayKey
         onForecastsChanged: {
@@ -225,7 +225,7 @@ Item {
     // entries are queries still resolving, null too (no Brussels fetch that
     // the answer would replace seconds later).
     readonly property var place: {
-        if (!cfg.ready || !root._dirReady || !home.settled || cfg.homePending) return null;
+        if (!cfg.ready || !home.settled || cfg.homePending) return null;
         const cur = cfg.currentLocation.enabled;
         const saved = cfg.locations;
         if (saved.length === 0 && cfg.resolving) return null;
@@ -305,7 +305,6 @@ Item {
 
     // ---- Caches (forecast, air quality) --------------------------------------
     property int _gen: 0
-    property bool _dirReady: false
     property var _forecast: null
     property var _aq: null
     property real _forecastSavedMs: 0
@@ -332,24 +331,9 @@ Item {
         }
     }
 
-    // Connections handler rather than inline onExited: qmllint cannot see
-    // QProcess::ExitStatus and warns on every inline one (Theme.qml).
-    Process {
-        id: mkdirProc
-        running: false
-        command: ["mkdir", "-p", root.cacheDir]
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
-    }
-    Connections {
-        target: mkdirProc
-        function onExited() { root._dirReady = true; }
-    }
-
     Component.onCompleted: {
         root.todayKey = root.brusselsDateKey(Date.now());
         root._expectedTickMs = Date.now() + tick.interval;
-        mkdirProc.running = true;
     }
 
     // THE PICTURE OF THE PLACE BEING LEFT STAYS UP until the new place's cache has answered. Switching places clears the

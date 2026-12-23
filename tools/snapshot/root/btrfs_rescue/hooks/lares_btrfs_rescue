@@ -1,0 +1,5 @@
+#!/usr/bin/ash
+# Runtime hook: after udev, keyboard and disk modules are loaded, hand the console to the btrfs rescue menu.
+run_hook() {
+    exec /bin/sh /lares/rescue.sh
+}

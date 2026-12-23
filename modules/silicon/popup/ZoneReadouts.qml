@@ -105,10 +105,4 @@ Item {
             template: "0.0 / 0.0 GiB"
         }
     }
-
-    // for the probes: where each figure's slot is, as [x, width] in this item's coordinates (the probe holds
-    // them against the values: a slot that moves with its value is a jitter)
-    function slotGeometry() {
-        return [gUtil, gTemp, gWatts, gVram].map(s => [Math.round(s.mapToItem(root, 0, 0).x * 100) / 100, s.width]);
-    }
 }

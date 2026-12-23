@@ -119,27 +119,3 @@ function shuffled(songs, opts) {
     }
     return out;
 }
-
-// How many slots still break a rule, split by which one. The measurement the
-// repair pass exists to lower — and the only honest way to test it, since a
-// seeded shuffle's exact order says nothing about whether the bias worked.
-function violationsIn(list, opts) {
-    var o = _opts(opts);
-    var r = { artist: 0, album: 0, total: 0 };
-    for (var i = 1; i < (list || []).length; i++) {
-        var s = list[i];
-        var ak = artistKeyOf(s);
-        var bk = albumKeyOf(s);
-        var a = false, b = false;
-        for (var d = 1; d <= Math.max(o.minArtistGap, o.minAlbumGap); d++) {
-            var j = i - d;
-            if (j < 0) break;
-            if (ak && d <= o.minArtistGap && artistKeyOf(list[j]) === ak) a = true;
-            if (bk && d <= o.minAlbumGap && albumKeyOf(list[j]) === bk) b = true;
-        }
-        if (a) r.artist++;
-        if (b) r.album++;
-        if (a || b) r.total++;
-    }
-    return r;
-}

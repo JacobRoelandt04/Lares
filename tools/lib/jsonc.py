@@ -15,6 +15,14 @@ config lived before. The first that exists wins.
     strip(text)                 -> the text with `//` and `/* */` comments blanked OUTSIDE strings (every character keeps
                                    its place, so a position in the stripped text is the same in the file)
 
+A FILE THAT WAS RENAMED (FORMER, JsonComments.FORMER's twin): its old name's candidates come after its own, so a config the
+user has not moved yet is still read. The shell's own file is `lares.jsonc` since 2026-12 (`shell.jsonc` before):
+
+    candidates("/x/config/lares.jsonc") -> lares.jsonc, lares.json, ../lares.jsonc, ../lares.json, then the same four of shell
+
+THE THEME'S SETTINGS (`theme_settings`): `config/theme.jsonc` (the keys at its top level) when it exists, else the `theme` object
+of the shell's own file -- the place they had before 2026-12 (`lares config migrate` moves them, the user's step).
+
 Mirrors JsonComments.strip: an unterminated `/*` and a lone `/` are left for the parser to refuse.
 """
 import json
@@ -71,6 +79,10 @@ def pair(path):
     return p, ""
 
 
+# name -> the name it had: its candidates are read after the file's own (JsonComments.FORMER)
+FORMER = {"lares": "shell"}
+
+
 def candidates(path):
     jsonc, js = pair(path)
     out = [jsonc] + ([js] if js else [])
@@ -79,7 +91,34 @@ def candidates(path):
         up = os.path.dirname(d)
         name = os.path.basename(jsonc)
         out += [os.path.join(up, name), os.path.join(up, name[:-1])]
+    base = os.path.basename(jsonc)[:-len(".jsonc")] if jsonc.endswith(".jsonc") else ""
+    if base in FORMER:
+        out += candidates(os.path.join(d, FORMER[base] + ".jsonc"))
     return out
+
+
+def main_path(config_dir):
+    """The shell's own file in force under a config directory (~/.config/quickshell): lares.jsonc, else its older names."""
+    return resolve(os.path.join(str(config_dir), "config", "lares.jsonc"))
+
+
+def theme_path(config_dir):
+    return resolve(os.path.join(str(config_dir), "config", "theme.jsonc"))
+
+
+def theme_settings(config_dir):
+    """(the theme's settings, the file they are in, whether that is the shell's own file): theme.jsonc when it exists, else the
+    `theme` object of the shell's own file ({} when neither says anything). A file that does not parse raises ValueError."""
+    t = theme_path(config_dir)
+    if os.path.exists(t):
+        v = load(t)
+        return (v if isinstance(v, dict) else {}), t, False
+    m = main_path(config_dir)
+    if not os.path.exists(m):
+        return {}, t, False
+    v = load(m)
+    th = v.get("theme") if isinstance(v, dict) else None
+    return (th if isinstance(th, dict) else {}), m, True
 
 
 def resolve(path):

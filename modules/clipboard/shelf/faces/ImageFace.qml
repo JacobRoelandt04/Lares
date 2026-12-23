@@ -19,7 +19,7 @@ import "../../../common/components"
 //
 // THE THUMBNAIL IS DECODED ONCE, large (`sourceSize` is a constant): a size
 // bound to the layout re-decodes on every step and the image is blank until
-// each lands (CLAUDE.md, the image law). The rounding is the shell's own
+// each lands (the image law). The rounding is the shell's own
 // image_round shader reading the captured image, which is how "crop" works:
 // the capture carries the Image's fill mode, a texture provider would not.
 // =============================================================================

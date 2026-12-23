@@ -68,9 +68,11 @@ ShellRoot {
     Log { id: logPx; path: probe.stub + "/pkexec.log" }
     Log { id: logPc; path: probe.stub + "/pkcheck.log" }
     Log { id: logRoot; path: probe.stub + "/root.log" }
+    Log { id: logBtrfs; path: probe.stub + "/root_btrfs.log" }
     Log { id: logUser; path: probe.stub + "/usertool.log" }
     function lines(file: string): var {
-        const v = file === "sysrun.log" ? logSys : file === "pkexec.log" ? logPx : file === "pkcheck.log" ? logPc : file === "root.log" ? logRoot : logUser;
+        const v = file === "sysrun.log" ? logSys : file === "pkexec.log" ? logPx : file === "pkcheck.log" ? logPc
+            : file === "root.log" ? logRoot : file === "root_btrfs.log" ? logBtrfs : logUser;
         v.reload();
         return v.text().split("\n").filter(l => l.length > 0);
     }
@@ -133,6 +135,18 @@ ShellRoot {
         offsiteCheckMs: 250
         mockOffsite: ({ state: "idle", lastOk: 1000, pending: { files: 0, bytes: 0 }, done: { files: 0, bytes: 0 }, snapshots: [] })
     }
+    property bool btrfsLive: false
+    Svc {
+        id: svcB
+        live: probe.btrfsLive
+        rootTool: probe.stub + "/root_btrfs"
+        statePath: ""
+        stampPath: probe.run ? probe.stub + "/btrfs_stamp" : ""
+        offsitePath: probe.run ? probe.stub + "/offsiteO.json" : ""
+        configPath: probe.run ? probe.stub + "/cfgO/config/snapshots.jsonc" : ""
+        offsiteCheckMs: 100000000
+        offsiteAfterRunMs: 100000000
+    }
 
     Window {
         id: win
@@ -157,9 +171,19 @@ ShellRoot {
             openMs: 60
             onUndoRequested: short => probe.undoAsked = short
         }
+        SnapshotsPage {
+            id: pageB
+            visible: probe.btrfsLive
+            service: svcB
+            fontFamily: "Inter"
+            pageWidth: 380
+            openMs: 40
+            onUndoRequested: short => probe.btrfsUndoAsked = short
+        }
     }
     property bool pageRun: false
     property string undoAsked: ""
+    property string btrfsUndoAsked: ""
 
     // ---- the sequence ------------------------------------------------------------------------------------------
     property int _i: 0
@@ -377,7 +401,7 @@ ShellRoot {
         add(w => probe.lines("sysrun.log").length >= 1 ? true : "wait");
         add(probe.after(() => {
             const l = probe.lines("sysrun.log");
-            probe.check("P7.daily", l.length === 1 && l[0] === "--user --unit=lares-offsite --collect --nice=10 --quiet --expand-environment=no --property=SuccessExitStatus=3 /stub/lares-offsite sync",
+            probe.check("P7.daily", l.length === 1 && l[0] === "--user --unit=lares-offsite --collect --nice=10 --quiet --expand-environment=no --property=SuccessExitStatus=3 /stub/lares-offsite sync --backend=restic",
                         "a run's end with nothing new, and a day since the last copy: one systemd-run: " + JSON.stringify(l));
         }, 100));
         add(probe.after(() => {
@@ -427,7 +451,8 @@ ShellRoot {
                        ["every 48 h, a day", { everyMs: 48 * H, lastOkMs: now - 25 * H, lastTriggerMs: now - 25 * H }, ""],
                        ["after an update", { newSinceRun: true, runEndedMs: now - 200000 }, "afterRun"],
                        ["after an update, offsite.afterUpdate false", { newSinceRun: true, runEndedMs: now - 200000, afterUpdate: false }, ""],
-                       ["... the day still counts", { newSinceRun: true, runEndedMs: now - 200000, afterUpdate: false, lastOkMs: now - 25 * H, lastTriggerMs: now - 25 * H }, "daily"]];
+                       ["... the day still counts", { newSinceRun: true, runEndedMs: now - 200000, afterUpdate: false, lastOkMs: now - 25 * H, lastTriggerMs: now - 25 * H }, "daily"],
+                       ["status not loaded yet (ready false)", { ready: false, lastOkMs: 0, lastTriggerMs: 0 }, ""]];
             const bad = t.filter(r => due(r[1]) !== r[2]).map(r => r[0] + ": '" + due(r[1]) + "' for '" + r[2] + "'");
             probe.check("P7.rule", bad.length === 0, "the rule's table (" + t.length + "): " + (bad.length ? bad.join("; ") : "all as they must"));
             return true;
@@ -438,8 +463,15 @@ ShellRoot {
             const at = Date.UTC(2026, 10, 22, 12), off = o => Words.offsiteLine(o, true, at, true), ac = o => Words.offsiteLine(o, true, at, false);
             const stale = { state: "waiting", cause: "battery", reason: "The machine is on battery; the copy waits for the charger." };
             const run = { state: "running", done: { files: 1, bytes: 1.24e9 }, pending: { files: 9, bytes: 11.5e9 } };
+            const pkRun = { state: "running", pack: { phase: "packing", bytesDone: 1.5e9, totalBytes: 6e9, percent: 0.25 } };
+            const pkRep = { state: "running", pack: { phase: "repair" } };
+            const pkPr = { state: "running", pack: { phase: "prune" } };
+            const pkWarn = { state: "idle", lastOk: at / 1000 - 300, packWarning: "retention (forget) failed: locked" };
             const t = [[off(stale).text, "Proton Drive waits for the charger"], [ac(stale).text, "Proton Drive: the copy starts in a moment"],
                        [ac(run).text, "Copying to Proton Drive"], [ac(run).figure, "1.2 / 12.7 GB"], [ac(run).fraction.toFixed(3), "0.097"],
+                       [ac(pkRun).text, "Proton Drive: preparing backup"], [ac(pkRun).figure, "1.5 / 6.0 GB"], [ac(pkRun).fraction.toFixed(3), "0.250"],
+                       [ac(pkRep).text, "Proton Drive: repairing index..."], [ac(pkPr).text, "Proton Drive: cleaning up old packs..."],
+                       [ac(pkWarn).text, "Proton Drive: retention (forget) failed: locked"], [ac(pkWarn).tone, "warn"],
                        [ac({ state: "running" }).text, "Looking at Proton Drive"], [ac({ state: "running" }).fraction, -1],
                        [ac({ state: "waiting", cause: "keyring", reason: "x" }).text, "Proton Drive waits for the keyring (it opens with your password)"],
                        [ac({ state: "waiting", reason: "Something new." }).text, "Proton Drive: Something new."],
@@ -450,7 +482,14 @@ ShellRoot {
             return true;
         });
         // the charger: svcP waits for it, its file is fresh (no daily copy due), its timers are out of the way
-        add(w => svcP.phase === "ready" && svcP.offsite.state === "waiting" ? true : (w < 4000 ? "wait" : (probe.check("P7.plugready", false, "the service never read its file: " + svcP.phase + " " + JSON.stringify(svcP.offsite)), true)));
+        add(w => {
+            if (svcP.phase === "ready" && svcP.offsite.state === "waiting")
+                return true;
+            if (w < 4000)
+                return "wait";
+            probe.check("P7.plugready", false, "the service never read its file: " + svcP.phase + " " + JSON.stringify(svcP.offsite));
+            return true;
+        });
         add(probe.after(() => {
             svcP._lastTriggerMs = Date.now() - 20000;
             probe.scratch.sysP = probe.lines("sysrun.log").length;
@@ -462,8 +501,24 @@ ShellRoot {
             svcP.onBattery = false;
         }, 500));
         add(probe.after(() => {
-            probe.check("P7.plug", probe.lines("sysrun.log").length === probe.scratch.sysP + 1, "the charger in: the copy starts, once (" + (probe.lines("sysrun.log").length - probe.scratch.sysP) + ")");
+            const sl = probe.lines("sysrun.log");
+            probe.check("P7.plug", sl.length === probe.scratch.sysP + 1 && sl[sl.length - 1].indexOf("sync --backend=restic --retry") >= 0,
+                        "the charger in: the copy starts with --backend and --retry, once (" + (sl.length - probe.scratch.sysP) + "): " + sl[sl.length - 1]);
+            // Verify startOffsite omits --backend when status.backend is unknown (never lies with --backend=restic)
+            const prevStatus = svcP._status;
+            const beforeUnk = sl.length;
+            svcP._status = {};
+            svcP.startOffsite("daily");
+            svcP._status = prevStatus;
+            probe.scratch.beforeUnk = beforeUnk;
         }, 900));
+        add(w => probe.lines("sysrun.log").length >= probe.scratch.beforeUnk + 1 ? true : "wait");
+        add(probe.after(() => {
+            const sl = probe.lines("sysrun.log");
+            const last = sl[sl.length - 1] || "";
+            probe.check("P7.unknownBackend", last.indexOf("--backend") < 0 && last.indexOf("/stub/lares-offsite sync") >= 0,
+                        "unknown status.backend omits --backend instead of guessing restic: " + last);
+        }, 100));
 
         // ---------------- P8: height ----------------
         add(probe.after(() => {
@@ -481,7 +536,14 @@ ShellRoot {
         }, 600));
 
         // a list longer than the page is cut inside a card: at least its title over the cut, at least its foot under it
-        add(w => pageL.cards.count === 8 ? true : (w < 4000 ? "wait" : (probe.check("P8.cutready", false, "the long page has " + pageL.cards.count + " cards"), true)));
+        add(w => {
+            if (pageL.cards.count === 8)
+                return true;
+            if (w < 4000)
+                return "wait";
+            probe.check("P8.cutready", false, "the long page has " + pageL.cards.count + " cards");
+            return true;
+        });
         add(probe.after(() => {
             const bad = [];
             let seen = 0;
@@ -513,6 +575,210 @@ ShellRoot {
         add(probe.after(() => {
             probe.check("P9.theme", Math.abs(page.naturalHeight - probe.scratch.th) < 1, "a theme switch moves nothing: " + probe.scratch.th + " -> " + page.naturalHeight);
         }, 700));
+
+        // ---------------- P10: btrfs polkit reads, Roll back sheet, pending banner, stamp watch ----------------
+        add(probe.after(() => {
+            page.visible = false;
+            probe.scratch.sysBeforeBtrfs = probe.lines("sysrun.log").length;
+            probe.btrfsLive = true;
+            svcB.refresh();
+        }, 50));
+        add(w => (svcB.phase === "ready" && svcB.isBtrfs && svcB.rows.length === 3 && svcB.undoPlans["148"] && svcB.undoPlans["148"].state === "ok") ? true : "wait");
+        add(probe.after(() => {
+            svcB.look();
+        }, 100));
+        add(probe.after(() => {
+            const pc = probe.lines("pkcheck.log");
+            const foot = probe.findObj(pageB, "snapperFootLine");
+            const offLine = probe.findObj(pageB, "offsiteLine");
+            const sysAll = probe.lines("sysrun.log");
+            const sysAdded = sysAll.length - probe.scratch.sysBeforeBtrfs;
+            const lastSys = sysAll.length > 0 ? sysAll[sysAll.length - 1] : "";
+            probe.check("P10.pkread",
+                        svcB.isBtrfs && pc.some(l => l.indexOf("org.lares.snapshot.status") >= 0)
+                        && pc.some(l => l.indexOf("org.lares.snapshot.list") >= 0)
+                        && pc.some(l => l.indexOf("org.lares.snapshot.plan") >= 0)
+                        && pc.some(l => l.indexOf("org.lares.snapshot.files") >= 0)
+                        && pc.some(l => l.indexOf("org.lares.snapshot.home") >= 0)
+                        && !!foot && foot.visible && foot.text.indexOf("and 20 hourly snapshots") >= 0 && foot.text.indexOf("@home, @var_log, @pkg") >= 0
+                        && !!offLine && offLine.text === "Proton Drive: save recovery key (lares snapshot offsite-key)"
+                        && sysAdded === 1 && lastSys.indexOf("sync --backend=btrfs") >= 0,
+                        "btrfs reads via passwordless polkit, shows foot + recovery-key reminder, and triggers overdue Proton Drive sync with --backend=btrfs (sysAdded=" + sysAdded + " lastSys='" + lastSys + "' off='" + (offLine ? offLine.text : "") + "')");
+            const c0 = pageB.cards.itemAt(0);
+            const btn = probe.findObj(c0, "undoButton");
+            probe.check("P10.button",
+                        !!btn && btn.text === "Roll back" && btn.enabled === true
+                        && svcB.rows[0].addedBytes === 0 && svcB.rows[0].important === true
+                        && svcB.wantsFor(["htop"]).want === true,
+                        "btrfs open card offers 'Roll back', 0 row bytes, important=true, 1-pkg rule want=true: btn=" + (btn ? btn.text : "none"));
+            pageB.cards.itemAt(1).toggled();   // open #145
+        }, 250));
+        add(w => (svcB.undoPlans["145"] && svcB.undoPlans["145"].state === "ok") ? true : "wait");
+        add(probe.after(() => {
+            const c1 = pageB.cards.itemAt(1);
+            probe.findObj(c1, "undoButton").clicked();
+        }, 150));
+        add(probe.after(() => {
+            const sheet = probe.findObj(pageB, "rollbackSheet");
+            const qsw = probe.findObj(pageB, "quickshellWarning");
+            const wasOpen = !!sheet && sheet.visible === true && !!qsw && qsw.visible === true;
+            const stepped = pageB.stepBack();
+            probe.check("P10.sheet",
+                        wasOpen && probe.btrfsUndoAsked === ""
+                        && stepped === true && pageB.confirmShort === "" && sheet.visible === false,
+                        "clicking Roll back opens in-page confirmation sheet (never pacman -U undoRequested) and stepBack dismisses it: stepped=" + stepped);
+            // Re-open and confirm rollback to #145
+            probe.findObj(pageB.cards.itemAt(1), "undoButton").clicked();
+        }, 150));
+        add(probe.after(() => {
+            const qsw = probe.findObj(pageB, "quickshellWarning");
+            const confirmBtn = probe.findObj(pageB, "sheetConfirmButton");
+            probe.check("P10.qswarn", !!qsw && qsw.visible === true && !!confirmBtn && confirmBtn.enabled === true,
+                        "rollback sheet shows quickshell warning callout and live Roll back confirm button");
+            confirmBtn.clicked();
+        }, 150));
+        add(w => (svcB.rollbackPending === true && svcB.rows.length === 4) ? true : "wait");
+        add(probe.after(() => {
+            const banner = probe.findObj(pageB, "pendingRollbackBanner");
+            const rbtn = probe.findObj(pageB, "pendingRestartButton");
+            probe.check("P10.pending",
+                        !!banner && banner.visible === true && svcB.rollbackState.to === "145" && svcB.rows[0].short === "150"
+                        && !!rbtn && rbtn.visible === true,
+                        "rollback confirmed: safety #150 listed, pending banner visible for #145");
+            rbtn.clicked();
+        }, 200));
+        add(probe.after(() => {
+            const rnow = probe.findObj(pageB, "confirmRestartNowButton");
+            const back = pageB.stepBack();
+            probe.check("P10.restartConfirm", !!rnow && back === true && pageB.confirmRestart === false,
+                        "Restart... asks two-step confirmation and stepBack cancels it");
+            const cbtn = probe.findObj(pageB, "pendingCancelButton");
+            cbtn.clicked();
+        }, 150));
+        add(w => svcB.rollbackPending === false ? true : "wait");
+        add(probe.after(() => {
+            probe.check("P10.cancelled",
+                        svcB.rollbackPending === false && probe.lines("root_btrfs.log").indexOf("rollback --cancel") >= 0,
+                        "Cancel button ran rollback --cancel and cleared pending state");
+            probe.scratch.bref = svcB.refreshCount;
+            probe.writeFile(probe.stub + "/btrfs_stamp", String(Date.now()) + "\n");
+        }, 200));
+        add(w => svcB.refreshCount > probe.scratch.bref ? true : "wait");
+        add(probe.after(() => {
+            probe.check("P10.stampwatch", svcB.refreshCount > probe.scratch.bref,
+                        "touching /run/lares/snapshot.stamp refreshes SnapshotService on btrfs: " + probe.scratch.bref + " -> " + svcB.refreshCount);
+        }, 100));
+
+        // ---------------- P11: Round 2 btrfs interrupted pill, /etc diff, clean-previous, and Files (/home) ----------------
+        add(probe.after(() => {
+            pageB.pick = "148";
+            const c2 = pageB.cards.itemAt(2);
+            const pill = probe.findObj(c2, "markPill_interrupted");
+            probe.check("P11.interrupted",
+                        !!c2 && c2.open === false && svcB.rows[2].unfinished === true
+                        && !!pill && pill.visible === true,
+                        "collapsed interrupted btrfs card shows 'interrupted' pill in header");
+        }, 150));
+        add(w => (svcB.filesPlans["148"] && svcB.filesPlans["148"].state === "ok") ? true : "wait");
+        add(probe.after(() => {
+            const c0 = pageB.cards.itemAt(0);
+            const etcBtn = probe.findObj(c0, "etcSummaryButton");
+            if (etcBtn)
+                etcBtn.clicked();
+        }, 100));
+        add(probe.after(() => {
+            const c0 = pageB.cards.itemAt(0);
+            const mkRow = probe.findObj(c0, "etcRow_/etc/mkinitcpio.conf");
+            const shRow = probe.findObj(c0, "etcRow_/etc/shadow");
+            if (shRow)
+                shRow.clicked();
+            if (mkRow)
+                mkRow.clicked();
+        }, 100));
+        add(w => {
+            const fp = svcB.filesPlans["148"];
+            return fp && fp.diffs && typeof fp.diffs["/etc/mkinitcpio.conf"] === "string"
+                && fp.diffs["/etc/mkinitcpio.conf"].indexOf("+MODULES=(btrfs nvidia)") >= 0 ? true : "wait";
+        });
+        add(probe.after(() => {
+            const c0 = pageB.cards.itemAt(0);
+            const diffTxt = probe.findObj(c0, "etcDiffText");
+            const blog = probe.lines("root_btrfs.log");
+            probe.check("P11.etcdiff",
+                        !!diffTxt && diffTxt.visible && diffTxt.text.indexOf("+MODULES=(btrfs nvidia)") >= 0
+                        && blog.indexOf("files 148 --diff /etc/mkinitcpio.conf") >= 0
+                        && !blog.some(l => l.indexOf("--diff /etc/shadow") >= 0),
+                        "world-readable /etc diff unfolds in card while root-only /etc/shadow never requests a diff");
+            // Simulate booted rolled-back root with saved offsite key
+            probe.writeFile(probe.stub + "/btrfs_status_cur.json", probe.readText(probe.stub + "/btrfs_status_rolledback.json"));
+            probe.writeFile(probe.stub + "/btrfs_stamp", "rb-" + Date.now() + "\n");
+        }, 150));
+        add(w => svcB.runningOnRollback === true ? true : "wait");
+        add(probe.after(() => {
+            const rbLine = probe.findObj(pageB, "runningOnRollbackLine");
+            const cleanBtn = probe.findObj(pageB, "cleanPreviousButton");
+            const offLine = probe.findObj(pageB, "offsiteLine");
+            probe.scratch.sawRb = !!rbLine && rbLine.visible && !!cleanBtn && cleanBtn.visible
+                && !!offLine && offLine.text.indexOf("Proton Drive: up to date") === 0;
+            if (cleanBtn)
+                cleanBtn.clicked();
+        }, 150));
+        add(w => (!svcB.busy && svcB.runningOnRollback === false) ? true : "wait");
+        add(probe.after(() => {
+            const pc = probe.lines("pkcheck.log");
+            const blog = probe.lines("root_btrfs.log");
+            probe.check("P11.cleanprev",
+                        probe.scratch.sawRb === true && svcB.runningOnRollback === false
+                        && pc.some(l => l.indexOf("org.lares.snapshot.tidy") >= 0)
+                        && blog.indexOf("tidy --json") >= 0,
+                        "'Clean up old root' invokes tidy --json via passwordless polkit and clears rolled-back line");
+            const tabs = probe.findObj(pageB, "snapshotsModeTabs");
+            probe.scratch.hasModeTabs = !!tabs && tabs.visible === true;
+            pageB.viewMode = "home";
+        }, 150));
+        add(w => !!probe.findObj(pageB, "homeEntry_Documents") ? true : "wait");
+        add(probe.after(() => {
+            const docRow = probe.findObj(pageB, "homeEntry_Documents");
+            if (docRow)
+                docRow.clicked();
+        }, 100));
+        add(w => !!probe.findObj(pageB, "homeEntry_budget.csv") ? true : "wait");
+        add(probe.after(() => {
+            const budRow = probe.findObj(pageB, "homeEntry_budget.csv");
+            probe.scratch.budgetDeleted = !!budRow && budRow.deleted === true;
+            if (budRow)
+                budRow.clicked();
+        }, 100));
+        add(w => !!probe.findObj(pageB, "homeRestoreCopyButton_56") ? true : "wait");
+        add(probe.after(() => {
+            probe.findObj(pageB, "homeRestoreCopyButton_56").clicked();
+        }, 100));
+        add(w => svcB.homeNotice.indexOf("Restored copy to ~/Documents/budget (restored).csv") >= 0 ? true : "wait");
+        add(probe.after(() => {
+            const repBtn = probe.findObj(pageB, "homeReplaceButton_56");
+            if (repBtn)
+                repBtn.clicked();
+        }, 100));
+        add(probe.after(() => {
+            const confBtn = probe.findObj(pageB, "homeConfirmReplaceButton_56");
+            if (confBtn)
+                confBtn.clicked();
+        }, 100));
+        add(w => probe.lines("root_btrfs.log").indexOf("home-replace 56 Documents/budget.csv") >= 0 && !svcB.busy ? true : "wait");
+        add(probe.after(() => {
+            const b1 = pageB.stepBack();   // versions -> Documents
+            const b2 = pageB.stepBack();   // Documents -> ~/
+            const b3 = pageB.stepBack();   // ~/ -> System (@)
+            const blog = probe.lines("root_btrfs.log");
+            const pc = probe.lines("pkcheck.log");
+            probe.check("P11.homeview",
+                        probe.scratch.hasModeTabs === true && probe.scratch.budgetDeleted === true
+                        && blog.indexOf("home restore 56 Documents/budget.csv --beside") >= 0
+                        && blog.indexOf("home-replace 56 Documents/budget.csv") >= 0
+                        && pc.some(l => l.indexOf("org.lares.snapshot.home-replace") >= 0)
+                        && b1 && b2 && b3 && pageB.viewMode === "system",
+                        "Files (/home) browses deleted files, runs Restore copy & two-step Replace..., and stepBack unwinds to System (@)");
+        }, 150));
     })
 
     property string stub_list2: ""
@@ -528,5 +794,11 @@ ShellRoot {
         writer.path = "";
         writer.path = path;
         writer.setText(text);
+    }
+    Log { id: readerHelper }
+    function readText(path: string): string {
+        readerHelper.path = path;
+        readerHelper.reload();
+        return readerHelper.text();
     }
 }

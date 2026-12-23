@@ -130,7 +130,6 @@ ShellRoot {
                     id: owner
                     engine: engine
                     bar: topBar
-                    barId: "top"
                     anchorItem: bell
                     screenName: svc.laneScreen
                     service: svc

@@ -458,14 +458,9 @@ Item {
         blockLoading: true
         printErrors: false
     }
-    Process {
-        id: mkdir
-        command: ["mkdir", "-p", "--", root.stateFile.substring(0, Math.max(0, root.stateFile.lastIndexOf("/")))]
-    }
     Component.onCompleted: {
         if (!root.live || root.stateFile === "")
             return;
-        mkdir.running = true;
         let r = null;
         try {
             r = JSON.parse(rec.text());

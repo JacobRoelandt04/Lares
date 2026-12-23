@@ -223,8 +223,6 @@ Window {
                 id: owner
                 engine: eng
                 bar: topBar
-                barId: "top"
-                ownerId: "llm"
                 anchorItem: anchorMark
                 llm: bundle
             }
@@ -751,8 +749,9 @@ Window {
                             toolReg.askNames = [];
                             const n = toolReg.wireTools.length;
                             toolReg.offNames = ["calculator"];
-                            rig.sub("c1b", "off-is-never-offered", toolReg.wireTools.length === n - 1 && !toolReg.validate("calculator", { expression: "1" }).ok
-                                    && (toolReg.setEnabled("calculator", true), !toolReg.isOffered("calculator")), n + " -> " + toolReg.wireTools.length);
+                            const off = toolReg.wireTools.length === n - 1 && !toolReg.validate("calculator", { expression: "1" }).ok;
+                            toolReg.setEnabled("calculator", true);
+                            rig.sub("c1b", "off-is-never-offered", off && !toolReg.isOffered("calculator"), n + " -> " + toolReg.wireTools.length);
                             toolReg.offNames = [];
                             toolReg.argDefaults = ({ web_search: { count: 5 } });
                             const c = a => toolReg.validate("web_search", a).norm.count;
@@ -833,6 +832,9 @@ Window {
                         start: function () { },
                         until: function () { return true; },
                         check: function () {
+                            // a card that answers nothing yet: with the machine's own read a laptop in Integrated (no card on the bus) has no auto at all
+                            const card = svc._gpu;
+                            svc._gpu = ({ ok: false, absent: false, totalMiB: 0, usedMiB: 0, freeMiB: 0 });
                             const i = (d, st) => { svc.ctxDefault = d; return svc._ctxModeOf("stub:voice", st) + " " + svc._defaultCtxFor("stub:voice"); };
                             rig.sub("c5", "context-default", i(4096, null) === "manual 4096" && i(6144, null) === "manual 6144" && i(16384, null) === "manual 8192"
                                     && i("auto", null) === "auto 4096" && i("auto", { mode: "manual", manualValue: 8192 }) === "manual 4096"
@@ -841,6 +843,7 @@ Window {
                             rig.sub("c5", "no-auto-on-another-machine", svc._ctxModeOf("stub:voice", null) === "manual" && !svc._autoSupportedFor("stub:voice"), "");
                             svc.ownCard = true;
                             svc.ctxDefault = 4096;
+                            svc._gpu = card;
                             const w = (t, id) => { stubBackend.think = t; return stubBackend.wantsThink(id); };
                             rig.sub("c5", "think", w(true, "a") && !w(false, "a") && !w({ a: false }, "a") && w({ a: false }, "b"), "");
                             stubBackend.think = true;

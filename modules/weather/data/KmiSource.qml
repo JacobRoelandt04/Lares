@@ -22,7 +22,7 @@ import Quickshell.Io
 // Cache: $XDG_CACHE_HOME/lares/weather/kmi-<lat>_<lon>.json ({ savedAtMs,
 // forecasts }) and .svg, one FileView per file with a static path, created for
 // the place and destroyed when the place changes (a FileView is never
-// repointed -- CLAUDE.md). The cache paints first; the fetch is scheduled for
+// repointed). The cache paints first; the fetch is scheduled for
 // when the cache turns everyMs old (now, when it is missing), then every
 // everyMs, retryMs after a failure. refresh() fetches now (the popup's
 // nowcast cadence). Not wanted (`wanted` false): no request, `forecasts` null.

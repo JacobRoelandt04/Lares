@@ -26,7 +26,7 @@ import "BridgeScenarios.js" as Scenarios
 //                  come from BridgeScenarios (`scenario`), through the same parser; every action is appended to `calls` and
 //                  answered by BridgeScenarios.react a turn later; a mock send's figures step on a timer.
 //
-// WHAT A LINE DOES, in this order (the model publishes its identity last, CLAUDE.md): the rows of `devices` (the same `rec`
+// WHAT A LINE DOES, in this order (the model publishes its identity last): the rows of `devices` (the same `rec`
 // objects for ever: `d` re-assigned when it changed, rows added and removed by key, `move` for a new order), then `current`,
 // `pairing`, `jobs`, `env`, then the acts, the toasts and the idle facts, then `ready`, and `serial` LAST. A handler on
 // `serialChanged` sees the new devices AND jobs.
@@ -157,7 +157,7 @@ Item {
     function ring(key: string): bool {
         return root._ask("ring", key, {});
     }
-    function clip(key: string): bool {
+    function clip(key: string): bool {   // qmllint disable property-override
         return root._ask("clip", key, {});
     }
     function pressKey(key: string, name: string): bool {
@@ -177,7 +177,8 @@ Item {
     }
     // Beyond the contract: the tool's `arm` / `disarm` (`can.arm`).
     // Starts a Wireless debugging pairing: the tool writes a QR code (`wifiPair.png`) for the phone's "Pair device with QR code"
-    function wifiPair(key: string): bool {
+    // (never named after the property `wifiPair`: the property wins and a call of it throws)
+    function wifiPairStart(key: string): bool {
         return root._ask("wifipair", key, {});
     }
     // Takes the code away; the tool's waiter sees its record gone and ends
@@ -262,7 +263,7 @@ Item {
         root._record("pickAndSend", key, { argv: argv });
         root._picking = true;
         const pk = pickComp.createObject(root, { devKey: key, argv: argv });
-        pk.proc.running = true;
+        pk.proc.running = true;   // qmllint disable missing-property
         return true;
     }
 
@@ -325,8 +326,8 @@ Item {
     // A session that ends without being asked to (the phone's USB switched, a lock, a dropped link) is brought back by itself:
     // phase "reconnecting" (castprep again, then start; tries after 0.5, 1, 2, 4 s), held as "Reconnecting".
     // the session exists only for a live service (a mock builds no Process and starts nothing); null otherwise
-    readonly property var castSession: castLoader.item
-    readonly property string _csState: castLoader.item ? castLoader.item.state : "idle"
+    readonly property CastSession castSession: castLoader.item as CastSession
+    readonly property string _csState: root.castSession ? root.castSession.state : "idle"
     readonly property string castKey: root._castKey
     // the cast's mode: "mirror" | "desktop"
     readonly property string castMode: root._castMode
@@ -349,7 +350,7 @@ Item {
         : (root._csState === "live" || root._csState === "starting" || root._csState === "failed" ? root._csState
         : (root._csState === "ended" ? "reconnecting" : "starting")))))
     readonly property bool casting: root.castPhase === "connecting" || root.castPhase === "starting" || root.castPhase === "live" || root.castPhase === "reconnecting"
-    readonly property string castReason: root._castFail !== "" ? root._castFail : ((root._csState === "failed" || root._csState === "ended") ? castLoader.item.reason : "")
+    readonly property string castReason: root._castFail !== "" ? root._castFail : ((root._csState === "failed" || root._csState === "ended") ? root.castSession.reason : "")
     // the popup's size while the cast shows, as a multiple of its resting size (session only)
     property real castScale: 1
     // and how far off its icon along the bar (the resizer's held edge), carried in and out like the size
@@ -362,6 +363,98 @@ Item {
             castResize.restart();
     }
     readonly property var castBuckets: [720, 1080, 1440, 1920, 2400]
+
+    // ---- the turn ---------------------------------------------------------------------------------------------------------------
+    // PORTRAIT OR LANDSCAPE (the user's call, 2026-12-15): castRotation is 0 (portrait) or 1 (landscape: the body's port to the right,
+    // whichever way the phone itself lies), read from the SHAPE of the picture the phone sends -- a mirror's stream is the phone's
+    // display as it stands, so an app that turns by itself lays the body down too, and one held upright never does. A cast is
+    // portrait from its start until ITS first picture: the session object is the last cast's until the new one starts, and a body
+    // that followed it lay down at a start and stood up again. Restarts inside one cast (Resizing, Reconnecting) keep the last shape.
+    // castToggleTurn() only ASKS: landscape with the port where bridge.jsonc cast.landscapePort says (Android's rotation 1 "right",
+    // 3 "left"), or portrait; the tool's `rotate` records the phone's own setting once and castend gives it back. An ask the phone has
+    // not followed within `rotateWaitMs` is refused (castRotateRefused(why): the button says so). A Desktop is no phone's screen: its
+    // shape is the service's own, and the room the page gives it follows the body (the virtual screen is resized to the turned room).
+    readonly property int castRotation: root._castKey === "" ? 0 : root._castMode === "desktop" ? root._castDeskQ
+        : (!root.live ? root._mockRot : (root._castLand ? 1 : 0))
+    readonly property int castRotationAsked: root._castWant
+    property int rotateWaitMs: 3000
+    signal castRotateRefused(string why)
+    function castToggleTurn(): bool {
+        const k = root._castKey;
+        const d = root.device(k);
+        if (k === "" || d === null)
+            return false;
+        const want = (root._castWant >= 0 ? root._castWant : root.castRotation) === 1 ? 0 : 1;
+        if (root._castMode === "desktop") {
+            root._castDeskQ = want;
+            return true;
+        }
+        if (!Model.canOf(d, "key").ok) {
+            root.castRotateRefused(Model.canOf(d, "key").why || "The phone takes no keys now");
+            return false;
+        }
+        root._castWant = want;
+        castRotateWait.interval = root.rotateWaitMs;
+        castRotateWait.restart();
+        if (!root.live) {
+            mockRotate.restart();
+            return true;
+        }
+        const r = want === 0 ? 0 : (root.settings.cast.landscapePort === "left" ? 3 : 1);
+        toolRunner.run(k, Model.argvOf("rotate", k, { r: r }), res => {
+            if (res.ok !== true && root._castWant === want) {
+                root._castWant = -1;
+                castRotateWait.stop();
+                root.castRotateRefused(Model.words(String(res.reason || "The phone did not take it"), String(res.hint || "")));
+            }
+        }, { timeoutMs: Model.timeoutOf("rotate") });
+        return true;
+    }
+    property int _castDeskQ: 0
+    property int _castWant: -1
+    property int _mockRot: 0
+    // the shape of THIS cast's picture: a session's size is 0 x 0 from its start, so a value from before is never read
+    property bool _castLand: false
+    function _castShape(): void {
+        const cs = root.castSession;
+        if (!cs || root._castKey === "" || cs.videoWidth <= 0 || cs.videoHeight <= 0)
+            return;
+        root._castLand = cs.videoWidth > cs.videoHeight;
+    }
+    Connections {
+        target: root.castSession
+        function onVideoWidthChanged(): void {
+            root._castShape();
+        }
+        function onVideoHeightChanged(): void {
+            root._castShape();
+        }
+    }
+    onCastRotationChanged: {
+        if (root._castWant === root.castRotation) {
+            root._castWant = -1;
+            castRotateWait.stop();
+        }
+    }
+    Timer {
+        id: castRotateWait
+        onTriggered: {
+            if (root._castWant < 0 || root._castWant === root.castRotation)
+                return;
+            root._castWant = -1;
+            root.castRotateRefused("The app on the phone keeps its own way up");
+        }
+    }
+    // the mockup's phone turns when asked (a scenario may hold it: `mockRotateRefuses`)
+    property bool mockRotateRefuses: false
+    Timer {
+        id: mockRotate
+        interval: 300
+        onTriggered: {
+            if (!root.mockRotateRefuses && root._castWant >= 0)
+                root._mockRot = root._castWant;
+        }
+    }
 
     function castStart(key: string, mode: string, record: bool): bool {
         const m = mode === "desktop" ? "desktop" : "mirror";
@@ -427,6 +520,11 @@ Item {
     }
     property bool _castSleepOwed: false
     function _castHalt(): void {
+        root._castWant = -1;
+        castRotateWait.stop();
+        root._castDeskQ = 0;
+        root._mockRot = 0;
+        root._castLand = false;
         root._castPrep = false;
         root._castKey = "";
         root._castDeskPend = null;
@@ -438,7 +536,7 @@ Item {
         castResize.stop();
         castHoldWait.stop();
         if (castLoader.item)
-            castLoader.item.stop();
+            (castLoader.item as CastSession).stop();
     }
     // Into scrcpy's own window: the cast stops (its recording is finished), a window mirror starts -- recording too when the cast did.
     function castDetach(): bool {
@@ -457,7 +555,7 @@ Item {
         const k = root._castKey !== "" ? root._castKey : root._currentKey;
         if (k !== "")
             root.setPref(k, "castAudio", on);
-        const cs = castLoader.item;
+        const cs = castLoader.item as CastSession;
         if (cs && root._castKey !== "" && cs.audio !== on) {
             cs.audio = on;
             if (cs.state === "live" || cs.state === "starting")
@@ -543,7 +641,7 @@ Item {
     }
     // A recording mirror is never restarted for a new size: a restart cuts the recording into two files.
     function _reloadWanted(): bool {
-        const cs = castLoader.item;
+        const cs = castLoader.item as CastSession;
         return cs !== null && cs.state === "live" && root._castMode === "mirror" && root.settings.cast.reloadOnResize === true
             && !root._castRecord && root._castSize() !== cs.maxSize;
     }
@@ -553,14 +651,14 @@ Item {
         return { w: r8(root._castRoomW), h: r8(root._castRoomH) };
     }
     function _deskResizeWanted(): bool {
-        const cs = castLoader.item;
+        const cs = castLoader.item as CastSession;
         if (cs === null || cs.state !== "live" || root._castMode !== "desktop" || root._castDeskK <= 0 || root._castRoomW <= 0 || root._castRoomH <= 0)
             return false;
         const t = root._deskSize();
         return t.w !== root._castDeskW || t.h !== root._castDeskH;
     }
     function _castReloadGo(): void {
-        const cs = castLoader.item;
+        const cs = castLoader.item as CastSession;
         if (!cs || root._castHoldWhy !== "Resizing")
             return;
         cs.maxSize = root._castSize();
@@ -568,7 +666,7 @@ Item {
     }
     // The session ended (or died after being live) without our asking: bring it back, after a growing wait, or say it failed.
     function _castReconnectDone(): void {
-        const cs = castLoader.item;
+        const cs = castLoader.item as CastSession;
         if (cs !== null && cs.state === "live")
             root._castReconnecting = false;
     }
@@ -625,7 +723,7 @@ Item {
     function _castLaunch(key: string, a: var): void {
         const d = root.device(key);
         root._castCap = Number(a.maxSize) || 0;
-        const cs = castLoader.item;
+        const cs = castLoader.item as CastSession;
         if (!cs)
             return;
         cs.serial = String(a.serial || "");
@@ -706,7 +804,7 @@ Item {
                 const t = root._deskSize();
                 root._castDeskW = t.w;
                 root._castDeskH = t.h;
-                castLoader.item.resize(t.w, t.h);
+                (castLoader.item as CastSession).resize(t.w, t.h);
                 return;
             }
             if (!root._reloadWanted())

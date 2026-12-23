@@ -23,7 +23,7 @@ import "../../common/system"
 // directory's name, and the supervisor was started with that directory in its argv).
 //
 // FOLLOWING THE MARKER. ONE static FileView on the marker, `watchChanges`, re-read on every
-// change (never repointed: CLAUDE.md); a slow `pollMs` re-check while a run is live catches a
+// change (never repointed); a slow `pollMs` re-check while a run is live catches a
 // supervisor that died without a final write.
 //
 // A MANUAL CHANGE WINS. PowerBus emits `dropped(sources)` when the user changes the profile by

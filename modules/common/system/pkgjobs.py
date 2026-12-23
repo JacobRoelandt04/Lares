@@ -2,13 +2,18 @@
 """pkgjobs.py -- what package jobs run right now, as raw records (PackageJobWatch reads them; PackageJobRules.js judges them).
 
 One long-lived child of the shell. It reads /proc IN PROCESS, so it forks nothing, whatever the interval: a shell that polls does it by
-forking, and this one does not (CLAUDE.md, "A SHELL THAT POLLS DOES IT BY FORKING"). It prints ONE JSON line when the picture changes (and one at
+forking, and this one does not (docs/laws/performance.md, Forks). It prints ONE JSON line when the picture changes (and one at
 start), nothing while it stands still:
 
   { "lock": <db.lck exists>, "others": <a GUI package manager's daemon runs>, "procs": [
       { "pid", "comm", "argv": [...], "chain": [ppid, grandparent, ...], "cwd": "<path or null>" } ] }
 
 procs are the processes whose comm is pacman, yay, paru or makepkg (any user: /proc/<pid>/cmdline of a root process is world-readable).
+A LOOK READS THE NAMES OF THE PROCESSES THAT ARE NEW, not of all six hundred: a tenth of the work of reading every `comm`, which was the
+dearest child the shell had at rest. A process can take another name in place (a fork before its exec, a pkexec that waited for a password and
+then became pacman), so a name is believed once three looks have read the same, and all are read again every FULL_S and when the lock file
+comes or goes.
+
 Judging them (which command lines are a transaction, whose job it is) is PackageJobRules.js's, so the rule lives in one place per language,
 held to one table of cases (tools/dev/pm_transact_cases.txt).
 
@@ -24,6 +29,8 @@ import time
 WATCH = ("pacman", "yay", "paru", "makepkg")
 OTHERS = ("pamac-daemon", "packagekitd")
 CHAIN_MAX = 24
+SETTLED = 3        # looks that read the same name before it is believed
+FULL_S = 60.0      # every name is read again this often
 
 
 def _read(path):
@@ -49,20 +56,32 @@ def _ppid(proc, pid):
         return 0
 
 
-def scan(proc, lock):
+def names_now(proc, known):
+    """{pid: comm} of every process; `known` ({pid: [comm, looks]}, kept between two looks) says which are not read again."""
+    try:
+        pids = [n for n in os.listdir(proc) if n.isdigit()]
+    except OSError:
+        pids = []
+    out = {}
+    for n in pids:
+        k = known.get(n)
+        if k is None or k[1] < SETTLED:
+            raw = _read("%s/%s/comm" % (proc, n))
+            if raw is None:
+                continue
+            comm = raw.decode("utf-8", "replace").strip()
+            k = [comm, k[1] + 1 if k is not None and k[0] == comm else 1]
+            known[n] = k
+        out[n] = k[0]
+    for n in known.keys() - out.keys():
+        del known[n]
+    return out
+
+
+def scan(proc, lock, known):
     procs = []
     others = False
-    try:
-        names = os.listdir(proc)
-    except OSError:
-        names = []
-    for n in names:
-        if not n.isdigit():
-            continue
-        raw = _read("%s/%s/comm" % (proc, n))
-        if raw is None:
-            continue
-        comm = raw.decode("utf-8", "replace").strip()
+    for n, comm in names_now(proc, known).items():
         if comm in OTHERS:
             others = True
             continue
@@ -102,8 +121,15 @@ def main(argv):
             i += 1
         i += 1
     last = None
+    known = {}
+    locked = None
+    full_at = 0.0
     while True:
-        snap = json.dumps(scan(proc, lock), sort_keys=True)
+        now, held = time.monotonic(), os.path.exists(lock)
+        if held != locked or now - full_at >= FULL_S:
+            known.clear()
+            locked, full_at = held, now
+        snap = json.dumps(scan(proc, lock, known), sort_keys=True)
         if snap != last:
             sys.stdout.write(snap + "\n")
             sys.stdout.flush()

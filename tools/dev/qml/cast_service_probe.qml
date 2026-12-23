@@ -17,6 +17,7 @@ ShellRoot {
     property int endedN: 0
     property var endedReasons: []
     property var seen: []
+    property string answer: ""
     property int beats: 0
     property var modelBefore: null
 
@@ -35,6 +36,11 @@ ShellRoot {
         live: true
         toolPath: Quickshell.env("CAST_STUB")
         killAfterMs: 4000
+        onOutputWanted: {
+            root.log = root.log.concat(["wanted:" + svc.monitor + ":" + svc.step]);
+            if (root.answer !== "")
+                svc.show(root.answer);
+        }
         onStarted: (d, m) => {
             root.startedN++;
             root.log = root.log.concat(["started:" + d + "@" + m]);
@@ -98,7 +104,6 @@ ShellRoot {
             until: () => !svc.scanning,
             then: () => {
                 root.check("s1 two devices with facts", svc.devices.length === 2 && svc.devices[0].id === "wfd:02:AE:00:00:0A:01" && svc.devices[0].capable === true && svc.devices[1].capable === false && svc.devices[1].note !== "", JSON.stringify(svc.devices));
-                root.check("s1 scanInfo", svc.scanInfo.fluxcast === "0.3.0" && svc.scanInfo.shim === true, JSON.stringify(svc.scanInfo));
             }
         },
         {
@@ -150,6 +155,27 @@ ShellRoot {
             after: () => {
                 root.check("s3 ended exactly once, \"stopped\", after started", root.endedN === 1 && root.endedReasons[0] === "stopped" && JSON.stringify(root.log) === JSON.stringify(["started:" + root.dev(1) + "@LARES-CAST-1", "ended:stopped"]), JSON.stringify(root.log));
             }
+        },
+        {
+            // the output is made late: the tool asks, the answer goes down its stdin, only then does it stream
+            go: () => {
+                root.reset();
+                root.answer = "";
+                root.check("s3b a start with neither an output nor a stand-in is refused", svc.start(root.dev(1), "", {}) === false, "");
+                root.check("s3b with a stand-in it is accepted", svc.start(root.dev(1), "", { standIn: "eDP-1" }) === true, "");
+            },
+            until: () => root.log.length > 0 && root.stepAge() > 500,
+            then: () => {
+                root.check("s3b the output is asked for once, and nothing streams before the answer", JSON.stringify(root.log) === JSON.stringify(["wanted::display"]) && svc.state === "negotiating", JSON.stringify(root.log) + svc.state);
+                svc.show("LARES-CAST-2");
+            },
+            tail: () => svc.state === "streaming",
+            after: () => {
+                root.check("s3b the answer reaches the tool: it streams, on that output", svc.monitor === "LARES-CAST-2" && root.log[1] === "started:" + root.dev(1) + "@LARES-CAST-2", JSON.stringify(root.log));
+                svc.stop();
+            },
+            tail2: () => svc.state === "idle",
+            after2: () => {}
         },
         {
             go: () => {
@@ -263,12 +289,12 @@ ShellRoot {
         },
         {
             go: () => {
-                const names = ["devices", "scanning", "state", "device", "monitor", "mode", "failure", "retried", "stats", "live", "enabled", "toolPath", "scanError", "scanInfo"];
+                const names = ["devices", "scanning", "state", "device", "monitor", "mode", "failure", "retried", "stats", "live", "enabled", "toolPath", "scanError", "step"];
                 let miss = [];
                 for (let i = 0; i < names.length; i++)
                     if (!(names[i] in mock) || !(names[i] in svc))
                         miss.push(names[i]);
-                const fns = ["scan", "start", "stop", "clearFailure", "holdStats", "releaseStats"];
+                const fns = ["scan", "start", "stop", "clearFailure", "holdStats", "releaseStats", "show", "setBitrate"];
                 for (let j = 0; j < fns.length; j++)
                     if (typeof mock[fns[j]] !== "function" || typeof svc[fns[j]] !== "function")
                         miss.push(fns[j] + "()");
@@ -301,12 +327,12 @@ ShellRoot {
                 root.check("s13 mock peer-gone-midstream: ended peer-gone after started", JSON.stringify(mock.endedList) === JSON.stringify(["peer-gone"]) && mock.startedN === 2, JSON.stringify([mock.endedList, mock.startedN]));
                 mock.clearFailure();
                 mock.endedList = [];
-                mock.script("cancelled");
+                mock.script("refused");
                 mock.start(root.dev(1), "LARES-CAST-1", {});
             },
             tail4: () => mock.state === "failed",
             after4: () => {
-                root.check("s13 mock cancelled: failure cancelled, ended failed", mock.failure.reason === "cancelled" && JSON.stringify(mock.endedList) === JSON.stringify(["failed"]), JSON.stringify([mock.failure, mock.endedList]));
+                root.check("s13 mock refused: failure refused, ended failed", mock.failure.reason === "refused" && JSON.stringify(mock.endedList) === JSON.stringify(["failed"]), JSON.stringify([mock.failure, mock.endedList]));
                 mock.clearFailure();
                 mock.scan();
             },
@@ -337,7 +363,8 @@ ShellRoot {
             const s = root.steps[root.idx];
             if (root.stepAt === 0)
                 root.stepAt = Date.now();
-            if (root.stepAge() > 15000) {
+            if (root.stepAge() > 8000) {
+                svc.stop();
                 root.check("step " + root.idx + " finishes in time", false, "phase " + root.phase + " seen " + JSON.stringify(root.seen) + " " + svc.state + " " + mock.state);
                 root.idx++;
                 root.phase = 0;

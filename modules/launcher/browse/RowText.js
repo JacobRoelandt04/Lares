@@ -5,9 +5,8 @@
 //
 // The query's matched letters in `accent`, and, for a search hit found inside
 // a folder, the folder's name in `mutedColor` after it. The colours are the
-// delegate's to resolve (a Repeater model carries facts, never a colour --
-// CLAUDE.md); this only builds the string. StyledText, not RichText: a
-// QTextDocument per row is re-laid out on every width change (CLAUDE.md).
+// delegate's to resolve (a Repeater model carries facts, never a colour); this only builds the string. StyledText, not RichText: a
+// QTextDocument per row is re-laid out on every width change.
 // =============================================================================
 
 function _esc(s) {

@@ -11,7 +11,7 @@ import "DictationText.js" as DT
 // =============================================================================
 // DictationService.qml -- dictation, ONE per shell (ShellServices `dictation`): a key toggles a take; the words appear live in the
 // focused text field and fix themselves as you speak; a pause writes the sentence for good. A PROTOTYPE behind an off switch
-// (shell.jsonc `"dictation": { "enabled": true }`; docs/dictation.md; the design is
+// (lares.jsonc `"dictation": { "enabled": true }`; docs/dictation.md; the design is
 // docs/agent_added_files_and_folders/stt/research.md section 8).
 //
 //   toggle(lang)        "" detects English / Dutch per take, "nl" / "en" force it (the keys: lares:dictate, dictate-nl)
@@ -111,7 +111,7 @@ import "DictationText.js" as DT
 //           typed; an empty question asks nothing, and a take that ends any other way than cleanly asks nothing either.
 // Any of the four keys stops whatever take runs.
 //
-// HOLD (shell.jsonc dictation.key "hold"). A press of the plain or the Shift key starts a take and its release stops it, as the toggle's
+// HOLD (lares.jsonc dictation.key "hold"). A press of the plain or the Shift key starts a take and its release stops it, as the toggle's
 // second press does -- while it is still starting too (the helper finishes what it captured; a start that never reached it is dropped).
 // The release ends only the take its press started: one that ended meanwhile, or that another key started, is left alone. A press while
 // the last take is still finishing is kept, and starts the next one when it has -- if the key is still down.
@@ -127,10 +127,10 @@ Item {
 
     // ---- injected ------------------------------------------------------------------------------------------------------------------
     property bool live: false
-    // shell.jsonc's `dictation` block (ShellConfig.dictation)
+    // lares.jsonc's `dictation` block (ShellConfig.dictation)
     property var rawConfig: null
     readonly property var config: DT.config(root.rawConfig)
-    readonly property bool enabled: root.config.enabled === true
+    readonly property bool enabled: root.config.enabled === true   // qmllint disable property-override
     property var pipewire: null
     // function (palette, group, lifeMs) -> the hook's answer (ShellServices.playAura); null: no aura
     property var playAura: null
@@ -169,7 +169,7 @@ Item {
     property var activeWindowCommand: ["hyprctl", "-j", "activewindow"]
 
     // ---- read ------------------------------------------------------------------------------------------------------------------------
-    readonly property string state: root._state
+    readonly property string state: root._state   // qmllint disable property-override
     readonly property bool active: root._state !== "idle"
     readonly property string mode: root._mode
     readonly property string route: root._route
@@ -319,7 +319,7 @@ Item {
         if (!root.enabled) {
             if (!root._warnedOff) {
                 root._warnedOff = true;
-                root.toast("Dictation is off", "shell.jsonc: \"dictation\": { \"enabled\": true } turns it on");
+                root.toast("Dictation is off", "lares.jsonc: \"dictation\": { \"enabled\": false } turns it off; remove it to turn dictation on");
             }
             return;
         }

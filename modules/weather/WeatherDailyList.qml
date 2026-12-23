@@ -193,16 +193,16 @@ Item {
     // jump, so the card is built on it at rest -- no transition from view 0.
     property int startView: 0
     // The cycler writes the index (wheel, dot); set a view with cycler.select(i).
-    readonly property int viewIndex: cycler.currentIndex
+    readonly property int viewIndex: viewCycler.currentIndex
     readonly property string viewId: list.views[list.viewIndex] ? list.views[list.viewIndex].id : ""
-    readonly property alias cycler: cycler
+    readonly property alias cycler: viewCycler
     // The view clock (harness stills: blend.pin(t)).
     readonly property alias blend: blend
     function cycleBy(units, fromPixels) {
-        cycler.feed(units, fromPixels);
+        viewCycler.feed(units, fromPixels);
     }
     function endCycle() {
-        cycler.end();
+        viewCycler.end();
     }
 
     // ---- What it reads ---------------------------------------------------------
@@ -1433,7 +1433,7 @@ Item {
 
         // The view cycler: overlay title, dots along the bottom padding.
         CardViewCycler {
-            id: cycler
+            id: viewCycler
             anchors.fill: parent
             currentIndex: list.startView
             views: list.views

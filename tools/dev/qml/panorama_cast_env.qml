@@ -6,7 +6,7 @@ import "modules/panorama/data"
 
 // =============================================================================
 // panorama_cast_env.qml -- a whole cast on the LIVE PanoramaService + CastService and the REAL engine in a nested Hyprland
-// (tools/dev/lock_env.sh); only the tool is a stub (tools/dev/fixtures/cast/cast_stub_tool: no fluxcast, no Wi-Fi). Run by
+// (tools/dev/lock_env.sh); only the tool is a stub (tools/dev/fixtures/cast/cast_stub_tool: no Wi-Fi). Run by
 // tools/dev/panorama_shell_env_probe.sh (PHASE=cast). The seam every other cast gate stubs: the service's own words reaching the engine
 // (2026-11-22: `cast_keep` of an empty list was no Lua, the link went `error` the moment casting armed, and no TV ever showed).
 //

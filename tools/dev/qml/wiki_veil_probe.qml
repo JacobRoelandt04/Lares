@@ -165,7 +165,7 @@ Scope {
             width: 240
             height: 136
             veilKey: root.keyB
-            images: [{ kind: "photo", url: "file:///nonexistent/wiki-veil-probe.jpg", thumbUrl: "", aspect: 1.78, focusY: 0.5, credit: "", license: "" }]
+            images: [{ kind: "photo", url: root.live ? "file:///nonexistent/wiki-veil-probe.jpg" : "", thumbUrl: "", aspect: 1.78, focusY: 0.5, credit: "", license: "" }]
         }
 
         // ---- the real cards -------------------------------------------------------------------------

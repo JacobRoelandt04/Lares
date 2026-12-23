@@ -22,6 +22,8 @@ import "modules/bridge/data"
 //       to the centre island)
 //   r5  the middle of the foot MOVES the popup: a drag there shifts it by the drag and keeps its size
 //   r4  the back to the controls carries the size down WITH the page's going (many sizes on the way, never up), ending at 320
+//   r7  the back's card lands ON the Mirror tile as the home screen draws it at rest, whatever the size it left from (the user,
+//       2026-12-22: it flew to a place under Clipboard)
 //   r6  back on the cast page the size comes back; the reset button's resetSize() eases it to the resting size and place on the
 //       resize clock (many sizes on the way, never up, live to the host throughout), ending at 320 and shift 0
 // Runner: tools/dev/bridge_resize_probe.sh.
@@ -80,11 +82,26 @@ ShellRoot {
             if (!probe.recording)
                 return;
             probe.frames.push({ iw: popup.implicitWidth, z: popup.stage.zoom, sw: popup.stage.screenRect.width });
+            if (probe.step === 4 && probe.card && probe.card.visible)
+                probe.lastCard = { g: probe.card.grow, x: probe.card.x, y: probe.card.y, w: probe.card.width, h: probe.card.height };
             if (probe.step === 6 && svc.castScale !== 1 && !popup.liveResizeActive)
                 probe.liveAll = false;
         }
     }
 
+    // the morph's card (MorphCard) and the Mirror tile, found by what they are; the card's rect on the last frame it was drawn
+    property var card: null
+    property var lastCard: null
+    function find(item: Item, pred: var): var {
+        if (pred(item))
+            return item;
+        for (let i = 0; i < item.children.length; i++) {
+            const f = probe.find(item.children[i], pred);
+            if (f)
+                return f;
+        }
+        return null;
+    }
     property int step: 0
     property real dragX: 0
     property real dragY: 0
@@ -186,6 +203,7 @@ ShellRoot {
                     probe.check("r5", Math.abs(svc.castShift - probe.movePx) <= 1 && Math.abs(popup.implicitWidth - probe.wBefore) <= 0.5,
                                 "the foot's middle moves the popup, its size kept (shift " + svc.castShift + ", want " + probe.movePx + "; width " + popup.implicitWidth + ", was " + probe.wBefore + ")");
                     probe.frames = [];
+                    probe.card = probe.find(popup.screenFace, it => it.faceF !== undefined && it.grow !== undefined);
                     popup.screenFace.goBack();
                     probe.step = 4;
                     drive.waited = 0;
@@ -204,6 +222,13 @@ ShellRoot {
                     const n = Object.keys(sizes).length;
                     probe.check("r4", n >= 4 && ups === 0 && Math.abs(popup.implicitWidth - 320) <= 0.5,
                                 "the back carries the size down with the page (" + n + " sizes on the way, " + ups + " steps up, ends at " + popup.implicitWidth + ")");
+                    const t = probe.find(popup.screenFace, it => it.label === "Mirror" && it.tileSize !== undefined);
+                    const at = t ? t.mapToItem(popup.screenFace, 0, 0) : null;
+                    const c = probe.lastCard;
+                    // what is left of the way on that frame is `grow` of it; the longest way is the display's
+                    const off = c && at ? Math.hypot(c.x - at.x, c.y - at.y) : -1;
+                    probe.check("r7", off >= 0 && c.g < 0.05 && off <= c.g * 900 + 1.5,
+                                "the back's card lands on the Mirror tile (" + off.toFixed(1) + " px off it at grow " + (c ? c.g.toFixed(4) : "none") + ")");
                     svc.page = "cast";
                     probe.step = 5;
                     drive.waited = 0;

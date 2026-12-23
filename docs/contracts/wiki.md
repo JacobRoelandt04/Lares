@@ -308,6 +308,6 @@ Commits stage explicit paths only (other sessions work in this tree). Never `git
 - A card's More / Less / "I knew this" press is a CHOICE kept per card in `state.json` `choices` ("tab|id" -> {taste: more|less|"",
   knew, day, f, t, band}); More and Less are one choice (the other switches it, the same again undoes it). Interest hears nothing until
   the day rolls over: `WikiService._commitChoices` at the rollover (rolloverHour) and at a start that finds a past day's choices.
-- Service API: `choiceOf(tab, id)` (read with `choiceSerial`), the press entry points; WikiMock adds `commitChoices()` for the mockup.
+- Service API: `choiceOf(tab, id)` (read with `choiceSerial`), the press entry points.
   Save stays an immediate file write.
 

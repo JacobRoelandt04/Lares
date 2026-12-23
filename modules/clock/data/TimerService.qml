@@ -172,10 +172,6 @@ Item {
         svc.countdown = T.countdownFresh(svc.countdown.setMs);
         svc._changed();
     }
-    function addTime(ms) {
-        svc.countdown = T.countdownAdd(svc.countdown, ms, svc.now());
-        svc._changed();
-    }
     function remainingMs() {
         return T.countdownRemaining(svc.countdown, svc.now());
     }
@@ -267,9 +263,6 @@ Item {
         svc.stopwatch = T.stopwatchFresh();
         lapModel.clear();
         svc._changed();
-    }
-    function swElapsed() {
-        return T.stopwatchElapsed(svc.stopwatch, svc.now());
     }
 
     // =========================================================================
@@ -678,7 +671,6 @@ Item {
     }
 
     property bool _loaded: false
-    property bool _dirReady: false
     property string _selfWrite: ""
     readonly property string _path: svc.persist ? svc.stateDir + "/timers.json" : ""
 
@@ -749,10 +741,6 @@ Item {
     function flush() {
         if (!svc.persist || !svc._loaded)
             return;
-        if (!svc._dirReady) {
-            writeTimer.restart();
-            return;
-        }
         writeTimer.stop();
         const txt = svc._serialize();
         if (txt === svc._selfWrite)
@@ -777,17 +765,6 @@ Item {
         printErrors: false
         watchChanges: false
     }
-    Process {
-        id: mkdir
-        command: ["mkdir", "-p", svc.stateDir]
-        running: false
-    }
-    Connections {
-        target: mkdir
-        function onExited() {
-            svc._dirReady = true;
-        }
-    }
 
     Component.onCompleted: {
         Qt.callLater(svc._checkSounds);
@@ -795,10 +772,6 @@ Item {
             svc._ingest(file.text());
         // From here on, changes are saved.
         svc._loaded = true;
-        if (svc.persist)
-            mkdir.running = true;
-        else
-            svc._dirReady = true;
         svc._changed();
     }
     Component.onDestruction: {

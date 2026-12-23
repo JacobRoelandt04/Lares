@@ -34,7 +34,7 @@ import "PickerModel.js" as Model
 // and reads the asset it wrote into `nerdIndex`. `nerdState` is idle | loading | ready | error; on error `nerdError` is the tool's own
 // reason (offline, no list for that version, no Nerd Font installed ...) and the next visit to the tab tries again. Nothing else changes.
 //
-// `live` defaults FALSE (CLAUDE.md, the shell-hosted contract): not live, the memory is in RAM only and nothing is pasted.
+// `live` defaults FALSE (the shell-hosted contract): not live, the memory is in RAM only and nothing is pasted.
 //
 // WHO WRITES WHAT: the owner writes `origin` (the window the key was pressed over) and `hostOpen` (true while the popup is the
 // engine's). `hostOpen` is forwarded to the clipboard service unless `forwardHostOpen` is false (the shell host ORs the
@@ -181,7 +181,7 @@ QtObject {
 
     // The items of `tab` the user pasted most (frecency), best first, at most `max`.
     function recentsOf(tab, max) {
-        root.serial;
+        void root.serial;
         if (!root.index || max <= 0)
             return [];
         const now = Date.now();
@@ -283,7 +283,6 @@ QtObject {
     // ---- the memory -------------------------------------------------------------------
     property var _frecency: ({})
     property bool _dirty: false
-    property bool _dirReady: false
     readonly property string _dir: root.stateOverride !== "" ? root.stateOverride
         : (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/lares/picker"
     readonly property string _path: root._dir + "/state.json"
@@ -329,10 +328,6 @@ QtObject {
         writeTimer.stop();
         if (!root._dirty || !root.live)
             return;
-        if (!root._dirReady) {
-            mkdir.running = true;
-            return;
-        }
         root._dirty = false;
         stateFile.setText(JSON.stringify({ version: 1, tone: root.tone, tab: root.lastTab, frecency: root._frecency }, null, 1) + "\n");
     }
@@ -341,17 +336,6 @@ QtObject {
         id: writeTimer
         interval: root.writeDelayMs
         onTriggered: root.flush()
-    }
-    property Process _mkdir: Process {
-        id: mkdir
-        command: ["mkdir", "-p", "--", root._dir]
-        onExited: code => {
-            root._dirReady = code === 0;
-            if (root._dirReady)
-                root.flush();
-            else
-                console.log("PickerService: could not create " + root._dir + "; the memory is not written");
-        }
     }
 
     // The tool's cache: $XDG_CACHE_HOME/lares/picker (the list as fetched, and the asset the shell reads).
@@ -375,7 +359,7 @@ QtObject {
             }
         }
     }
-    // One view, repointed only before its first read (CLAUDE.md: a FileView loads synchronously on its first path assignment).
+    // One view, repointed only before its first read (docs/laws/quickshell.md, FileView).
     property FileView _nerdAsset: FileView {
         id: nerdAsset
         blockLoading: true

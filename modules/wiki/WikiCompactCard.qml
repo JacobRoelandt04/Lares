@@ -463,7 +463,7 @@ Item {
             // ---- the pointer ---------------------------------------------------------------------------
             // One area owns the card; the line is told apart by arithmetic
             // (a hover area stacked over a link would take its hover and its
-            // hand cursor -- CLAUDE.md). The lock row has none.
+            // hand cursor). The lock row has none.
             MouseArea {
                 id: hit
                 anchors.fill: parent

@@ -165,7 +165,14 @@ Item {
     property real flightShadowBlur: root.style ? root.style.flightShadowBlur : 4
 
     // ---- content contract --------------------------------------------------------
-    readonly property string keyboardFocusRequest: root.openedByKeyboard ? "exclusive" : "onDemand"
+    // PopupKeys "hover" opened by the bell, "held" opened by a key, IPC or "+N more"
+    PopupKeys {
+        id: popupKeys
+        mode: "hover"
+        keyMode: "held"
+        keyOpened: root.openedByKeyboard
+    }
+    readonly property string keyboardFocusRequest: popupKeys.request
     // THE RELEASE OF AN EXCLUSIVE MANAGER. Opened by a key, IPC or "+N more" there is no pointer
     // resting on the layer to hand the keys to, so the manager holds the keyboard exclusively for
     // as long as it is open -- and under Exclusive no window receives any pointer at all,
@@ -773,7 +780,7 @@ Item {
     }
 
     Flickable {
-        id: flick
+        id: listFlick
         x: fade.clipInset
         y: rowStrip.y
         width: root._W - 2 * fade.clipInset
@@ -830,8 +837,8 @@ Item {
 
     ScrollDressing {
         id: dressing
-        anchors.fill: flick
-        flick: flick
+        anchors.fill: listFlick
+        flick: listFlick
         ground: root.surfaceColor
         fadeHeight: root.style ? root.style.listFadeHeight : 34
         scrollSpeed: (root.style ? root.style.listScrollStep : 120) / 120
@@ -884,7 +891,7 @@ Item {
 
     SwipeVerbReader {
         id: reader
-        anchors.fill: flick
+        anchors.fill: listFlick
         units: root.style ? root.style.swipeUnits : 900
         flingUnitsPerS: root.style ? root.style.swipeFlingUnitsPerS : 2600
         pullThrough: root.style ? root.style.swipePullThrough : 2.0
@@ -916,7 +923,7 @@ Item {
 
     ListWave {
         id: wave
-        view: flick
+        view: listFlick
         animMs: root.rowAnimMs
         staggerMs: root.staggerMs
         follow: root.followOpen
@@ -1104,7 +1111,7 @@ Item {
     RowFlight {
         id: flight
         anchors.fill: parent
-        flick: flick
+        flick: listFlick
         overlayItem: flightLayer
         liftMs: root.flightLiftMs
         travelMs: root.flightTravelMs
@@ -1122,7 +1129,7 @@ Item {
         // the rows' clip -- the side padding is ground.
         sideFade: fade
         cloneRadius: root.style ? root.style.cardRadius : 14
-        shadowBounds: Qt.rect(flick.x, flick.y, flick.width, flick.height)
+        shadowBounds: Qt.rect(listFlick.x, listFlick.y, listFlick.width, listFlick.height)
 
         findDest: uid => root._flightDest(uid)
         destTopIn: (item, uid) => root._flightDestTop(item, uid)
@@ -1462,12 +1469,12 @@ Item {
         }
         if (!target)
             return;
-        const p = target.mapToItem(flick.contentItem, 0, 0);
-        const top = p.y, bottom = p.y + Math.min(target.height, flick.height);
-        if (top < flick.contentY)
-            dressing.scrollBy(top - flick.contentY);
-        else if (bottom > flick.contentY + flick.height)
-            dressing.scrollBy(bottom - (flick.contentY + flick.height));
+        const p = target.mapToItem(listFlick.contentItem, 0, 0);
+        const top = p.y, bottom = p.y + Math.min(target.height, listFlick.height);
+        if (top < listFlick.contentY)
+            dressing.scrollBy(top - listFlick.contentY);
+        else if (bottom > listFlick.contentY + listFlick.height)
+            dressing.scrollBy(bottom - (listFlick.contentY + listFlick.height));
     }
     Keys.onPressed: event => {
         const svc = root.service;

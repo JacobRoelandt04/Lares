@@ -209,7 +209,7 @@ Item {
     // fresh `/proc/<pid>/.../children` read back as "not loaded").
     function _view(path) {
         const v = _viewC.createObject(root);
-        v.path = path;
+        v.path = path;   // qmllint disable missing-property
         return v;
     }
 

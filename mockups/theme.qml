@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Quickshell
 
 import "modules/common/theme"
 import "modules/common/mockup"
@@ -22,7 +23,7 @@ MockupWindow {
 
     moduleId: "theme"
     title: "Theme mockup"
-    content: popup
+    content: stageBox
     target: popup.style
 
     lists: ({
@@ -34,6 +35,7 @@ MockupWindow {
         })
     tabDefs: [
         { name: "Run", page: runPage },
+        { name: "Curtains", page: curtainsPage },
         { name: "Layout", lists: ["layoutParams"] },
         { name: "Float", lists: ["floatParams"] },
         { name: "Tilt", lists: ["tiltParams"] },
@@ -54,16 +56,234 @@ MockupWindow {
         config: mockCfg
     }
 
-    ThemePopup {
-        id: popup
-        control: themeCtl
-        fontFamily: "Audiowide"
-        motionRunning: win.motionOn
+    // The stage holds the popup, or (the Curtains tab) the curtain styles' own stage.
+    Item {
+        id: stageBox
+        implicitWidth: win.curtainsTab ? curtainStage.implicitWidth : popup.implicitWidth
+        implicitHeight: win.curtainsTab ? curtainStage.implicitHeight : popup.implicitHeight
+
+        ThemePopup {
+            id: popup
+            visible: !win.curtainsTab
+            control: themeCtl
+            fontFamily: "Audiowide"
+            motionRunning: win.motionOn && !win.curtainsTab
+        }
+
+        // ---- THE CURTAINS: the old picture under the stand-alone curtain shader of the chosen style, over the new one. Both pictures are
+        // generated here (never the user's wallpaper); nothing is written anywhere.
+        Item {
+            id: curtainStage
+            visible: win.curtainsTab
+            implicitWidth: 640
+            implicitHeight: 360
+            width: 640
+            height: 360
+            clip: true
+
+            component FixturePicture: Item {
+                id: fp
+                property bool dark: false
+                Rectangle {
+                    anchors.fill: parent
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: fp.dark ? "#1B2A3A" : "#F4EFE6" }
+                        GradientStop { position: 1.0; color: fp.dark ? "#0E1822" : "#D9E4F2" }
+                    }
+                }
+                Repeater {
+                    model: 24 * 14
+                    Rectangle {
+                        id: blk
+                        required property int index
+                        readonly property int cx: blk.index % 24
+                        readonly property int cy: Math.floor(blk.index / 24)
+                        visible: (blk.cx * 5 + blk.cy * 3) % 4 !== 0
+                        x: blk.cx * fp.width / 24 + 3
+                        y: blk.cy * fp.height / 14 + 3
+                        width: fp.width / 24 - 6
+                        height: fp.height / 14 - 6
+                        radius: 3
+                        color: Qt.hsla(((blk.cx * 7 + blk.cy * 13) % 17) / 17, fp.dark ? 0.55 : 0.5, fp.dark ? 0.34 : 0.7, 1)
+                    }
+                }
+                Rectangle {
+                    x: fp.width * 0.25
+                    y: fp.height * 0.3
+                    width: fp.width * 0.5
+                    height: fp.height * 0.4
+                    radius: 18
+                    color: fp.dark ? "#22364B" : "#FBF8F1"
+                    border.width: 3
+                    border.color: fp.dark ? "#4FB3BF" : "#E07A5F"
+                }
+            }
+
+            FixturePicture {
+                anchors.fill: parent
+                dark: true
+            }
+            FixturePicture {
+                id: oldPicture
+                width: curtainStage.width
+                height: curtainStage.height
+                dark: false
+                visible: false
+            }
+            ShaderEffectSource {
+                id: oldTexture
+                sourceItem: oldPicture
+                live: false
+                hideSource: false
+                visible: false
+                textureSize: Qt.size(curtainStage.width, curtainStage.height)
+                Component.onCompleted: scheduleUpdate()
+            }
+            ShaderEffect {
+                id: curtainFx
+                anchors.fill: parent
+                visible: win.curtainsTab && win.curtainP < 1
+                property var src: oldTexture
+                // the path is computed: the effect may hold Qt's built-in shader (which samples `source`) until the binding lands
+                property var source: null
+                property vector2d size: Qt.vector2d(curtainFx.width, curtainFx.height)
+                property vector2d origin: Qt.vector2d(win.curtainOx * curtainFx.width, win.curtainOy * curtainFx.height)
+                property real progress: win.curtainP
+                property real soft: 28
+                property real seed: 0.37
+                fragmentShader: "file://" + Quickshell.shellDir + "/modules/common/components/shaders/curtain_" + win.curtainStyle + ".frag.qsb"
+            }
+            // the origin: where the stage is clicked
+            MouseArea {
+                anchors.fill: parent
+                onPressed: mouse => {
+                    win.curtainOx = mouse.x / width;
+                    win.curtainOy = mouse.y / height;
+                }
+            }
+            Rectangle {
+                x: win.curtainOx * curtainStage.width - 5
+                y: win.curtainOy * curtainStage.height - 5
+                width: 10
+                height: 10
+                radius: 5
+                color: "transparent"
+                border.width: 2
+                border.color: "#EC0000"
+            }
+        }
+    }
+
+    // THE CURTAINS tab's state
+    readonly property bool curtainsTab: curtainsPage.visible
+    property string curtainStyle: "radial"
+    property real curtainP: 0
+    property real curtainOx: 0.5
+    property real curtainOy: 0.5
+    NumberAnimation {
+        id: curtainPlay
+        target: win
+        property: "curtainP"
+        from: 0
+        to: 1
+        // the real reveal: ThemeControl's 800 ms (`_revealMs`), eased in and out (`_ease`)
+        duration: 800
+        easing.type: Easing.InOutQuad
     }
     // SHEET_GRAB (the cleanup check's picture): the cards' float has a frame clock of its own, so it does not start
     property bool motionOn: win.sheetGrabPath === ""
 
     pages: [
+        MockupPage {
+            id: curtainsPage
+
+            TipGroup {
+                title: "Theme curtain styles"
+                blurb: "The stand-alone curtain shader of each style (curtain_<style>.frag) cutting a generated old picture over a generated new one. Nothing is written."
+            }
+            TipRow {
+                tip: "Which curtain to draw: the eight styles of theme.jsonc `curtainStyle`. The first three sweep a front, the other five are tilings whose cells close one after another from the origin."
+                Layout.fillWidth: true
+                spacing: 8
+                Label {
+                    text: "style"
+                    color: Theme.textFaint
+                    font.family: "Audiowide"
+                    font.pixelSize: 14
+                }
+                ComboBox {
+                    Layout.fillWidth: true
+                    model: ["radial", "peel", "louvres", "herringbone", "hexes", "argyle", "chevron", "truchet"]
+                    currentIndex: model.indexOf(win.curtainStyle)
+                    onActivated: win.curtainStyle = currentText
+                }
+            }
+            TipRow {
+                tip: "Progress by hand: 0 is the old picture whole, 1 is gone. The shader is the one the switch runs (the real run eases this over 800 ms)."
+                Layout.fillWidth: true
+                spacing: 8
+                Label {
+                    text: "progress"
+                    color: Theme.textFaint
+                    font.family: "Audiowide"
+                    font.pixelSize: 14
+                }
+                Slider {
+                    Layout.fillWidth: true
+                    from: 0
+                    to: 1
+                    value: win.curtainP
+                    onMoved: {
+                        curtainPlay.stop();
+                        win.curtainP = value;
+                    }
+                }
+            }
+            TipRow {
+                tip: "Play: one run, 0 to 1 over 800 ms with the in-out ease of ThemeControl's reveal, from the origin set below."
+                Layout.fillWidth: true
+                spacing: 8
+                Button {
+                    text: "Play"
+                    onClicked: {
+                        curtainPlay.stop();
+                        win.curtainP = 0;
+                        curtainPlay.start();
+                    }
+                }
+                Button {
+                    text: "Reset"
+                    onClicked: {
+                        curtainPlay.stop();
+                        win.curtainP = 0;
+                    }
+                }
+                Item {
+                    Layout.fillWidth: true
+                }
+            }
+            TipRow {
+                tip: "Where the line starts. Click the stage to set it (the red ring); the middle button puts it back. In the shell this is the theme button's place, or the middle (curtainOrigin)."
+                Layout.fillWidth: true
+                spacing: 8
+                Button {
+                    text: "Origin: middle"
+                    onClicked: {
+                        win.curtainOx = 0.5;
+                        win.curtainOy = 0.5;
+                    }
+                }
+                Label {
+                    text: Math.round(win.curtainOx * 640) + ", " + Math.round(win.curtainOy * 360)
+                    color: Theme.textFaint
+                    font.family: "Audiowide"
+                    font.pixelSize: 14
+                }
+                Item {
+                    Layout.fillWidth: true
+                }
+            }
+        },
         MockupPage {
             id: runPage
 

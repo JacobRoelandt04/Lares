@@ -35,8 +35,8 @@ import "../common/components"
 //
 // THE SIZES ARE THE OWNER'S, computed from facts (the words' measured widths,
 // the rows' kinds), never read back from this box -- the engine writes this
-// content's size, and a placement taken from it would loop through the engine
-// (CLAUDE.md).
+// content's size, and a placement taken from it would loop through the engine.
+//
 //
 // It performs nothing: a pick goes to the owner, which answers once (the model
 // does: a fading menu still takes clicks).
@@ -55,7 +55,7 @@ Item {
     readonly property string keyText: typeof side.secondaryKey === "string" ? side.secondaryKey : ""
     readonly property bool isMenu: side.keyText.indexOf("menu:") === 0
     // From the key's text through a function: a handler of keyText's change
-    // runs before a binding on it has followed (CLAUDE.md), and a stale level 0
+    // runs before a binding on it has followed, and a stale level 0
     // made the tertiary level 0's `sideItem` -- cleared to null when it closed.
     function _part(k, fromEnd) {
         if (k.indexOf("menu:") !== 0)

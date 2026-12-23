@@ -13,6 +13,7 @@
         noexif        image metadata not read                         -> case "gps"
         noexclude     an excluded path in a built export passes       -> case "excluded"
         noidentity    the export commit's e-mail is not judged        -> case "identity"
+        noemptylist   an export passes with an empty private list     -> case "emptylist"
 
 Every case is a throwaway git repository with a clean tree, one planted fault and a private list of INVENTED values. No real
 value is in this file: the values that would trip the check on this very file are put together at run time.
@@ -29,7 +30,7 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 CHECK = os.path.join(ROOT, "tools", "publish", "privacy_check.py")
 ARM = os.environ.get("ARM", "")
 AIM = {"termverbatim": "termsep", "v6naive": "v6colon", "noeui64": "eui64", "noemail": "email", "nohome": "home",
-       "noexif": "gps", "noexclude": "excluded", "noidentity": "identity"}
+       "noexif": "gps", "noexclude": "excluded", "noidentity": "identity", "noemptylist": "emptylist"}
 
 if ARM == "all":
     missed = []
@@ -102,8 +103,8 @@ def repo(planted=None, with_private=False):
     return d
 
 
-def check(d, *extra, listed=True):
-    env = dict(os.environ, LARES_PRIVACY_FILE=LIST if listed else os.path.join(WORK, "none.jsonc"))
+def check(d, *extra, listed=True, lst=None):
+    env = dict(os.environ, LARES_PRIVACY_FILE=lst or (LIST if listed else os.path.join(WORK, "none.jsonc")))
     env.pop("PRIVACY_ARM", None)
     if ARM:
         env["PRIVACY_ARM"] = ARM
@@ -166,6 +167,17 @@ try:
     good = run("-C", d, "commit-tree", tree, "-m", "export", env=env).stdout.strip()
     code, out = check(d, "--tree", tree, "--export", "--commit", good)
     expect("goodexport", code == 0 and "PRIVACY RESULT PASS" in out, out)
+
+    # the template, not filled in: it judges nothing, so an export stops on it (a whole-tree check only says so)
+    empty = os.path.join(WORK, "empty.jsonc")
+    with open(empty, "w") as f:
+        f.write('{ "replace": {}, "forbid": [], "publish": { "name": "", "email": "" } }\n')
+    code, out = check(d, "--tree", tree, "--export", lst=empty)
+    expect("emptylist", code == 1 and "PRIVACY list " in out, out)
+    code, out = check(d, "--tree", tree, "--export", listed=False)
+    expect("nolistexport", (code == 1 and "PRIVACY list " in out) or ARM == "noemptylist", out)
+    code, out = check(d, lst=empty)
+    expect("emptynote", code == 0 and "holds no value" in out, out)
 finally:
     shutil.rmtree(WORK, ignore_errors=True)
 

@@ -144,6 +144,7 @@ files and reports nothing back. `doctor` exits 0 with `ok: false` when a row is 
 | `wifipair <dev> [cancel]` | a Wireless debugging pairing: writes the QR code (`WIFI:T:ADB;S:<name>;P:<pw>;;`, bridgelib/qr.py) and starts `_pairwait`, which finds the phone's `_adb-tls-pairing._tcp` service by the code's name and runs `adb pair`; progress in `wifiPair`; the password lives in the code and the waiter's environment only. `cancel` ends it | `name`, `png` |
 | `castprep <dev> [--unlock] [--hold] [--record]` | before the popup's cast: walks the transport like a mirror (cable, TCP up, Wireless debugging by mDNS, the armed port), then reads the lock state (`asleep`: the screen was off BEFORE anything woke it). `--hold` (a Mirror): the phone's own `system screen_off_timeout` is recorded once per device in `<state>/hold.json` (a record already there is never overwritten: a reconnect cannot record the raised value) and raised to 30 min; without it a recorded hold is given back (a Desktop). `--unlock` with `pin` "set": the unlock (as `unlock --auto`, under its flock, waiting up to 5 s for a running one: never typed twice); it never fails castprep. `--record` (the Mirror page's Record): `record`, the file the cast records into -- `mirror.recordDir` (made here; a folder that cannot be made fails 1) / `phone-<YYYYmmdd-HHMMSS>.mp4`, the one naming rule of a mirror's `--record` too | `serial`, `via`, `maxSize`, `bitRate`, `maxFps`, `asleep`, `held`, `unlock: {ok, already, why}` (only with `--unlock` and a PIN kept), `record` (only with `--record`) |
 | `castend <dev> [--sleep]` / `castend --all` | the cast ended: the recorded timeout goes back IF the phone still reads the value written (else the user changed it: left alone) and the record goes; `--sleep`: an awake phone gets KEYCODE_SLEEP, a dark one is left alone. `--all` (the shell's start): every record, sleeping nothing. An unreachable phone fails (1) and keeps its record | `released: [keys]`, `slept` |
+| `rotate <dev> 0\|1\|2\|3` | THE TURN (round 7): the cast's landscape / portrait toggle (0, or 1 / 3 by `cast.landscapePort`; the tool takes any quarter). The phone's own rotation setting (`system accelerometer_rotation`, `system user_rotation`) is recorded once per device in `<state>/rotation.json` (never over a record: a second turn cannot record our own value), then `user_rotation` = N and `accelerometer_rotation` = 0 (Android's numbers: 1 = a quarter ANTI-clockwise, 3 = a quarter clockwise). `castend` (single and `--all`) gives it back only if the phone still reads auto-rotate off AND our `user_rotation` (else the user changed it: left alone) and drops the record. Gated by `can.key`; usage 2. Tool ARMs `rotrerecord`, `rotrestoreany` | `rotation` |
 | `usbcalm <dev> [off\|on]` | `svc usb setScreenUnlockedFunctions` with no function (off, the default) or `mtp` (on: the way back); stores the device's pref `usbUnlockMtp` (= on), reads `dumpsys usb` back. Gated by `can.key`; usage 2 | `usbUnlocked` |
 | `lockstate <dev>` | one `adb shell` (dumpsys trust / window / power / deviceidle, grep'd on the phone): is the phone locked, is its lock screen in front. Needs `can.key` | `locked` (`deviceLocked=1`; else any of isKeyguardShowing / mDreamingLockscreen / mScreenLocked), `keyguard`, `awake` (mWakefulness=Awake), `focus` (`"keyguard"` when the focused window is NotificationShade / Keyguard / Bouncer, `"app"`, or `""`) |
 | `pin <dev> set` | the PIN is read as ONE line on stdin (4 to 16 characters of `[0-9A-Za-z]`; anything else is a usage error and nothing is stored); stored in the login keyring through `secret-tool` (service=`lares-bridge`, device=<KDE Connect id, else the device key>, label "Lares bridge: unlock PIN for <name>"); `pin` becomes "set". A locked keyring is refused (3, "The keyring is locked"), never prompted | |
@@ -172,6 +173,12 @@ each `lockstate`, `typed`, `enter`, `unlocked` / `failed`).
 (then `on: false`). `--new-display WxH[/DPI]` shows a new virtual display instead of the main one: server parameters `new_display=WxH/dpi`, `vd_destroy_content=false`
 (its apps move to the phone's screen when the cast ends), no `max_size`; without a DPI it is `round(density * W / screenWidth)` clamped to [120, 640] from the
 phone's own `wm size` / `wm density` (overrides win). Every event is also written to the trace (`kind: "cast"`, the event's fields and the `serial`).
+THE SERVER'S VERSION: the phone-side server refuses a client that names another version than its own ("The server version (5.1)
+does not match the client (5.0.1)": every cast failed after the 2026-12-13 scrcpy update), so lares-cast names the version the
+pushed jar names in that very message (`server_version`), else `scrcpy --version`. The wire formats are 5.0.1's and 5.1's
+(`KNOWN_VERSIONS`); 5.1 sends a config packet before every key frame, and a config equal to the last is no news (video and
+audio). A server that does not start is reported by its own ERROR / Exception line, not the stack's tail (cast probe p7: a
+stand-in jar names 9.9.9).
 `{"event":"lock","keyguard":bool,"awake":bool}` (round 6): once after `ready` from one `adb shell` read of the phone's clock and its lock state
 (`castlib/lock.py`; skipped, and read again every 4 s, while the phone does not answer), then at every CHANGE of the pair from a follower `adb logcat -b
 events -v epoch -T '<the phone's MM-DD hh:mm:ss.000 of that read>' -s wm_set_keyguard_shown power_screen_state` (a `-T <count>` counts lines BEFORE the
@@ -244,6 +251,15 @@ property real castScale                   // the popup's size while the cast sho
 property real castShift                   // and its place off the icon along the bar (both carried in and out with the page)
 property bool castTurning                 // written by the cast page: the phone on show is turning; a new size (a mirror's restart, a
                                           //   desktop's resize) waits until it has landed
+readonly property int castRotation       // THE TURN: 0 portrait, 1 landscape (the body's port to the right) while a cast runs, else 0.
+                                          //   A mirror: the shape of THIS cast's picture (width > height), 0 until its first picture and
+                                          //   held through its own restarts; a Desktop: its own `_castDeskQ` (the room's aspect, resized live)
+readonly property int castRotationAsked   // 0 / 1 asked and not yet followed, -1 when none is out
+property int rotateWaitMs: 3000           // an ask the phone does not follow within this is refused
+function castToggleTurn()                 // portrait <-> landscape; runs `rotate` with 0, or 1 / 3 by bridge.jsonc cast.landscapePort
+                                          //   ("right" / "left"); needs `can.key`
+signal castRotateRefused(string why)      // the tool failed (its words), or the phone kept its way up ("The app on the phone keeps its
+                                          //   own way up"): the popup shakes the button and its tip says why for 4 s
 function castStart(key, mode, record) / castStop() / castDetach() / castSetAudio(on)
                                           // record (the Mirror page's Record): castprep --record names the file, lares-cast --record
                                           //   writes it, `castRecording` says so; the unlock and the hold are a cast's without it. Start
@@ -262,7 +278,7 @@ function usbCalm(key, on)                 // `usbcalm <key> off|on` (Details' ro
 function castWoke()                       // the cast page woke a dark phone (CastView `wakeAsked`): it is put back to sleep at the cast's end
 function setPin(key, pin) / forgetPin(key)   // `pin set` with the PIN on the child's STDIN only (never argv, `calls` or an answer);
                                           //   refused before anything runs unless 4-16 digits or letters
-function wifiPair(key) / wifiPairCancel()
+function wifiPairStart(key) / wifiPairCancel()   // the property `wifiPair` is the pairing itself
 readonly property bool busy               // a send job is running (the idle cause)
 readonly property var settings            // BridgeConfig's parsed config (section 7)
 property string page: ""                  // "" | "mirror" | "files": the page on show; lives here because a popup's content is per
@@ -360,8 +376,16 @@ value to the default and never fail on a missing key.
 
 ## 8. The phone stage (`modules/bridge/body/PhoneStage.qml`)
 
-One fixed size (`implicitWidth` x `implicitHeight`: 320 x 664; the phone has equal room above and below, which a turn's
-nearer, taller edge needs); the popup IS this size.
+One size per way up (`implicitWidth` x `implicitHeight`: 320 x 664 upright, 664 x 342 lying; the phone has equal room above
+and below, which a turn's nearer, taller edge needs); the popup IS this size.
+
+THE ROLL (round 7): `quarter` (0..3, Android's numbers) is the way the HOST wants the body; the stage rolls to it on one clock
+(`rollMs`, InOutCubic) when nothing else moves it (a turn, a look, a pin, a theme switch: it waits, then rolls). While it rolls the
+stage's implicit size eases on the same clock, the phone is traced at the size that fits the box at every angle (exactly 1 at both
+ends), and the face keeps the layout it had at the roll's start, carried by `faceMatrix` (scale and roll folded in); it lands laid out
+for the new way, transform identity, crisp. The roll counts as `flipping` (faces deaf, `castTurning` holds new sizes back) and as a
+live resize for the popup (`BridgePopup.liveResizeActive`: the engine follows the box frame by frame). The cable turns with its port,
+the key and cable zones with the body (`BodyGeometry.zones`).
 
 ```
 property string skin: "generic"
@@ -370,6 +394,13 @@ property alias back: <host>.data          // items on the back's plate (transpar
 property color screenGround: Theme.listBox    // the display's ground: the stage draws it under the front face and a hair past
                                               //   the display's outline, so the face needs no ground of its own
 property bool canFlip: true               // false while the popup has a page open or morphing
+property int quarter: 0                   // THE ROLL: the way the host wants the body (0..3)
+readonly property int restQuarter         // the way it lies at rest (the roll's end)
+readonly property int faceQuarter         // the way the face is laid out (the cast page draws its picture turned by
+                                          //   (castRotation - faceQuarter) quarters clockwise; a Desktop never turns its picture)
+readonly property bool rolling            // a roll runs, or one is asked and not yet started
+readonly property real restWidth  /  restHeight   // the rest size for `restQuarter` (the popup's zoom and resize limits read these)
+property int rollMs: 520
 property bool relight: true
 property bool wired: false                // the cable is drawn in the port
 property bool busy: false                 // the fan's ring is lit (a mirror or a transfer runs)
@@ -379,7 +410,6 @@ property Item overlayItem: null           // where tips are parented (the popup'
 readonly property string face             // "front" | "back": the face at rest (the one that takes input)
 readonly property bool flipping           // a turn is in the air (both faces deaf)
 readonly property rect screenRect         // the display, in the stage's coordinates, on whole device pixels
-readonly property rect plateRect          // the back's plate, likewise
 readonly property real screenRadius       // the display's corner radius (the body rounds the corners; content keeps clear)
 property real pinTurn: -1                 // a harness or the mockup holds the body at this many turns (0 front, 0.5 back)
 property real pinTilt: 0                  // ... and, while held, tips it by this many degrees (90 the bottom wall, -90 the top)
@@ -407,7 +437,7 @@ Rules the popup relies on: at rest the faces are drawn directly (identity transf
 the run lands. The stage never runs a clock at rest. The faces must hold no `layer` (a layer under the projection is
 resampled) and must not animate a colour. The device scale is found (DeviceScale), never handed in. The stage's content
 lies on the glass's own pixels wherever the popup stands (it is moved by its corner's fraction of a device pixel), so
-`screenRect` / `plateRect` can be a fraction of a design pixel off a whole number: lay content out inside the faces, never
+`screenRect` can be a fraction of a design pixel off a whole number: lay content out inside the faces, never
 beside the stage by these rects. A turn asked for
 starts one turn of the event loop later (the body leaves its cached layer, which must not happen inside a pointer
 event's delivery), so `flipping` rises a turn after `flourish()` / `scrubTo()` / `commit()`.

@@ -7,8 +7,11 @@ import Quickshell.Io
 
 import "modules/shell"
 import "modules/idle"
+import "modules/idle/ClassRules.js" as ClRules
 import "modules/idle/ContentRules.js" as CRules
 import "modules/idle/IdleConfig.js" as ICfg
+import "modules/common/config/ConfigCheck.js" as CfgCheck
+import "modules/common/config/ConfigSpecs.js" as CfgSpecs
 import "modules/notifications/data"
 import "modules/common/system"
 import "modules/common/system/DownloadRules.js" as DlRules
@@ -227,11 +230,99 @@ Window {
     }
     readonly property var pj: services.packageJobs
 
-    // ---- ContentHold on stub sources ----------------------------------------------------------------------------------------
+    // ---- ContentHold and ClassHold on stub sources ------------------------------------------------------------------------
     readonly property string chDir: Quickshell.env("CH_DIR") || ""
     IdleConfig {
         id: chCfg
         live: false
+    }
+    IdleConfig {
+        id: clCfg
+        live: false
+    }
+    ClassHold {
+        id: cl
+        live: win.chDir !== ""
+        rules: clCfg.raw.autoClasses ?? ({})
+        queryCommand: ["sh", "-c", "cat \"$1/active.json\"; echo '" + cl.mark + "'; cat \"$1/class_clients.json\"", "sh", win.chDir]
+    }
+    function clClients(rows: var, activeAddr: string): void {
+        const act = activeAddr !== "" ? JSON.stringify({ address: activeAddr }) : "{}";
+        win.chSh("printf '%s' '" + act + "' > \"$1/active.json\"; printf '%s' '" + JSON.stringify(rows) + "' > \"$1/class_clients.json\"");
+    }
+    function _classRuleChecks(): void {
+        const raw = {
+            " Factorio ": "normal",
+            "steam_app_1091500": { mode: "hard", when: "focused" },
+            "Blender": { mode: "soft" },
+            "FocusOnly": { when: "focused" },
+            "Disabled": "off",
+            "": "normal"
+        };
+        const rules = ClRules.parseRules(raw);
+        win.check("ClassRules: parseRules normalizes keys, defaults when=open and mode=normal, drops off/empty",
+            ClRules.hasRules(rules) && rules.factorio.mode === "normal" && rules.factorio.when === "open"
+            && rules.steam_app_1091500.mode === "hard" && rules.steam_app_1091500.when === "focused"
+            && rules.blender.mode === "soft" && rules.blender.when === "open"
+            && rules.focusonly.mode === "normal" && rules.focusonly.when === "focused"
+            && !rules.disabled && !ClRules.hasRules(ClRules.parseRules({ a: "off" })),
+            JSON.stringify(rules));
+
+        const clients = [
+            { address: "0x10", "class": "Factorio", initialClass: "factorio", mapped: true, focusHistoryID: 1 },
+            { address: "0x11", "class": "factorio-mod", initialClass: "factorio-mod", mapped: true, focusHistoryID: 0 },
+            { address: "0x12", "class": "steam_app_1091500", initialClass: "steam_app_1091500", mapped: false, focusHistoryID: 2 }
+        ];
+        win.check("ClassRules: exact trimmed case-insensitive match, never substring, skips unmapped",
+            ClRules.match(rules, [clients[1]], "0x11").active === false
+            && ClRules.match(rules, [clients[2]], "0x12").active === false
+            && ClRules.match(rules, [{ address: "0x1", "class": "  FACTORIO ", mapped: true }], "").mode === "normal",
+            JSON.stringify(ClRules.match(rules, clients, "")));
+
+        win.check("ClassRules: initialClass matches when live class differs",
+            ClRules.match(rules, [{ address: "0x20", "class": "GameMain", initialClass: "Blender", mapped: true }], "").mode === "soft", "");
+
+        const focusWin = [{ address: "0x30", "class": "steam_app_1091500", mapped: true, focusHistoryID: 0 }];
+        win.check("ClassRules: focused rule requires active address",
+            ClRules.match(rules, focusWin, "").active === false
+            && ClRules.match(rules, focusWin, "0x99").active === false
+            && ClRules.match(rules, focusWin, "30").mode === "hard",
+            JSON.stringify([ClRules.match(rules, focusWin, ""), ClRules.match(rules, focusWin, "30")]));
+
+        const multi = [
+            { address: "0x40", "class": "Blender", mapped: true, focusHistoryID: 1 },
+            { address: "0x41", "class": "Factorio", mapped: true, focusHistoryID: 2 },
+            { address: "0x42", "class": "steam_app_1091500", mapped: true, focusHistoryID: 0 }
+        ];
+        win.check("ClassRules: highest rank wins across matches",
+            ClRules.match(rules, multi, "0x42").mode === "hard"
+            && ClRules.match(rules, multi, "0x40").mode === "normal", "");
+
+        const tieRules = ClRules.parseRules({ a: "normal", b: "normal" });
+        const tieClients = [
+            { address: "0x50", "class": "A", mapped: true, focusHistoryID: 1 },
+            { address: "0x51", "class": "B", mapped: true, focusHistoryID: 0 }
+        ];
+        win.check("ClassRules: equal rank prefers the focused window",
+            ClRules.match(tieRules, tieClients, "0x51").cls === "B",
+            JSON.stringify(ClRules.match(tieRules, tieClients, "0x51")));
+
+        const parsedClients = ClRules.parseClients(JSON.stringify([
+            { address: "0x1", "class": "Factorio", initialClass: "factorio", mapped: true, focusHistoryID: 0 },
+            { address: "0x2", "class": "Ghost", initialClass: "ghost", mapped: false, focusHistoryID: 1 }
+        ]));
+        win.check("ClassRules: parseClients and parseActive normalize and filter unmapped",
+            parsedClients !== null && parsedClients.length === 1 && parsedClients[0].address === "0x1"
+            && ClRules.parseActive('{"address":"0x1"}') === "0x1" && ClRules.parseActive("{}") === ""
+            && ClRules.parseClients("bad") === null, "");
+
+        const spec = CfgSpecs.specOf("idle");
+        const okRead = CfgCheck.read(spec, { autoClasses: { "factorio": "normal", "steam_app_1": { when: "focused" }, "bad": { mode: "nope", when: "bad" } } });
+        const errs = CfgCheck.mistakes(spec, '{ "autoClasses": { "factorio": "normal", "steam_app_1": { "mode": "hard", "when": "focused" }, "bad": { "mod": "soft" } } }', null);
+        win.check("idle spec: validates autoClasses shorthand and object form",
+            okRead.settings.autoClasses.factorio === "normal" && okRead.settings.autoClasses.steam_app_1.mode === "normal"
+            && okRead.settings.autoClasses.steam_app_1.when === "focused" && errs.length === 1 && errs[0].indexOf('did you mean "mode"') >= 0,
+            JSON.stringify(errs));
     }
     ContentHold {
         id: ch
@@ -409,7 +500,100 @@ Window {
           until: () => ch.held && win.chHeldBy() === "sdl-freerdp3", within: 800, detail: () => "held " + ch.held + " by " + win.chHeldBy() + " ignore " + JSON.stringify(ch.ignore) },
         { name: "... and a user's own list sets it aside again (names trimmed, any case)", act: () => chCfg.apply({ contentIgnore: ["  SDL-FreeRDP3 "] }),
           until: () => !ch.held, within: 800, detail: () => "held " + ch.held + " by " + win.chHeldBy() },
-        { name: "(the holder goes)", act: () => win.chUnInhibit(":1.90"), until: () => ch._appsAll.length === 0, within: 1500, detail: () => JSON.stringify(ch._appsAll) }
+        { name: "(the holder goes)", act: () => win.chUnInhibit(":1.90"), until: () => ch._appsAll.length === 0, within: 1500, detail: () => JSON.stringify(ch._appsAll) },
+
+        // ---- per-class auto rules (idle.jsonc autoClasses): ClassRules + ClassHold + IdleService wiring
+        { name: "(class rules)", act: () => win._classRuleChecks(), ms: 10 },
+        { name: "ClassHold is inert while autoClasses is empty", after: 50,
+          check: () => !cl.watching && !cl.active && cl.mode === "", detail: () => cl.watching + " " + cl.mode },
+        { name: "stub ClassHold starts watching when autoClasses has rules and reads open windows",
+          act: () => {
+              win.clClients([
+                  { address: "0x1", "class": "factorio", initialClass: "factorio", mapped: true, focusHistoryID: 1 },
+                  { address: "0x2", "class": "steam_app_1", initialClass: "steam_app_1", mapped: true, focusHistoryID: 0 }
+              ], "0x9");
+              clCfg.apply({ autoClasses: { "factorio": "normal", "steam_app_1": { mode: "hard", when: "focused" }, "Comma,App": { mode: "soft", when: "focused" } } });
+          },
+          until: () => cl.watching && cl.mode === "normal" && cl.firstWho === "factorio", within: 1500, detail: () => cl.watching + " " + cl.mode + " " + cl.firstWho },
+        { name: "ClassHold switches immediately on activewindowv2 for a focused rule",
+          act: () => cl.handleEvent("activewindowv2", "2"),
+          after: 20, check: () => cl.mode === "hard" && cl.firstWho === "steam_app_1", detail: () => cl.mode + " " + cl.firstWho },
+        { name: "ClassHold handles empty activewindowv2 and falls back to open rules",
+          act: () => cl.handleEvent("activewindowv2", ""),
+          after: 20, check: () => cl.mode === "normal" && cl.firstWho === "factorio", detail: () => cl.mode + " " + cl.firstWho },
+        { name: "ClassHold handles a comma in window class and requeries on unseen activewindowv2",
+          act: () => {
+              win.clClients([{ address: "0x3", "class": "Comma,App", initialClass: "Comma,App", mapped: true, focusHistoryID: 0 }], "0x3");
+              cl.handleEvent("activewindowv2", "0x3");
+          },
+          until: () => cl.mode === "soft" && cl.firstWho === "Comma,App", within: 1500, detail: () => cl.mode + " " + cl.firstWho },
+        { name: "ClassHold guards against overtaken reads on closewindow",
+          act: () => {
+              cl.beginReading();
+              cl.handleEvent("closewindow", "0x3");
+              cl.applyReading('{"address":"0x3"}', JSON.stringify([{ address: "0x3", "class": "Comma,App", mapped: true }]));
+          },
+          after: 20, check: () => !cl.active && cl.mode === "", detail: () => cl.mode },
+        { name: "ClassHold stops watching immediately when autoClasses is cleared",
+          act: () => clCfg.apply({ autoClasses: {} }),
+          after: 20, check: () => !cl.watching && !cl.active && cl.mode === "", detail: () => cl.watching + " " + cl.mode },
+
+        { name: "IdleService wires autoClasses to ClassHold and AppLookup", after: 10,
+          check: () => win.idle.classes.appLookup === services.appLookup, detail: () => "" },
+        { name: "autoClasses holds soft after on debounce for an open class",
+          act: () => {
+              win.idle.config = { autoClasses: { "blender": "soft", "factorio": "normal", "game.exe": { mode: "normal", when: "focused" }, "hardgame": "hard", "offapp": "off" } };
+              win.idle.classes.setFakeWindows([
+                  { address: "0x1", "class": "blender", mapped: true },
+                  { address: "0x2", "class": "game.exe", mapped: true },
+                  { address: "0x3", "class": "offapp", mapped: true }
+              ], "0x9");
+          },
+          until: () => win.idle.mode === "soft" && win.idle.autoActive && win.idle.autoReason === "Blender is running", within: 1500,
+          detail: () => win.idle.mode + " / " + win.idle.autoReason },
+        { name: "a brief focus blip on a higher-ranked focused rule neither raises mode nor overwrites the active reason",
+          act: () => win.idle.classes.setFakeWindows([
+              { address: "0x1", "class": "blender", mapped: true },
+              { address: "0x2", "class": "game.exe", mapped: true }
+          ], "0x2"),
+          after: 80, check: () => win.idle.mode === "soft" && win.idle.autoReason === "Blender is running",
+          detail: () => win.idle.mode + " / " + win.idle.autoReason },
+        { name: "(unfocus before onMs finishes)", act: () => win.idle.classes.setFakeWindows([
+              { address: "0x1", "class": "blender", mapped: true },
+              { address: "0x2", "class": "game.exe", mapped: true }
+          ], "0x9"), after: 350, check: () => win.idle.mode === "soft" && win.idle.autoReason === "Blender is running",
+          detail: () => win.idle.mode + " / " + win.idle.autoReason },
+        { name: "focused class sustained past onMs raises mode and keeps full .exe class name when no desktop entry resolves",
+          act: () => win.idle.classes.setFakeWindows([
+              { address: "0x1", "class": "blender", mapped: true },
+              { address: "0x2", "class": "game.exe", mapped: true }
+          ], "0x2"),
+          until: () => win.idle.mode === "normal" && win.idle.autoReason === "Game.exe is running", within: 1500,
+          detail: () => win.idle.mode + " / " + win.idle.autoReason },
+        { name: "unfocusing keeps normal for offMs and then drops smoothly back to the open soft class",
+          act: () => win.idle.classes.setFakeWindows([
+              { address: "0x1", "class": "blender", mapped: true },
+              { address: "0x2", "class": "game.exe", mapped: true }
+          ], "0x9"),
+          after: 200, check: () => win.idle.mode === "normal" && win.idle.autoReason === "Game.exe is running",
+          detail: () => win.idle.mode + " / " + win.idle.autoReason },
+        { name: "... drops back to soft once offMs has passed",
+          until: () => win.idle.mode === "soft" && win.idle.autoReason === "Blender is running", within: 1500,
+          detail: () => win.idle.mode + " / " + win.idle.autoReason },
+        { name: "Ctrl override suppresses autoClasses, and a higher-ranked class rule ends the override",
+          act: () => {
+              win.idle.setMode("off", true);
+              win.idle.classes.setFakeWindows([
+                  { address: "0x1", "class": "blender", mapped: true },
+                  { address: "0x4", "class": "hardgame", mapped: true }
+              ], "0x9");
+          },
+          until: () => win.idle.mode === "hard" && win.idle.autoReason === "Hardgame is running" && !win.idle.auto.overridden, within: 1500,
+          detail: () => win.idle.mode + " / " + win.idle.autoReason + " overridden " + win.idle.auto.overridden },
+        { name: "closing all matching windows drops back to off after offMs",
+          act: () => win.idle.classes.setFakeWindows([], ""),
+          until: () => win.idle.mode === "off" && !win.idle.autoActive, within: 1500,
+          detail: () => win.idle.mode }
     ]
 
     function next(): void {

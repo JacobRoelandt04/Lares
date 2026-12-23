@@ -8,7 +8,7 @@
 // Each band names the range, says in one official sentence what it implies,
 // and carries a colour band INDEX 0..5 (good .. extreme) that a delegate
 // resolves through `Theme.bands[i]` -- rows carry the index, never a colour,
-// so a theme switch reaches every dot at once (CLAUDE.md, the Repeater rule).
+// so a theme switch reaches every dot at once (the Repeater rule).
 //
 //   Scales.bandOf("uv", 6.4)          -> { i: 2, name: "High", band: 3, advice, lo, hi }
 //   Scales.bands("eaqi")              -> the band list (for the scale table)
@@ -22,8 +22,6 @@
 // concentrations (not an official Belgian scale: AirAllergy publishes levels,
 // not thresholds) -- flagged in `source`.
 // =============================================================================
-
-var BAND_NAMES = ["good", "fair", "moderate", "poor", "very poor", "extreme"];
 
 // Every band: { hi: exclusive upper bound (Infinity for the last), name, band, advice }.
 var SCALES = {
@@ -229,9 +227,6 @@ var SCALES = {
         ]
     }
 };
-
-// Pollutant ids in the order the air-quality selector shows them.
-var POLLUTANTS = ["pm25", "pm10", "o3", "no2", "so2", "co"];
 
 function bands(id) {
     const s = SCALES[id];

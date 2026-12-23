@@ -95,18 +95,18 @@ Item {
     // reads zero for the whole run and every control hung off it stays dead.
     // One counter bumped per recorded frame is what makes them live.
     readonly property int frameCount: {
-        rec._rev;
+        void rec._rev;
         return rec._frames.length;
     }
     readonly property real spanMs: {
-        rec._rev;
+        void rec._rev;
         return rec._frames.length < 2 ? 0 : rec._frames[rec._frames.length - 1].t - rec._frames[0].t;
     }
     // Where the head is, in ms from the first recorded frame. Writable: this
     // IS the scrub.
     property real position: 0
     readonly property int frameIndex: {
-        rec._rev;
+        void rec._rev;
         return rec._indexAt(rec.position);
     }
     readonly property bool scrubbing: rec._scrubbing

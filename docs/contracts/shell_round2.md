@@ -84,7 +84,7 @@ contents alive removes the holes but live hidden contents burn 14-15 % of a core
   until a prebuild or another open needs the slot.
 - **Prewarm through the engine's own path**: after the shell is ready and idle, each popup is built once at
   opacity above 0 inside its clips in the real window for one frame and destroyed, one popup per idle beat
-  (SiliconPrewarm's rule; silicon's own prewarm is worth 261 ms cold).
+  (for silicon alone that is worth 261 ms cold).
 - **Idle is free**: an open popup with nothing changing commits no frames (P3: LLM, weather, player commit
   120 frames/s idle) -- each module gates its own clocks; `tools/dev/perf/shell_idle.sh` gates it.
 - **Build less** (each module): virtualise long lists (the LLM sidebar: -120 ms measured), build hidden
@@ -145,7 +145,7 @@ Hook lines in files that were nobody's (each is one statement and a comment):
 
 | file | line |
 |---|---|
-| `modules/silicon/data/SiliconBatteryAdapter.qml` | `signal reading`, emitted after `_flush()` in `_refresh()`: an event arrives WITH its reading (the order CLAUDE.md names); stream SI will be told |
+| `modules/silicon/data/SiliconBatteryAdapter.qml` | `signal reading`, emitted after `_flush()` in `_refresh()`: an event arrives WITH its reading (identity written last); stream SI will be told |
 | `modules/osd/data/OsdKinds.js` (+ `osd.example.jsonc`, `osd_js_cases.js`, `test_osd_sources_probe.qml`, the adapter probe) | `kinds.battery.route = "off"` after the loop in `defaultConfig()` |
 | `modules/stocks/data/StocksViewModel.qml` | `timeoutMs: 0` removed from `notifyAlerts` (the sticky alert) |
 | `modules/stocks/data/StocksConfig.qml` (+ `stocks.example.jsonc`) | `sudden: { pct, minutes, bySymbol }`, normalised (a bad value is a line in `lastError`, the default stays) |

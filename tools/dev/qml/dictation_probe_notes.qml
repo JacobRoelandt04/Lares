@@ -71,8 +71,8 @@ ShellRoot {
         }
     }
 
-    readonly property var np: host.item ? host.item.popup : null
-    readonly property var ns: host.item ? host.item.store : null
+    readonly property var np: host.item ? host.item.popup : null   // qmllint disable missing-property
+    readonly property var ns: host.item ? host.item.store : null   // qmllint disable missing-property
     // qmllint disable missing-property
     function editorOf(it: Item): var {
         if (!it)

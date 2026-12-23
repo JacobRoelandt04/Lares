@@ -224,7 +224,7 @@ gooey, dimples and zen; frost and sky were removed. Round 3 removed zen, the use
 
 | stream | owns (creates / edits) |
 |---|---|
-| orchestrator | `LockProtocol.js`, `LockState.qml`, `veil/LockVeil.qml`, `veil/VeilStage.qml`, `test_lockveil.qml`, `lockscreen.example.jsonc`, this file, CLAUDE.md, `tools/dev/smoke.sh`, `tools/dev/bake_shaders.sh`, `tools/dev/lock_env*`, `lock_stage0.sh`, fixtures under `fixtures/lockscreen/` |
+| orchestrator | `LockProtocol.js`, `LockState.qml`, `veil/LockVeil.qml`, `veil/VeilStage.qml`, `test_lockveil.qml`, `lockscreen.example.jsonc`, this file, `tools/dev/smoke.sh`, `tools/dev/bake_shaders.sh`, `tools/dev/lock_env*`, `lock_stage0.sh`, fixtures under `fixtures/lockscreen/` |
 | A — lock process | `lock/`, `modules/lockscreen/lock/`, `tools/lockscreen/`, `lock_{auth,session,link,idle}_probe.sh`, `lock_security_gate.sh`, `lockscreen_js_cases.js`, new probes `tools/dev/lock_env/probes/a_*.qml` |
 | B — popup + shell | `modules/lockscreen/popup/`, `modules/lockscreen/LockOwner.qml`, `modules/common/locale/`, `locale.example.jsonc`, `test_lockscreen.qml`, `test_lock_shell.qml`, `test_power.qml` (the Lock item only), `lockscreen_render.sh`, probes `tools/dev/lock_env/probes/b_*.qml` |
 | C1 | `VeilRelief.qml`, `VeilDimples.qml`, `shaders/veil_relief*`, `shaders/veil_dimples*`, `test_lockveil_relief.qml`, `test_lockveil_dimples.qml` |

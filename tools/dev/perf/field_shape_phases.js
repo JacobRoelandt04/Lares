@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // field_shape_phases.js -- an INSTRUMENTED copy of a GooeyGeometry.js for pricing fieldShape's phases (always ablate or measure before
-// optimising: CLAUDE.md). Marks Date.now() at the boundaries of the phases below (exact-string anchors; a lost anchor fails) and adds
+// optimising). Marks Date.now() at the boundaries of the phases below (exact-string anchors; a lost anchor fails) and adds
 // `fsProbe()`, which field_shape_qv4.qml.in prints after a bench: the ms each phase took, summed over the calls of the outermost
 // fieldShape (the pocket's nested flush pose counts inside "pockets"). Date.now() is whole ms, ~60 ns a call in QV4: summed over
 // thousands of calls the phases are good to a few per cent.

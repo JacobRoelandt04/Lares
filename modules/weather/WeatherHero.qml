@@ -152,8 +152,8 @@ Item {
     // The backdrop's own ground when it paints one (light mode's sky / window
     // treatments); `_dark` puts every text, the glyph and the inset on the
     // other half of the theme.
-    readonly property bool _ownGround: backdrop.visible && !Qt.colorEqual(backdrop.groundColor, Theme.listBox)
-    readonly property bool _dark: backdrop.visible && backdrop.darkGround
+    readonly property bool _ownGround: skyBackdrop.visible && !Qt.colorEqual(skyBackdrop.groundColor, Theme.listBox)
+    readonly property bool _dark: skyBackdrop.visible && skyBackdrop.darkGround
     function _tone(c, token) {
         return hero._dark ? (hero._alt[token] || c) : c;
     }
@@ -308,7 +308,7 @@ Item {
 
     readonly property alias glyphItem: glyph
     // The backdrop, for a harness's readout (ticking, tickCount).
-    readonly property alias backdrop: backdrop
+    readonly property alias backdrop: skyBackdrop
 
     // ---- 1. The ground: rim and fill, no inset shadow ------------------------------
     ShadowBox {
@@ -325,7 +325,7 @@ Item {
 
     // ---- 2. The backdrop, to the card's true edge -----------------------------------
     WeatherBackdrop {
-        id: backdrop
+        id: skyBackdrop
         x: -hero._bleed
         y: -hero._bleed
         width: hero.width + 2 * hero._bleed
@@ -337,7 +337,7 @@ Item {
         night: hero._cur ? !!hero._cur.night : false
         windKmh: hero._cur && hero._cur.wind && hero._cur.wind.speed !== null ? hero._cur.wind.speed : 0
         windDir: hero._cur && hero._cur.wind && hero._cur.wind.dir !== null ? hero._cur.wind.dir : 0
-        running: backdrop.visible && hero.visible && (!hero.popup || hero.popup.backdropRunning)
+        running: skyBackdrop.visible && hero.visible && (!hero.popup || hero.popup.backdropRunning)
         ambientHz: hero.popup ? hero.popup.ambientHz : 30
         strength: hero.popup ? hero.popup.backdropStrength : 1
         precipRenderer: hero.popup ? hero.popup.backdropRenderer : "shader"

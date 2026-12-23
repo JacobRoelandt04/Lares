@@ -159,9 +159,7 @@ ShellRoot {
             id: owner
             engine: eng
             bar: barItem
-            barId: "bar"
             anchorItem: button
-            shellHosted: true
             service: pano
             presets: psvc
         }

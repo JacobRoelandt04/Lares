@@ -100,7 +100,7 @@ ShellRoot {
         }
         QtObject {
             id: stocksOwner
-            readonly property var svc: stocksSvc
+            readonly property var service: stocksSvc
             property bool popupMine: false
             function toggle() {}
         }

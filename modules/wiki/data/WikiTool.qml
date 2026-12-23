@@ -28,7 +28,7 @@ import "../../common/system"
 // argv is built from arrays and handed to the Process as an array -- no shell
 // string exists anywhere, so a URL or a title with a quote in it is one argument.
 // `setpriv --pdeathsig TERM --` goes in front: the child dies with the shell
-// however the shell dies (CLAUDE.md). The secret (`jevKey` of config/wiki.jsonc)
+// however the shell dies. The secret (`jevKey` of config/wiki.jsonc)
 // is read by the tool itself; nothing here forwards it: it is in no argv or environment.
 //
 // `env` is what the tool is told of the user's config, as environment variables

@@ -141,7 +141,7 @@ Item {
         font: fm.font
     }
     // Reads `fm.font` first: advanceWidth() is a call, and a binding with
-    // nothing else in it would keep its first answer for ever (CLAUDE.md).
+    // nothing else in it would keep its first answer for ever.
     // A synthesized bold is laid out a pixel wider than its advances.
     function _advance(s) {
         const f = fm.font;

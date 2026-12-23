@@ -15,7 +15,7 @@ MARGIN = 10
 BAND_X0 = 60
 
 def flat(img):
-    """the grab composited on a plain ground: a transparent grab un-premultiplies a fading glow into a saturated hue (CLAUDE.md, "A grabToImage OF A TRANSPARENT ITEM LIES")"""
+    """the grab composited on a plain ground: a transparent grab un-premultiplies a fading glow into a saturated hue (docs/laws/testing.md, Grabs)"""
     img = img.convert("RGBA")
     bg = Image.new("RGBA", img.size, (255, 255, 255, 255))
     bg.alpha_composite(img)

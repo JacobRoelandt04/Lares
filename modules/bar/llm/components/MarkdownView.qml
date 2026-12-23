@@ -335,22 +335,6 @@ Item {
     // not re-bake until it is scrolled to" is a claim about this number, and a
     // probe cannot reach the state behind a private id.
     readonly property int bakes: _st.bakes
-    // The html one block was built with, for the same reason: the family
-    // law ("the font family is in the generated CSS") is a fact about this
-    // string, and a probe cannot reach the model behind a private id.
-    function htmlOf(i) {
-        return i >= 0 && i < _blocks.count ? _blocks.get(i).html : "";
-    }
-    // The kind the parser gave one block, for the same reason: "the rule is
-    // decoration" is a claim about a block of kind "rule", and a probe cannot
-    // reach the model behind a private id to check which block that is.
-    function payloadOf(i) {
-        return i >= 0 && i < _blocks.count ? _blocks.get(i).payload : "";
-    }
-    // The delegate of block i (a probe walks it for the overlays).
-    function blockItem(i) {
-        return _rep.itemAt(i);
-    }
     function kindOf(i) {
         return i >= 0 && i < _blocks.count ? _blocks.get(i).kind : "";
     }

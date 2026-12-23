@@ -60,7 +60,7 @@ Scope {
                 if (c.lastError !== "") return "bad";
                 return c.present ? "ok" : "none";
             }
-            function states(): var {
+            function states(): var {   // qmllint disable property-override
                 return {
                     osd: b.ofPresent(osd), shell: b.ofPresent(shell), notifications: b.ofPresent(notif),
                     windowtray: b.ofPresent(wtray), stocks: b.ofPresent(stocks), wiki: b.ofPresent(wiki),
@@ -75,7 +75,7 @@ Scope {
         }
     }
 
-    // the loaders are Items: a hidden window gives them a scene (an Item tree made with no window is a crash, CLAUDE.md)
+    // the loaders are Items: a hidden window gives them a scene (an Item tree made with no window is a crash)
     Window { id: stage; visible: false; width: 1; height: 1 }
     property var _bundles: ({})
     Timer {

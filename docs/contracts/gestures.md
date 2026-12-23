@@ -192,7 +192,7 @@ hears the Back and Forward buttons:
   the jump is seen IS. Nothing under the window's `CursorCover` can hide the
   pointer, so the cover follows `SideSwipe.hiding`.
 
-`shell.jsonc` `"input"` has the switches (`sideButtons`, `sideClick`,
+`lares.jsonc` `"input"` has the switches (`sideButtons`, `sideClick`,
 `sideGain`, `sidePointer`) and the notch's length in a list. Proved by
 `tools/dev/side_swipe_probe.sh` (offscreen) and `side_swipe_env_probe.sh` (a
 nested Hyprland: real notches, fingers and side buttons).

@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import "../common/components" as Common
+import "../common/popup"
 import "../common/theme"
 import "calendar"
 import "data"
@@ -88,7 +89,7 @@ Item {
     // bar-side owner keeps; null (the default) means NO third tab and nothing
     // of modules/screentime is loaded -- the clock's own gates, which copy
     // only common/ and clock/, keep running. The card is loaded BY URL (the
-    // wiki's reason, CLAUDE.md) and lazily, on the tab's first show.
+    // wiki's reason) and lazily, on the tab's first show.
     //   screentimeWidth  the card's width, fixed before it loads so the tab's
     //                    width is known while the card is still a URL
     //   screentimeFace   the face it shows (0 bars | 1 hours | 2 span), written
@@ -218,8 +219,12 @@ Item {
     // alarm label's TextField on the Timers tab. A layer surface hands a client nothing
     // without a request (a toplevel window does, which is why the mockup never needed one).
     // It is opened by a click on the bar, with the pointer resting on the layer, so OnDemand
-    // is right: no pulse, no grab -- keys follow the pointer, as windows do.
-    readonly property string keyboardFocusRequest: "onDemand"
+    // is right: no pulse, no grab -- keys follow the pointer, as windows do (PopupKeys "hover").
+    Common.PopupKeys {
+        id: popupKeys
+        mode: "hover"
+    }
+    readonly property string keyboardFocusRequest: popupKeys.request
 
     // The inner components, for a host (or the mockup's panel) that tunes
     // them directly.
@@ -239,12 +244,10 @@ Item {
         cal.viewMonth = m;
     }
 
-    // --- Dynamic RRULE expansion window (TODO M1) -----------------------
+    // --- Dynamic RRULE expansion window -----------------------
     // Push a view-centred expansion window to the calendar data source
     // whenever the viewed month changes, so recurring-event occurrences
-    // stay materialised for whatever month the user scrolls to. ±6 months
-    // around the current viewMonth is a comfortable buffer (one full
-    // calendar month view is 42 days ≈ 1.5 months). Mock data source
+    // stay materialised for whatever month the user scrolls to. Mock data source
     // ignores this (no setViewWindow).
     function _adjustExpansionWindow() {
         if (!calendarData || typeof calendarData.setViewWindow !== "function")
@@ -534,11 +537,12 @@ Item {
     function closeWiki() {
         root.secondaryOpen = false;
     }
-    // Escape's step back (GooeyEngine.stepBack, asked only under shell.jsonc `"escape": "detail"`): the detail goes; true when one was open
+    EscapeLayers {
+        id: escapes
+        EscapeLayer { detail: true; active: root.secondaryOpen; onBack: root.closeWiki() }
+    }
     function stepBack(): bool {
-        const was = root.secondaryOpen;
-        root.closeWiki();
-        return was;
+        return escapes.stepBack();
     }
     function toggleWiki(tab) {
         if (root.secondaryOpen)
@@ -870,7 +874,7 @@ Item {
         const mouse = ev.device === "wheel";
         // Each axis in angle units. `xPixels`/`yPixels` say the DEVICE reports
         // pixels -- a touchpad, which on Wayland sends angle deltas too, so
-        // an angle delta alone does not say it is a mouse (CLAUDE.md).
+        // an angle delta alone does not say it is a mouse.
         const xPixels = pd.x !== 0;
         const yPixels = pd.y !== 0;
         const dx = ad.x !== 0 ? ad.x : pd.x * root.swipePixelToAngle;

@@ -314,6 +314,39 @@ MockupWindow {
             }
 
             TipGroup {
+                title: "Cast"
+                blurb: "The cast on the display, and the turn: portrait or landscape, as the phone's picture lies."
+            }
+            TipRow {
+                tip: "Starts a Mirror cast and opens its page, as Start on the Mirror page does (the mock service: no phone, no picture). Landscape / portrait asks the (mock) phone to lie down or stand up, as the toggle above the phone does; it turns 0.3 s later and the body rolls. With 'phone keeps its way' on, the phone does not follow: after the wait the button shakes and says why. Stop ends the cast and the body stands up first."
+                Layout.fillWidth: true
+                spacing: 8
+                Button {
+                    text: "Cast"
+                    onClicked: {
+                        svc.castStart(svc.currentKey, "mirror", false);
+                        popup.screenFace.openPage("cast");
+                    }
+                }
+                Button {
+                    text: svc.castRotation === 1 ? "Portrait" : "Landscape"
+                    onClicked: svc.castToggleTurn()
+                }
+                CheckBox {
+                    text: "phone keeps its way"
+                    checked: svc.mockRotateRefuses
+                    onToggled: svc.mockRotateRefuses = checked
+                }
+                Button {
+                    text: "Stop"
+                    onClicked: svc.castStop()
+                }
+                Item {
+                    Layout.fillWidth: true
+                }
+            }
+
+            TipGroup {
                 title: "Calls"
                 blurb: "What the popup asks of the service."
             }
@@ -431,6 +464,16 @@ MockupWindow {
             from: 0,
             to: 20,
             step: 0.5
+        },
+        {
+            label: "roll ms",
+            prop: "rollMs",
+            group: "Turns",
+            tip: "The duration of the roll when the phone turns a quarter (the cast's toggle, or an app that turns by itself), ms. The popup's box eases to the other shape on the same clock (InOutCubic); 520 reads as the phone being laid down, not thrown.",
+            val: 520,
+            from: 200,
+            to: 1500,
+            step: 10
         },
         {
             label: "lift px",

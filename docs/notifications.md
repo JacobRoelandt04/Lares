@@ -75,6 +75,11 @@ a full disk, a USB drive, an update), so everything that wants attention comes t
   body with markup and links, actions, an app image, inline replies, a `sound` hint, and keeps live notifications across a shell
   reload. It is the only server of the session: `lares setup` says when another daemon D-Bus could start (mako's service
   file, say) is not masked, since one started while the shell is down would keep the name.
+- **Links in a body**: a bare `http(s)://` or `www.` address in a body (KDE Connect sends a phone's notification as plain text) is a link,
+  like a marked-up one (`data/Linkify.js`, applied after `NotifyMarkup.sanitize`; trailing punctuation is not part of the address,
+  balanced parentheses are). A click opens it through the service (`NotificationService.openLink`). In a toast it does only that: the
+  toast stays and the body click (the default action) does not run. In the manager it also closes the manager, since you opened it to
+  click what you missed. Check: `node tools/dev/notif_linkify_cases.js`, `tools/dev/notif_links_probe.sh`.
 - **What holds a toast back** (`modules/notifications/data/NotificationHolds.qml`): do-not-disturb, a fullscreen window, the screen
   being shared or recorded (a portal cast or a recorder process, read by the shell's one `ScreenShareWatch`,
   `modules/common/system/`, which the idle auto layer reads too), the session being locked (told by the lock), and being away (no input for
@@ -151,7 +156,7 @@ Save writes `modules/notifications/parts/NotificationStyle.qml`.
 | `modules/notifications/data/NotificationServerBridge.qml` | the D-Bus server |
 | `modules/notifications/data/NotificationStore.qml`, `NotificationState.qml` | the history and the module's own state on disk |
 | `modules/notifications/data/ToastScheduler.qml`, `NotificationHolds.qml` | which notifications are toasts now and for how long; what holds them |
-| `modules/notifications/data/NotifyPolicy.js`, `NotificationConfig.qml`, `NotificationSound.qml`, `NotifyMarkup.js` | the rules, the config, the sound, the body's markup |
+| `modules/notifications/data/NotifyPolicy.js`, `NotificationConfig.qml`, `NotificationSound.qml`, `NotifyMarkup.js`, `Linkify.js` | the rules, the config, the sound, the body's markup and links |
 | `modules/notifications/NotificationsBarOwner.qml`, `NotificationsBarButton.qml` | the module on one screen; the bell |
 | `modules/notifications/NotificationToast.qml`, `toast/` | the toast stack, its rows, its foot and its floating window |
 | `modules/notifications/NotificationManagerPopup.qml`, `manager/` | the manager: header, groups, bundles, rows |

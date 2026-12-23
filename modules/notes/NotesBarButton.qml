@@ -107,7 +107,7 @@ Item {
             if (paths.length) {
                 d.accept();
                 btn.owner.open();
-                btn.owner.activeStore.dropFiles(paths);
+                btn.owner.store.dropFiles(paths);
             }
         }
     }

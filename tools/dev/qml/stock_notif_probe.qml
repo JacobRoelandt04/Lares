@@ -17,7 +17,7 @@ import "modules/notifications/sources/SuddenMove.js" as Sudden
 import "modules/notifications/sources/SourceGlyphs.js" as G
 import "modules/notifications/sources/SourceSettings.js" as Settings
 import "modules/stocks/data"
-import "tools/dev/fixtures/stock_notif/cases.js" as Cases
+import "tools/dev/fixtures/stock_notif/cases.js" as Cases   // qmllint disable import
 // qmllint enable unused-imports
 
 // =============================================================================
@@ -120,7 +120,7 @@ ShellRoot {
     // ---- helpers ------------------------------------------------------------------------------------
     function load(name) {
         const fv = fileView.createObject(root, { path: root.caseDir + "/" + name + ".json" });
-        const t = fv.text();
+        const t = fv.text();   // qmllint disable missing-property
         fv.destroy();
         return JSON.parse(t);
     }
@@ -199,7 +199,7 @@ ShellRoot {
     property var born: ({})
 
     function say(name, c) {
-        const q = Cases.quoteOf(c, root.baseMs);
+        const q = Cases.quoteOf(c, root.baseMs);   // qmllint disable unqualified
         root.quotes[name] = q;
         root.cases[name] = c;
         root.nowMs = q.timeMs;
@@ -319,7 +319,7 @@ ShellRoot {
     function checkBox() {
         let ok = true, why = "";
         const bodies = [["b_jump_morning", root.bodies["b_jump_morning"]], ["c_jump_after_open", root.bodies["c_jump_after_open"]]];
-        const c = root.flatDay(112), q = Cases.quoteOf(c, root.baseMs);
+        const c = root.flatDay(112), q = Cases.quoteOf(c, root.baseMs);   // qmllint disable unqualified
         const big = bodyComp.createObject(host, { width: 284, facts: Sudden.facts(q, Sudden.evaluate(q, { pct: 3, minutes: 30 }, q.timeMs).up, { pct: 3, minutes: 30 }, q.timeMs) });
         bodies.push(["jump12", big]);
         for (const [n, b] of bodies) {
@@ -340,7 +340,7 @@ ShellRoot {
         return c;
     }
     function spanHeight(jumpTo) {
-        const c = root.flatDay(jumpTo), q = Cases.quoteOf(c, root.baseMs), now = q.timeMs;
+        const c = root.flatDay(jumpTo), q = Cases.quoteOf(c, root.baseMs), now = q.timeMs;   // qmllint disable unqualified
         const mv = Sudden.evaluate(q, { pct: 3, minutes: 30 }, now);
         const m = mv.up;
         if (!m)
@@ -387,7 +387,7 @@ ShellRoot {
             all.push([n, Sudden.facts(q, mv.up || mv.down, { pct: 3, minutes: 30 }, q.timeMs)]);
         }
         for (const n of root.alertNames) {
-            const c = root.load(n), q = Cases.quoteOf(c, root.baseMs);
+            const c = root.load(n), q = Cases.quoteOf(c, root.baseMs);   // qmllint disable unqualified
             all.push([n, Sudden.facts(q, null, null, q.timeMs, { kind: c.kind, level: c.level })]);
         }
         for (const [n, f] of all)
@@ -411,7 +411,7 @@ ShellRoot {
         const inSpan = () => root.sparkOf(b)._placed.reduce((s, run) => s + run.filter(p => p.k >= before.fromMs && p.k <= before.toMs).length, 0);
         const nBefore = inSpan();
         const q = root.quotes[n];
-        ask.cb(Cases.fineOf(q, before.fromMs, before.toMs));
+        ask.cb(Cases.fineOf(q, before.fromMs, before.toMs));   // qmllint disable unqualified
         root.refeed = { n: n, b: b, before: before, nBefore: nBefore, rec: rec };
         // the check lands one step later: the card pulls the new record on the service's serial
     }
@@ -447,7 +447,7 @@ ShellRoot {
         let why = "";
         const out = [];
         for (const n of root.alertNames) {
-            const c = root.load(n), q = Cases.quoteOf(c, root.baseMs);
+            const c = root.load(n), q = Cases.quoteOf(c, root.baseMs);   // qmllint disable unqualified
             root.nowMs = q.timeMs;
             const fire = [{ index: 0, symbol: c.symbol, kind: c.kind, level: c.level, price: c.live, changePct: q.changePct }];
             const qs = {};

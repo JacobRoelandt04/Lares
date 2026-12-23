@@ -55,7 +55,7 @@ Item {
     readonly property real ox: face.body ? face.body.popX : 0
     readonly property real oy: face.body ? face.body.popY : 0
     // The flourish opens at the row grown by a carved well's bevel slack, so
-    // the well's rim is inside the body's clip (CLAUDE.md: a clip on a carved
+    // the well's rim is inside the body's clip (a clip on a carved
     // box's edge shears its bevel).
     readonly property real slack: 3
     readonly property real inset: face.tune ? face.tune.rowInset : 6

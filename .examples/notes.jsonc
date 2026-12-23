@@ -1,5 +1,5 @@
 // notes.jsonc -- the notes (modules/notes). The template of ~/.config/quickshell/config/notes.jsonc. Every key is optional and every value below
-// IS the default. Read hot unless a key says otherwise. Comments are allowed. (Where the popup comes out: shell.jsonc "outlets".)
+// IS the default. Read hot unless a key says otherwise. Comments are allowed. (Where the popup comes out: lares.jsonc "outlets".)
 {
     // The folder the notes are in. ~ is your home. Read as the shell starts. (The wiki's "Save to note" is wiki.jsonc "notesRoot".)
     "root": "~/Documents/Notes",
@@ -12,5 +12,10 @@
     // The name of a note that has none.
     "newName": "Untitled",
     // A link is opened by "ctrl" (Ctrl+click; a plain click puts the cursor there) | "click".
-    "linkClick": "ctrl"
+    "linkClick": "ctrl",
+    // While the popup is out, everything you type is the note's, without hovering it first, and the pointer stays the other
+    // windows' (scroll and click beside it; the popup stays). Keybinds still work; a window that OPENS takes the keys, and the
+    // pointer moving back into the note gives them back. false: the keys follow the pointer, and a popup opened by Alt+N holds
+    // them until a click outside closes it. true | false.
+    "holdKeys": true
 }

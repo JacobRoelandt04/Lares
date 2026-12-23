@@ -195,7 +195,9 @@ def plugin_method(i, name):
         d = dev(i)
         if name == "sftp":
             if method == "mountAndWait":
-                ok = bool(world.get("mountOk"))
+                # the world file itself, not the copy the file monitor keeps: its events come rate-limited, and a mount asked right
+                # after a probe's `wset` read the old world (both trees failed "mount wifi exits 0" on 2026-12-15)
+                ok = bool(load().get("mountOk"))
                 if ok:
                     update(i, mounted=True)
                 inv.return_value(GLib.Variant("(b)", (ok,)))
@@ -212,7 +214,7 @@ def plugin_method(i, name):
                 inv.return_value(GLib.Variant("(a{sv})", ({mp + "/storage/emulated/0": GLib.Variant("s", "Internal shared storage")},)))
                 return
             if method == "getMountError":
-                inv.return_value(GLib.Variant("(s)", (world.get("mountError", "Failed to start sshfs"),)))
+                inv.return_value(GLib.Variant("(s)", (load().get("mountError", "Failed to start sshfs"),)))
                 return
             if method == "unmount":
                 update(i, mounted=False)

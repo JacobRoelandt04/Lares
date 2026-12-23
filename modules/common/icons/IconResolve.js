@@ -17,7 +17,7 @@
 //
 // THE ORDER (first that answers):
 //   1. `~desktop` / `~locked`            the Arch mark (/usr/share/pixmaps/archlinux-logo.svg, the `filesystem` package's own)
-//   2. an OVERRIDE of the user's          shell.jsonc "icons": { "overrides": { "kitty": "~/.config/kitty/kitty.app.png" } }: matched,
+//   2. an OVERRIDE of the user's          lares.jsonc "icons": { "overrides": { "kitty": "~/.config/kitty/kitty.app.png" } }: matched,
 //                                         lower-cased, against the class, the desktop id (without .desktop) and the icon name
 //   3. a path or file:// url              when the file is there
 //   4. a theme NAME                       only when the theme HAS it (hasThemeIcon): Quickshell hands back a path for a name the theme

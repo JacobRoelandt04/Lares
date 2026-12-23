@@ -12,14 +12,17 @@ pull-request refs, forks). A new repository that has only ever received exports 
 
 ## What is left out, and what is checked
 
-- **Left out**: the paths of `tools/publish/exclude.txt`: `CLAUDE.md`, `feedback/`, `docs/agent_added_files_and_folders/`.
-  Comments that cite "CLAUDE.md" stay in the code; in the public copy they point at a file that is not there.
+- **Left out**: the paths of `tools/publish/exclude.txt`: `AGENTS.md`, `CLAUDE.md` and the other places an agent keeps its rules (how the agents work with
+  you), `docs/laws/`, `feedback/`, `docs/agent_added_files_and_folders/`. Comments that cite a law (`docs/laws/...`)
+  stay in the code; in the public copy they point at a file that is not there.
 - **Never tracked at all**: everything `.gitignore` names, your `config/` above all (your settings, keys and the private list).
 - **The leak check**, `tools/publish/privacy_check.py`, judges every file the export holds, the export commit's identity
   included, against two kinds of rule:
   - **Your private list**, `config/privacy.jsonc` (the template is `.examples/privacy.jsonc`). `replace` maps each real
     value to a stand-in, which the fixture scrubbers use. `forbid` holds values with no stand-in. Every real value is
     forbidden in any case and spelling, a MAC address included.
+    **An export with an empty or missing list fails**: with no real values the check can only guess. The file is in no repository, so a
+    new or reinstalled machine starts with the empty template: copy yours over.
   - **Rules that catch what nobody listed**: e-mail addresses off the example domains, MAC addresses that are not stand-ins,
     public IPv4 and IPv6 addresses, home-directory names, private keys and tokens, claude.ai artifact links, and image
     metadata (GPS, serial, owner).
@@ -36,6 +39,9 @@ pull-request refs, forks). A new repository that has only ever received exports 
    (Settings > Emails, `12345678+name@users.noreply.github.com`). Every public commit shows it, and the export refuses any
    other address.
 3. `git remote add public git@github.com:<you>/<public repo>.git`
+
+**On another machine, or after a reinstall**, the public repository exists already: do steps 2 and 3, copy your private list over, and run
+`git fetch public`. The next export then stands on what is online; without the fetch it would be a first export again, which GitHub refuses.
 
 ## Each export
 

@@ -7,7 +7,7 @@ It looks at sysfs (a battery, an internal panel, a keyboard light), says what it
 ~/.config/quickshell/config/<name>.jsonc. Only a file that does not exist is written: a file of the user's is never touched, and what it would
 have said is printed for him to add by hand. Everything else a config can say is a preference and stays at its default (.examples/).
 
-    no battery            shell.jsonc    "modules": { "silicon": false }        battery, CPU profiles, GPU modes and fans of a laptop
+    no battery            lares.jsonc    "modules": { "silicon": false }        battery, CPU profiles, GPU modes and fans of a laptop
                           airplay.jsonc  "powersave": false                     the Wi-Fi radio's power save is the silicon helper's verb
     no internal panel     panorama.jsonc "portLabels": { "usbc": "DisplayPort" } a DP connector is a DisplayPort socket, not a laptop's USB-C
     the keyboard's light  osd.jsonc      "kbd": { "device": "<its LED>" }       named where it is not the default; "" where there is none
@@ -19,6 +19,9 @@ import json
 import os
 import re
 import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+import jsonc  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
 import jsonc  # noqa: E402
@@ -80,7 +83,7 @@ def plan():
     bat, panel, led = battery(), internal_panel(), keyboard_light()
     found = ["battery: %s" % (bat or "none"), "internal panel: %s" % (panel or "none"), "keyboard light: %s" % (led or "none")]
     if not bat:
-        out.append(("shell", "no battery",
+        out.append(("lares", "no battery",
                     ['    // not loaded on this machine (it has no battery): silicon is the battery, CPU profiles, GPU modes and fans of a laptop',
                      '    "modules": { "silicon": false }']))
         out.append(("airplay", "no battery, so no silicon helper to ask",
@@ -113,7 +116,7 @@ def main(argv):
         return 0
     for name, why, body in files:
         path = os.path.join(conf, name + ".jsonc")
-        old = [p for p in (path, path[:-1], os.path.join(os.path.dirname(conf), name + ".jsonc"), os.path.join(os.path.dirname(conf), name + ".json")) if os.path.exists(p)]
+        old = [p for p in jsonc.candidates(path) if os.path.exists(p)]   # its former name too (shell.jsonc for lares.jsonc)
         if old and says(old[0], body):
             print("ok     %s says it already (%s)" % (old[0], why))
             continue

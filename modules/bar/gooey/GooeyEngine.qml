@@ -151,7 +151,7 @@ import "../../common/scroll"
 // as always. That is what keeps a swipe going when the view shrinks out from
 // under the fingers (WeatherPopup, WeatherDetail).
 //
-// A POPUP'S OWN RATIO (shell.jsonc `scale.popups.<owner>`): `popupScales` { ownerId: ratio } puts one popup's content under a ratio of
+// A POPUP'S OWN RATIO (lares.jsonc `scale.popups.<owner>`): `popupScales` { ownerId: ratio } puts one popup's content under a ratio of
 // its own -- the same machinery, per body (GooeyBody.ownScale: its entry over `popupRatio`) -- so its box, its radius and its textures
 // (`primaryScale`) follow, and a travel between two popups of different ratios aims at the box the destination will have (the remembered
 // size carries the ratio it was laid out under). A popup's DETAIL (every child level of it: its secondary, that secondary's own, and the
@@ -159,7 +159,7 @@ import "../../common/scroll"
 // ratio -- never its parent's (a board read at 1.35 does not make its tuning card 1.35: GooeyBody.ownScale). A child's content that
 // declares a `renderScale` is handed its own (`detailRenderScale`), so its textures are made at the ratio it is drawn at.
 //
-// THE RATIOS (shell.jsonc `scale.bar` / `scale.popup`). The engine works in its FRAME's
+// THE RATIOS (lares.jsonc `scale.bar` / `scale.popup`). The engine works in its FRAME's
 // units. A host that draws the popups (and the bar) a little larger or smaller than the rest says so with `popupRatio` and
 // `barRatio` (1 and 1, the default and every mockup's, draws the engine at its design size, to the byte), and every body hosts its content in a
 // ScaleRoot of ITS ratio (`GooeyBody.ratio`: the bar's for a primary whose content continues its bar cell, `continuesBarCell`, the
@@ -273,13 +273,13 @@ import "../../common/scroll"
 //                                           content is the open primary (the shell binds the key while a popup holds
 //                                           the keyboard; `pressEscape()` below). true = the content took it (an editor
 //                                           saved, a menu closed, a query cleared) and the popup STAYS; false, or no
-//                                           such function, = the popup closes. The clipboard's and the launcher's run
-//                                           their whole Esc chain through it. A content with a DETAIL (its secondary)
+//                                           such function, = the popup closes. The layers are a list: EscapeLayers
+//                                           (modules/common/popup). A content with a DETAIL (its secondary)
 //                                           does not put the detail away here: that is the engine's choice (next).
 //     function stepBack(): bool             content-owned, optional: put the content's detail away (its secondary, the
 //                                           one level a popup keeps beside it); true when there was one. Asked on
 //                                           Escape, after handleEscape() answered false, ONLY while `escapeDetailFirst`
-//                                           (shell.jsonc `"escape": "detail"`); by default one press closes the popup
+//                                           (lares.jsonc `"escape": "detail"`); by default one press closes the popup
 //                                           and its detail together, the same way in every popup.
 //     property bool   maskCatchAll          ANY slot's content (the lane, a primary,
 //                                           a child): true = the input region also
@@ -729,7 +729,7 @@ Item {
     // THE RATIOS (header): the bar's and the popups' scale on the host's frame. 1 and 1 is the engine at its design size.
     property real barRatio: 1
     property real popupRatio: 1
-    // A popup's OWN ratio, by owner id ({ silicon: 1.35 }: shell.jsonc `scale.popups`, ShellScale.popupMap): it stands INSTEAD of `popupRatio` for that
+    // A popup's OWN ratio, by owner id ({ silicon: 1.35 }: lares.jsonc `scale.popups`, ShellScale.popupMap): it stands INSTEAD of `popupRatio` for that
     // owner's content (GooeyBody.ownScale), and an owner with no entry keeps `popupRatio`. What a host that scales the textures of the popup
     // that is out multiplies `renderScale` by is `primaryScale`: the primary's own factor (1 with no entry). A child level's own key is
     // "<owner>.detail" (the owner is its parent's, before the first "/"), by default the plain popup ratio: `detailRatio`.
@@ -912,7 +912,7 @@ Item {
     readonly property var childPopups: [childSlot, child2Slot, child3Slot]
 
     readonly property var maskItems: engine._maskItems
-    // THE INK (shell.jsonc workarounds.visibleInk; GooeyInk, which makes the window's visible region of it): what layout() last saw of
+    // THE INK (lares.jsonc workarounds.visibleInk; GooeyInk, which makes the window's visible region of it): what layout() last saw of
     // where the engine can draw, in engine px -- every bar as its edge and depth ({ edge, depth }: how far its far face stands from
     // that edge, so an island moving along it changes nothing) and every slot that is
     // out as its input rect (a box at rest, the union of where it came from and where it goes for a whole transition, overshoot
@@ -944,13 +944,28 @@ Item {
     // the Escape bind (`escapeWanted` in ShellFrame) all follow the held one. The lane's request (a password card) is not touched.
     property bool keysReleased: false
     readonly property string popupKeyboardHeld: engine.keysReleased ? "none" : engine.popupKeyboard
+    // OPENED BY ITS KEY: the owners whose popup a key opened (`open(..., { byKey: true })`), so its keyboard is theirs at once
+    // (PopupKeys `keyMode`). Named before the content is built, which already asks for its keys by it; forgotten when the popup stops
+    // being the open one, and not given back with a popup the stack restores: nobody pressed its key.
+    property var keyOwners: []
     // ESCAPE WITH A DETAIL OPEN (feedback/general.md "Double escape press"): false (the default), one press closes the popup with its
     // detail; true, the first press puts the detail away (the content's `stepBack()`) and the next closes the popup. ONE rule for every
-    // popup, decided here and not per content: the host binds it to shell.jsonc `escape`.
+    // popup, decided here and not per content: the host binds it to lares.jsonc `escape`.
     property bool escapeDetailFirst: false
     onPopupOpenChanged: {
-        if (!engine.popupOpen)
+        if (!engine.popupOpen) {
             engine.keysReleased = false;
+            engine._settleKeyOwners();
+        }
+    }
+    property bool _opening: false         // inside open(): the slots change hands, and the popup it opens is not up yet
+    function _setKeyOwners(owners): void {
+        if (owners.join() !== engine.keyOwners.join())
+            engine.keyOwners = owners;
+    }
+    function _settleKeyOwners(): void {
+        if (!engine._opening)
+            engine._setKeyOwners(engine.keyOwners.filter(o => engine.popupOpen && o === engine.popupOwnerId));
     }
 
     // ---- The lane (see the header) -----------------------------------------
@@ -1045,7 +1060,6 @@ Item {
     // What the strip's content asks of the keyboard (a tray menu: "onDemand"), and whether a level of its chain waits for a body of
     // the field (THE BUDGET: asked for, refused, opened by itself once one is free).
     readonly property string reelKeyboard: engine._keyboardOf(reelSlot)
-    readonly property bool reelChildBlocked: engine._reelChainWaits
     property bool _reelChainWaits: false
     readonly property bool reelOpen: reelSlot.live
     readonly property string reelOwnerId: reelSlot.ownerId
@@ -1403,8 +1417,11 @@ Item {
     // may be null to follow the content's implicit size. `widthFrom` is the
     // fraction of its width it starts at: 0.5 inflates sideways as it comes
     // out, 1 slides out at full width (what content anchored to the bar needs,
-    // or it wanders while the popup opens).
-    function open(ownerId, barId, localCenter, w, h, cornerAnim2D = false, contentComponent = null, widthFrom = 0.5) {
+    // or it wanders while the popup opens). `opts`: { byKey: true } when the owner's key opened it (keyOwners).
+    function open(ownerId, barId, localCenter, w, h, cornerAnim2D = false, contentComponent = null, widthFrom = 0.5, opts = null) {
+        const others = engine.keyOwners.filter(o => o !== ownerId);
+        engine._setKeyOwners(opts && opts.byKey === true ? others.concat([ownerId]) : others);
+        engine._opening = true;
         if (ownerId && contentComponent)
             engine._lastComponent[ownerId] = contentComponent;
         engine._stackOnOpen(ownerId, barId, localCenter, w, h, cornerAnim2D, contentComponent, widthFrom);
@@ -1422,6 +1439,9 @@ Item {
         engine._openPrimary(ownerId, barId, localCenter, w, h, cornerAnim2D, contentComponent, widthFrom);
         engine._laneBatch--;
         engine._laneEvent(resize ? engine.resizeMs : engine.laneGlideMs, resize ? engine.resizeEasingIndex : engine.laneGlideEasingIndex);
+        // the one this popup replaced is no longer key-opened (nor this one, when there was no bar to open it on)
+        engine._opening = false;
+        engine._settleKeyOwners();
     }
 
     function _openPrimary(ownerId, barId, localCenter, w, h, cornerAnim2D, contentComponent, widthFrom) {
@@ -1548,15 +1568,23 @@ Item {
         if (!P.live)
             return;
         engine._changedAt = Date.now();
-        // A popup that joined THE STACK gives the place back to the one it covered (not with `noStack`, not when that one's bar is gone).
-        const back = engine._stacked;
-        if (back && !(opts && opts.noStack) && engine.stackJoiners.indexOf(P.ownerId) >= 0 && track.getBarInfoById(back.barId)) {
-            engine._stacked = null;
-            engine._restoring = true;
-            engine.open(back.ownerId, back.barId, back.localCenter, back.w, back.h, back.cornerAnim2D, back.contentComponent, back.widthFrom);
-            engine._restoring = false;
-            return;
+        // A popup that joined THE STACK gives the place back to the one it covered (not with `noStack`; one whose bar is gone is
+        // passed over for the one under it).
+        if (!(opts && opts.noStack) && engine.stackJoiners.indexOf(P.ownerId) >= 0) {
+            const rest = engine._stack.slice();
+            while (rest.length > 0) {
+                const back = rest.pop();
+                if (!track.getBarInfoById(back.barId))
+                    continue;
+                engine._stack = rest;
+                engine._restoring = true;
+                engine.open(back.ownerId, back.barId, back.localCenter, back.w, back.h, back.cornerAnim2D, back.contentComponent, back.widthFrom);
+                engine._restoring = false;
+                return;
+            }
         }
+        // a close that gives nothing back closes for good: nothing stays remembered under no popup
+        engine.dropStack();
         // Waiting for the old one to go (NOTHING TRAVELS OVER A FULLSCREEN WINDOW): nobody has seen it, so it is gone now, and what it waited for is the primary again.
         if (P.openAfter) {
             const O = P.openAfter;
@@ -1577,21 +1605,26 @@ Item {
     // =====================================================================
     //  The stack, the keys and Escape
     // =====================================================================
-    // THE POPUP STACK: the clipboard, the launcher and the hover-opened popups must not make the open popup go away -- and since
-    // two cannot be out at once, the one that was open comes back when they close. `stackJoiners` is the ids of the owners that JOIN: a joiner opening over an ordinary popup remembers
-    // that popup's last open() (its bar, place, size, content) and, when the joiner closes, the engine opens it again THERE -- the
-    // joiner's box travels to where the other stood, as any change of owner does. One level: a joiner over a joiner keeps the first
-    // memory; an ordinary popup opening (any, the remembered one included: a deliberate open) or `dropStack()` forgets it. The
-    // popup under a joiner is not live, so it cannot be closed meanwhile: its being replaced is the whole of its absence. (The
-    // reels have a slot of their own and never take the primary: they join nothing.) `noStack` in close()'s opts closes for good.
+    // THE POPUP STACK: the popups a key opens that have no button of their own (the clipboard, the launcher, the picker, ltop) must
+    // not make the open popup go away -- and since two cannot be out at once, the one that was open comes back when they close.
+    // `stackJoiners` is the ids of the owners that JOIN: a joiner opening over another popup remembers that popup's last open()
+    // (its bar, place, size, content) and, when the joiner closes, the engine opens it again THERE -- the joiner's box travels to
+    // where the other stood, as any change of owner does. A REAL STACK (round 4, feedback/ltop.md "Active window behaviour"):
+    // a joiner over a joiner remembers that one too, so each close goes back one step (ltop -> launcher -> picker: the picker's
+    // close brings the launcher, its close ltop), up to `stackDepth` memories (the oldest goes first); a joiner already in the
+    // stack is taken out of it as it opens (it is on screen: nothing goes back to it twice). An ordinary popup opening (any, a
+    // remembered one included: a deliberate open) or `dropStack()` forgets them all. The popups under a joiner are not live, so
+    // they cannot be closed meanwhile: being replaced is the whole of their absence. (The reels have a slot of their own and never
+    // take the primary: they join nothing.) `noStack` in close()'s opts closes for good.
     property var stackJoiners: []
-    readonly property string stackedOwnerId: engine._stacked ? engine._stacked.ownerId : ""
-    property var _stacked: null           // { ownerId, barId, localCenter, w, h, cornerAnim2D, contentComponent, widthFrom }
+    property int stackDepth: 4
+    readonly property string stackedOwnerId: engine._stack.length > 0 ? engine._stack[engine._stack.length - 1].ownerId : ""
+    property var _stack: []               // oldest first: { ownerId, barId, localCenter, w, h, cornerAnim2D, contentComponent, widthFrom }
     property var _lastOpen: null          // the same record for the last open() of the live primary
     property bool _restoring: false
 
     function dropStack(): void {
-        engine._stacked = null;
+        engine._stack = [];
     }
 
     function _stackOnOpen(ownerId, barId, localCenter, w, h, cornerAnim2D, contentComponent, widthFrom) {
@@ -1600,10 +1633,17 @@ Item {
         if (!engine._restoring) {
             const joins = engine.stackJoiners.indexOf(ownerId) >= 0;
             const covers = P.live && P.ownerId !== ownerId;
-            if (!joins)
-                engine._stacked = null;
-            else if (covers && engine.stackJoiners.indexOf(P.ownerId) < 0 && engine._lastOpen && engine._lastOpen.ownerId === P.ownerId)
-                engine._stacked = engine._lastOpen;
+            if (!joins) {
+                engine._stack = [];
+            } else {
+                const rest = engine._stack.filter(e => e.ownerId !== ownerId);
+                if (covers && engine._lastOpen && engine._lastOpen.ownerId === P.ownerId) {
+                    rest.push(engine._lastOpen);
+                    while (rest.length > Math.max(1, engine.stackDepth))
+                        rest.shift();
+                }
+                engine._stack = rest;
+            }
             // a popup that takes the place of another, or a fresh one, asks for the keys anew
             if (!P.live || P.ownerId !== ownerId)
                 engine.keysReleased = false;
@@ -4885,7 +4925,7 @@ Item {
     // prewarm([{ ownerId, component, initial }, ...]) -- the host calls it once, when the shell is up and idle. For each entry, one at
     // a time and `prewarmBeatMs` apart whenever the engine is at rest with no popup out and none parked: the content is built into a
     // body made as a popup's is (GooeyBody), drawn PLAIN for `prewarmFrames` frames, then through the CLIP LAYER for as many, and
-    // destroyed. The body stands in a corner of the window at 2 % scale and 2 % opacity (SiliconPrewarm's rule: inside the window and
+    // destroyed. The body stands in a corner of the window at 2 % scale and 2 % opacity (inside the window and
     // its clips, above 0 so that it is drawn, a tint of a couple of levels on a patch the size of a fingernail), takes no input,
     // and is no body of the field: nothing of the engine's state, mask or budget moves. A popup asked for meanwhile ends the entry
     // in hand at once (the click is not made to wait for a warm-up), and the rest wait for the next rest.
@@ -4955,11 +4995,6 @@ Item {
         reelCastLayer.warm();
     }
 
-    // At rest, and nothing a click could be waiting behind: no popup out, none parked, none asked for. The reel's strip and its side
-    // popup are popups too (`_calm` does not walk them): a build under a strip that opens or closes is a stall of its motion.
-    function _pwIdle() {
-        return engine._pwWaitReason() === "";
-    }
     // Why the warm-up waits ("" = it may build), for the log.
     function _pwWaitReason() {
         if (engine.popupOpen)
@@ -5654,7 +5689,7 @@ Item {
     function _catchers() {
         return [engine._primary].concat(engine.childPopups, [laneSlot]).filter(S => engine._catchAllOf(S) || engine._clickAwayOf(S));
     }
-    // THE POPUPS A PRESS IN THE VOID CLOSES (owner ids, shell.jsonc clickAway): the primary of one of them catches as a content's own
+    // THE POPUPS A PRESS IN THE VOID CLOSES (owner ids, lares.jsonc clickAway): the primary of one of them catches as a content's own
     // `maskCatchAll` does, until its close begins.
     property var clickAwayIds: []
     onClickAwayIdsChanged: engine.layout()
@@ -7382,10 +7417,6 @@ Item {
         return true;
     }
 
-    function addRippleSource(barId, s, A) {
-        return engine._addRippleSource(String(barId), Number(s), Number(A), engine.effectTime) !== null;
-    }
-
     // A source landing at effect time `at` (a droplet's is known when it is
     // thrown). A bar that is not rippling starts one with the last globals and
     // no bulge; another bar's ripple, or a held bar (rippleBar), refuses it.
@@ -7624,7 +7655,7 @@ Item {
     // THE SHELL'S EDGE (GooeyField): a shadow under everything the
     // surface is -- bars, popups in motion, the flourish's card, droplets, ripples, the lane, the OSD -- and a ring
     // round it, handed to the field as they are (0 is off; the colours are the field's Theme tokens). The shell
-    // sets them from shell.jsonc; a host that does not (the mockups) leaves them off, and GOOEY_SHADOW /
+    // sets them from lares.jsonc; a host that does not (the mockups) leaves them off, and GOOEY_SHADOW /
     // GOOEY_BORDER in the environment stand in (GooeyField).
     property real shadowReach: 0
     property real shadowStrength: 0.3
@@ -7654,7 +7685,7 @@ Item {
     // =====================================================================
     // The halo lit with a few hues flowing round the outline, under large slow noise, for an event the shell picks:
     // brightening in (auraAttackMs), living (the life asked for: waves travelling), fading out (auraReleaseMs). A PROTOTYPE behind
-    // a switch the host owns (ShellServices.playAura checks shell.jsonc `shadow.aura`): nothing here plays by itself, and at rest the
+    // a switch the host owns (ShellServices.playAura checks lares.jsonc `shadow.aura`): nothing here plays by itself, and at rest the
     // field is the plain one (auraReach 0, level 0: no tiles of its own, one untaken test in the shadow's branch).
     //   playAura(palette, group, lifeMs)   palette: GooeyAura.PALETTES; group: all | island | side. A play over a play carries on
     //                                      from the level it is at, its waves and noise where they stand; a new palette and a new

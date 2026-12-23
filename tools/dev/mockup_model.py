@@ -49,12 +49,15 @@ class ModelError(Exception):
 class Repo:
     _WORD = re.compile(r"(?<![\w.])([A-Z][A-Za-z0-9_]*)\b")
     _URL = re.compile(r"\b([A-Z][A-Za-z0-9_]*)\.qml\b")
+    _IMPORT = re.compile(r'^import[ \t]+(?:"([^"\n]+)"|([\w.]+))(?:[ \t]+[\d.]+)?(?:[ \t]+as[ \t]+(\w+))?', re.M)
 
     def __init__(self, root=None):
         self.root = os.path.realpath(root or DEFAULT_ROOT)
         self._qml = {}
         self._raw = {}
         self._types = None
+        self._repeats = {}
+        self._imported = {}
         self._users = None
         self._owners = None
         self._hints = None
@@ -95,21 +98,48 @@ class Repo:
 
     @property
     def types(self):
-        """{type name: relative path} for every .qml under modules/ (no basename repeats today)."""
+        """{type name: relative path} for every .qml under modules/; of a name that repeats the first (`_repeats` has them all)."""
         if self._types is None:
             t = {}
             for d, dirs, files in os.walk(os.path.join(self.root, "modules")):
                 dirs.sort()
                 for f in sorted(files):
                     if f.endswith(".qml"):
-                        t.setdefault(f[:-4], os.path.relpath(os.path.join(d, f), self.root))
+                        rel = os.path.relpath(os.path.join(d, f), self.root)
+                        if t.setdefault(f[:-4], rel) != rel:
+                            self._repeats.setdefault(f[:-4], [t[f[:-4]]]).append(rel)
             self._types = t
         return self._types
 
-    def type_file(self, name):
+    def type_file(self, name, holder=None):
+        """The file under modules/ of the type `name`, as `holder` (the file that names it) sees it: `S.Meter` is the Meter.qml of the
+        directory imported `as S` -- none of ours when that is not under modules/ --, and a name two modules use (BoardLayer) is
+        the one in the holder's own directory or in one it imports."""
         if not name:
             return None
-        return self.types.get(name.rsplit(".", 1)[-1])
+        qual, _, base = name.rpartition(".")
+        first = self.types.get(base)
+        if holder is None or not (qual or base in self._repeats):
+            return first
+        here, dirs = self._imports(holder)
+        if qual and qual in dirs:
+            at = [os.path.join(d, base + ".qml") for d in dirs[qual]]
+            return next((f for f in at if f.startswith("modules/") and os.path.isfile(self.abspath(f))), None)
+        at = {os.path.dirname(f): f for f in self._repeats.get(base, ())}
+        return next((at[d] for d in [here] + dirs.get("", []) if d in at), first)
+
+    def _imports(self, rel):
+        """(the file's directory, {qualifier or "": [imported directories, relative to the root]}); a module import has no directory."""
+        v = self._imported.get(rel)
+        if v is None:
+            here = os.path.dirname(rel)
+            dirs = {}
+            for path, uri, qual in self._IMPORT.findall(self.raw(rel)):
+                at = dirs.setdefault(qual, [])
+                if path and not path.endswith(".js"):
+                    at.append(self.relpath(os.path.join(self.root, here, path)))
+            v = self._imported[rel] = (here, dirs)
+        return v
 
     def is_singleton(self, rel):
         v = self._single.get(rel)
@@ -133,7 +163,7 @@ class Repo:
                 words = set(self._WORD.findall(mask_source(text)))
                 words |= set(self._URL.findall(mask_source(text, keep_strings=True)))
                 for w in words:
-                    target = names.get(w)
+                    target = self.type_file(w, rel)
                     if target and target != rel:
                         idx.setdefault(target, set()).add(rel)
             self._users = idx
@@ -443,12 +473,12 @@ class Resolver:
     def hop(self, type_name, holder_rel, holder_q, holder_obj, seg=None, multi=False):
         """A hop for an object of `type_name` written in the holder's file: its own file, or the base of an
         inline component the holder defines (silicon's `component Field: ParticleField`)."""
-        f = self.repo.type_file(type_name)
+        f = self.repo.type_file(type_name, holder_rel or None)
         inline = None
         if f is None and holder_q is not None:
             inline = holder_q.inline_component(type_name)
             if inline is not None:
-                f = self.repo.type_file(inline.type)
+                f = self.repo.type_file(inline.type, holder_rel or None)
         return Hop(f, type_name, holder_rel, holder_q, holder_obj, seg, multi, inline)
 
     def resolve(self, expr, _depth=0):
@@ -476,7 +506,7 @@ class Resolver:
             if f and self.repo.is_singleton(f) and not segs:
                 return Chain("singleton", hops=[Hop(f, head, "", None, None)], expr=expr)
             return Chain("unresolved", error="no object `%s` in %s" % (head, self.m.rel), expr=expr)
-        f = self.repo.type_file(obj.type)
+        f = self.repo.type_file(obj.type, self.m.rel)
         content = self.m.content_id == head
         if f is None:
             if segs:
@@ -554,7 +584,7 @@ class Resolver:
             if ob is not None:
                 return [self.hop(st.ptype, hop.file, fq, ob, seg)]
             return "%s: `property %s %s` has no object of its own to write into" % (hop.file, st.ptype, seg)
-        base = self.repo.type_file(root.type)
+        base = self.repo.type_file(root.type, hop.file)
         if base:
             return "%s: no alias or typed property `%s` (declared in a base type, %s, if at all)" % (hop.file, seg, os.path.basename(base))
         return "%s: no alias or typed property `%s`" % (hop.file, seg)
@@ -614,7 +644,7 @@ def lookup(repo, rel, prop, inline=None, inline_rel=None, inline_q=None):
         ov = root.member(prop, ("assign",))
         if ov is not None:
             info.overrides.append((cur, fq, ov))
-        cur = repo.type_file(root.type)
+        cur = repo.type_file(root.type, cur)
     return info
 
 
@@ -758,7 +788,7 @@ def consumers(mockup, obj_id, prop):
                 continue
             out.append(Consumer(ch, ch.last.type, pname, vtext, _transform(vtext, ref), q.line_of(ob.start)))
             continue
-        rel = repo.type_file(ob.type)
+        rel = repo.type_file(ob.type, mockup.rel)
         for st in ob.stmts():
             if st.kind != "assign" or "." in st.name or st.vstart is None:
                 continue
@@ -792,7 +822,7 @@ def creation_sites(mockup, head_obj):
     if not hid:
         return out
     for ob in q.objects():
-        rel = repo.type_file(ob.type) if not ob.group else None
+        rel = repo.type_file(ob.type, mockup.rel) if not ob.group else None
         if not rel:
             continue
         for st in ob.stmts():

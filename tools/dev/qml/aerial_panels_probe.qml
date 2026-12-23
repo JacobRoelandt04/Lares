@@ -614,6 +614,27 @@ ShellRoot {
         probe.st("pad.noportal", () => probe.open("home", "pad", "dns", "pad"), () => !!probe.find("padRetest"), () => !probe.find("padPortal") || probe.find("padPortal").visible === false);
         probe.st("pad.words", null, null, () => !!probe.findText("Names resolve") );
 
+        // ======================================================================== the network watch
+        probe.st("pad.watch.card", () => probe.open("home", "pad", "dns", "pad"), () => !!probe.find("watchStart"), () => probe.find("watchStart").visible === true && probe.find("watchDurations").current === "3600");
+        probe.st("pad.watch.choose", () => probe.click("choice_900"), () => probe.find("watchDurations").current === "900", () => probe.find("watchDurations").current === "900");
+        probe.st("pad.watch.start", () => probe.click("watchStart"), () => probe.called("startWatch"), () => probe.lastCall("startWatch") === JSON.stringify([900]) && probe.count("stopWatch") === 0);
+        probe.st("pad.watch.running", () => {
+            // the mock's run (watchSpeed 120) is under way: the card says so and offers Stop
+        }, () => !!probe.find("watchStopHere") && probe.find("watchStopHere").visible === true, () => probe.find("watchStart").visible === false);
+        probe.st("pad.watch.stop", () => probe.click("watchStopHere"), () => probe.called("stopWatch"), () => probe.count("stopWatch") === 1);
+        probe.st("pad.watch.untilstopped", () => { probe.open("home", "pad", "net", "pad"); }, () => !!probe.find("watchDurations"), () => true);
+        probe.st("pad.watch.until.choose", () => probe.click("choice_0"), () => probe.find("watchDurations").current === "0", () => true);
+        probe.st("pad.watch.until.start", () => probe.click("watchStart"), () => probe.called("startWatch"), () => probe.lastCall("startWatch") === JSON.stringify([0]));
+        probe.st("pad.watch.until.end", () => mock.stopWatch(), () => mock.watch.state === "done", () => true);
+        probe.st("pad.watch.link.none", () => probe.open("home", "pad", "link", "pad"), null, () => !probe.find("watchStart") || probe.find("watchStart").visible === false);
+        probe.st("watch.open", () => { probe.open("home", "watch", "", "watch"); mock.showWatch("faults", 3600000, 3600000, false); },
+                 () => !!probe.find("watchStrip_rdns") && probe.find("watchStrip_rdns").inkOk, () => true);
+        probe.st("watch.band.ink", null, null, () => probe.find("watchStrip_rdns").inkOk && probe.find("watchStrip_rdns").inkFail && probe.find("watchStrip_gateway").inkOk);
+        probe.st("watch.band.clean", () => mock.showWatch("clean", 900000, 900000, false), () => !!probe.find("watchStrip_net") && probe.find("watchStrip_net").inkOk, () => probe.find("watchStrip_net").inkFail === false && probe.find("watchStrip_rdns").inkFail === false);
+        probe.st("watch.verdict.words", () => mock.showWatch("faults", 3600000, 3600000, false), () => !!probe.findText("The router's DNS"), () => !!probe.findText("Also Wi-Fi"));
+        probe.st("watch.running.open", () => mock.showWatch("faults", 600000, 3600000, true), () => !!probe.find("watchStop") && probe.find("watchStop").visible === true, () => true);
+        probe.st("watch.running.stop", () => probe.click("watchStop"), () => probe.called("stopWatch"), () => probe.count("stopWatch") === 1);
+
         // ======================================================================== usage
         probe.st("usage.open", () => probe.open("home", "usage", "", "usage"), () => !!probe.find("usageChart"), () => probe.find("usageChart").days.length > 0 && !!probe.findText("Home-5G"));
     }

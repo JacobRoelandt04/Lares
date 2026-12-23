@@ -14,7 +14,7 @@ import "modules/common/mockup"
 // mockups/workspaces.qml -- the workspaces groove of the bar's centre island, with the clock in its slot.
 //
 // The stage is the groove as the shell mounts it (ShellFrame): its width 2 x pitch + 64 + 100 x scale, the side
-// tracks, the clock's slot and the gaps worked out from the same two shell.jsonc numbers (`workspacesScale`,
+// tracks, the clock's slot and the gaps worked out from the same two lares.jsonc numbers (`workspacesScale`,
 // `workspacesPitch`; the Run tab's Stage group moves them), and the real ClockBarButton standing in the slot. Nothing
 // reaches Hyprland: the workspaces are a stand-in list, and a click on a dot (or a swipe along the groove) lands on
 // that list instead of on `hl.dsp.focus`. Hovering the clock brings its seconds in, and the dots move out for them.
@@ -69,7 +69,7 @@ MockupWindow {
     // ---- the stand-ins: Hyprland's workspaces and the shell's frame numbers --------
     QtObject {
         id: stand
-        // shell.jsonc's workspacesScale and workspacesPitch, at their defaults
+        // lares.jsonc's workspacesScale and workspacesPitch, at their defaults
         property real k: Number(Quickshell.env("BREAKS_K") || 0.9)
         property int pitch: 30
         property int active: 1
@@ -592,7 +592,7 @@ MockupWindow {
 
             TipGroup {
                 title: "Stage"
-                blurb: "The shell's numbers the groove is built from (shell.jsonc). The frame decides them, not Workspaces: they are not saved."
+                blurb: "The shell's numbers the groove is built from (lares.jsonc). The frame decides them, not Workspaces: they are not saved."
             }
             TipRow {
                 tip: "workspacesScale: every size of the groove is multiplied by it, and the clock's slot and gaps are divided by it so they stay the same px. 0.9 is the default."

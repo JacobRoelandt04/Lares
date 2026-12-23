@@ -11,6 +11,7 @@
 .import "specs/launcher.js" as Launcher
 .import "specs/llm.js" as Llm
 .import "specs/locale.js" as Locale
+.import "specs/ltop.js" as Ltop
 .import "specs/lockscreen.js" as Lockscreen
 .import "specs/notes.js" as Notes
 .import "specs/notifications.js" as Notifications
@@ -22,11 +23,12 @@
 .import "specs/privacy.js" as Privacy
 .import "specs/screentime.js" as Screentime
 .import "specs/session.js" as Session
-.import "specs/shell.js" as Shell
+.import "specs/lares.js" as Lares
 .import "specs/silicon.js" as Silicon
 .import "specs/snapshots.js" as Snapshots
 .import "specs/stocks.js" as Stocks
 .import "specs/system_update.js" as SystemUpdate
+.import "specs/theme.js" as Theme
 .import "specs/weather.js" as Weather
 .import "specs/wiki.js" as Wiki
 .import "specs/windowtray.js" as Windowtray
@@ -34,6 +36,10 @@
 
 // ConfigSpecs.js -- every spec by its file's name (ConfigCheck.js has the grammar). A new spec is one import and one line here; the gate
 // tools/dev/config_spec_check.js fails one that is missing.
+
+// The shell's own file holds the theme's settings only while theme.jsonc does not exist (specs/lares.js): its `theme` key, put in here
+// as in tools/dev/config_node.js.
+var LARES = Object.assign({}, Lares.SPEC, { theme: ["obj", undefined, Theme.SPEC] });
 
 var SPECS = {
     "aerial": Aerial.SPEC,
@@ -53,17 +59,21 @@ var SPECS = {
     "notifications": Notifications.SPEC,
     "osd": Osd.SPEC,
     "panorama": Panorama.SPEC,
+    "ltop": Ltop.SPEC,
     "picker": Picker.SPEC,
     "player": Player.SPEC,
     "power": Power.SPEC,
     "privacy": Privacy.SPEC,
     "screentime": Screentime.SPEC,
     "session": Session.SPEC,
-    "shell": Shell.SPEC,
+    "lares": LARES,
+    // the shell's own file by the name it had before 2026-12 (a config not moved yet: ConfigWatch names a file by its own name)
+    "shell": LARES,
     "silicon": Silicon.SPEC,
     "snapshots": Snapshots.SPEC,
     "stocks": Stocks.SPEC,
     "system_update": SystemUpdate.SPEC,
+    "theme": Theme.SPEC,
     "weather": Weather.SPEC,
     "wiki": Wiki.SPEC,
     "windowtray": Windowtray.SPEC,

@@ -37,6 +37,14 @@ import "BodyGeometry.js" as Geo
 // For the same reason the light that follows the pointer makes the body live from a timer, never from the handler.
 //
 // THE KEYS are zones beside the frame, not items over drawn parts: seen front-on a key is a bump a pixel or two proud.
+//
+// THE ROLL (a cast turned with the phone): `quarter` says how the body is to lie (Android's rotation: 1 a quarter anti-clockwise).
+// A change rolls the body about the view axis on one clock (`rollMs`), and on that clock the stage's own size eases from the old
+// way's rest size to the new one's (portrait 320 x 664, lying 664 x 342, at zoom 1: `restWidth` / `restHeight`); at every angle the
+// phone is traced at the size that fits the box (never magnified), and the faces keep the layout they had when the roll began,
+// carried under faceMatrix with the scale folded in. Landed, the face is laid out again at the new way's display, untransformed. A
+// roll waits for a turn, a look or a theme switch to end, and none of them starts during one. The roll comes after a lying body's
+// flip or look the same way: the flip is about the SCREEN's vertical, the roll about the view axis, always.
 // =============================================================================
 Item {
     id: stage
@@ -58,9 +66,8 @@ Item {
 
     readonly property string face: stage._face
     readonly property bool flipping: stage._moving
-    readonly property rect screenRect: Qt.rect(stage._gx + stage._lay.display.x, stage._gy + stage._lay.display.y, stage._lay.display.w, stage._lay.display.h)
-    readonly property rect plateRect: Qt.rect(stage._gx + stage._lay.plate.x, stage._gy + stage._lay.plate.y, stage._lay.plate.w, stage._lay.plate.h)
-    readonly property real screenRadius: stage._lay.display.r
+    readonly property rect screenRect: Qt.rect(stage._gx + stage._faceLay.face.x, stage._gy + stage._faceLay.face.y, stage._faceLay.face.w, stage._faceLay.face.h)
+    readonly property real screenRadius: stage._faceLay.face.r
     readonly property string hoverPart: stage._hoverPart
     // FREE LOOK: while it is held (`lookBegin()` .. `lookEnd()`) the pointer's motion turns the body every way, with
     // nothing pressed; let go, it goes back to the face it showed. `looking` from the hold until the body is back at rest;
@@ -69,10 +76,26 @@ Item {
     readonly property bool looking: stage._lookPhase !== 0
     readonly property bool lookHeld: stage._lookPhase === 1
     signal lookStrayed()
+    // How the body is to lie (0..3, Android's rotation); `restQuarter` how it lies (the roll's target from its start); `faceQuarter`
+    // the way the faces are laid out (the roll's start until it lands); `rolling` from the ask until it has landed.
+    property int quarter: 0
+    readonly property int restQuarter: stage._q
+    readonly property int faceQuarter: stage._rollOn ? stage._qFrom : stage._q
+    // (a pending ask only while it would roll: the 0 ms ask timer alone is no roll, and the popup takes `rolling` for a live resize)
+    readonly property bool rolling: stage._rollOn || (stage.quarter % 4 + 4) % 4 !== stage._q
+    // the rest size at zoom 1 for a quarter, and for this one
+    function restWidthOf(q: int): real {
+        return q % 2 === 1 ? 664 : 320;
+    }
+    function restHeightOf(q: int): real {
+        return q % 2 === 1 ? 342 : 664;
+    }
+    readonly property real restWidth: stage.restWidthOf(stage._q)
+    readonly property real restHeight: stage.restHeightOf(stage._q)
     // The pointer moved over the stage, with these keyboard modifiers (the host's free-look key, read off the motion too).
     signal pointerMoved(int modifiers)
     // Nothing of the stage's is moving or about to: the body is its cached picture and no clock of the stage runs.
-    readonly property bool atRest: !stage._moving && !stage._lit && stage._gridSame >= 4 && stage._pending === "" && !beginTimer.running && !litOn.running && !litSettle.running && !pressRun.running && !catchRun.running && !stage._lookWant && !glintClock.running && stage._seat === (stage.wired ? 1 : 0)
+    readonly property bool atRest: !stage._moving && !stage.rolling && !stage._lit && stage._gridSame >= 4 && stage._pending === "" && !beginTimer.running && !litOn.running && !litSettle.running && !pressRun.running && !catchRun.running && !stage._lookWant && !glintClock.running && stage._seat === (stage.wired ? 1 : 0)
     signal partClicked(string part)
 
     // ---- the numbers (the mockup's Body tab) ----------------------------------------------------------------------
@@ -92,6 +115,8 @@ Item {
     property int relightCatchMs: 420
     property real relightJump: 0.18
     property int pressMs: 120
+    // the roll: one clock for the turn of the body, the stage's size and the phone's fit
+    property int rollMs: 520
     // Free look: the pointer's way for one whole turn sideways (px) and for a quarter turn up or down; how long the way
     // back takes; how far the body lifts off while it is held (px, with a springy settle of `lookLiftMs`); how long the
     // glint that says "ready" takes; and how far the hidden pointer may stray before it is put back.
@@ -114,20 +139,100 @@ Item {
 
     // (the layout's fallback for a stage with no size yet computes the same numbers itself: reading these from it is a loop
     // through the host, which sizes the stage from them)
-    implicitWidth: Math.round(320 * stage.zoom)
-    implicitHeight: Math.round(664 * stage.zoom)
+    implicitWidth: Math.round((stage._rollOn ? stage._ease(stage.restWidthOf(stage._qFrom), stage.restWidthOf(stage._q)) : stage.restWidth) * stage.zoom)
+    implicitHeight: Math.round((stage._rollOn ? stage._ease(stage.restHeightOf(stage._qFrom), stage.restHeightOf(stage._q)) : stage.restHeight) * stage.zoom)
 
     // ---- geometry -------------------------------------------------------------------------------------------------
     DeviceScale {
         id: dev
     }
     readonly property var _sk: Geo.skin(stage.skin)
-    readonly property var _lay: Geo.layout(stage._sk, stage.width > 0 ? stage.width : 320 * stage.zoom, stage.height > 0 ? stage.height : 664 * stage.zoom, dev.value, {
-        pxPerMm: stage.pxPerMm * stage.zoom,
-        top: stage.topMargin * stage.zoom,
-        camDist: stage.camDist * stage.zoom
-    })
+    readonly property var _lay: {
+        const z = stage.zoom;
+        const W = stage.width > 0 ? stage.width : stage.restWidth * z;
+        const H = stage.height > 0 ? stage.height : stage.restHeight * z;
+        const ppm = stage.pxPerMm * z;
+        if (!stage._rollOn)
+            return Geo.layout(stage._sk, W, H, dev.value, { pxPerMm: ppm, top: stage.topMargin * z, camDist: stage.camDist * z, quarter: stage._q });
+        // mid-roll: the body's box at this angle fitted into what the box leaves after the margins, which ease between the two
+        // ways' own (so the fit is exactly 1 at either end)
+        const bw = stage._sk.w * ppm, bh = stage._sk.h * ppm;
+        const th = stage._rollDeg * Math.PI / 180;
+        const c = Math.abs(Math.cos(th)), sn = Math.abs(Math.sin(th));
+        const lyF = stage._qFrom % 2 === 1, lyT = stage._q % 2 === 1;
+        const mW = stage._ease(stage.restWidthOf(stage._qFrom) * z - (lyF ? bh : bw), stage.restWidthOf(stage._q) * z - (lyT ? bh : bw));
+        const mH = stage._ease(stage.restHeightOf(stage._qFrom) * z - (lyF ? bw : bh), stage.restHeightOf(stage._q) * z - (lyT ? bw : bh));
+        const k = Math.min(1, (W - mW) / Math.max(1, bw * c + bh * sn), (H - mH) / Math.max(1, bw * sn + bh * c));
+        return Geo.layout(stage._sk, W, H, dev.value, {
+            pxPerMm: ppm * k,
+            top: stage.topMargin * z,
+            camDist: stage.camDist * z,
+            center: { x: W / 2, y: stage.topMargin * z + (H - mH) / 2 }
+        });
+    }
     readonly property var _zones: Geo.zones(stage._sk, stage._lay, stage._face)
+    // the layout the faces were laid out in (the rest layout at the roll's start; the live one otherwise)
+    readonly property var _faceLay: stage._rollOn && stage._refLay !== null ? stage._refLay : stage._lay
+
+    // ---- the roll ---------------------------------------------------------------------------------------------------
+    property int _q: 0
+    property int _qFrom: 0
+    property bool _rollOn: false
+    property real _rollT: 0
+    property real _rollDelta: 0
+    property var _refLay: null
+    readonly property real _rollDeg: stage._rollOn ? Geo.rollOf(stage._qFrom) + stage._rollDelta * stage._rollT : Geo.rollOf(stage._q)
+    function _ease(a: real, b: real): real {
+        return a + (b - a) * stage._rollT;
+    }
+    onQuarterChanged: rollAsk.restart()
+    // a roll starts a turn after it is asked (the body's layer flips to live), and waits while another motion runs
+    Timer {
+        id: rollAsk
+        interval: 0
+        onTriggered: stage._rollStart()
+    }
+    Timer {
+        id: rollRetry
+        interval: 60
+        repeat: true
+        running: !stage._rollOn && (stage.quarter % 4 + 4) % 4 !== stage._q
+        onTriggered: stage._rollStart()
+    }
+    function _rollStart() {
+        const to = (stage.quarter % 4 + 4) % 4;
+        if (stage._rollOn || to === stage._q)
+            return;
+        if (stage._turning || stage._held || stage._pending !== "" || stage._lookWant || Theme.crossfading)
+            return;
+        // hold first (the layout follows the roll from here), the clock at its start, then the two ends
+        stage._refLay = stage._lay;
+        stage._rollT = 0;
+        const from = stage._q;
+        let d = Geo.rollOf(to) - Geo.rollOf(from);
+        d = ((d % 360) + 540) % 360 - 180;
+        stage._rollDelta = d;
+        stage._qFrom = from;
+        stage._rollOn = true;
+        stage._q = to;
+        rollRun.restart();
+    }
+    NumberAnimation {
+        id: rollRun
+        target: stage
+        property: "_rollT"
+        from: 0
+        to: 1
+        duration: stage.rollMs
+        easing.type: Easing.InOutCubic
+        onFinished: {
+            // the pose at 1 is the new way's rest: let go first, then put the clock back
+            stage._rollOn = false;
+            stage._refLay = null;
+            stage._rollT = 0;
+        }
+    }
+    Component.onCompleted: stage._q = (stage.quarter % 4 + 4) % 4
 
     // ---- the pose -------------------------------------------------------------------------------------------------
     property string _face: "front"
@@ -145,18 +250,21 @@ Item {
     readonly property bool _held: stage._pinned || stage._lookPhase !== 0
     readonly property real _heldTurn: stage._pinned ? stage.pinTurn : (stage._face === "front" ? 0 : 0.5) + stage._lookYawNow
     readonly property real _heldTilt: stage._pinned ? stage.pinTilt : stage._lookPitchNow
-    readonly property bool _moving: stage._turning || stage._held
+    readonly property bool _moving: stage._turning || stage._held || stage._rollOn
     // How far through its arc a motion is, 0 at either rest and 1 half way: what the nod and the lift follow.
-    readonly property real _progress: stage._pinned ? Math.max(Math.abs(Math.sin(2 * Math.PI * stage.pinTurn)), Math.abs(Math.sin(stage.pinTilt * Math.PI / 180))) : (stage._held ? 0 : Math.sin(Math.PI * half.me) + Math.sin(Math.PI * stage._spin))
+    readonly property real _progress: stage._rollOn && !stage._turning && !stage._held ? 0 : stage._pinned ? Math.max(Math.abs(Math.sin(2 * Math.PI * stage.pinTurn)), Math.abs(Math.sin(stage.pinTilt * Math.PI / 180))) : (stage._held ? 0 : Math.sin(Math.PI * half.me) + Math.sin(Math.PI * stage._spin))
     readonly property real _turn: stage._held ? stage._heldTurn : (stage._startFace === "front" ? 0 : 0.5) + (stage._startFace === "front" ? 0.5 : -0.5) * half.me + stage._spin
-    readonly property var _restAxes: stage._face === "front" ? ({ ex: [1, 0, 0], ey: [0, 1, 0], ez: [0, 0, 1] }) : ({ ex: [-1, 0, 0], ey: [0, 1, 0], ez: [0, 0, -1] })
+    readonly property var _restAxes: Geo.restBasis(stage._face, stage._q)
     // A pose's rest is RETURNED, not computed: cos(pi) is -1 but sin(pi) is not 0.
-    readonly property var _axes: stage._moving ? Geo.basis(stage._turn, stage._held ? stage._heldTilt : stage.nodDeg * stage._progress) : stage._restAxes
-    readonly property real _lift: stage._moving ? (stage.liftPx * stage._progress + stage.lookLiftPx * stage._lookLiftNow) * stage.zoom : 0
+    readonly property real _nodNow: stage._held ? stage._heldTilt : stage.nodDeg * stage._progress
+    readonly property var _axes: stage._moving ? Geo.basis(stage._turn, stage._nodNow, stage._rollDeg) : stage._restAxes
+    // the faces' own axes: the body's, less the roll their layout already stands in
+    readonly property var _faceAxes: Geo.basis(stage._turn, stage._nodNow, stage._rollDeg - Geo.rollOf(stage.faceQuarter))
+    readonly property real _lift: stage._moving ? (stage.liftPx * (stage._progress + 0.5 * Math.sin(Math.PI * stage._rollT)) + stage.lookLiftPx * stage._lookLiftNow) * stage.zoom : 0
     readonly property bool _frontShown: stage._moving ? Geo.facing(stage._axes) > 0 : stage._face === "front"
 
     function _matrix(rect: var, back: bool): matrix4x4 {
-        const m = Geo.faceMatrix(stage._lay, stage._axes, rect, back, stage._lift);
+        const m = Geo.faceMatrix(stage._lay, stage._faceAxes, rect, back, stage._lift, stage._faceLay, stage._lay.ppm / Math.max(1e-6, stage._faceLay.ppm));
         return Qt.matrix4x4(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]);
     }
     readonly property matrix4x4 _still: Qt.matrix4x4(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
@@ -193,7 +301,7 @@ Item {
     function _start() {
         const what = stage._pending;
         stage._pending = "";
-        if (what === "" || Theme.crossfading)
+        if (what === "" || Theme.crossfading || stage._rollOn)
             return;
         if (!stage._turning) {
             stage._startFace = stage._face;
@@ -339,7 +447,7 @@ Item {
     function lookBegin(): bool {
         if (stage._lookPhase === 1 || stage._lookWant)
             return true;
-        if (stage._turning || stage._pending !== "" || stage._pinned || Theme.crossfading)
+        if (stage._turning || stage._pending !== "" || stage._pinned || stage.rolling || Theme.crossfading)
             return false;
         stage._lookWant = true;
         lookTimer.restart();
@@ -419,7 +527,7 @@ Item {
                     spinRun.pause();
                 if (stage._runTo >= 0)
                     half.stop();
-                for (const a of [lookBackRun, lookLiftRun, glintClock])
+                for (const a of [lookBackRun, lookLiftRun, glintClock, rollRun])
                     if (a.running)
                         a.pause();
             } else {
@@ -427,7 +535,7 @@ Item {
                     spinRun.resume();
                 if (stage._runTo >= 0)
                     half.runTo(stage._runTo);
-                for (const a of [lookBackRun, lookLiftRun, glintClock])
+                for (const a of [lookBackRun, lookLiftRun, glintClock, rollRun])
                     if (a.paused)
                         a.resume();
             }
@@ -596,21 +704,29 @@ Item {
         y: stage._gy
         width: stage.width
         height: stage.height
-        CableStub {
-            id: cable
-            seat: stage._seat
-            x: Math.round(stage._lay.cx - width / 2)
-            y: stage._lay.body.y + stage._lay.body.h - 2
-            height: stage.height - y
+        // the cable leaves by the port: the foot of an upright phone, a side of a lying one (turned about the body's centre)
+        Item {
+            id: cableTurn
+            x: stage._lay.cx
+            y: stage._lay.cy
+            rotation: Geo.rollOf(stage._q)
+            readonly property real reach: stage._q % 2 === 1 ? stage.width / 2 : stage.height - stage._lay.cy
+            CableStub {
+                id: cable
+                seat: stage._seat
+                x: Math.round(-width / 2)
+                y: stage._lay.halfH - 2
+                height: Math.max(0, cableTurn.reach - y)
+            }
         }
 
         // ---- bottom: the front face -----------------------------------------------------------------------------------
         Item {
             id: frontHost
-            x: stage._lay.display.x - stage._bleed
-            y: stage._lay.display.y - stage._bleed
-            width: stage._lay.display.w + 2 * stage._bleed
-            height: stage._lay.display.h + 2 * stage._bleed
+            x: stage._faceLay.face.x - stage._bleed
+            y: stage._faceLay.face.y - stage._bleed
+            width: stage._faceLay.face.w + 2 * stage._bleed
+            height: stage._faceLay.face.h + 2 * stage._bleed
             visible: stage._frontShown
             transform: Matrix4x4 {
                 matrix: stage._moving ? stage._matrix(frontHost, false) : stage._still
@@ -619,15 +735,15 @@ Item {
             // rounded corner, which is nearer than the display's corner is deep.
             Rectangle {
                 anchors.fill: parent
-                radius: stage._lay.display.r + stage._bleed
+                radius: stage._faceLay.face.r + stage._bleed
                 color: stage.screenGround
             }
             Item {
                 id: frontSlot
                 x: stage._bleed
                 y: stage._bleed
-                width: stage._lay.display.w
-                height: stage._lay.display.h
+                width: stage._faceLay.face.w
+                height: stage._faceLay.face.h
             }
         }
 
@@ -663,10 +779,10 @@ Item {
         // ---- top: the back face ---------------------------------------------------------------------------------------
         Item {
             id: backHost
-            x: stage._lay.plate.x
-            y: stage._lay.plate.y
-            width: stage._lay.plate.w
-            height: stage._lay.plate.h
+            x: stage._faceLay.plate.x
+            y: stage._faceLay.plate.y
+            width: stage._faceLay.plate.w
+            height: stage._faceLay.plate.h
             visible: !stage._frontShown
             transform: Matrix4x4 {
                 matrix: stage._moving ? stage._matrix(backHost, true) : stage._still
@@ -727,7 +843,7 @@ Item {
                     overlayItem: stage.overlayItem
                     text: stage.partTips[zone.modelData] || ""
                     show: zone.containsMouse && zone.there && (stage.partTips[zone.modelData] || "") !== ""
-                    side: zone.modelData === "cable" ? "above" : (stage._face === "back" ? "right" : "left")
+                    side: zone.modelData === "cable" ? (stage._zones.cableTip || "above") : (stage._zones.tipSide || "left")
                 }
             }
         }

@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Wayland as Wl
 
 import "../common/theme"
 import "../common/components"
@@ -23,6 +24,7 @@ import "../notifications"
 import "../launcher"
 import "../clipboard"
 import "../picker"
+import "../ltop"
 import "../bridge"
 import "../panorama"
 import "../panorama/bar"
@@ -56,7 +58,7 @@ import "ReelItems.js" as ReelItems
 //                configured scale; a mockup's zoom)
 //   frameScale   the Item scale the host draws this frame at (ShellScreen's ScaleRoot): everything in here is laid out in
 //                DESIGN px; Hyprland's gaps_out is 6 COMPOSITOR px, so the outlet bars are `slim` = 6 / frameScale design px
-//   barRatio, popupRatio   the bar's and the popups' scale on the frame (ShellScale.ratio; shell.jsonc `scale.bar` / `scale.popup`, 1 by
+//   barRatio, popupRatio   the bar's and the popups' scale on the frame (ShellScale.ratio; lares.jsonc `scale.bar` / `scale.popup`, 1 by
 //                default). THE BAR is laid out in BAR UNITS -- the design px ShellLayout.js is written in: `barWidth` (the frame's width /
 //                barRatio) of room, island lengths and module widths in them -- and drawn `barRatio` times larger: every ZoneRow is a
 //                ScaleRoot of it, and Layout.bars converts the bars' own records (thickness 40 x ratio, the reserve the same, the islands'
@@ -109,18 +111,18 @@ Item {
     // The owners by key (CONTRACT section 2): what the services' glue reads.
     readonly property var owners: ({
             clock: clockOwner, stocks: stocksOwner, silicon: siliconOwner, bridge: bridgeOwner, panorama: panoramaOwner, notes: notesOwner,
-            launcher: launcherOwner, clipboard: clipboardOwner, picker: pickerOwner, osd: osdOwner, notifications: notificationsOwner,
+            launcher: launcherOwner, clipboard: clipboardOwner, picker: pickerOwner, ltop: ltopOwner, osd: osdOwner, notifications: notificationsOwner,
             aerial: aerialOwner, windowtray: windowtrayOwner,
             weather: weatherOwner, player: playerOwner, llm: llmOwner, audio: audioOwner, theme: themeOwner,
             update: updateOwner, power: powerReel, idle: idleReel
         })
-    // What a right or middle click on a button does when shell.jsonc says so (ModuleSlot's catcher).
+    // What a right or middle click on a button does when lares.jsonc says so (ModuleSlot's catcher).
     readonly property alias barClicks: barClicksItem
     // the idle reel's follower (idle.jsonc autoTell: the probes read `cinematic`)
     readonly property alias idleFollow: idleFollow
     BarClicks {
         id: barClicksItem
-        frame: frame
+        host: frame
         volume: volumeParity
     }
     // Every button's item by module id (a probe clicks them).
@@ -141,7 +143,7 @@ Item {
     readonly property string fontFamily: frame.cfg.font
     // THE JOINT (HyprJoint): the bars' concave joints are drawn to nest a tiled window's corner, whose outline is a
     // circle of Hyprland's rounding + border_size in COMPOSITOR px (the windows do not grow with the scale): HyprJoint asks Hyprland, and
-    // Joint.blendFor says the blendRadius, in this frame's px, whose joint nests that circle behind the shell's own border ring (shell.jsonc `border`,
+    // Joint.blendFor says the blendRadius, in this frame's px, whose joint nests that circle behind the shell's own border ring (lares.jsonc `border`,
     // drawn outside the surface: the window's side of the ring is the joint less its width) at this frame's scale. The joint is the window's outline
     // plus THE OVERLAP (HyprJoint.js: 0.34 x sqrt(outline), never over half Hyprland's border) plus the ring, and the ring is snapped to whole
     // compositor px (HyprJoint.ringWidth: 3 x 1.25 = 3.75 -> 4) so the reserve ends where the ring does: at a frame of 1, Hyprland's 14 + 3 and a 3 px
@@ -254,7 +256,7 @@ Item {
         }
         return out;
     }
-    // A colour of the shell's edge as shell.jsonc says it (ShellLayout.colourOf): null is `fallback` (the theme's), "#..." itself,
+    // A colour of the shell's edge as lares.jsonc says it (ShellLayout.colourOf): null is `fallback` (the theme's), "#..." itself,
     // a Theme token's name that token -- read here, so the binding follows a theme switch. A name that is no colour is `fallback`.
     function edgeColour(spec: var, fallback: color): color {
         if (spec === null || spec === undefined)
@@ -271,7 +273,7 @@ Item {
                 return b;
         return null;
     }
-    // A module that is switched off (shell.jsonc `modules`) is in no zone: its slot is not shown, its owner has no service and opens nothing.
+    // A module that is switched off (lares.jsonc `modules`) is in no zone: its slot is not shown, its owner has no service and opens nothing.
     function moduleOn(id: string): bool {
         return frame.services.moduleOn(id);
     }
@@ -469,12 +471,12 @@ Item {
     }
 
     // ---- the keys of the open popup -------------------------------------------------------------
-    // THE STACK: the owners that say `joinsPopupStack` (the clipboard, the launcher) open over another popup without closing it for good; the engine gives the place back when they close.
+    // THE STACK: the owners whose profile says `popup.stack` (the clipboard, the launcher, the picker, ltop) open over another popup without closing it for good; the engine gives the place back when they close.
     readonly property var stackJoinerIds: {
         const out = [];
         for (const k in frame.owners) {
             const o = frame.owners[k];
-            if (o && o.joinsPopupStack === true && o.ownerId)
+            if (o && o.popup && o.popup.stack === true)
                 out.push(o.ownerId);
         }
         return out;
@@ -552,7 +554,7 @@ Item {
         hostRenderScale: frame.renderScale
         barRatio: frame.barRatio
         popupRatio: frame.popupRatio
-        // Escape with a detail open: the detail first, or the popup and its detail at once (shell.jsonc `escape`)
+        // Escape with a detail open: the detail first, or the popup and its detail at once (lares.jsonc `escape`)
         escapeDetailFirst: frame.services.shellConfig.escapeDetailFirst
         clickAwayIds: frame.services.shellConfig.clickAwayText === "" ? [] : frame.services.shellConfig.clickAwayText.split(" ")
         // THE FLOATING POPUP's rule: this screen's focused window is fullscreen, or the bars are hidden (read when a popup opens)
@@ -560,12 +562,12 @@ Item {
         barsHidden: !frame.barsShown
         floatHomeWaitMs: frame.floatLowerMs
         floatGap: 12 * ShellScale.pillRatio(frame.screenName, "toast")
-        // a popup's own ratio (shell.jsonc `scale.popups`): the map for this output, hot with the file
+        // a popup's own ratio (lares.jsonc `scale.popups`): the map for this output, hot with the file
         popupScales: ShellScale.popupMap(frame.screenName)
         // the joints' radius (above), in this frame's px: the circle on the glass is Hyprland's, whatever the scale and the ratios
         blendRadius: frame.jointRadius
         surfaceColor: Theme.surface
-        // THE SHELL'S EDGE: shell.jsonc's `shadow` and `border` (ShellLayout.js), read hot with the rest. Both ease out with the bars
+        // THE SHELL'S EDGE: lares.jsonc's `shadow` and `border` (ShellLayout.js), read hot with the rest. Both ease out with the bars
         // toggle's own clock (hideT): bars hidden to a few px must not cast a band of shadow along the screen's edges.
         shadowReach: frame.cfg.shadow.reach
         shadowStrength: frame.cfg.shadow.strength * (1 - frame.hideT)
@@ -677,7 +679,7 @@ Item {
             reserve: 0
             inputMask: !!s && s.inputMask && frame.hideT < 0.5
         }
-        // Where notes and the LLM open (shell.jsonc `outlets`): a point of the bar each names.
+        // Where notes and the LLM open (lares.jsonc `outlets`): a point of the bar each names.
         OutletAnchor {
             id: notesAnchor
             bar: frame.outletItem("notes")
@@ -689,6 +691,12 @@ Item {
             bar: frame.outletItem("llm")
             parent: llmAnchor.bar
             along: frame.outletAlong("llm")
+        }
+        OutletAnchor {
+            id: ltopAnchor
+            bar: frame.outletItem("ltop")
+            parent: ltopAnchor.bar
+            along: frame.outletAlong("ltop")
         }
     }
 
@@ -751,7 +759,7 @@ Item {
     readonly property bool oledHeld: frame.slotsOut || Theme.crossfading || FlourishRegistry.playingUnder(frame)
 
     // ---- the OLED care's random flourishes (FlourishScheduler): now and then one of this screen's glyphs plays by itself --------------
-    // shell.jsonc `oled.flourishes` (ShellConfig.oledFlourishes), on while the OLED care is (the bar button). A turn is skipped, never
+    // lares.jsonc `oled.flourishes` (ShellConfig.oledFlourishes), on while the OLED care is (the bar button). A turn is skipped, never
     // put off, while there is a reason here not to move anything (`flourishBlock`).
     readonly property string flourishBlock: {
         if (frame.services.lock.locked)
@@ -909,9 +917,7 @@ Item {
     }
     ThemeBarOwner {
         id: themeOwner
-        engine: gooeyEngine
-        bar: frame.barOf("theme")
-        barId: frame.barIdOf("theme")
+        host: frame
         anchorItem: themeButton
         control: frame.services.themeControl
         fontFamily: frame.fontFamily
@@ -930,22 +936,16 @@ Item {
     }
     NotesBarOwner {
         id: notesOwner
-        engine: gooeyEngine
-        bar: notesAnchor.bar ?? frame.barOf("notes")
-        barId: notesAnchor.bar ? notesAnchor.bar.barId : frame.barIdOf("notes")
-        anchorItem: notesAnchor.bar ? notesAnchor : notesButton
-        notesRoot: frame.services.notesRoot
+        host: frame
+        anchorItem: notesButton
+        outlet: notesAnchor
+        store: frame.services.notes
         openAt: frame.services.notesConfig.settings.openAt
         escapeBack: frame.services.notesConfig.settings.escape === "back"
         confirmDelete: frame.services.notesConfig.settings.confirmDelete
         linkClick: frame.services.notesConfig.settings.linkClick
-        statePath: frame.services.stateDir + "/notes/session.json"
+        holdKeys: frame.services.notesConfig.settings.holdKeys
         fontFamily: frame.fontFamily
-        // the shell's ONE NotesStore, and the keys of a key-opened popup (the router's Alt+N calls
-        // shortcutPressed()) held by a grab over THIS screen's bar window
-        shellHosted: true
-        store: frame.services.notes
-        grabWindows: frame.keyGrabWindows
         // "Send to LLM" in a note's menu: offered when this screen has the chat, answered by this screen's chat owner (the two
         // owners of one frame; the notes owner builds nothing of the chat, it only asks).
         llmEnabled: !!frame.services.llm && !!frame.services.llm.service
@@ -968,12 +968,9 @@ Item {
     }
     LlmBarOwner {
         id: llmOwner
-        engine: gooeyEngine
-        bar: llmAnchor.bar ?? frame.barOf("llm")
-        barId: llmAnchor.bar ? llmAnchor.bar.barId : frame.barIdOf("llm")
-        ownerId: "llm"
-        anchorItem: llmAnchor.bar ? llmAnchor : llmButton
-        hoverTarget: llmButton
+        host: frame
+        anchorItem: llmButton
+        outlet: llmAnchor
         llm: frame.services.llm
         fontFamily: frame.fontFamily
         // The prompt a note sent to the chat arrives with, selected (llm.jsonc `notePrompt`; empty = none).
@@ -1059,7 +1056,6 @@ Item {
         reelStyle: sharedReelStyle
         // the strip shares the reel slot: it waits while the idle reel's automatic cinematic plays (never interrupting it)
         reelBusy: idleReel.autoOpen
-        shellHosted: true
     }
 
     // ---- weather: the popup's drawn glyph and the temperature ---------------------------------------------------------------------------------
@@ -1079,9 +1075,7 @@ Item {
     }
     WeatherBarOwner {
         id: weatherOwner
-        engine: gooeyEngine
-        bar: frame.barOf("weather")
-        barId: frame.barIdOf("weather")
+        host: frame
         anchorItem: weatherButton
         service: frame.services.weather
         shown: frame.barsShown
@@ -1094,7 +1088,7 @@ Item {
 
     // ---- the workspaces and the clock ----------------------------------------------------------------------------------------------
     // The FITTED groove: the side tracks pushed out so the gap between them is 20 px at every scale, the groove
-    // 2 * pitch + 64 + 100 * scale wide -- the scale and the pitch are shell.jsonc's. THE CLOCK HAS NO CONTAINER (DeploymentNotes.md
+    // 2 * pitch + 64 + 100 * scale wide -- the scale and the pitch are lares.jsonc's. THE CLOCK HAS NO CONTAINER (DeploymentNotes.md
     // 126): its figures stand straight on the surface in the hole the groove leaves, Audiowide like every other text of the bar,
     // 20 px. The slot is 80 x 18 px with a 16 px gap to the last dot either side -- slot + 2 gaps
     // is 112 px (64 + 2 x 24), so the dots and ShellLayout's lengths do not move -- and the groove's corners start AT
@@ -1162,6 +1156,15 @@ Item {
                 secondsEnabled: frame.services.clockConfig.settings.seconds !== "never"
                 forceSeconds: frame.services.clockConfig.settings.seconds === "always"
                 secondsTick: frame.barsShown && (!frame.fullscreenHere || frame.services.lock.locked)
+                unattended: nobodyThere.isIdle
+                // no input for this long: nobody reads the seconds (ClockBarButton.unattended)
+                readonly property int secondsIdleS: 300
+                Wl.IdleMonitor {
+                    id: nobodyThere
+                    enabled: frame.services.live && (clockButton.hovered || clockButton.forceSeconds)
+                    timeout: clockButton.secondsIdleS
+                    respectInhibitors: false
+                }
                 onClicked: clockOwner.toggle()
             }
         }
@@ -1187,30 +1190,30 @@ Item {
     function prewarmEntries() {
         const entries = [];
         entries.push({ ownerId: clockOwner.ownerId, component: clockOwner.popupComponent, initial: { parked: true }, sync: true });
-        entries.push({ ownerId: notificationsOwner.ownerId, component: notificationsOwner.managerComponent, initial: { parked: true } });
-        if (panoramaOwner.svc)
+        entries.push({ ownerId: notificationsOwner.ownerId, component: notificationsOwner.popupComponent, initial: { parked: true } });
+        if (panoramaOwner.ready)
             // both tabs: the presets' cards and the displays' canvas link their pipelines here, not in the turn a tab is first shown
             entries.push({ ownerId: panoramaOwner.ownerId, component: panoramaOwner.popupComponent, initial: { parked: true, eager: true } });
         if (frame.moduleOn("theme"))
             entries.push({ ownerId: themeOwner.ownerId, component: themeOwner.popupComponent, initial: { parked: true } });
         // aerial: the board's popup, built parked with `prewarm` (the board on, the power-on snapped, every layer drawn once: the board,
         // glow, globe and tunnel pipelines link here, never in the turn the popup opens with; the entrance is the popup's own)
-        if (aerialOwner.svc)
+        if (aerialOwner.ready)
             entries.push({ ownerId: aerialOwner.ownerId, component: aerialOwner.popupComponent, initial: { parked: true, prewarm: true } });
         // prewarm: the board ON (no entrance: a dark board draws no hologram or spark) and the card's patch shown, drawn through the engine's plain path and its clip layer too, where the open's
         // power-on draws them
-        if (siliconOwner.svc)
+        if (siliconOwner.ready)
             entries.push({ ownerId: siliconOwner.ownerId, component: siliconOwner.popupComponent, initial: { parked: true, prewarm: true } });
         // the bridge: the phone's body is one traced picture; prewarm draws it live and as its cached layer, so both pipelines link here
         // and not in the turn the popup opens with
-        if (bridgeOwner.svc)
+        if (bridgeOwner.ready)
             entries.push({ ownerId: bridgeOwner.ownerId, component: bridgeOwner.popupComponent, initial: { parked: true, prewarm: true } });
-        if (weatherOwner.service)
+        if (weatherOwner.ready)
             // eagerCards: the strip, list and tiles are built too, so their shaders link here and not at the first switch to
             // normal / detailed (mini alone builds 99 of the popup's 3582 items)
             entries.push({ ownerId: weatherOwner.ownerId, component: weatherOwner.popupComponent, initial: { parked: true, eagerCards: true } });
         // the LLM: the history panel and the transcript are most of ~3 600 items; built parked, it takes nothing of the service
-        if (frame.moduleOn("llm") && llmOwner.llm && llmOwner.llm.service)
+        if (frame.moduleOn("llm") && llmOwner.ready)
             entries.push({ ownerId: llmOwner.ownerId, component: llmOwner.popupComponent, initial: { parked: true } });
         return entries;
     }
@@ -1277,15 +1280,12 @@ Item {
 
     ClockBarOwner {
         id: clockOwner
-        engine: gooeyEngine
-        bar: frame.barOf("clock")
-        barId: frame.barIdOf("clock")
+        host: frame
         anchorItem: clockButton
-        shellHosted: true
-        timerService: frame.services.timers
-        calendarService: frame.services.calendar
-        wikiService: frame.services.wiki
-        screentimeService: frame.services.screentime
+        timers: frame.services.timers
+        calendarData: frame.services.calendar
+        wiki: frame.services.wiki
+        screentime: frame.services.screentime
         workspaces: workspacesModule
         wikiFontFamily: frame.fontFamily
         openMode: frame.services.clockConfig.settings.open
@@ -1309,11 +1309,8 @@ Item {
     }
     StocksBarOwner {
         id: stocksOwner
-        engine: gooeyEngine
-        bar: frame.barOf("stocks")
-        barId: frame.barIdOf("stocks")
+        host: frame
         anchorItem: stocksButton
-        shellHosted: true
         service: frame.services.stocks
         fontFamily: frame.fontFamily
         // stocks.jsonc detailMemoryMin, look.secondarySide
@@ -1341,9 +1338,7 @@ Item {
     }
     PlayerBarOwner {
         id: playerOwner
-        engine: gooeyEngine
-        bar: frame.barOf("player")
-        barId: frame.barIdOf("player")
+        host: frame
         anchorItem: playerButton
         player: frame.services.mpd
         fontFamily: frame.fontFamily
@@ -1380,9 +1375,7 @@ Item {
     // The audio popup, hanging from the pill (a left click opens it; a right click mutes).
     AudioBarOwner {
         id: audioOwner
-        engine: gooeyEngine
-        bar: frame.barOf("volume")
-        barId: frame.barIdOf("volume")
+        host: frame
         anchorItem: volumeParity
         service: frame.services.audio
         parity: volumeParity
@@ -1397,10 +1390,7 @@ Item {
         moduleId: "aerial"
         AerialBarOwner {
             id: aerialOwner
-            engine: gooeyEngine
-            bar: frame.barOf("aerial")
-            barId: frame.barIdOf("aerial")
-            shellHosted: true
+            host: frame
             service: frame.services.aerial
             // aerial.jsonc bar: the figures at all, and from how many Mbps (they stay down to half of it)
             trafficEnabled: !frame.services.aerial || !frame.services.aerial.config || frame.services.aerial.config.bar.traffic
@@ -1432,11 +1422,8 @@ Item {
     }
     BridgeBarOwner {
         id: bridgeOwner
-        engine: gooeyEngine
-        bar: frame.barOf("bridge")
-        barId: frame.barIdOf("bridge")
+        host: frame
         anchorItem: bridgeButton
-        shellHosted: true
         service: frame.services.bridge
         fontFamily: frame.fontFamily
     }
@@ -1461,11 +1448,8 @@ Item {
     }
     PanoramaBarOwner {
         id: panoramaOwner
-        engine: gooeyEngine
-        bar: frame.barOf("panorama")
-        barId: frame.barIdOf("panorama")
+        host: frame
         anchorItem: panoramaButton
-        shellHosted: true
         service: frame.services.panorama
         presets: frame.services.presets
         appLookup: frame.services.appLookup
@@ -1486,13 +1470,8 @@ Item {
     }
     SiliconBarOwner {
         id: siliconOwner
-        engine: gooeyEngine
-        bar: frame.barOf("silicon")
-        barId: frame.barIdOf("silicon")
+        host: frame
         anchorItem: siliconButton
-        shellHosted: true
-        // no `prewarmArmed`: silicon's own whole-popup draw (SiliconPrewarm, 6 s after start) would draw what the engine's prewarm entry below draws, through the clip
-        // layer too, and leaves the first cold open and the first close at 108 / 193 ms gaps; the engine's alone is 25 / 16
         service: frame.services.silicon
         fontFamily: frame.fontFamily
     }
@@ -1503,9 +1482,7 @@ Item {
         moduleId: "update"
         SystemUpdateBarOwner {
             id: updateOwner
-            engine: gooeyEngine
-            bar: frame.barOf("update")
-            barId: frame.barIdOf("update")
+            host: frame
             updates: frame.services.updates
             fontFamily: frame.fontFamily
             anchors.verticalCenter: parent.verticalCenter
@@ -1524,15 +1501,12 @@ Item {
     }
     NotificationsBarOwner {
         id: notificationsOwner
-        engine: gooeyEngine
-        bar: frame.barOf("notifications")
-        barId: frame.barIdOf("notifications")
+        host: frame
         anchorItem: bell
         screenName: frame.screenName
         service: frame.services.notifications
         clock: frame.services.notifyClock
         wiki: frame._wikiShow.notifications ? frame.services.wiki : null
-        shellHosted: true
         pill: frame.toastPill
         // The stack is the PILL while the bars are hidden AND while this screen's focused window is fullscreen: the lane hangs from the
         // bars, which are on the Top layer under the video, so a critical toast (the one thing the fullscreen hold lets through) would be
@@ -1541,37 +1515,27 @@ Item {
     }
 
     // ---- the launcher and the clipboard: keys only, out of the bottom bar's middle -------------------------------------------------------------------------------------------------------
-    // The shell's ONE LauncherService is handed in (a hosted owner builds none); the keys it
-    // opens with (the router's Alt+Space calls shortcutPressed()) are held by a grab over THIS screen's bar window -- with a
-    // grab the owner asks the layer for NO keyboard (an Exclusive request clears a HyprlandFocusGrab at once).
+    // Their keys are held by a grab over THIS screen's bar window, and with a grab an owner asks the layer for NO keyboard (an Exclusive
+    // request clears a HyprlandFocusGrab at once).
     LauncherBarOwner {
         id: launcherOwner
-        engine: gooeyEngine
+        host: frame
         bar: bottomBar
-        barId: "bottom"
         wiki: frame.services.wiki
         tune.wikiTeaser: frame._wikiShow.launcher
-        dryRun: frame.services.mock
-        shellHosted: true
         service: frame.services.launcher
-        shortcutEnabled: false
-        grabWindows: frame.keyGrabWindows
     }
     ClipStyle {
         id: clipStyle
     }
     ClipboardBarOwner {
         id: clipboardOwner
-        engine: gooeyEngine
+        host: frame
         bar: bottomBar
-        barId: "bottom"
         service: frame.services.clipboard
         style: clipStyle
         fontFamily: frame.fontFamily
-        shellHosted: true
-        shortcutEnabled: false
         liveWindow: frame.services.live
-        grabWindows: frame.keyGrabWindows
     }
     // The emoji / symbol picker (Alt+Period): the clipboard's bottom-bar, key-only way, on the shell's one PickerService.
     PickerStyle {
@@ -1579,9 +1543,8 @@ Item {
     }
     PickerBarOwner {
         id: pickerOwner
-        engine: gooeyEngine
+        host: frame
         bar: bottomBar
-        barId: "bottom"
         service: frame.services.picker
         style: pickerStyle
         fontFamily: frame.fontFamily
@@ -1589,10 +1552,18 @@ Item {
         openTab: frame.services.pickerConfig.settings.openTab
         nerdPick: frame.services.pickerConfig.settings.nerdPick
         recents: frame.services.pickerConfig.settings.recents
-        shellHosted: true
-        shortcutEnabled: false
         liveWindow: frame.services.live
-        grabWindows: frame.keyGrabWindows
+    }
+
+    // ---- ltop, the system monitor (Ctrl+Shift+Escape): no button, out of a slim bar (lares.jsonc `outlets.ltop`, the bottom bar's start) -------
+    LtopOwner {
+        id: ltopOwner
+        host: frame
+        outlet: ltopAnchor
+        service: frame.services.ltop
+        config: frame.services.ltopConfig.settings
+        siliconLink: siliconOwner
+        aerialLink: aerialOwner
     }
 
     // ---- the OSD: out of the right bar's middle; only one screen presents it (the focused one, or osd.jsonc's `screen`) --------------------------------------------------------------------------------------------------------------

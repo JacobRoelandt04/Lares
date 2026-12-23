@@ -63,7 +63,7 @@ JS
 run_once() {  # arm-name -> the run's output; sets RC
     local armname="$1" tree w out
     tree=$(mktemp -d "$SCRATCH/smn.XXXXXX") || return 1
-    rsync -a --exclude .git --exclude .qmlls.ini --exclude Screenshots "$ROOT/" "$tree/" || return 1
+    rsync -a --exclude-from "$ROOT/tools/dev/copy_excludes.txt" "$ROOT/" "$tree/" || return 1
     w="$tree/modules/silicon/SiliconMuxWatcher.qml"
     case "$armname" in
         "") ;;

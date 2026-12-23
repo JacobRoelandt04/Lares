@@ -72,10 +72,6 @@ function kindInfo(id) {
     return null;
 }
 
-function isKind(id) {
-    return kindInfo(id) !== null;
-}
-
 function isUserKind(id) {
     var k = kindInfo(id);
     return k !== null && k.user;
@@ -740,90 +736,8 @@ function mergeConfig(obj) {
 
 var DEVICE_TYPES = ["speaker", "headphone", "headset", "hdmi", "bluetooth", "mic", "display"];
 
-function _is(v, t) {
-    return typeof v === t;
-}
-
-function _isInt(v) {
-    return _is(v, "number") && isFinite(v) && Math.floor(v) === v;
-}
-
 function _oneOf(v, list) {
     return list.indexOf(v) >= 0;
-}
-
-// The problems of a request that has been through OsdService.show (a CONTRACT
-// section 1 payload): [] when it is well-formed. A kind's own object is
-// required for that kind; fields a kind does not use are not looked at.
-function payloadProblems(req) {
-    var p = [];
-    if (!req || typeof req !== "object")
-        return ["not an object"];
-    if (!isKind(req.kind))
-        return ["kind " + JSON.stringify(req.kind) + " is not a kind"];
-    var k = req.kind;
-    if (!_is(req.key, "string") || req.key.length === 0) p.push("key");
-    if (!_isInt(req.serial) || req.serial < 1) p.push("serial");
-    if (!_is(req.source, "string") || req.source.length === 0) p.push("source");
-    if (!_is(req.user, "boolean")) p.push("user");
-    if (!_is(req.ms, "number") || req.ms < 0) p.push("ms");
-
-    if (k === "volume" || k === "mic" || k === "brightness") {
-        if (!_is(req.max, "number") || req.max < 1) p.push("max");
-        if (!_is(req.value, "number") || req.value < 0 || req.value > Math.max(1, req.max || 1) + 1e-9) p.push("value");
-        if (!_is(req.muted, "boolean")) p.push("muted");
-        if (req.muteFlip !== undefined && !_is(req.muteFlip, "boolean")) p.push("muteFlip");
-        if (!_is(req.boost, "boolean")) p.push("boost");
-        if (!req.device || !_oneOf(req.device.type, DEVICE_TYPES) || !_is(req.device.name, "string")) p.push("device");
-    } else if (k === "kbd") {
-        if (!_isInt(req.stops) || req.stops < 2) p.push("stops");
-        if (!_isInt(req.stop) || req.stop < 0 || req.stop >= (req.stops || 0)) p.push("stop");
-    } else if (k === "lockkeys") {
-        if (!req.keys || !_is(req.keys.caps, "boolean") || !_is(req.keys.num, "boolean")) p.push("keys");
-        if (!_oneOf(req.changed, ["caps", "num", ""])) p.push("changed");
-    } else if (k === "layout") {
-        if (!req.layout || !_is(req.layout.code, "string") || !_is(req.layout.name, "string")) p.push("layout");
-    } else if (k === "theme") {
-        if (!req.theme || !_is(req.theme.name, "string") || !_oneOf(req.theme.mode, ["light", "dark"])) p.push("theme");
-    } else if (k === "track") {
-        var t = req.track;
-        if (!t || !_is(t.title, "string") || !_is(t.artist, "string") || !_is(t.album, "string") || !_is(t.art, "string")
-                || !_oneOf(t.state, ["play", "pause", "stop"]) || !_oneOf(t.action, ["next", "prev", "toggle", "stop", ""])) p.push("track");
-    } else if (k === "bluetooth") {
-        var b = req.bt;
-        if (!b || !_is(b.name, "string") || !_is(b.icon, "string") || !_is(b.battery, "number")
-                || b.battery < -1 || b.battery > 100 || !_oneOf(b.state, ["connected", "disconnected"])) p.push("bt");
-    } else if (k === "network") {
-        var n = req.net;
-        if (!n || !_is(n.ssid, "string") || !_is(n.signal, "number") || n.signal < 0 || n.signal > 100
-                || !_oneOf(n.state, ["connected", "lost", "failed"])
-                || (n.via !== undefined && !_oneOf(n.via, ["wifi", "wired"]))
-                || (n.reason !== undefined && !_is(n.reason, "string"))) p.push("net");
-    } else if (k === "vpn") {
-        var v = req.vpn;
-        if (!v || !_is(v.name, "string") || !_oneOf(v.state, ["up", "down"])) p.push("vpn");
-    } else if (k === "autoTunnel") {
-        var t2 = req.tunnel;
-        if (!t2 || !_is(t2.country, "string")) p.push("tunnel");
-    } else if (k === "btLow") {
-        var l = req.bt;
-        if (!l || !_is(l.name, "string") || !_is(l.icon, "string") || !_is(l.battery, "number") || l.battery < 0 || l.battery > 100) p.push("bt");
-    } else if (k === "capture") {
-        var c = req.capture;
-        if (!c || !_oneOf(c.what, ["shot", "rec-start", "rec-stop", "copied"]) || !_is(c.path, "string")
-                || !_is(c.thumb, "string") || !_is(c.copied, "boolean") || !_is(c.label, "string")) p.push("capture");
-    } else if (k === "battery") {
-        var q = req.battery;
-        if (!q || !_isInt(q.percent) || q.percent < 0 || q.percent > 100 || !_oneOf(q.event, ["low", "full"])) p.push("battery");
-    } else if (k === "power") {
-        // a title is required (a pill that says nothing is no event); the token is "" (the accent) or a Theme token's
-        // NAME -- whether the theme has it is for the theme's own file to say (silicon's data cases check theirs)
-        if (!_is(req.glyph, "string") || !_is(req.title, "string") || req.title.length === 0 || !_is(req.detail, "string")
-                || !_is(req.colorToken, "string") || !/^([A-Za-z][A-Za-z0-9]*)?$/.test(req.colorToken)) p.push("power");
-    } else if (k === "generic") {
-        if (!_is(req.glyph, "string") || !_is(req.title, "string") || !_is(req.detail, "string") || !_is(req.colorToken, "string")) p.push("generic");
-    }
-    return p;
 }
 
 // A plausible request of each kind (the IPC `test`, the mockup's buttons).

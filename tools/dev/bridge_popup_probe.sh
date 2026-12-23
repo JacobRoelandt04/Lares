@@ -19,6 +19,9 @@
 #   lightjump   the pointer's light never chases: it jumps to a pointer that comes in at another side           -> "L1: a pointer that comes in far from the light does not take the light there at once"
 #   escfield    Escape on the Details page skips the open PIN field (goes back over it)                             -> "P2: Escape closes the field first"
 #   recordwindow  Mirror with Record on goes to scrcpy's window again (the page's old exclusion)                     -> "C5: with Record on, Start on Mirror casts in the popup"
+#   backfirst   Back from a lying body takes the page back at once (no roll upright first)                           -> "T4: Back from a lying body"
+#   nolive      the roll is no live resize: the engine would ease its own box behind the stage's                       -> "T2: the phone turned"
+#   pairclash   the pairing's method is named after the property `wifiPair` again: the click throws                 -> "P4: Pair under Wireless debugging"
 set -u
 {
 cd "$(dirname "$0")/../.." || exit 1
@@ -47,12 +50,12 @@ PY
 run_once() {
     local tree log out rc
     tree=$(mktemp -d "$SCRATCH/bpp.XXXXXX") || return 1
-    rsync -a --exclude .git --exclude .qmlls.ini --exclude Screenshots ./ "$tree/" || return 1
+    rsync -a --exclude-from tools/dev/copy_excludes.txt ./ "$tree/" || return 1
     case "$1" in
         "") ;;
         tworeaders)
             # the second reader sits above the real one and turns the phone on every sideways wheel; the stage may turn
-            arm "$tree/$P" '        canFlip: !screenFace.pageOpen && !screenFace.morphing' '        canFlip: true' || return 3
+            arm "$tree/$P" '        canFlip: !faceItem.pageOpen && !faceItem.morphing' '        canFlip: true' || return 3
             arm "$tree/$P" '    // ---- what floats over everything' '    MouseArea {
         anchors.fill: parent
         z: 890
@@ -60,18 +63,16 @@ run_once() {
         propagateComposedEvents: true
         onWheel: wheel => {
             if (wheel.angleDelta.x !== 0)
-                stage.scrubTo(0.5);
+                stageItem.scrubTo(0.5);
             wheel.accepted = false;
         }
     }
 
     // ---- what floats over everything' || return 3 ;;
         escboth)
-            arm "$tree/$P" '            screenFace.goBack();
-            return true;' '            screenFace.goBack();
-            return false;' || return 3 ;;
+            arm "$tree/$P" 'onBack: faceItem.goBack() }' 'tries: () => { faceItem.goBack(); return false; } }' || return 3 ;;
         noblock)
-            arm "$tree/$P" '        blocked: !swipe.active && (stage.flipping || screenFace.backCommitted)' '        blocked: false' || return 3 ;;
+            arm "$tree/$P" '        blocked: !swipe.active && (stageItem.flipping || faceItem.backCommitted)' '        blocked: false' || return 3 ;;
         noconfirm)
             arm "$tree/modules/bridge/screen/HomeScreen.qml" '            if (info.ok && !home._ringArmed) {
                 home._ringArmed = true;
@@ -80,12 +81,11 @@ run_once() {
                 svc.ring(dev.key);' || return 3 ;;
         lightjump)
             arm "$tree/modules/bridge/body/PhoneStage.qml" '> stage.relightJump) {' '> 1.0e9) {' || return 3 ;;
-        escfield) arm "$tree/modules/bridge/BridgePopup.qml" '        if (screenFace.cancelEdit())
-            return true;
+        escfield) arm "$tree/modules/bridge/BridgePopup.qml" '        EscapeLayer { tries: () => faceItem.cancelEdit() }
 ' '' || return 3 ;;
         nokeys)
             # the popup never asks for the keyboard off the cast page: no modifier would reach it on the desktop
-            arm "$tree/$P" 'screenFace.keysWanted || popup._keysAsked ? "onDemand"' 'screenFace.keysWanted ? "onDemand"' || return 3 ;;
+            arm "$tree/$P" 'faceItem.keysWanted || popup._keysAsked ? "hover"' 'faceItem.keysWanted ? "hover"' || return 3 ;;
         lookclicks)
             # the cover that makes the faces deaf does not count a look as a motion
             arm "$tree/modules/bridge/body/PhoneStage.qml" '            visible: stage._moving
@@ -101,8 +101,15 @@ run_once() {
         altonly)
             # bridge.jsonc lookKey ignored: Alt holds the look whatever the file says
             arm "$tree/$P" 'readonly property string lookKey: popup.service && popup.service.settings.lookKey ? popup.service.settings.lookKey : "alt"' 'readonly property string lookKey: "alt"' || return 3 ;;
+        backfirst)
+            arm "$tree/modules/bridge/screen/ScreenFace.qml" '        if (screen.page === "cast" && !screen.bodyUpright && !screen._m) {' '        if (false) {' || return 3 ;;
+        nolive)
+            arm "$tree/$P" 'resizer.active || resetAnim.running || stageItem.rolling' 'resizer.active || resetAnim.running' || return 3 ;;
         recordwindow)
             arm "$tree/modules/bridge/screen/MirrorPage.qml" '    readonly property bool _castMode: page._mode === "mirror" || page._mode === "desktop"' '    readonly property bool _castMode: (page._mode === "mirror" || page._mode === "desktop") && wish.value("record") !== true' || return 3 ;;
+        pairclash)   # the method named after the property again: the click throws
+            arm "$tree/modules/bridge/data/BridgeService.qml" 'function wifiPairStart(' 'function wifiPair(' || return 3
+            arm "$tree/modules/bridge/screen/DeviceSheet.qml" 'sheet.service.wifiPairStart(' 'sheet.service.wifiPair(' || return 3 ;;
         *) echo "unknown ARM $1"; return 3 ;;
     esac
     mkdir -p "$tree/xdg/config/theme" "$tree/xdg/state" "$tree/xdg/cache" "$tree/home"
@@ -128,10 +135,11 @@ run_once() {
     return $rc
 }
 
+# each arm and the check it must fail (ARM=all and a single ARM read the same table)
+declare -A NEED=([tworeaders]="D2" [escboth]="E2" [noblock]="E4" [lightjump]="L1" [noconfirm]="R1" [escfield]="P2" [nokeys]="M1" [lookclicks]="M5" [noreset]="M7" [longway]="M8" [altonly]="M11" [recordwindow]="C5" [backfirst]="T4" [nolive]="T2" [pairclash]="P4")
 if [ "${ARM:-}" = all ]; then
     bad=0
-    declare -A NEED=([tworeaders]="D2" [escboth]="E2" [noblock]="E4" [lightjump]="L1" [noconfirm]="R1" [escfield]="P2" [nokeys]="M1" [lookclicks]="M5" [noreset]="M7" [longway]="M8" [altonly]="M11" [recordwindow]="C5")
-    for a in ${ONLY_ARMS:-tworeaders escboth noblock lightjump noconfirm escfield nokeys lookclicks noreset longway altonly recordwindow}; do
+    for a in ${ONLY_ARMS:-tworeaders escboth noblock lightjump noconfirm escfield nokeys lookclicks noreset longway altonly recordwindow backfirst nolive pairclash}; do
         o=$(run_once "$a"); rc=$?
         if rl_isnoresult "$o"; then echo "ARM $a: did not load (proves nothing)"; bad=1
         elif printf '%s\n' "$o" | grep -aqE "BP FAIL ${NEED[$a]}:"; then echo "ARM $a: failed as it must (${NEED[$a]})"
@@ -151,8 +159,7 @@ fi
 cnt=$(printf '%s\n' "$out" | grep -a -o '([0-9]*/[0-9]* checks)' | tail -1)
 printf '%s\n' "$out" | grep -a -v "RESULT"
 if [ -n "${ARM:-}" ]; then
-    need=""
-    case "$ARM" in tworeaders) need="D2" ;; escboth) need="E2" ;; noblock) need="E4" ;; lightjump) need="L1" ;; esac
+    need="${NEED[$ARM]:-}"
     if printf '%s\n' "$out" | grep -aqE "BP FAIL $need:"; then echo "ARM $ARM: failed as it must ($need)"; exit 0; fi
     echo "ARM $ARM: did not fail at $need -- the probe cannot see it"
     exit 1

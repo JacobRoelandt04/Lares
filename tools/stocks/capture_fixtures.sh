@@ -4,8 +4,7 @@
 #   tools/stocks/capture_fixtures.sh [outdir]     default modules/stocks/data/fixtures
 #
 # Every request shape the service sends is captured here ONCE, live, before it
-# goes into a stub's expectations (CLAUDE.md: "a stubbed API only proves the
-# request you expected"). The files are named by what they answer; `urls.tsv`
+# goes into a stub's expectations (docs/laws/testing.md, Mocks). The files are named by what they answer; `urls.tsv`
 # maps each file to the exact URL it came from, which is what a fake curl
 # serves by. `captured.json` holds the capture
 # time: the mock pins its clock there rather than shifting every timestamp.

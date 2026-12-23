@@ -36,7 +36,7 @@ import "../common/scroll"
 // A HOST THAT READS THE WHEEL ITSELF (the detail, whose body scrolls under
 // the row) sets `wheelEnabled: false` and offers each event to `wheel(angle,
 // pixel)`, scrolling by what it is handed back (false) -- one reader of one
-// event (CLAUDE.md), so a sideways swipe's drift never scrolls the body.
+// event, so a sideways swipe's drift never scrolls the body.
 // `gestureActive` says a gesture has latched its axis here and is not over.
 // =============================================================================
 Item {
@@ -73,7 +73,7 @@ Item {
         font.bold: true
     }
     // Reads the metrics' own font first: that read is the dependency, and
-    // the guarantee the measure runs after the font changed (CLAUDE.md).
+    // the guarantee the measure runs after the font changed.
     readonly property var _textW: {
         void boldM.font;
         return (chips.ranges || []).map(r => Math.ceil(boldM.advanceWidth(String(r))));

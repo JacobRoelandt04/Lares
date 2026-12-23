@@ -74,7 +74,7 @@ has every key and its default.
 | `closeOnActivate` | a left click that activates an item closes it | true |
 | `desktopText` | the title with no window | `"Desktop"` |
 
-A custom icon for one app is `shell.jsonc`'s `icons.overrides` (the class, desktop id or icon name to a path or theme name): it holds for the launcher, the title and screen
+A custom icon for one app is `lares.jsonc`'s `icons.overrides` (the class, desktop id or icon name to a path or theme name): it holds for the launcher, the title and screen
 time alike. An item's id is what `busctl --user introspect` shows as `Id` ("nm-applet", "blueman"). The look (the strip's pitch, the hover delay, the menu rows, the morph's
 time) is `WindowTrayStyle.qml`, tuned in `mockups/windowtray.qml`; Save writes the module.
 

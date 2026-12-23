@@ -5,7 +5,7 @@
 //   node tools/dev/perf/field_shape_replay.js <corpus.jsonl> <A> <B> [--bench <passes>] [--cls <regex>]
 //       <A> / <B>    a GooeyGeometry.js: a file, or <rev>:<path> (git show; e.g. perf-main:modules/bar/gooey/GooeyGeometry.js)
 //       --bench N    after the identity, N passes of each over the corpus, A and B interleaved, per scenario class: ms per call
-//                    (median and min .. max of the passes). NODE GIVES AN ALGORITHM'S SHARE, NEVER ITS COST (CLAUDE.md): the shell's
+//                    (median and min .. max of the passes). NODE GIVES AN ALGORITHM'S SHARE, NEVER ITS COST: the shell's
 //                    engine is QV4 -- tools/dev/perf/field_shape_qv4.sh times there.
 //       --cls RE     only the calls whose scenario matches
 //   FS_ARM=<name>    the self-test: B is A with one fault put in (`const`: BLEED 1.5 -> 1.5000001; `order`: a fillet's keys in another

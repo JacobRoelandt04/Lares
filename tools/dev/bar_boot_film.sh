@@ -61,7 +61,7 @@ RECORD="$ANCHOR"'
 prep() {
     a1_build_pam > /dev/null || return 1
     rm -rf "$T"; mkdir -p "$T"
-    rsync -a --exclude '.git' --exclude '.qmlls.ini' --exclude '.claude' --exclude 'screenshots' "$TREE/" "$T/" || return 1
+    rsync -a --exclude-from "$ROOT/tools/dev/copy_excludes.txt" "$TREE/" "$T/" || return 1
     local f="$T/modules/lockscreen/lock/AuthController.qml"
     [ "$(grep -c 'property string pamDirectory: "/etc/pam.d"' "$f")" = 1 ] || { echo "prep: pamDirectory anchor missing"; return 1; }
     sed -i "s|property string pamDirectory: \"/etc/pam.d\"|property string pamDirectory: \"$W/pam.d\"|" "$f"

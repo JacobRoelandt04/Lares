@@ -5,6 +5,7 @@ import Quickshell
 import "DayTimes.js" as DayTimes
 import "NotifyPolicy.js" as Policy
 import "NotifyMarkup.js" as Markup
+import "Linkify.js" as Links
 import "../../common/icons"
 import "../../common/notify"
 import "../../common/system"
@@ -201,6 +202,9 @@ Item {
     readonly property var interaction: root._interaction
 
     signal openManagerRequested(string screenName)
+    // A click on an outside app's notification that has nothing of its own to do, when the app is one of the shell's own
+    // daemons with a page in the shell (`openRoutes`, by appKey): the shell opens that page (ShellServices routes it).
+    signal openRequested(string route)
     signal closeManagerRequested()
     signal recordAdded(string uid)
     signal recordRemoved(string uid)
@@ -261,7 +265,7 @@ Item {
             appKey: source.toLowerCase(), desktopEntry: "",
             appIcon: s.icon ? String(s.icon) : "",
             summary: s.title === undefined || s.title === null ? "" : String(s.title),
-            body: Markup.sanitize(body), bodyText: Markup.plain(body),
+            body: Links.linkify(Markup.sanitize(body)), bodyText: Markup.plain(body),
             urgency: root._urgencyName(s.urgency),
             group: "system",
             arrivedMs: prev ? prev.arrivedMs : now, updatedMs: now,
@@ -303,7 +307,7 @@ Item {
         if (p.title !== undefined)
             next.summary = String(p.title);
         if (p.body !== undefined) {
-            next.body = Markup.sanitize(String(p.body));
+            next.body = Links.linkify(Markup.sanitize(String(p.body)));
             next.bodyText = Markup.plain(String(p.body));
         }
         if (p.urgency !== undefined)
@@ -442,6 +446,25 @@ Item {
         return false;
     }
 
+    // appKey -> the page the shell opens for a click: screentimed's weekly digest is a plain notify-send (no action), and its
+    // page is the clock popup's Screentime tab.
+    readonly property var openRoutes: ({ screentime: "screentime" })
+
+    // A link of a card's body (bare addresses are links: Linkify). It opens here, in the service that outlives the popup, never in the card
+    // (a content is destroyed on close, and the manager's link click closes the manager). `closeManager`: the manager's card, whose reader
+    // opened it to click what they missed. A toast's link acts on nothing and dismisses nothing: it is not the body click.
+    // `linkOpener` is the seam a probe replaces; only http(s) and mailto go out.
+    property var linkOpener: url => Qt.openUrlExternally(url)
+    function openLink(url, closeManager) {
+        const u = String(url || "");
+        if (!/^(https?|mailto):/i.test(u))
+            return false;
+        root.linkOpener(u);
+        if (closeManager === true)
+            root.closeManagerRequested();
+        return true;
+    }
+
     function activate(uid) {
         const rec = storeItem.get(uid);
         if (!rec || rec.fixed === true)
@@ -463,6 +486,12 @@ Item {
         }
         if (rec.hasDefault && rt && rt.live && !rec.stale && !rec.closed)
             return root.invoke(uid, "default");
+        const route = root.openRoutes[rec.appKey];
+        if (route) {
+            root._consumed(rec);
+            root.openRequested(route);
+            return true;
+        }
         if (root.config.clickFocus)
             holdsItem.focusApp(root._withPid(rec, rt));
         root._consumed(rec);
@@ -860,7 +889,7 @@ Item {
             appName: an, appKey: (de || an).toLowerCase().trim(), desktopEntry: de,
             appIcon: String(n.appIcon || ""),
             summary: String(n.summary || ""),
-            body: Markup.sanitize(String(n.body || "")), bodyText: Markup.plain(String(n.body || "")),
+            body: Links.linkify(Markup.sanitize(String(n.body || ""))), bodyText: Markup.plain(String(n.body || "")),
             urgency: root._urgencyName(Number(n.urgency)),
             group: "normal",
             arrivedMs: prev ? prev.arrivedMs : now, updatedMs: now,

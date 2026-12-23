@@ -1896,6 +1896,20 @@ MockupWindow {
             val: 0.55, from: 0, to: 1, step: 0.05
         },
         {
+            label: "way back",
+            prop: "flightReturn",
+            group: "Favourite flight",
+            tip: "On: once the row has landed, the list glides back to where it stood when you clicked (same curve and blur as the trip), so the next row to star is where you left it. Off: the list stays at the landing.",
+            val: true
+        },
+        {
+            label: "way back delay",
+            prop: "flightReturnDelayMs",
+            group: "Favourite flight",
+            tip: "The beat between the landing and the way back: long enough to see the row land, short enough to read as one gesture.",
+            val: 120, from: 0, to: 600, step: 10
+        },
+        {
             label: "pre-move delay",
             prop: "flightPreMoveDelayMs",
             group: "Favourite flight",

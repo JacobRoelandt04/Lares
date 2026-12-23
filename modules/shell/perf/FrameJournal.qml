@@ -22,7 +22,7 @@ import "../scale"
 // `capLines` to a file: a full journal is moved to frame-journal.1.jsonl (`rotatedPath`, the one before it goes) and starts again,
 // so a day of use is kept. tools/dev/perf/frame_journal_report.py reads both, groups what they hold and ranks it.
 //
-// THE SWITCH. shell.jsonc `"debug": { "frameJournal": false }` turns it off (read through ShellScale.source, which ShellServices
+// THE SWITCH. lares.jsonc `"debug": { "frameJournal": false }` turns it off (read through ShellScale.source, which ShellServices
 // feeds with the parsed file, hot); it is on otherwise. LARES_FRAME_JOURNAL=0 / =1 in the environment wins over the file.
 //
 // THE COST. At rest nothing: the hooks are frame-signal handlers and a window at rest draws no frame; the flush is a single-shot
@@ -233,8 +233,8 @@ Singleton {
         printErrors: false
     }
     // The journal itself: read once at the first flush, then rewritten whole from `_text` at each (a FileView makes the missing
-    // directories on a write). Its path is set once, from nothing, at the first flush, and that read goes through reload() (CLAUDE.md:
-    // a FileView loads on its FIRST path only).
+    // directories on a write). Its path is set once, from nothing, at the first flush, and that read goes through reload()
+    // (a FileView loads on its FIRST path only).
     FileView {
         id: rotFv
         path: journal._rotPath

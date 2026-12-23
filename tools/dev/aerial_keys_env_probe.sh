@@ -102,8 +102,8 @@ patch("modules/aerial/popup/AerialPopup.qml", [("    readonly property bool seco
 P = "modules/aerial/popup/AerialPopup.qml"
 if arm == "oldrequest":
     # no request for the saved list's optional search (the fault as the user had it: nothing ever asks the compositor)
-    patch(P, [("    readonly property string keyboardFocusRequest: root._secKeys && root.secondaryOpen ? \"onDemand\" : \"none\"\n",
-               "    readonly property string keyboardFocusRequest: \"none\"\n")])
+    patch(P, [("        mode: root._secKeys && root.secondaryOpen ? \"hover\" : \"none\"\n",
+               "        mode: \"none\"\n")])
 elif arm == "nopointer":
     patch(P, [("readonly property bool wantsNow: sec.keyboardWanted && (!sec.optionalKeys || root._byKey || sec._moved)",
                "readonly property bool wantsNow: false")])
@@ -121,6 +121,9 @@ sed -i '0,/^import QtQuick$/s//import QtQuick\nimport Quickshell.Io/' "$SB/modul
 OUTPUTS=1 "$E" up > "$D/up.log" 2>&1 || { tail -5 "$D/up.log"; echo "AERIAL_KEYS_ENV RESULT FAIL (the nested Hyprland did not come up)"; exit 1; }
 "$E" hyprctl eval 'hl.layer_rule({ name = "lares_bar_noanim", match = { namespace = "^lares-bar$" }, no_anim = true })' > /dev/null
 ALOG="$D/app.log" SLOG="$D/shell.log"
+# (the places clicked are an unscaled shell's: the shipped defaults are the user's own sizes, 2026-12-14)
+mkdir -p "$("$E" dir)/state/lares-shell-mock/config"
+echo '{ "scale": { "global": 1, "popups": {} }, "border": false }' > "$("$E" dir)/state/lares-shell-mock/config/lares.jsonc"
 SHELL_PLAT_PATH="$SB/shell.qml"
 "$E" run env AKA_MODE=win QS_DISABLE_CRASH_HANDLER=1 quickshell -n -p "$SB/tools/dev/qml/aerial_keys_app.qml" > "$ALOG" 2>&1 &
 APID=$!

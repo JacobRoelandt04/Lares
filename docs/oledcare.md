@@ -1,7 +1,7 @@
 # oledcare -- the OLED care: the bar's content moves a pixel now and then, and its glyphs play now and then
 
 ## What it is
-Burn-in care in two quiet parts, both switched by ONE config line, `"oled": { "enabled": ... }` in shell.jsonc (read hot, on by default): the PIXEL SHIFT and the RANDOM FLOURISHES.
+Burn-in care in two quiet parts, both switched by ONE config line, `"oled": { "enabled": ... }` in lares.jsonc (read hot, on by default): the PIXEL SHIFT and the RANDOM FLOURISHES.
 
 PIXEL SHIFT. Every 240 seconds (waybar's period) every icon and text in the three islands moves to the next of nine
 places of a 3 x 3 square of whole DEVICE pixels: the centre, then once round the ring (right, down-right, down, down-left, left, up-left,
@@ -25,7 +25,7 @@ while the session is locked, the bars are away, the focused window is fullscreen
 that screen, or a flourish already plays there; it is never saved up for when the reason ends.
 
 ## Where it lives
-- No bar button (it was one until round 8: the care is switched by shell.jsonc's `oled.enabled`, `false` stops both parts, read hot; the
+- No bar button (it was one until round 8: the care is switched by lares.jsonc's `oled.enabled`, `false` stops both parts, read hot; the
   step the pixel shift stood at is kept for when it comes back on).
 - Keys / IPC: none bound. `lares oled shift | status | flourish` asks the running shell (the trial's, else the deployed one):
   `shift` takes the next step NOW, to see how noticeable it is (with a popup out it says "waiting" and takes the step when it closes;
@@ -67,8 +67,8 @@ Nothing in your Hyprland config starts hyproled's watcher, and the shell never c
 Lares lock as a lock: harmless.)
 
 ## Settings
-The shift: `intervalMs` (240 000) and the orbit are properties of `OledShift.qml`. The switch and the random flourishes: shell.jsonc,
-read hot (`.examples/shell.jsonc` documents every key). `enabled` is on unless exactly `false`; anything else that is not a boolean is
+The shift: `intervalMs` (240 000) and the orbit are properties of `OledShift.qml`. The switch and the random flourishes: lares.jsonc,
+read hot (`.examples/lares.jsonc` documents every key). `enabled` is on unless exactly `false`; anything else that is not a boolean is
 on and the shell's log names it:
 
     "oled": { "enabled": true, "flourishes": {
@@ -91,7 +91,7 @@ default and the shell's log names it.
 | `modules/shell/ShellLayout.js` | `bars(..., shift)` / `maskUnion(..., shift)`: the islands' free ends at the step's x (THE OLED SHIFT) |
 | `modules/common/flourish/` | `FlourishRegistry` (singleton: every glyph flourish, the shuffle bag), `FlourishScheduler`, `FlourishConfig.js` (the config, the pool rule, the bag's shuffle) |
 | `modules/common/components/GlyphFlourish.qml`, `modules/bar/reel/FlourishClock.qml` | register themselves; `demo()` |
-| `modules/shell/ShellConfig.qml` | `oledEnabled` / `oledFlourishes`: shell.jsonc `oled.enabled` and `oled.flourishes`, checked (`FlourishConfig.enabledOf`) |
+| `modules/shell/ShellConfig.qml` | `oledEnabled` / `oledFlourishes`: lares.jsonc `oled.enabled` and `oled.flourishes`, checked (`FlourishConfig.enabledOf`) |
 | `modules/shell/ShellServices.qml` | makes the one `OledShift` (state file under the shell's state dir; `on` follows `oledEnabled`) |
 | `shell.qml`, `tools/shell/lares` | the IPC functions and the `oled` command |
 

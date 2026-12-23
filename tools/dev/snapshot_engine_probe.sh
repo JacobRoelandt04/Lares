@@ -51,9 +51,7 @@ open(p, "w", encoding="utf-8").write(s.replace(a, b))
 PY
 }
 case "${ARM:-}" in
-noescape) arm_py modules/bar/system_update/components/SystemUpdatePopup.qml '        root.secondaryOpen = false;
-        return was;' '        root.secondaryOpen = false;
-        return false;' ;;
+noescape) arm_py modules/bar/system_update/components/SystemUpdatePopup.qml 'active: root.secondaryOpen; onBack: root.secondaryOpen = false }' 'active: false }' ;;
 fixedheight) arm_py modules/bar/system_update/snapshots/SnapshotsPage.qml 'readonly property real naturalHeight: Math.ceil(' 'readonly property real naturalHeight: 300 + 0 * Math.ceil(' ;;
 "") ;;
 *) echo "$NAME RESULT FAIL (unknown ARM ${ARM})"; exit 1 ;;

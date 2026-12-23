@@ -1,7 +1,7 @@
 .pragma library
 
 // =============================================================================
-// FlourishConfig.js -- the random flourishes' settings (shell.jsonc `oled.flourishes`), the pool rule and the shuffle bag. Pure
+// FlourishConfig.js -- the random flourishes' settings (lares.jsonc `oled.flourishes`), the pool rule and the shuffle bag. Pure
 // functions, no Qt: it loads under node.
 //
 //   "oled": { "enabled": true,        THE care's one switch (the pixel shift and these flourishes): see enabledOf
@@ -26,7 +26,7 @@ var DEFAULTS = { idle: true, active: true, idleEveryS: [120, 240], activeEveryS:
 var MIN_S = 10;
 var MAX_S = 86400;
 
-// THE OLED CARE'S SWITCH: `oled.enabled` of shell.jsonc. On unless it is exactly false; anything else that is not a boolean is on and a
+// THE OLED CARE'S SWITCH: `oled.enabled` of lares.jsonc. On unless it is exactly false; anything else that is not a boolean is on and a
 // problem. `raw`: the file's `oled` as written (anything). Returns { enabled, problem } (problem "" when none).
 function enabledOf(raw) {
     if (raw === undefined || raw === null || typeof raw !== "object" || Array.isArray(raw) || raw.enabled === undefined)
@@ -37,7 +37,7 @@ function enabledOf(raw) {
 }
 
 // `raw`: the file's `oled.flourishes` as written (anything). Returns { idle, active, idleEveryS, activeEveryS, glyphs, problems }:
-// every value checked, a bad one replaced by its default and named in `problems` (shell.jsonc's own words).
+// every value checked, a bad one replaced by its default and named in `problems` (lares.jsonc's own words).
 function parse(raw) {
     var out = { idle: DEFAULTS.idle, active: DEFAULTS.active, idleEveryS: DEFAULTS.idleEveryS.slice(),
                 activeEveryS: DEFAULTS.activeEveryS.slice(), glyphs: {}, problems: [] };

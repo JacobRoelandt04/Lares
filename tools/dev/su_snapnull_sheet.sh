@@ -7,7 +7,7 @@
 #   tools/dev/su_snapnull_sheet.sh --compare <dirA> <dirB>    SU_SNAPNULL RESULT PASS | FAIL (the count of differing pixels per image)
 #   BASE=<tree> tools/dev/su_snapnull_sheet.sh --vs <tree>     renders <tree> (an old checkout, `git archive` into /tmp) and this one, compares
 #
-# Distance-field text is off (it differs a level between two runs of one tree: CLAUDE.md), offscreen, rhi, private XDG dirs and a sandbox copy.
+# Distance-field text is off (it differs a level between two runs of one tree), offscreen, rhi, private XDG dirs and a sandbox copy.
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 . tools/dev/result_lib.sh

@@ -1,0 +1,36 @@
+#!/bin/bash
+# mkinitcpio install hook for the Lares btrfs rescue UKI: carries every program and module needed to unlock LUKS, mount top-level
+# btrfs (`subvolid=5`), inspect `@snapshots/*/info.xml`, swap `@` atomically, and restore `/boot` from `/.bootbackup` without touching
+# any binary from the broken `@` userspace.
+build() {
+    local here=${LARES_BTRFS_RESCUE_DIR:-/usr/local/lib/lares/snapshot/btrfs_rescue} b
+
+    add_binary btrfs
+    add_binary rsync
+    for b in cryptsetup blkid stty od dd find cmp date setsid tr awk sed grep sort fsck.vfat; do
+        if type -P "$b" >/dev/null 2>&1; then
+            add_binary "$b"
+        fi
+    done
+
+    if [[ -f /usr/share/kbd/consolefonts/ter-v32n.psf.gz ]]; then
+        b=$(mktemp)
+        zcat /usr/share/kbd/consolefonts/ter-v32n.psf.gz > "$b" && add_file "$b" /lares/font.psf 644
+        rm -f "$b"
+    fi
+
+    # Crypto & dm-crypt modules for LUKS2 (AES-XTS, SHA, Argon2/AF_ALG) + hardware watchdog stop drivers
+    add_all_modules '/crypto/'
+    add_all_modules '/drivers/md/'
+    add_module lpc_ich || true
+    add_all_modules '/watchdog/'
+
+    add_runscript
+    add_file "$here/rescue.sh" /lares/rescue.sh 755
+}
+
+help() {
+    cat <<HELPEOF
+The Lares btrfs rescue: unlocks LUKS, lists snapper snapshots of @, and rolls @ + /boot back offline.
+HELPEOF
+}

@@ -184,7 +184,7 @@ def main(argv):
                 continue
             n_eq += 1
         # the shell keys only their own readers read: the file's value, or the example's default
-        ex = flat("", jsonc.load(os.path.join(ROOT, ".examples", "shell.jsonc")), {})
+        ex = flat("", jsonc.load(os.path.join(ROOT, ".examples", "lares.jsonc")), {})
         rb, ra = {}, {}
         for src, dst in ((b, rb), (a, ra)):
             for k, v in src.items():

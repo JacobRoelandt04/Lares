@@ -13,7 +13,7 @@ import Quickshell.Io
 // own file in the same shape. Keys match exactly.
 //
 //   path               set ONCE (a FileView is never repointed: a second path
-//                      hands back the first file's bytes -- CLAUDE.md). Shell
+//                      hands back the first file's bytes). Shell
 //                      state: $XDG_STATE_HOME/lares/<module>/favorites.json
 //   legacyPath         where the file lived before (the repo's root, until
 //                      2026-11-23), set once with `path`, "" for none. While

@@ -126,7 +126,6 @@ Item {
         const c = root._choices[tab + "|" + id];
         return { more: !!c && c.taste === "more", less: !!c && c.taste === "less", knew: !!c && c.knew === true };
     }
-    function commitChoices() { root._choices = ({}); root.choiceSerial++; }
     function _press(tab, id, kind) {
         root._log(kind, tab, id);
         const key = tab + "|" + id;

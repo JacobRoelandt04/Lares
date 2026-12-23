@@ -52,6 +52,11 @@ Item {
     property bool shown: page.visible
     // the phone is turning
     property bool turning: false
+    // the way the host has this page laid out (0..3, Android's numbering): the phone's picture is drawn turned by the phone's way
+    // against it, so a phone that has just turned lies sideways on a body still upright, and the body's roll carries it upright. A
+    // Desktop is drawn upright in whatever room it has (its screen follows the room)
+    property int faceQuarter: 0
+    readonly property int pictureTurn: page._desktop || !page.service ? 0 : ((page.service.castRotation - page.faceQuarter) % 4 + 4) % 4
 
     signal back
 
@@ -155,6 +160,7 @@ Item {
         session: page.service ? page.service.castSession : null
         playing: page.shown
         cover: true
+        turn: page.pictureTurn
         focus: true
         inputHeld: page.inputHeld || (page.service !== null && page.service.castUnlocking === true)
         // bridge.jsonc cast.unlock: "touch" in it, or a touch of a locked picture goes to the phone's lock screen as it is

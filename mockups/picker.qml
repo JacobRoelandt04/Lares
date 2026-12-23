@@ -140,7 +140,6 @@ MockupWindow {
             id: owner
             engine: pickEngine
             bar: pickBar
-            barId: "pickBar"
             service: svc
             // The linter sees this type twice -- once through the mockup's `modules` link, once at its real path -- and calls the two
             // incompatible; the engine follows the link and sees one (mockups/modules: RepoRoot.qml).
@@ -148,9 +147,14 @@ MockupWindow {
             style: sty
             // qmllint enable incompatible-type
             fontFamily: win.dressAudiowide ? "Audiowide" : "Inter"
-            // A mockup never registers the desktop's shortcut, and has no compositor to ask which window the paste is for.
-            shortcutEnabled: false
+            // no compositor to ask which window the paste is for
             liveWindow: false
+        }
+        // the shell's part (ShellServices)
+        Binding {
+            target: svc
+            property: "hostOpen"
+            value: owner.popupMine
         }
     }
 
@@ -200,9 +204,9 @@ MockupWindow {
         svc.clearMemory();
     }
     // The popup's content while it exists.
-    readonly property var content_: owner._content
+    readonly property PickerPopup content_: owner.content as PickerPopup
     function scenario() {
-        const c = owner._content;
+        const c = win.content_;
         if (!c)
             return;
         const tab = Quickshell.env("PICKER_TAB") || "";
@@ -273,8 +277,8 @@ MockupWindow {
             if (svc.nerdState === "loading")
                 return;
             nerdWait.stop();
-            if (owner._content)
-                win.scenarioRest(owner._content);
+            if (win.content_)
+                win.scenarioRest(win.content_);
         }
     }
     Timer {
@@ -298,7 +302,7 @@ MockupWindow {
         running: Quickshell.env("PICKER_DEBUG") === "1"
         interval: 2000
         onTriggered: {
-            const c = owner._content;
+            const c = win.content_;
             console.log("PICKERDBG rows " + c.lay.rows.length + " height " + c.lay.height + " flat " + c.lay.flat.length + " cur " + c.currentIndex + " y " + c.lay.secY["kaomoji"]);
         }
     }

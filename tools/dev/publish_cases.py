@@ -6,6 +6,7 @@
     ARM=all ...                                       each arm in its own run: PUBLISH_CASES ARMS RESULT PASS when each bites
         keepall   nothing is left out of the export      -> case "first"
         localtz   the commit carries the local zone      -> case "utc" (the run pins TZ=Europe/Brussels)
+        noremote  a clone does not look at what is online -> case "clone"
 
 A throwaway repository with a private folder, an invented private list and identity; nothing of the real repository is used
 but the tool itself and its leak check.
@@ -19,7 +20,7 @@ import tempfile
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 TOOL = os.path.join(ROOT, "tools", "publish", "lares-publish")
 ARM = os.environ.get("ARM", "")
-AIM = {"keepall": "first", "localtz": "utc"}
+AIM = {"keepall": "first", "localtz": "utc", "noremote": "clone"}
 
 if ARM == "all":
     missed = []
@@ -115,6 +116,15 @@ try:
     code, out = tool("build")
     pub2 = git("rev-parse", "public")
     expect("second", code == 0 and pub2 != pub and git("rev-parse", "public^") == pub and "src/b.qml" in git("ls-tree", "-r", "--name-only", "public"), out)
+
+    # a fresh clone has no `public` branch, only what `git fetch public` brought: the next export stands on that one
+    git("update-ref", "refs/remotes/public/main", pub2)
+    git("update-ref", "-d", "refs/heads/public")
+    put("src/c.qml", "Item { id: c }\n")
+    commit("clone")
+    code, out = tool("build")
+    expect("clone", code == 0 and git("rev-parse", "public^") == pub2, out)
+    pub2 = git("rev-parse", "public")
 
     put("src/leak.js", "// near the zorblax home\n")
     commit("three")

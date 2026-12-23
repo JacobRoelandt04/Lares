@@ -4,6 +4,7 @@ import QtQuick
 
 import "../common/theme"
 import "../common/components"
+import "../common/popup"
 import "../common/components/Mix.js" as Mix
 import "../common/float"
 import "data/WeatherModel.js" as WM
@@ -241,8 +242,8 @@ Item {
         // cuts the `currentTab: root.viewMode` binding for good: the pill would
         // stay where the selector last put it and the next swipe would step
         // from there. The truth is put back whenever the view moves.
-        if (modeTabs.currentTab !== root.viewMode)
-            modeTabs.currentTab = root.viewMode;
+        if (modeTabsItem.currentTab !== root.viewMode)
+            modeTabsItem.currentTab = root.viewMode;
     }
 
     // Metric, day and hour; and the link it came from when both keys say.
@@ -265,11 +266,12 @@ Item {
         root.secondaryKey = key;
         root.secondaryOpen = true;
     }
-    // Escape's step back (GooeyEngine.stepBack, asked only under shell.jsonc `"escape": "detail"`): the detail goes; true when one was open
+    EscapeLayers {
+        id: escapes
+        EscapeLayer { detail: true; active: root.secondaryOpen; onBack: root.secondaryOpen = false }
+    }
     function stepBack(): bool {
-        const was = root.secondaryOpen;
-        root.secondaryOpen = false;
-        return was;
+        return escapes.stepBack();
     }
     // The item a key is the link of -- the column, row, tile or hero glyph
     // its `from` names -- when this view draws it, else null: what a host
@@ -462,7 +464,7 @@ Item {
     readonly property bool detailed: root.viewMode === "detailed"
 
     readonly property alias hero: heroCard
-    readonly property alias modeTabs: modeTabs
+    readonly property alias modeTabs: modeTabsItem
     // The location link's own extent, for a harness (the tip's probe reads where the tip stands against it).
     readonly property Item locationHit: nameHit
 
@@ -556,10 +558,6 @@ Item {
         function onModelChanged() {
             root._takeModel(root.service.model);
         }
-    }
-    // For a harness: hold the place morph at linear time t (a still of it).
-    function pinPlaceMorph(t) {
-        placeClock.pin(t);
     }
 
     // ---- THE VIEW MORPH -------------------------------------------------------
@@ -913,7 +911,7 @@ Item {
         // the delegates, and the swipe that switches views is a wheel event.
         // Icons in all of them; each tab's tip says its name.
         TabSelector {
-            id: modeTabs
+            id: modeTabsItem
             x: header.width - width
             y: (header.height - height) / 2
             width: header._tabW
@@ -1229,7 +1227,7 @@ Item {
             root.hourlyStrip.endCycle();
         if (root.dailyList)
             root.dailyList.endCycle();
-        modeTabs.applySwipe(0);
+        modeTabsItem.applySwipe(0);
         root._gestureActive = false;
         root._gestureOwner = "";
         root._gestureAxis = "";
@@ -1304,9 +1302,9 @@ Item {
             // y: the list's own ScrollDressing reads it
         } else if (axisX && root.swipeToSwitchView) {
             if (ev.device === "wheel")
-                modeTabs.applySteps(ev.steps);
+                modeTabsItem.applySteps(ev.steps);
             else
-                modeTabs.applySwipe(dx);
+                modeTabsItem.applySwipe(dx);
         }
     }
 

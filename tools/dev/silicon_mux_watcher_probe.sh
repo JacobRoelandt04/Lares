@@ -48,7 +48,7 @@ PY
 run_once() {  # arm -> prints the verdict, returns its status
     local tree log out rc N=modules/silicon/SiliconMuxWatcher.qml P=modules/silicon/MuxKeepPrompt.qml
     tree=$(mktemp -d "$SCRATCH/smw.XXXXXX") || return 1
-    rsync -a --exclude .git --exclude .qmlls.ini --exclude Screenshots ./ "$tree/" || return 1
+    rsync -a --exclude-from tools/dev/copy_excludes.txt ./ "$tree/" || return 1
     case "$1" in
         "") ;;
         nolock) arm "$tree/$N" 'readonly property bool _ready: !root.locked && root.shown' 'readonly property bool _ready: root.shown' || return 3 ;;

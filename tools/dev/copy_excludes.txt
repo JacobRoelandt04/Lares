@@ -1,0 +1,9 @@
+# What no throwaway copy of the tree takes (rsync --exclude-from): git's own, the streams' worktrees, the user's pictures, and cargo's build output
+# (2 GB: with it a few sandboxes fill /tmp, which is memory, and gates fail on "Disk quota exceeded").
+.git
+.qmlls.ini
+.claude/
+screenshots/
+Screenshots/
+/feedback/phone_photos/
+/helpers/*/target/

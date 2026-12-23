@@ -126,7 +126,8 @@ Window {
               const d = starter.createObject(win, { config: { start: "last" }, stateDir: win.dir });
               win.check("start \"last\": a restarted service takes the mode left in this session (normal)", d.selectedMode === "normal", d.selectedMode);
               d.destroy();
-              stale.setText(JSON.stringify({ session: "another-login", mode: "hard" }) + "\n");
+              if (win.dir !== "")      // only loaded (a smoke): no directory of its own to write in
+                  stale.setText(JSON.stringify({ session: "another-login", mode: "hard" }) + "\n");
           } },
         { act: () => {}, wait: 2,
           then: () => {

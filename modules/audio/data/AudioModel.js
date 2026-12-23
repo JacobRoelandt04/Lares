@@ -486,7 +486,7 @@ function diagnose(line) {
 // -> "ok" | "wait" | "gone"
 function compare(kind, want, have, tol) {
     if (kind === "volume") {
-        // never Array.isArray: an array that crossed a signal is a list wrapper on Qt 6.12 and answers false (CLAUDE.md)
+        // never Array.isArray: an array that crossed a signal is a list wrapper on Qt 6.12 and answers false
         if (!want || !have || want.length === 0)
             return false;
         if (have.length !== want.length) {

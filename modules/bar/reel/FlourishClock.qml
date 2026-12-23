@@ -12,7 +12,7 @@ import "../../common/flourish"
 // read the same clock: an icon straddling the seam is one picture.
 //
 // It runs only while a flourish plays (nothing ticks at rest), and HOLDS STILL WHILE THE THEME CROSSFADES: the crossfade is a still
-// picture of the old palette, and a glyph still moving under it would be a second copy of itself (CLAUDE.md, the crossfade).
+// picture of the old palette, and a glyph still moving under it would be a second copy of itself (the crossfade).
 //
 // THE REGISTRY (FlourishRegistry): it registers itself, as every glyph flourish does -- the OLED care's pixel shift waits while it plays,
 // and the random flourishes may play it, through `demo()`: its set's demo (`owner.demo(itemId)`), the motion a hover plays, NEVER the fire

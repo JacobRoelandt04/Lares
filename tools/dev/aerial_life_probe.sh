@@ -14,6 +14,7 @@
 #   ARM=escskip   Escape closes the saved panel with a search typed, without clearing it first -- must FAIL (esc-clears-the-search-first)
 #   ARM=offscreen the panel's side is never judged against the screen: a popup at the screen's left end puts its detail off the screen -- must FAIL (left.*.inside-the-screen)
 #   ARM=grabkeys  a mouse-opened saved panel asks for the keys at once -- must FAIL (mouse-opened-saved-takes-no-keys)
+#   ARM=nowatchtake the popup never takes the watch toast's ask -- must FAIL (watch-toast-opens-its-panel)
 #   ARM=hoverfade the hover hull (a fill on the part under the pointer) is drawn again -- must FAIL (no-hover-fade)
 #   ARM=noengrave the speed test's question is not engraved (the board keeps its plain RATE label) -- must FAIL (the-question-is-engraved)
 #   ARM=badword   the display logic engraves a word the board has no variant for -- must FAIL (engraving-words-are-baked-variants)
@@ -53,15 +54,7 @@ if [ -n "${ARM:-}" ]; then
     [ -e .git ] && { echo "$NAME RESULT FAIL (ARM in a git tree)"; exit 2; }
     case "$ARM" in
         escstep)
-            patch modules/aerial/popup/AerialPopup.qml "            if (sec && sec.handleEscape())
-                return true;
-        }
-        return false;" "            if (sec && sec.handleEscape())
-                return true;
-            root.closeSecondary();
-            return true;
-        }
-        return false;" ;;
+            patch modules/aerial/popup/AerialPopup.qml "EscapeLayer { detail: true; active: root.secondaryOpen;" "EscapeLayer { active: root.secondaryOpen;" ;;
         onecheck)
             patch modules/aerial/popup/AerialPopup.qml "        s.armSpeedTest();
         armTimer.restart();" "        s.armSpeedTest();
@@ -69,6 +62,8 @@ if [ -n "${ARM:-}" ]; then
         armTimer.restart();" ;;
         nofocus)
             patch modules/aerial/popup/AerialPopup.qml 'root._secKeys && root.secondaryOpen ? "onDemand" : "none"' '"none"' ;;
+        nowatchtake)
+            patch modules/aerial/popup/AerialPopup.qml '        if (s && s.watchPending === true && root._live) {' '        if (false) {' ;;
         tagback)
             patch modules/aerial/popup/AerialPopup.qml "    Timer {
         // the question is forgotten if the second click does not come" "    ErrorTag {
@@ -78,7 +73,7 @@ if [ -n "${ARM:-}" ]; then
     Timer {
         // the question is forgotten if the second click does not come" ;;
         escskip)
-            patch modules/aerial/popup/AerialPopup.qml "if (sec && sec.handleEscape())" "if (false)" ;;
+            patch modules/aerial/popup/AerialPopup.qml "return !!sec && sec.handleEscape();" "return false;" ;;
         offscreen)
             patch modules/aerial/popup/AerialPopup.qml "root._sideNow = root._fitSide(root.sidePreference);" "root._sideNow = root.sidePreference;" ;;
         grabkeys)
@@ -103,12 +98,12 @@ if [ -n "${ARM:-}" ]; then
         nolabelcue)
             patch modules/aerial/popup/AerialPopup.qml 'root._shake(cloudLayer.tagOf(part.slice(part.indexOf(":") + 1)) ? part : "label", 3);' 'root._shake(cloudLayer.tagOf(part.slice(part.indexOf(":") + 1)) ? part : "", 3);' ;;
         calmrests)
-            patch modules/aerial/popup/AerialPopup.qml '        resting: root._halt' '        resting: ladder.level !== "alive"' ;;
+            patch modules/aerial/popup/AerialPopup.qml '        resting: root._halt' '        resting: idleLadder.level !== "alive"' ;;
         noease)
             patch modules/aerial/scene/AerialScene.qml '    property real restSeconds: 1.0' '    property real restSeconds: 0.0001' ;;
         norest)
             patch modules/aerial/scene/AerialScene.qml '    readonly property bool atRest: root.resting && (root._p <= 0 || !root._wants)' '    readonly property bool atRest: false' ;;
-        *) echo "unknown ARM=$ARM (escstep|onecheck|nofocus|tagback|escskip|offscreen|grabkeys|hoverfade|noengrave|badword|noshakekey|nolabelcue|calmrests|noease|norest)"; exit 2 ;;
+        *) echo "unknown ARM=$ARM (nowatchtake|escstep|onecheck|nofocus|tagback|escskip|offscreen|grabkeys|hoverfade|noengrave|badword|noshakekey|nolabelcue|calmrests|noease|norest)"; exit 2 ;;
     esac
 fi
 

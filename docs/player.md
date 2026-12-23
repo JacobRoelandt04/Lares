@@ -74,8 +74,8 @@ the AirPlay delay is `config/airplay.jsonc`, `docs/audio.md` "Airplay"):
 | `shuffle.artistGap` / `albumGap` | the least songs between two of one artist / album | 3 / 2 |
 | `paths.*` | read at start: `music` (`~/Music`), its `albums` / `tracks` / `playlists` folders, the `favorites` list's name, the `covers` file names, mpd's `socket` (a local socket; "" `$XDG_RUNTIME_DIR/mpd/socket`) | as said |
 
-`shell.jsonc` `workarounds.mpdResumeSeek` (true) puts the song back where it paused after mpd 0.24's skip on resume (`MpdService.losslessResume`).
-`shell.jsonc` places the button and sizes the popup
+`lares.jsonc` `workarounds.mpdResumeSeek` (true) puts the song back where it paused after mpd 0.24's skip on resume (`MpdService.losslessResume`).
+`lares.jsonc` places the button and sizes the popup
 (`scale.popups.player`). Looks and motion (the vinyl, the sleeve, the particles, the view sizes) are tuned in `mockups/audio_player.qml`
 (`quickshell -p ~/.config/quickshell/mockups/audio_player.qml`; Save writes the module); its Run tab drives a mock player with no daemon.
 

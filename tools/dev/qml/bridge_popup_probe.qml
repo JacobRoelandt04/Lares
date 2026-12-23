@@ -30,6 +30,9 @@ import "modules/bridge/data"
 //   H  drop        files dropped go to the current device when it can receive, else nothing is asked
 //   I  the open     a content shown (not parked) plays ONE full turn when the config says so, a parked one plays nothing, a prewarm
 //                   only draws the body's pipelines
+//   T  the turn     the cast's five controls; a real click on Turn anti-clockwise lies the body down once the (mock) phone has turned,
+//                   the popup's box easing to 664 x 342 on the roll's clock (a live resize); a turn the phone does not follow shakes the
+//                   button and says why; Back from a lying body rolls it upright FIRST, the page goes after
 // The runner holds the log to no warning that names a bridge file.
 // =============================================================================
 ShellRoot {
@@ -54,8 +57,9 @@ ShellRoot {
     Window {
         id: win
         visible: true
-        width: 320
-        height: 664
+        // the popup's own size (a lying phone's is 664 x 342)
+        width: popup.implicitWidth
+        height: popup.implicitHeight
         color: Theme.surface
 
         BridgeService {
@@ -598,6 +602,13 @@ ShellRoot {
         probe.until("the Details page landed", () => popup.screenFace.page === "device" && !popup.screenFace.morphing && probe.textItem("Set") !== null, 5000);
         probe.act("P1 set", () => {
             probe.check("P0", !popup.screenFace.keysWanted, "the Details page wants no keys for itself while the field is shut (the popup's own ask, for a pointer that moved onto it, is M1's)");
+            probe.setMark();
+            probe.click(probe.textItem("Pair") || probe.textItem("Pair again"));
+        });
+        probe.pause(150);
+        probe.act("P1 field", () => {
+            const c = probe.since().filter(x => x.action === "wifipair");
+            probe.check("P4", c.length === 1 && c[0].key === svc.currentKey, "Pair under Wireless debugging asks the service for a pairing (" + probe.since().map(x => x.action).join(",") + ")");
             probe.click(probe.textItem("Set"));
         });
         probe.until("the field open", () => popup.screenFace.keysWanted, 2000);
@@ -773,6 +784,86 @@ ShellRoot {
             svc.config.apply({});
         });
         probe.pause(900);
+
+        // ---- T: the turn ----------------------------------------------------------------------------------------------------------
+        probe.act("T0", () => {
+            svc.rotateWaitMs = 500;
+            svc.mockRotateRefuses = false;
+            svc.castStart(svc.currentKey, "mirror", false);
+            popup.screenFace.openPage("cast");
+        });
+        probe.until("the cast page landed", () => popup.screenFace.castShown, 4000);
+        probe.pause(300);
+        probe.act("T1", () => {
+            const l = probe.find(it => it.text === "\u{F0885}" && "tip" in it && probe.shown(it));
+            const old = probe.find(it => (it.text === "\u{F0465}" || it.text === "\u{F0467}" || it.text === "\u{F0886}") && "tip" in it && probe.shown(it));
+            probe.check("T1", l !== null && old === null && l.tip === "Landscape" && popup.stage.restQuarter === 0,
+                        "the cast's controls carry ONE turn, the landscape toggle (" + (l !== null) + ", another turn button " + (old !== null) + "), the body upright");
+            probe.rollW = [];
+            probe.rollLive = false;
+            probe.sampling = true;
+            probe.click(l);
+        });
+        probe.until("the body lying", () => popup.stage.restQuarter === 1 && !popup.stage.rolling, 5000);
+        probe.pause(200);
+        probe.act("T2", () => {
+            probe.sampling = false;
+            const w = probe.rollW;
+            let mono = true;
+            for (let i = 1; i < w.length; i++)
+                if (w[i] < w[i - 1])
+                    mono = false;
+            const mid = w.filter(x => x > 330 && x < 650).length;
+            probe.check("T2", svc.castRotation === 1 && popup.implicitWidth === 664 && popup.implicitHeight === 342 && w.length >= 5 && mono && mid >= 3 && probe.rollLive,
+                        "the phone turned (rotation " + svc.castRotation + "): the body lies, the popup is " + popup.implicitWidth + "x" + popup.implicitHeight
+                        + " (want 664x342), its width eased over " + w.length + " frames (" + mid + " between, never back), a live resize " + probe.rollLive);
+            svc.mockRotateRefuses = true;
+            const t = probe.find(it => it.text === "\u{F0886}" && "tip" in it && probe.shown(it));
+            probe.check("T2b", t !== null && t.tip === "Portrait", "lying, the toggle shows the portrait glyph and says Portrait (" + (t !== null ? t.tip : "none") + ")");
+            probe.click(t);
+        });
+        probe.until("the refusal", () => popup._rotateWhy !== "", 3000);
+        probe.act("T3", () => {
+            const r = probe.find(it => it.text === "\u{F0886}" && "tip" in it && probe.shown(it));
+            probe.check("T3", r !== null && popup.stage.restQuarter === 1 && svc.castRotation === 1 && r.tip === popup._rotateWhy && r.tip !== "Portrait",
+                        "a turn the phone does not follow leaves the body where it lies and the button says why ('" + r.tip + "')");
+            svc.mockRotateRefuses = false;
+            probe.badOrder = false;
+            probe.rolledFirst = false;
+            probe.watchBack = true;
+            popup.screenFace.goBack();
+        });
+        probe.until("home again", () => svc.page === "" && !popup.screenFace.morphing && !popup.stage.rolling, 6000);
+        probe.act("T4", () => {
+            probe.watchBack = false;
+            probe.check("T4", probe.rolledFirst && !probe.badOrder && popup.stage.restQuarter === 0 && popup.implicitWidth === 320 && popup.implicitHeight === 664,
+                        "Back from a lying body: the roll upright first (" + probe.rolledFirst + "), the page's morph never while it lies (" + !probe.badOrder + "), home at 320x664");
+            svc.castStop();
+        });
+        probe.pause(300);
+    }
+    // the turn's samples, one a frame
+    property var rollW: []
+    property bool rollLive: false
+    property bool sampling: false
+    property bool watchBack: false
+    property bool badOrder: false
+    property bool rolledFirst: false
+    Connections {
+        target: win
+        function onFrameSwapped(): void {
+            if (probe.sampling && popup.stage.rolling) {
+                probe.rollW.push(popup.implicitWidth);
+                if (popup.liveResizeActive)
+                    probe.rollLive = true;
+            }
+            if (probe.watchBack) {
+                if (popup.screenFace.morphing && popup.stage.restQuarter !== 0)
+                    probe.badOrder = true;
+                if (popup.stage.rolling && svc.page === "cast" && !popup.screenFace.morphing)
+                    probe.rolledFirst = true;
+            }
+        }
     }
     property var pointerAsks: []
     property real yawAtLift: 0

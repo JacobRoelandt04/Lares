@@ -107,7 +107,7 @@ import "../../common/components/JsonComments.js" as JsonComments
 // (50.85, 4.35, 25 m), and `lastError` says why. An unknown unit or index value
 // falls back to its default and is named in `lastError` too.
 //
-// The FileView rule (CLAUDE.md): one FileView per file, a static path, refreshed
+// The FileView rule: one FileView per file, a static path, refreshed
 // with reload(); the config's watcher reloads on change, the cache is ours alone.
 // =============================================================================
 Item {
@@ -162,7 +162,7 @@ Item {
     property bool homePending: false
     property string lastError: ""
     // The file and the cache have both been read (or found missing).
-    readonly property bool ready: root._settled && root._cacheSettled && root._dirReady
+    readonly property bool ready: root._settled && root._cacheSettled && root.dirReady
     // A geocoding / elevation lookup is in flight or queued.
     readonly property bool resolving: root._job !== null
 
@@ -178,7 +178,7 @@ Item {
     property string _lastText: ""
     property bool _settled: false
     property bool _cacheSettled: false
-    property bool _dirReady: false
+    property bool dirReady: false          // the cache directory is there (the KMI tool writes into it too)
 
     // ---- The config file -------------------------------------------------
     ConfigFile {
@@ -211,7 +211,7 @@ Item {
     }
     Connections {
         target: mkdirProc
-        function onExited() { root._dirReady = true; root._resolvePending(); }
+        function onExited() { root.dirReady = true; root._resolvePending(); }
     }
 
     // One lookup at a time; the collectors are read at exit (the pattern of
@@ -430,7 +430,7 @@ Item {
     }
 
     function _resolvePending() {
-        if (!root._settled || !root._cacheSettled || !root._dirReady) return;
+        if (!root._settled || !root._cacheSettled || !root.dirReady) return;
         if (root._job !== null) return;
         for (let i = 0; i < root._raw.length; i++) {
             const e = root._raw[i];

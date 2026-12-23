@@ -415,8 +415,8 @@ timers card came after the button tab existed); the standard moves the popup's s
 **A list lives on ONE tab.** A tab's Reset and its `*` count cover whole lists, so a list spread over two tabs would be reset from
 either. Split a list by `groups` across the sub-tabs of one tab instead.
 
-A module whose config file IS the component (the shell: shell.jsonc is the bars' layout) keeps the file-backed rows on that
-component's tab, as its first sub-tab named for the file (`shell.jsonc`), the code's own numbers beside it (`Constants`).
+A module whose config file IS the component (the shell: lares.jsonc is the bars' layout) keeps the file-backed rows on that
+component's tab, as its first sub-tab named for the file (`lares.jsonc`), the code's own numbers beside it (`Constants`).
 
 ### Sub-tabs
 
@@ -449,6 +449,9 @@ longest tab, is 16 rows in 4 groups.
   The framework appends the rest itself (where Save writes the row, the file a file-backed row lives in, the value Reset puts back),
   so a tip does not repeat it.
 - The row that matters most comes first in its group.
+- **`val` lies on the row's own `step`.** Else the first profile round trip rounds it off its file default for good; a measured constant takes
+  a step fine enough to express it. The panel writes every `val` into its target on load, so an experiment changes the `val`, not the
+  component's default.
 
 ### Pages
 

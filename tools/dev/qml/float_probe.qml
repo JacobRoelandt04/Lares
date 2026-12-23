@@ -72,7 +72,7 @@ ShellRoot {
             id: body
             anchors.fill: parent
 
-            // An opaque ground: a grab of a transparent item lies about its fading pixels (CLAUDE.md).
+            // An opaque ground: a grab of a transparent item lies about its fading pixels.
             Rectangle {
                 anchors.fill: parent
                 color: Theme.surface

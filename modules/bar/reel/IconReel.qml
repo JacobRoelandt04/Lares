@@ -86,9 +86,6 @@ Item {
     // keeps its own colour with the strip closed -- the mark that it was automatic -- and the ring takes no click and no scroll
     // unless Ctrl is held (`lastInputOverride` tells the host so). Hover still opens the strip.
     property bool autoHeld: false
-    // The ring is deaf to its own input while it travels by itself (`travel`). A held ring (autoHeld) is NOT deaf: it takes plain
-    // input at or above its floor (below) and refuses what is under it.
-    readonly property bool inputLocked: root.traveling
     // THE FLOOR (the idle reel while an auto cause holds a mode: IdleService.floorMode): the id of the lowest item plain input may go to
     // ("" = none). Items carry a `rank`; one under the floor's is REFUSED -- the ring does not turn and `refuse()` plays the shake
     // -- unless Ctrl is held (the user's way past an automatic mode).

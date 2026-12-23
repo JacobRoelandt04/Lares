@@ -4,7 +4,7 @@ import "../common/float"
 
 // =============================================================================
 // PanoramaStyle.qml -- every number of the Panorama popup, its side popup and the identify card: what mockups/panorama.qml's panel
-// reaches and its Save writes. Layout numbers are the shell's (CLAUDE.md "Layout numbers"): padding 12, a card's radius 14, a tile's 10.
+// reaches and its Save writes. Layout numbers are the shell's (docs/design.md): padding 12, a card's radius 14, a tile's 10.
 // =============================================================================
 QtObject {
     id: root

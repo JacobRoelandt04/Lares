@@ -66,8 +66,8 @@ Item {
         repeat: true
         onTriggered: {
             if (root._system) {
-                var now = Date.now();
-                var dt = now - root.lastTime;
+                let now = Date.now();
+                let dt = now - root.lastTime;
                 root.lastTime = now;
                 
                 // Cap dt at 100ms so particles don't explode when the window goes to sleep
@@ -90,29 +90,29 @@ Item {
             
             if (!root._system) return;
             
-            var particles = root._system.getActiveParticles();
+            let particles = root._system.getActiveParticles();
             
-            for (var i = 0; i < particles.length; i++) {
-                var p = particles[i];
-                var t = Math.min(1, p.age / p.lifetime);
+            for (let i = 0; i < particles.length; i++) {
+                let p = particles[i];
+                let t = Math.min(1, p.age / p.lifetime);
 
-                var currentSize = p.sizeStart + (p.sizeEnd - p.sizeStart) * t;
-                var currentColor = Logic.lerpColor(p.colorStart, p.colorEnd, t);
+                let currentSize = p.sizeStart + (p.sizeEnd - p.sizeStart) * t;
+                let currentColor = Logic.lerpColor(p.colorStart, p.colorEnd, t);
 
-                var alpha = currentColor[3];
+                let alpha = currentColor[3];
 
                 // Layer 1: distance-based fade. Position-driven — alpha drops from 1 at
                 // fadeStartDistance to 0 at arrivalTarget.threshold. Robust across param
                 // changes (watts, drag, lifetime) because it only reads the particle's
                 // current distance to target, no time dependence.
                 if (p.fadeStartDistance > 0 && p.arrivalTarget) {
-                    var dxA = p.x - p.arrivalTarget.x;
-                    var dyA = p.y - p.arrivalTarget.y;
-                    var distA = Math.sqrt(dxA*dxA + dyA*dyA);
-                    var fadeEnd = p.arrivalTarget.threshold || 10;
+                    let dxA = p.x - p.arrivalTarget.x;
+                    let dyA = p.y - p.arrivalTarget.y;
+                    let distA = Math.sqrt(dxA*dxA + dyA*dyA);
+                    let fadeEnd = p.arrivalTarget.threshold || 10;
                     if (distA < p.fadeStartDistance) {
-                        var range = p.fadeStartDistance - fadeEnd;
-                        var fadeMul = range > 0 ? (distA - fadeEnd) / range : 0;
+                        let range = p.fadeStartDistance - fadeEnd;
+                        let fadeMul = range > 0 ? (distA - fadeEnd) / range : 0;
                         if (fadeMul < 0) fadeMul = 0;
                         if (fadeMul > 1) fadeMul = 1;
                         alpha = alpha * fadeMul;
@@ -120,13 +120,13 @@ Item {
                 }
 
                 if (p.deathFadeFraction > 0 && t > 1 - p.deathFadeFraction) {
-                    var fadeT = (t - (1 - p.deathFadeFraction)) / p.deathFadeFraction;
+                    let fadeT = (t - (1 - p.deathFadeFraction)) / p.deathFadeFraction;
                     alpha = alpha * (1 - fadeT);
                 }
 
                 // Layer 3: dying-fade (mandatory safety net on any death condition)
                 if (p.dying) {
-                    var dFade = Math.min(1, (p.age - p.dyingAge) / p.dyingFadeMs);
+                    let dFade = Math.min(1, (p.age - p.dyingAge) / p.dyingFadeMs);
                     alpha = alpha * (1 - dFade);
                 }
                 // Speed glow. Applied AFTER every fade so a particle that is
@@ -136,10 +136,10 @@ Item {
                 // is clamped here, which keeps the additive look without
                 // producing invalid colours.
                 if (p.glowSpeedRef > 0) {
-                    var sp = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
-                    var g = sp / p.glowSpeedRef;
+                    let sp = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+                    let g = sp / p.glowSpeedRef;
                     if (g > 1) g = 1;
-                    var boost = 1 + g * (p.glowMax - 1);
+                    let boost = 1 + g * (p.glowMax - 1);
                     alpha = Math.min(1, alpha * boost);
                     if (p.glowSizeGain > 0) currentSize = currentSize * (1 + g * p.glowSizeGain);
                 }
@@ -152,7 +152,7 @@ Item {
 if (p.history.length > 1) {
                     // Draw trail line
                     ctx.moveTo(p.history[0].x, p.history[0].y);
-                    for (var j = 1; j < p.history.length; j++) {
+                    for (let j = 1; j < p.history.length; j++) {
                         ctx.lineTo(p.history[j].x, p.history[j].y);
                     }
                     ctx.lineWidth = currentSize;

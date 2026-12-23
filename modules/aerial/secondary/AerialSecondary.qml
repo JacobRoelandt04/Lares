@@ -22,7 +22,7 @@ import QtQuick
 //                 and the engine closes the popup with the panel, or puts the panel away first (AerialPopup.stepBack)
 //
 // KINDS    network (a Wi-Fi network: targetKey its key, "" the docked one)   saved (the memory chip)   wired (the jack: the interface)
-//          hotspot   vpn (the globe)   bt (a device: its address)   pad (a test pad: its id)   usage (the usage display)
+//          hotspot   vpn (the globe)   bt (a device: its address)   pad (a test pad: its id)   usage (the usage display)   watch (the network watch)
 //
 // The service is told the pointer is here (`vm.touch()`, at most every 200 ms): the popup's idle ladder must not halt the scene while
 // somebody works a panel.
@@ -42,8 +42,10 @@ Item {
     property rect secondaryCutout: Qt.rect(0, 0, 0, 0)
 
     signal dismissed()
+    // a panel asks for another (the pad panel's link to the watch): the key of the panel it wants
+    signal panelRequested(string key)
 
-    readonly property var kinds: ["network", "saved", "wired", "hotspot", "vpn", "bt", "pad", "usage"]
+    readonly property var kinds: ["network", "saved", "wired", "hotspot", "vpn", "bt", "pad", "usage", "watch"]
     readonly property string _key: root.secondaryKey === null || root.secondaryKey === undefined ? "" : String(root.secondaryKey)
     readonly property int _colon: root._key.indexOf(":")
     readonly property string _keyKind: root._colon >= 0 ? root._key.slice(0, root._colon) : root._key
@@ -99,6 +101,7 @@ Item {
             case "bt": return btPanel;
             case "pad": return padPanel;
             case "usage": return usagePanel;
+            case "watch": return watchPanel;
             }
             return networkPanel;
         }
@@ -173,6 +176,17 @@ Item {
             vm: root.vm
             look: root.look
             targetKey: root.shownTarget !== "" ? root.shownTarget : "net"
+            width: implicitWidth
+            height: implicitHeight
+            onDismissed: root.dismissed()
+            onWatchRequested: root.panelRequested("watch")
+        }
+    }
+    Component {
+        id: watchPanel
+        WatchPanel {
+            vm: root.vm
+            look: root.look
             width: implicitWidth
             height: implicitHeight
             onDismissed: root.dismissed()

@@ -236,7 +236,6 @@ MockupWindow {
             sourceComponent: StocksBarOwner {
                 engine: stocksEngine
                 bar: stocksBar
-                barId: "bar"
                 anchorItem: stocksButton
                 service: win.svc
                 fontFamily: tun.dressAudiowide ? "Audiowide" : "Inter"
@@ -262,6 +261,19 @@ MockupWindow {
                 flashPad: tun.flashPad
             }
             onLoaded: startTimer.start()
+        }
+        // the shell's part (ShellServices): what the owner says goes to the service, an alert's click to the owner
+        Binding {
+            target: win.svc
+            property: "popupOpen"
+            value: !!win._owner && win._owner.popupMine
+        }
+        Connections {
+            target: win.svc
+            ignoreUnknownSignals: true
+            function onAlertOpenRequested(symbol: string) {
+                win._owner.openSymbol(symbol);
+            }
         }
     }
 
@@ -731,7 +743,7 @@ MockupWindow {
             prop: "dressAudiowide",
             group: "Type",
             blurb: "The face the popup is set in.",
-            tip: "Dress the popup in Audiowide instead of Inter. Inter is the module default (CLAUDE.md); Audiowide has no tabular figures, so every figure sits in a slot sized by its template either way.",
+            tip: "Dress the popup in Audiowide instead of Inter. Inter is the module default; Audiowide has no tabular figures, so every figure sits in a slot sized by its template either way.",
             val: false
         },
         {

@@ -1557,7 +1557,7 @@ type UpdateRun = {
 
 Each of steps 1-6 is a separate prompt/turn. They drop into
 `modules/system_update/` or `modules/common/components/` respectively
-per the CLAUDE.md placement rule.
+per the placement rule.
 
 > Status 2026-08-30: 1 done (`375a4c4`, then reworked through 2026-08-30);
 > 2 done (`test_update_parser.qml`, `tools/system_update/replay_yay_log.sh`); 3 done

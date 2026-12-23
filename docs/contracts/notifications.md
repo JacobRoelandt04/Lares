@@ -74,7 +74,7 @@ uid): the live `Notification`, the spec's callbacks (`onAction`, `onDefault`, ac
 `update` moves): a body that may be updated takes its data as one object property.
 
 `history.json` = `{ "version": 1, "records": [ ...record ] }`, written 300 ms after the last
-change (coalesced), atomic, with a self-write guard (StocksState pattern). `transient` records
+change (coalesced), atomic, with a self-write guard (as StateFile). `transient` records
 and records whose app rule says `history: false` are never written. Image files live in
 `<state>/notifications/images/<uid>.png` and are deleted with their record.
 
@@ -306,7 +306,7 @@ readonly property int serial
 function timing(uid): { totalMs, leftMs, sticky }   // leftMs as of now, frozen-aware
 function hover(on)
 function replying(on)
-function expireNow(uid)                 // the UI's right swipe (= file) goes via service.file
+                                        // the UI's right swipe (= file) goes via service.file
 signal expired(string uid)
 ```
 `NotificationHolds.qml` (`service.holds`)

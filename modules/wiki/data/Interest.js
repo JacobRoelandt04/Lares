@@ -270,14 +270,6 @@ function _tally(events, now, c, level, family) {
     return out;
 }
 
-// { alpha, beta } of a family, or of one topic inside it.
-function posterior(state, family, topic, now, cfg) {
-    const c = resolve(cfg);
-    const hasTopic = topic !== undefined && topic !== null && topic !== "";
-    const s = _tally(_events(state), now, c, hasTopic ? 2 : 1, family)[hasTopic ? topic : family];
-    return s ? { alpha: s.a, beta: s.b } : { alpha: c.priorAlpha, beta: c.priorBeta };
-}
-
 // How often the reader opens what this family shows: discounted opens over
 // discounted showings, or null while there are fewer than minEvidence showings
 // (a rate over two showings would be a guess dressed as a fact).
@@ -290,12 +282,6 @@ function openRate(state, family, now, cfg) {
 }
 
 // ---- shares --------------------------------------------------------------------
-
-// Win frequency of each arm over `draws` Thompson draws. arms: ids or {id}.
-function sampleShares(state, families, now, rng, draws, cfg) {
-    const c = resolve(cfg);
-    return _thompson(_ids(families), _tally(_events(state), now, c, 1), c, _rngOf(rng), draws > 0 ? draws : c.draws);
-}
 
 function _thompson(arms, tally, c, rng, draws) {
     const n = arms.length, out = {};

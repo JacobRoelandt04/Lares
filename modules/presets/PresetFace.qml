@@ -19,7 +19,7 @@ import "PresetFaceLayout.js" as FaceLayout
 //               monitor, windows: [{class, title, at, size, floating, fullscreen, pinned, group}]}] }
 //   style       PresetsStyle
 //   appLookup   AppLookup (class -> desktop entry, for the icon); null: the class is the icon's only name
-//   ground      what the face stands on (the card's fill): the screens' carve runs from it (CLAUDE.md, A CARVED ITEM'S surfaceColor)
+//   ground      what the face stands on (the card's fill): the screens' carve runs from it (docs/laws/layout.md, The ground of a carve)
 //
 // Facts only in the Repeaters' models (the plan is numbers and names, never a colour: a themed colour in a model rebuilds every delegate
 // on every frame of a theme fade). The plan is PresetFaceLayout.js, pure: a probe reads the same numbers.

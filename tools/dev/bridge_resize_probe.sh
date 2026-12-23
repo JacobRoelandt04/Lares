@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # bridge_resize_probe.sh -- the cast's popup resized by its edge, and the way back to the controls (tools/dev/qml/bridge_resize_probe.qml:
 # r1 no step back while dragged, r2 the drawn phone follows on every frame, r3 the size released is the size dragged to and the popup
-# did not move, r5 the foot's middle moves it, r4 the back carries the size down with the page, r6 the reset eases home). The REAL BridgePopup on the REAL BridgeService, not live; offscreen (forced on the launch
+# did not move, r5 the foot's middle moves it, r4 the back carries the size down with the page, r7 its card lands on the Mirror tile, r6 the reset eases home). The REAL BridgePopup on the REAL BridgeService, not live; offscreen (forced on the launch
 # itself), a private sandbox copy and private homes. Nothing touches a phone, adb or a daemon.
 #
 #   tools/dev/bridge_resize_probe.sh            BRIDGE_RESIZE RESULT PASS | FAIL (<n>/<n>)
@@ -10,6 +10,7 @@
 #     current    the dragged side is judged against the CURRENT size again (the flicker)     -> r1
 #     onesided   a resize holds the opposite edge again (the popup walks)                    -> r3
 #     nomove     the foot's middle is a plain resize edge again                              -> r5
+#     heldtile   the tile is measured once, when the back begins, on the enlarged display      -> r7
 #     jumpreset  the reset writes the resting size at once (no ease)                         -> r6
 set -u
 {
@@ -38,16 +39,18 @@ PY
 run_once() {
     local tree log out rc
     tree=$(mktemp -d "$SCRATCH/brs.XXXXXX") || return 1
-    rsync -a --exclude .git --exclude .qmlls.ini --exclude Screenshots ./ "$tree/" || return 1
+    rsync -a --exclude-from tools/dev/copy_excludes.txt ./ "$tree/" || return 1
     case "$1" in
         "") ;;
-        current) arm "$tree/modules/bridge/BridgePopup.qml" 'dw >= dh ? w / 320 : h / 664' 'Math.abs(w / 320 - popup._zoom) > Math.abs(h / 664 - popup._zoom) ? w / 320 : h / 664' || return 3 ;;
+        current) arm "$tree/modules/bridge/BridgePopup.qml" 'dw >= dh ? w / rw : h / rh' 'Math.abs(w / rw - popup._zoom) > Math.abs(h / rh - popup._zoom) ? w / rw : h / rh' || return 3 ;;
         snapback) arm "$tree/modules/bridge/BridgePopup.qml" '1 + (popup.service.castScale - 1) * popup._castShare' '(popup._castShare > 0.999 ? popup.service.castScale : 1)' || return 3 ;;
         onesided) arm "$tree/modules/bridge/BridgePopup.qml" 'symmetric: true' 'symmetric: false' || return 3 ;;
         nomove) arm "$tree/modules/bridge/BridgePopup.qml" 'moveWidth: Math.round(120 * popup._zoom)' 'moveWidth: 0' || return 3 ;;
         jumpreset) arm "$tree/modules/bridge/BridgePopup.qml" '        resetClock.f = 0;
         resetAnim.restart();' '        popup.service.castScale = 1;
         popup.service.castShift = 0;' || return 3 ;;
+        heldtile) arm "$tree/modules/bridge/screen/ScreenFace.qml" 'readonly property var _tile: screen._m ? screen._tileOf(screen._m.page, screen._m.from) : { x: 0, y: 0, w: 0, h: 0 }' 'property var _tile: ({ x: 0, y: 0, w: 0, h: 0 })
+    on_MChanged: if (screen._m) screen._tile = screen._tileOf(screen._m.page, screen._m.from)' || return 3 ;;
         *) echo "unknown ARM $1"; return 3 ;;
     esac
     mkdir -p "$tree/xdg/config/theme" "$tree/xdg/state" "$tree/xdg/cache" "$tree/home"
@@ -67,8 +70,8 @@ run_once() {
 
 if [ "${ARM:-}" = all ]; then
     bad=0
-    declare -A NEED=([snapback]="r4" [current]="r1" [onesided]="r3" [nomove]="r5" [jumpreset]="r6")
-    for a in snapback current onesided nomove jumpreset; do
+    declare -A NEED=([snapback]="r4" [current]="r1" [onesided]="r3" [nomove]="r5" [jumpreset]="r6" [heldtile]="r7")
+    for a in snapback current onesided nomove jumpreset heldtile; do
         o=$(run_once "$a" 2>&1); rc=$?
         if printf '%s\n' "$o" | grep -aq "BR FAIL ${NEED[$a]}:"; then echo "ARM $a: failed as it must (${NEED[$a]})"
         elif [ "$rc" = 0 ]; then echo "ARM $a: still PASSES (toothless)"; bad=1

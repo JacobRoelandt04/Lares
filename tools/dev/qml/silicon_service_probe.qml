@@ -2182,13 +2182,18 @@ ShellRoot {
             n0 = root.applies().length;
             l0 = limitWrites();
             m0 = modeReads();
+            o0 = root.evOsd.length;
             Sleep.watcher.feed(sleepLine(true));
             Sleep.watcher.feed(sleepLine(false));
         }, function () { return modeReads() > m0; }, 6000);
         root.pause(2500);
-        root.step("resume-refresh: cardwire was read again; resume-nothing: nothing was re-applied", function () {
+        root.step("resume-refresh: cardwire was read again; resume-nothing: nothing was re-applied but the limit, written once again", function () {
             root.check("resume-refresh", modeReads() > m0, String(modeReads() - m0));
-            root.check("resume-nothing", root.applies().length === n0 && limitWrites() === l0 && svc.cpu.profile === "balanced" && svc.cpu.tweaked === false, j([root.applies().length - n0, limitWrites() - l0, svc.cpu.profile]));
+            root.check("resume-nothing", root.applies().length === n0 && svc.cpu.profile === "balanced" && svc.cpu.tweaked === false, j([root.applies().length - n0, svc.cpu.profile]));
+            // the sysfs copy reads 80 whether the firmware kept the limit or not (a hibernate dropped it): ON is written again, once, quietly
+            const lw = root.writes().filter(function (c) { return c.text.indexOf(" set-charge-limit") >= 0; });
+            root.check("resume-limit-again", limitWrites() === l0 + 1 && lw[l0].text === root.base("set-charge-limit 80") && svc.chargeLimitTarget === 80 && root.evOsd.length === o0,
+                       j([limitWrites() - l0, svc.chargeLimitTarget, root.evOsd.length - o0]));
             root.check("resume-upower", root.upCalls("BAT0").length > u0 && svc.battery.upowerWhy === "UPower is not running (The name is not activatable)" && svc.battery.lastFullSource === "own",
                        j([root.upCalls("BAT0").length - u0, svc.battery.upowerWhy, svc.battery.lastFullSource]));
             root.upMode("ok");

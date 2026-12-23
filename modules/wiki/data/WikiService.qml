@@ -857,8 +857,7 @@ Item {
     // ---- the rabbit hole ------------------------------------------------------------------------------------
     // What WikiTool's signals carry arrives with its lists (images, intro.links, intro.stripped) as list
     // WRAPPERS on Qt 6.12 -- Array.isArray false -- and WikiCardModel's guards would empty them (a followed
-    // page would show no links, no photo). A JSON round trip makes real arrays of it (CLAUDE.md, "A NESTED ARRAY
-    // CROSSING A SIGNAL").
+    // page would show no links, no photo). A JSON round trip makes real arrays of it.
     function _plain(v) {
         return v === undefined || v === null ? v : JSON.parse(JSON.stringify(v));
     }

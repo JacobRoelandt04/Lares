@@ -1,5 +1,5 @@
 """The final text's rules (round 5, the user's answers): what is written differs from what the recogniser wrote only where a named rule
-says so, and every rule that fired is named in the `seg`'s `rules`. Config: shell.jsonc `dictation.text`, handed over verbatim by the
+says so, and every rule that fired is named in the `seg`'s `rules`. Config: lares.jsonc `dictation.text`, handed over verbatim by the
 helper's `start` (a missing object, or a missing key, is the default below).
 
   codes         (round 8, the user's "arbitrary codes should also work") a run of spelled characters -- letters said one by one, digit

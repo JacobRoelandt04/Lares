@@ -1,0 +1,14 @@
+# Lares snapshots: after the transaction (named zzz-* so it runs AFTER zz-sbctl.hook signs UKIs), btrfs syncs /boot to /.bootbackup
+# and records the paired post snapshot, restic records what changed, and cleanup starts in the background.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Package
+Target = *
+
+[Action]
+Description = Recording what the update changed...
+When = PostTransaction
+Exec = /usr/local/lib/lares/snapshot/hook done
+NeedsTargets

@@ -9,7 +9,7 @@
 -- Test hooks (tests only): LARES_PANORAMA_INTERNAL, or `panorama.internal_override` set before the file runs (a nested Hyprland's
 -- environment cannot be given a variable), names a connector that counts as the internal panel (the nested env has no eDP).
 
-local ENGINE_VERSION = 6
+local ENGINE_VERSION = 7
 local DATA_JSON = PANORAMA_DATA_JSON or "{}"
 
 panorama = panorama or {}
@@ -1261,9 +1261,17 @@ end
 -- `hyprctl output remove` ANSWERS "output not found" FOR AN OUTPUT THAT IS DISABLED OR MIRRORS (FACT G5), and exec_cmd drops the answer:
 -- the removal is checked by the list. A cast output is never sent `disabled` or `mirror` (M.specOn), so the un-do here is for one an
 -- older engine or a hand left that way: switched on first, removed a moment later (a rule lands after the call that sent it).
+-- A NAME ON ITS WAY OUT IS NOT MADE AGAIN BEFORE IT IS GONE (castGoing): a cast that takes it meanwhile gets its output when the look below
+-- finds the old one away. Made at once, the new output was what the look found, and it was removed.
 local CAST_REMOVE_TRIES = 5
+local castGoing = {}
+local function castCreateOutput(name)
+  hl.exec_cmd("hyprctl output create headless " .. name)
+  log("cast: create %s for %s", name, P.cast.map[name])
+end
 local function castRemoveOutput(name, try)
   try = try or 1
+  castGoing[name] = true
   local m = listed(name)
   -- (not listed yet: its create may still be on the way -- the remove is sent anyway and the look below catches a late arrival)
   local stuck = m ~= nil and (m.enabled == false or m.is_mirror == true)
@@ -1275,9 +1283,11 @@ local function castRemoveOutput(name, try)
     log("cast: remove %s", name)
   end
   arm("castgone:" .. name, stuck and 300 or 500, function()
-    if not listed(name) then return end
-    if try >= CAST_REMOVE_TRIES then log("cast: %s is still there after %d tries", name, try); publish(); return end
-    castRemoveOutput(name, try + 1)
+    local there = listed(name)
+    if there and try < CAST_REMOVE_TRIES then castRemoveOutput(name, try + 1); return end
+    castGoing[name] = nil
+    if there then log("cast: %s is still there after %d tries", name, try); publish()
+    elseif P.cast.map[name] then castCreateOutput(name) end
   end)
 end
 
@@ -1306,15 +1316,17 @@ function P.cast_open(idText)
   for _, n in ipairs(keysOf(P.cast.map)) do if P.cast.map[n] == id then name = n; break end end
   if not name then
     local n = 1
-    while P.cast.map[string.format("LARES-CAST-%d", n)] or listed(string.format("LARES-CAST-%d", n)) do n = n + 1 end
+    local function taken(c) return P.cast.map[c] or (listed(c) and not castGoing[c]) end
+    while taken(string.format("LARES-CAST-%d", n)) do n = n + 1 end
     name = string.format("LARES-CAST-%d", n)
     P.cast.map[name] = id
   end
   P.cast.keep[name] = true
   castSave()
-  if not listed(name) then
-    hl.exec_cmd("hyprctl output create headless " .. name)
-    log("cast: create %s for %s", name, id)
+  if castGoing[name] then
+    log("cast: %s for %s is made once the old one is gone", name, id)
+  elseif not listed(name) then
+    castCreateOutput(name)
   else
     log("cast: %s is there for %s", name, id)
   end

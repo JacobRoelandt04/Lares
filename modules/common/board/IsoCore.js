@@ -2,7 +2,7 @@
 
 // =============================================================================
 // IsoCore.js -- the true isometric camera every board shader uses, for QML: placing the scene in its item, placing a live patch and the holograms, and
-// hit-testing a click by arithmetic (a ShaderEffect receives no input of its own worth having: CLAUDE.md, "A captured item ...").
+// hit-testing a click by arithmetic (a ShaderEffect receives no input of its own worth having).
 // The board toolkit's core; a scene's own camera file (silicon's IsoCamera.js) adds what only that scene's parts need (its fit, its patches).
 //
 // Screen x = ox + s * dot(P, R), screen y = oy - s * dot(P, U), P in board millimetres.

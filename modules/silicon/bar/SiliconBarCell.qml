@@ -26,7 +26,7 @@ import "../../common/components/Mix.js" as Mix
 //
 // Every colour is a Theme token or a mix of two; the cell sits on `groundColor` (transparent by
 // default: the pill's own fill, which sinks under the pointer -- a carved box on a ground that changes
-// eases to alpha, CLAUDE.md). The face hands it `grooveColor`, a step deeper than that fill.
+// eases to alpha). The face hands it `grooveColor`, a step deeper than that fill.
 // =============================================================================
 Item {
     id: cell
