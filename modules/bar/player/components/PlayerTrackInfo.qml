@@ -114,6 +114,12 @@ Item {
     // measurements, so the real text resolves in place when it arrives.
     property bool empty: false
     property bool compact: false         // album folds onto the artist's line
+    // Whose music it is, when that is worth saying (PlayerNameChip): "" hides it; `playerChoosable`: there are others, and it is a button.
+    property string playerName: ""
+    property bool playerChoosable: false
+    signal playerClicked(Item chip)
+    // Whether the two lines below lead anywhere: a player without a library has no pages.
+    property bool links: true
     // The artist's and the album's lines are links (the host opens their pages). In compact the one line carries both and it is the album's.
     signal artistClicked()
     signal albumClicked()
@@ -297,7 +303,7 @@ Item {
     // The narrowest width at which the two figures and the chip cannot touch.
     // The three text lines elide, so they ask for nothing.
     implicitWidth: root._timeSlot * 2
-        + (fidChip.implicitWidth > 0 ? fidChip.implicitWidth + root.figureGap * root._s * 2 : 0)
+        + (chips.width > 0 ? chips.width + root.figureGap * root._s * 2 : 0)
     implicitHeight: root._blockHeight + root.timesGap * root._s + root._timesH
         + root.figuresBottomGap * root._s
 
@@ -316,7 +322,7 @@ Item {
         }
         width: Math.min(Math.ceil(ink.advanceWidth), link.line.width)
         height: link.line.height
-        enabled: link.line.text.length > 0 && !root.empty
+        enabled: root.links && link.line.text.length > 0 && !root.empty
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
     }
@@ -476,9 +482,38 @@ Item {
             font: timeFm.font
         }
 
+        // The two chips are centred as one; a chip that is not there takes no room.
+        QtObject {
+            id: chips
+            readonly property real gap: fidChip.implicitWidth > 0 && nameChip.implicitWidth > 0 ? root.figureGap * root._s : 0
+            readonly property real width: fidChip.implicitWidth + chips.gap + nameChip.implicitWidth
+        }
+        PlayerNameChip {
+            id: nameChip
+            objectName: "trackPlayer"
+            anchors.left: fidChip.right
+            anchors.leftMargin: chips.gap
+            anchors.verticalCenter: parent.verticalCenter
+            width: nameChip.implicitWidth
+            height: nameChip.implicitHeight
+            name: root.playerName
+            choosable: root.playerChoosable
+            maxWidth: Math.max(60, timesRow.width - 2 * (root._timeSlot + root.figureGap * root._s) - (fidChip.implicitWidth > 0 ? fidChip.implicitWidth + root.figureGap * root._s : 0))
+            listScale: root._s
+            fontFamily: root.fontFamily
+            surfaceColor: root.surfaceColor
+            chipColor: root.chipColor
+            bevelColor: root.bevelColor
+            shadowColor: root.borderColor
+            mutedColor: root.mutedColor
+            accentColor: root.accentColor
+            onClicked: root.playerClicked(nameChip)
+        }
+
         PlayerFidelityChip {
             id: fidChip
             anchors.horizontalCenter: parent.horizontalCenter
+            anchors.horizontalCenterOffset: -Math.round((chips.gap + nameChip.implicitWidth) / 2)
             anchors.verticalCenter: parent.verticalCenter
             width: fidChip.implicitWidth
             height: fidChip.implicitHeight

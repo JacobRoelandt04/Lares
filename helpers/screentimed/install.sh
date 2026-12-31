@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # install.sh -- install (or remove) the screentime daemon for the CURRENT USER. No root, no systemctl.
 #
-#   cargo build --release            (this script never runs cargo)
+#   ../get.sh screentimed            (GitHub's build of these sources, else cargo's)
 #   ./install.sh                     install
 #   ./install.sh --uninstall         remove exactly what install put there; the data is never deleted
 #   ./install.sh --dry-run           say what would happen, change nothing (works with --uninstall too)
@@ -48,7 +48,7 @@ if [ "$UNINSTALL" = 1 ]; then
     exit 0
 fi
 
-[ -x "$BIN_SRC" ] || die "no binary at $BIN_SRC (cargo build --release first)"
+[ -x "$BIN_SRC" ] || die "no binary at $BIN_SRC (helpers/get.sh screentimed first)"
 [ -f "$UNIT_SRC" ] || die "no unit at $UNIT_SRC"
 run mkdir -p -- "$(dirname "$BIN_DST")" "$(dirname "$UNIT_DST")"
 # The data moved with the project's name (lares migrate-name): while it is still under the old one, a new empty dir here would be a second copy

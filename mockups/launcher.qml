@@ -967,7 +967,7 @@ MockupWindow {
             label: "height (rows)",
             prop: "rows",
             group: "Size",
-            tip: "How many rows tall the popup is, whatever is listed (it never resizes while you type); it resizes at once when changed. 9: launcher.jsonc's `rows` default. The real shell reads launcher.jsonc; the panel's number overrides it here, so Reset (or Save to mockup) is how it travels. Less tall = the confirm flourish's rise starts closer to its end.",
+            tip: "How many rows tall the popup is, whatever is listed (it never resizes while you type); it resizes at once when changed. 9: launcher.jsonc's `rows` default. The real shell reads launcher.jsonc; the panel's number overrides it here, so Reset (or Save) is how it travels. Less tall = the confirm flourish's rise starts closer to its end.",
             val: 5,
             from: 3,
             to: 30,

@@ -51,6 +51,18 @@ import "modules/common/system"
 //             at a light load fires -> a silent re-kick (two `apply profile=`, the kick's profile never shown, no OSD, no hold dropped) ->
 //             cured within the recheck gives NO notice; still hot -> a critical notice + a Performance hold -> cooled below 75 -> released;
 //             a resume makes ONE kick; a profile with no baseline fires only on the extreme case; a steady load teaches the baseline.
+//   amd       an AMD laptop against the REAL helper in test mode: turbo is cpufreq's `boost`, the sensor k10temp, and the power limits are
+//             asus-armoury's -- a floor each, another range on the battery, gone with a profile, a plug or a sleep. A profile step, a
+//             limit by hand, a sleep, the charger out and in, a profile by power whose number is above the battery's range, a
+//             profile changed outside, and the kernel's generic governors.
+//   one       a machine with one graphics chip, no helper and no cardwire. A card (AMD's): the board's lone card, its figures from the driver's files,
+//             followed while the popup is open and gone when it is shut, nvidia-smi never asked. NVIDIA's in its place: nvidia-smi is. Then the
+//             graphics in the processor, whose load is what the chip did not sleep; and a machine with two again.
+//   daemon    no helper, and power-profiles-daemon (tools/dev/stubs/silicon/ppd_stub.py): not installed, then installed while the shell runs; a burst
+//             is one switch, a step while one is on its way is the next, a refusal and a switch that is not done animate back with the reason; the
+//             laptop's key; a hold, the profile by power, a sleep; the daemon gone and back, one that finds nothing to set, and Fedora's.
+//   daemonhelper  a helper that has no profiles to give, beside the daemon: the daemon's are used, the charge limit stays the helper's; once the helper
+//             has profiles, the daemon is left alone.
 //   boot      the boot profile (Q16) against the REAL helper in test mode: silicon.jsonc's `defaultProfile` is STORED as the
 //             helper's boot set (ONE set-boot with that profile's linked values; the fake state dir's boot.json holds them),
 //             a second shell writes nothing, another profile and an edit of the named row write again (hot), no key writes
@@ -81,7 +93,7 @@ ShellRoot {
     readonly property var helperFlags: ["--sysfs-root", root.tree, "--proc-root", root.tree + "/proc", "--state-dir", root.fx + "/state",
                                         "--modules-root", root.tree + "/usr/lib/modules", "--run-root", root.fx + "/runroot"]
     readonly property string unitLink: root.fx + "/runroot/run/systemd/units/invocation:silicon-mux.service"
-    readonly property var statusCmd: (root.phase === "nohelper" || root.phase === "mock") ? ["/nonexistent/silicon-helper"] : [root.helperBin].concat(root.helperFlags)
+    readonly property var statusCmd: (["nohelper", "mock", "one", "daemon"].indexOf(root.phase) >= 0) ? ["/nonexistent/silicon-helper"] : [root.helperBin].concat(root.helperFlags)
     readonly property var writeCmd: ["pkexec", root.helperBin].concat(root.helperFlags)
     // Armed only by the runner (tools/dev/silicon_service_probe.sh: private bus, stubs first on PATH). Anything
     // else -- tools/dev/smoke.sh loading this file to read its warnings -- must not ask the machine or the
@@ -121,12 +133,13 @@ ShellRoot {
         helperStatusCommand: root.phase === "mux" || root.phase === "boot" ? ["/nonexistent/silicon-helper"] : root.statusCmd
         helperWriteCommand: root.writeCmd
         cardwireBus: "session"
-        cardwireEnabled: root.armed && root.phase !== "mock" && root.phase !== "mux" && root.phase !== "update" && root.phase !== "boot" && root.phase !== "fan"
+        cardwireEnabled: root.armed && ["mock", "mux", "update", "boot", "fan", "amd", "one", "daemon", "daemonhelper"].indexOf(root.phase) < 0
+        profilesBus: "session"
         // the helper's boot set is the fake machine's (never /var/lib/silicon), in every phase
         bootFile: root.bootJsonFile
         // (the update phase's hold reads the REAL /proc: the supervisor's cmdline is there, not in the fake one)
         procRoot: root.phase === "update" ? "/proc" : root.tree + "/proc"
-        defaultPaths: ({ battery: root.tree + "/sys/class/power_supply/BAT0", ac: root.tree + "/sys/class/power_supply/AC0" })
+        batteryReader: pack
         helperTimeoutMs: 2500
         upowerGdbus: root.upowerBin
         upowerEnabled: root.phase === "main"
@@ -136,8 +149,16 @@ ShellRoot {
         evdiModule: root.tree + "/sys/module/evdi"
         // (the MUX phase starts its own shells, each counted with its monitors: this one stays out of it, as it does for cardwire)
         displayEnabled: root.phase !== "mux" && root.phase !== "boot"
+    }
+    // The shell's one battery reader, on the fake machine, paced by the service under test (what the notifier and the lock are handed too).
+    BatteryData {
+        id: pack
+        live: root.armed
+        paced: true
+        sysRoot: root.tree + "/sys"
+        lowAt: svc.config.battery.lowAt
         // the power_supply udev monitor is the shim's too (its own feed); only the main phase makes the plug events its steps feed
-        powerEventsEnabled: root.phase === "main"
+        watch: root.phase === "main"
     }
     // UPower's reader on its own, against the stand-in, for the checks the service's single instance cannot make (main phase only)
     UpowerHistory {
@@ -252,7 +273,7 @@ ShellRoot {
     }
     // The long phases are one story: a step that came out red leaves the machine somewhere the next steps do not
     // expect, so they would only time out one after the other. They stop at the first red check.
-    readonly property bool failFast: root.phase === "mux" || root.phase === "update" || root.phase === "boot"
+    readonly property bool failFast: root.phase === "mux" || root.phase === "update" || root.phase === "boot" || root.phase === "amd"
     function advance() {
         root.stepIndex++;
         if (root.stepIndex >= root.steps.length || (root.failFast && !root.ok)) {
@@ -323,6 +344,14 @@ ShellRoot {
             root.buildBoot();
         else if (root.phase === "fan")
             root.buildFan();
+        else if (root.phase === "amd")
+            root.buildAmd();
+        else if (root.phase === "one")
+            root.buildOne();
+        else if (root.phase === "daemon")
+            root.buildDaemon();
+        else if (root.phase === "daemonhelper")
+            root.buildDaemonHelper();
         else
             root.buildMain();
         ticker.start();
@@ -520,6 +549,239 @@ ShellRoot {
         root.step("hidden: nothing was written", function () {
             root.check("hidden-no-write", root.writes().length === 0, j(root.writes()));
         });
+    }
+
+    // ---- a machine with one graphics chip (the runner made the tree and the machine file: silicon_service_probe.sh, phase one) ----------------------
+    function buildOne() {
+        const dev = root.tree + "/sys/bus/pci/devices/";
+        const machine = cards => root.putInPlace(root.fx + "/machine.json", JSON.stringify({ version: 1, cards: cards, cannot: { "silicon.gpu": "one card" } }) + "\n");
+        const card = (pci, id, name, separate) => ({ pci: pci, id: id, name: name, builtin: true, separate: separate });
+        const asked = () => root.calls("nvidia-smi.log").length;
+        const figures = () => j([svc.gpu.util, svc.gpu.tempC, svc.gpu.watts, svc.gpu.vramUsedMB, svc.gpu.vramTotalMB]);
+        root.step("one: the popup opens, the card's own files are read", () => { svc.popupOpen = true; }, () => svc.gpu.util !== null, 10000);
+        root.step("one: a card that is alone is there, awake and nobody's to switch; another load", () => {
+            const g = svc.gpu;
+            root.check("one-card", svc.graphics === "card" && g.lone && g.awake && g.inUse && !g.present && svc.gpuMode === 3 && j(g.steps) === "[]", j([svc.graphics, g.lone, g.dState, g.present, svc.gpuMode, g.steps]));
+            root.check("one-figures", figures() === "[37,54,83.2,2048,8176]", figures());
+            root.check("one-words", svc.caption.gpu === "" && svc.names.gpu === "Radeon RX 7600", j([svc.caption.gpu, svc.names.gpu]));
+            root.check("one-refused", svc.setGpuMode(2, {}) === false && svc.stepGpuMode(-1) === false, "");
+            root.put(dev + "0000:03:00.0/gpu_busy_percent", "81\n");
+        }, () => svc.gpu.util === 81, 8000);
+        root.step("one: another load is followed; the popup closes", () => { svc.popupOpen = false; }, () => svc.gpu.util === null, 4000);
+        root.step("one: nvidia-smi was not asked about AMD's; NVIDIA's in its place", () => {
+            root.check("one-no-smi", asked() === 0, String(asked()));
+            machine([card("0000:01:00.0", "10de:28e0", "GeForce RTX 4060", true)]);
+        }, () => svc.names.gpu.endsWith("RTX 4060"), 6000);
+        root.step("one: with the popup shut nobody asks", () => {
+            root.check("one-shut", asked() === 0 && svc.graphics === "card", String(asked()));
+            svc.popupOpen = true;
+        }, () => svc.gpu.util === 37 && svc.gpu.vramTotalMB === 8188, 6000);
+        root.step("one: nvidia-smi answers for NVIDIA's; a chip that only counts its sleep, in the processor", () => {
+            root.check("one-smi", asked() > 0, "");
+            machine([card("0000:00:02.0", "8086:46a6", "Iris Xe Graphics", false)]);
+        }, () => svc.graphics === "processor" && svc.igpu.busy === 1, 10000);
+        root.step("one: it has not slept since the last reading; now all the time", () => {
+            const g = svc.gpu;
+            root.check("one-processor", !g.lone && !g.present && !g.awake && g.util === null && svc.names.gpu === "Iris Xe" && svc.caption.gpu === "", j([g.lone, g.present, g.dState, g.util, svc.names.gpu, svc.caption.gpu]));
+            root.put(dev + "0000:00:02.0/tile0/gt0/gtidle/idle_residency_ms", "99000000\n");
+        }, () => svc.igpu.busy === 0, 8000);
+        root.step("one: two cards are nobody's one", () => machine([card("0000:00:02.0", "8086:46a6", "Iris Xe Graphics", false), card("0000:01:00.0", "10de:28e0", "GeForce RTX 4060", true)]),
+                  () => svc.graphics === "" && svc.igpu.busy === null && !svc.gpu.lone, 6000);
+    }
+
+    // ---- power-profiles-daemon, where the helper has no profiles to give -----------------------------------------------------
+    function ppd(method, arg) {
+        root.ops++;
+        stim.run(["gdbus", "call", "--session", "--dest", "org.lares.PpdStub", "--object-path", "/org/lares/ppd_stub", "--method", "org.lares.PpdStub." + method, String(arg)], res => {
+            root.ops--;
+            if (res.code !== 0)
+                root.check("ppd " + method, false, res.err);
+        });
+    }
+    // the switches that reached it, its words
+    function ppdSets() { return root.calls("ppd.log").map(c => c.text.replace(/^SET /, "")); }
+    function ppdReads() { return root.calls("busctl.log").filter(c => c.text.indexOf(" GetAll s org.freedesktop.UPower.PowerProfiles") > 0).length; }
+
+    function buildDaemon() {
+        const refused = [], osd = [];
+        const cap = () => svc.caption.cpu;
+        const sleepLine = on => "/org/freedesktop/login1: org.freedesktop.login1.Manager.PrepareForSleep (" + on + ",)\n";
+        const plug = on => { root.put(root.acOnline, on ? "1" : "0"); root.ops++; stim.run(["true"], () => { root.ops--; pack.read(); }); };
+        let n0 = 0, o0 = 0, r0 = 0;
+        const mark = () => { n0 = root.ppdSets().length; o0 = osd.length; r0 = refused.length; };
+        const since = () => root.ppdSets().slice(n0).join(" ");
+        const at = (name, word) => svc.cpu.profile === name && Model.PROFILES[svc.profileTarget] === name && svc.cpu.present;
+        svc.writeRefused.connect((zone, why) => refused.push(zone + ": " + why));
+        svc.osd.connect(r => osd.push(r.title));
+
+        root.step("ppd: neither the helper nor the daemon is there", () => { svc.popupOpen = true; }, () => cap() === "Profile unknown · power-profiles-daemon is not installed", 8000);
+        root.step("ppd: a step refuses with that reason; the daemon is installed", () => {
+            root.check("ppd-absent", !svc.cpu.present && svc.setProfile(2) === false && refused.join() === "cpu: Power control is unavailable: power-profiles-daemon is not installed", j(refused));
+            root.ppd("Own", true);
+            root.refreshAfter();
+        }, () => at("balanced"), 6000);
+        // (the daemon says nothing of the machine: the cores' files are where every kernel has them)
+        root.step("ppd: the three profiles, nothing to tune, and the cores' clock is read", null, () => svc.cpu.clockMHz === 925, 6000);
+        root.step("ppd: a burst", () => {
+            const c = svc.cpu;
+            root.check("ppd-facts", j(c.profiles) === '["quiet","balanced","performance"]' && !c.tweaked && !c.capsWritable && Object.keys(c.features).filter(k => c.features[k]).join() === "profile" && cap() === "Balanced", j([c.features, cap()]));
+            root.check("ppd-no-tuning", svc.setTuning({ turbo: false }) === false && svc.caption.cpuError !== "", svc.caption.cpuError);
+            mark();
+            svc.setProfile(2);
+        });
+        root.pause(120);
+        root.step("ppd: ... of three steps", () => svc.setProfile(1));
+        root.pause(120);
+        root.step("ppd: ... ends on the last", () => svc.setProfile(0), () => at("quiet"), 6000);
+        root.pause(800);
+        root.step("ppd: ... is one switch; a step while a switch is on its way", () => {
+            root.check("ppd-burst-one-switch", since() === "power-saver" && osd.length === o0 && root.ppdReads() > 0, since());
+            mark();
+            root.ppd("Delay", 900);
+            svc.setProfile(2);
+        }, () => root.calls("busctl.log").filter(c => / ActiveProfile s performance$/.test(c.text)).length === 1, 6000);
+        root.step("ppd: ... the last one wins", () => svc.setProfile(1), () => since() === "performance balanced" && at("balanced"), 8000);
+        root.step("ppd: ... and the glyph never went back to an earlier one; polkit says no", () => {
+            root.check("ppd-latest", refused.length === r0 && svc.caption.cpuError === "" && osd.length === o0, j([refused.slice(r0), svc.caption.cpuError]));
+            root.ppd("Delay", 0);
+            root.ppd("Deny", true);
+            svc.setProfile(2);
+        }, () => refused.length === r0 + 1, 6000);
+        root.step("ppd: ... the profile stays, with the reason; a switch that is not done", () => {
+            root.check("ppd-refused", at("balanced") && refused[r0] === "cpu: power-profiles-daemon: Access denied" && svc.caption.cpuError === "power-profiles-daemon: Access denied", j([refused[r0], svc.caption.cpuError]));
+            root.ppd("Deny", false);
+            root.ppd("Ignore", true);
+            svc.setProfile(0);
+        }, () => refused.length === r0 + 2, 6000);
+        root.step("ppd: ... is told too; the laptop's key", () => {
+            root.check("ppd-not-done", at("balanced") && refused[r0 + 1] === "cpu: The profile reads back balanced, not quiet", refused[r0 + 1]);
+            root.ppd("Ignore", false);
+            mark();
+            root.ppd("Outside", "performance");
+        }, () => at("performance"), 4000);
+        root.step("ppd: ... moves the glyph and shows on the screen; a hold", () => {
+            root.check("ppd-outside", osd.slice(o0).join() === "Performance" && since() === "", j([osd.slice(o0), since()]));
+            mark();
+            root.ppd("Outside", "power-saver");
+        }, () => at("quiet"), 4000);
+        root.step("ppd: a hold raises it", () => { PowerBus.hold("probe", "balanced", "the probe"); }, () => at("balanced") && svc.cpu.heldBy === "probe", 6000);
+        root.step("ppd: ... and its end puts it back", () => { PowerBus.release("probe"); }, () => at("quiet") && svc.cpu.heldBy === "", 6000);
+        root.step("ppd: the profile by power", () => root.putInPlace(root.cfgPath, '{ "onPower": { "battery": "quiet", "ac": "balanced" } }\n'), () => svc.config.onPower.ac === "balanced", 6000);
+        root.step("ppd: ... the charger in", () => plug(true), () => at("balanced"), 6000);
+        root.step("ppd: ... and out", () => plug(false), () => at("quiet"), 6000);
+        root.step("ppd: a sleep", () => {
+            root.check("ppd-hold-power", since() === "balanced power-saver balanced power-saver", since());
+            mark();
+            Sleep.watcher.feed(sleepLine(true));
+            Sleep.watcher.feed(sleepLine(false));
+        });
+        root.pause(1500);
+        root.step("ppd: ... switches nothing; the daemon goes", () => {
+            root.check("ppd-sleep", since() === "" && at("quiet"), since());
+            root.ppd("Own", false);
+        }, () => !svc.cpu.present && cap() === "Profile unknown · power-profiles-daemon is not running", 4000);
+        root.step("ppd: ... and comes back with another profile", () => { root.ppd("Outside", "balanced"); root.ppd("Own", true); }, () => at("balanced") && cap() === "Balanced", 4000);
+        root.step("ppd: a machine where it has nothing to set", () => root.ppd("Machine", "nothing"), () => !svc.cpu.present && cap() === "Profile unknown · power-profiles-daemon finds nothing to set here", 4000);
+        root.step("ppd: a processor's own preference is enough", () => root.ppd("Machine", "cpu"), () => at("balanced"), 4000);
+        root.step("ppd: Fedora's, in the middle of a profile of tuned's own", () => { root.ppd("Machine", "tuned"); root.ppd("Outside", "unknown"); }, () => svc.cpu.present && cap() === "Unknown", 4000);
+        root.step("ppd: ... can be switched", () => svc.setProfile(0), () => at("quiet"), 6000);
+        root.step("ppd: nothing asked for root", () => root.check("ppd-no-root", root.logLines("pkexec.log").length === 0, j(root.logLines("pkexec.log"))));
+    }
+
+    function buildDaemonHelper() {
+        let n0 = 0;
+        root.step("ppdh: the helper answers without profiles, the daemon has them", () => { svc.popupOpen = true; },
+                  () => svc.helper.ok && svc.cpu.present && svc.cpu.profile === "balanced" && root.ppdReads() > 0, 12000);
+        root.step("ppdh: a step goes to the daemon", () => svc.setProfile(2), () => root.ppdSets().join() === "performance" && svc.cpu.profile === "performance", 6000);
+        root.step("ppdh: the charge limit to the helper", () => {
+            root.check("ppdh-no-apply", root.writes().length === 0, j(root.writes()));
+            svc.setChargeLimit(true);
+        }, () => root.writes().length === 1 && svc.battery.limitOn, 6000);
+        root.step("ppdh: the kernel shows the firmware's profiles", () => {
+            root.sh("mv '" + root.tree + "/platform-profile' '" + root.tree + "/sys/class/' && printf '%s' 'quiet balanced performance' > '" + root.profileFile + "_choices' && echo quiet > '" + root.profileFile + "' && echo quiet > '" + root.profileClassFile + "'");
+            root.refreshAfter();
+        }, () => svc.cpu.profile === "quiet" && svc.cpu.features.epp, 8000);
+        root.step("ppdh: a step goes to the helper now, and the daemon is not listened to", () => {
+            n0 = root.ppdReads();
+            svc.setProfile(1);
+            root.ppd("Outside", "power-saver");
+        }, () => root.applies().length === 1 && svc.cpu.profile === "balanced", 6000);
+        root.pause(800);
+        root.step("ppdh: ... nor asked", () => root.check("ppdh-daemon-alone", root.ppdReads() === n0 && svc.cpu.profile === "balanced" && root.ppdSets().length === 1, j([root.ppdReads() - n0, svc.cpu.profile, root.ppdSets()])));
+    }
+
+    // ---- an AMD laptop (the runner made the tree one: silicon_service_probe.sh, phase amd) ------------------------------------
+    function buildAmd() {
+        const armoury = root.tree + "/sys/devices/virtual/firmware-attributes/asus-armoury/attributes";
+        const cpufreq = root.tree + "/sys/devices/system/cpu/cpufreq";
+        const now = () => ["ppt_pl1_spl", "ppt_pl2_sppt"].map(n => root.fileText(armoury + "/" + n + "/current_value").trim()).join(" ");
+        const last = () => { const a = root.applies(); return a.length > 0 ? a[a.length - 1].text.substring(root.helperBase.length + 1) : ""; };
+        const sleepLine = on => "/org/freedesktop/login1: org.freedesktop.login1.Manager.PrepareForSleep (" + on + ",)\n";
+        // the charger: the driver has another pair of limits for each source, its last written ones included
+        const plug = (on, own, kept) => root.sh("cd '" + armoury + "' && echo " + own[0] + " > ppt_pl1_spl/default_value && echo " + own[1] + " > ppt_pl2_sppt/default_value && echo "
+                                                + kept[0] + " > ppt_pl1_spl/current_value && echo " + kept[1] + " > ppt_pl2_sppt/current_value && echo " + (on ? 1 : 0) + " > '" + root.acOnline + "'");
+        const cfg = o => root.putInPlace(root.cfgPath, JSON.stringify(o) + "\n");
+        const calls = () => root.applies().length;
+        // a change by another program, between two readings of the battery (the knobs are looked at with each)
+        const outside = script => {
+            pack.read();
+            root.ops++;
+            stim.run(["sh", "-c", script], () => { root.ops--; pack.read(); });
+        };
+        let n0 = 0;
+        root.step("amd: the machine is read", () => { svc.popupOpen = true; }, () => svc.helper.ok && svc.cpu.present && svc.cpu.tempC !== null && svc.battery.ac === true, 20000);
+        root.step("amd: turbo and the limits are there, intel_pstate's share is not", () => {
+            const c = svc.cpu, f = c.features;
+            root.check("amd-features", f.turbo && f.epp && f.governor && f.caps && !f.maxPerfPct && c.turbo === true, j(f));
+            root.check("amd-limits", j([c.capFloorW, c.capCeilW, c.pl1W, c.pl2W]) === '[{"pl1":15,"pl2":35},{"pl1":45,"pl2":65},45,65]' && c.capsWritable, j([c.capFloorW, c.capCeilW, c.pl1W, c.pl2W]));
+            // (the one for all: the files here do not follow each other, as the kernel's do)
+            outside("echo 0 > '" + cpufreq + "/boost'");
+        }, () => svc.cpu.turbo === false, 8000);
+        root.step("amd: turbo switched off by another program is seen; a profile step", () => {
+            root.check("amd-step-asked", svc.setProfile(0) === true, svc.caption.cpuError);
+        }, () => svc.cpu.profile === "quiet" && !svc.cpu.tweaked, 6000);
+        root.step("amd: it wrote no number, so the profile's own limits stand", () => {
+            root.check("amd-step", last() === "apply profile=quiet governor=powersave epp=power turbo=0 pl1_w=firmware pl2_w=firmware" && now() === "45 65", j([last(), now()]));
+            root.check("amd-hand", svc.setTuning({ pl1W: 14 }) === false && svc.setTuning({ pl1W: 30 }) === true, svc.caption.cpuError);
+        }, () => svc.cpu.pl1W === 30 && svc.cpu.tweaked, 6000);
+        root.step("amd: a sleep, and the limit set by hand is written again", () => {
+            n0 = calls();
+            Sleep.watcher.feed(sleepLine(true));
+            Sleep.watcher.feed(sleepLine(false));
+        }, () => calls() > n0, 8000);
+        root.pause(800);
+        root.step("amd: ... that one and nothing else; the charger out: the battery's range", () => {
+            root.check("amd-sleep", calls() === n0 + 1 && last() === "apply pl1_w=30", j([calls() - n0, last()]));
+            n0 = calls();
+            plug(false, [35, 54], [35, 54]);
+        }, () => svc.cpu.capCeilW.pl1 === 35, 8000);
+        root.pause(800);
+        root.step("amd: nothing was asked there, so nothing is written; the charger in, where a limit was left", () => {
+            root.check("amd-battery", calls() === n0 && svc.cpu.pl1W === 35 && !svc.cpu.tweaked, j([calls() - n0, svc.cpu.pl1W, svc.cpu.tweaked]));
+            plug(true, [45, 65], [30, 65]);
+        }, () => calls() > n0 && now() === "45 65", 8000);
+        root.step("amd: a plug ends a limit set by hand; a number for both profiles, and Quiet on the battery", () => {
+            root.check("amd-plug", last() === "apply pl1_w=firmware", last());
+            cfg({ onPower: { battery: "quiet" }, profiles: { quiet: { pl1W: 40 }, balanced: { pl1W: 40 } } });
+        }, () => svc.config.onPower.battery === "quiet", 6000);
+        root.step("amd: Balanced with its number", () => svc.setProfile(1), () => svc.cpu.profile === "balanced" && svc.cpu.pl1W === 40 && !svc.cpu.tweaked, 6000);
+        root.step("amd: the charger out: Quiet comes, its number brought into the battery's range", () => plug(false, [35, 54], [35, 54]), () => svc.cpu.profile === "quiet", 8000);
+        root.step("amd: ... which is the ceiling there; back on the mains", () => {
+            root.check("amd-power", last().indexOf("apply profile=quiet ") === 0 && last().indexOf(" pl1_w=35 ") > 0 && svc.caption.cpuError === "", last() + " " + svc.caption.cpuError);
+            n0 = calls();
+            plug(true, [45, 65], [45, 65]);
+        }, () => calls() > n0 && now() === "40 65", 8000);
+        root.step("amd: Quiet on the mains has its number; Balanced from outside, by a key", () => {
+            root.check("amd-mains", last() === "apply pl1_w=40", last());
+            n0 = calls();
+            outside("echo balanced > '" + root.profileFile + "'; echo balanced > '" + root.profileClassFile + "'");
+        }, () => calls() > n0 && svc.cpu.profile === "balanced", 8000);
+        root.step("amd: its number is written though the kernel still says it; then the kernel's generic governors", () => {
+            root.check("amd-outside", last().indexOf(" pl1_w=40") > 0, last());
+            root.sh("for p in '" + cpufreq + "'/policy*; do echo 'conservative ondemand userspace powersave performance schedutil' > $p/scaling_available_governors; done");
+            root.refreshAfter();
+        }, () => svc.cpu.governors.length === 6, 8000);
+        root.step("amd: Performance follows the load, it does not sit at the lowest speed", () => svc.setProfile(2), () => svc.cpu.profile === "performance" && svc.cpu.governor === "schedutil" && !svc.cpu.tweaked, 6000);
     }
 
     // ---- the mock: the same members as the service, driven by a timeline --------------------------------------
@@ -772,12 +1034,12 @@ ShellRoot {
 
     function buildNoHelper() {
         root.step("nh: the helper is found missing, and nothing else is", null, function () {
-            root.detail = j([svc.helper, svc.gpu.present, svc.gpu.why, svc.battery.present]);
-            return !svc.helper.ok && !svc.helper.installed && svc.battery.present && !svc.gpu.present;
+            root.detail = j([svc.helper, svc.gpu.present, svc.gpu.why, svc.battery.present, svc.cpu.why]);
+            return !svc.helper.ok && !svc.helper.installed && svc.battery.present && !svc.gpu.present && svc.cpu.why === "power-profiles-daemon is not installed";
         }, 12000);
         root.step("nh: the CPU zone is absent and says why", function () {
             root.check("nh: cpu absent", svc.cpu.present === false && svc.cpu.profiles.length === 0 && svc.cpu.capCeilW.pl1 === null, j(svc.cpu));
-            root.check("nh: caption names the helper", svc.caption.cpu === "Profile unknown · silicon-helper is not installed", svc.caption.cpu);
+            root.check("nh: caption names what to install", svc.caption.cpu === "Profile unknown · power-profiles-daemon is not installed", svc.caption.cpu);
         });
         root.step("nh: the GPU zone is absent and says why", function () {
             root.check("nh: gpu absent", svc.gpu.present === false && svc.gpu.steps.length === 0, j(svc.gpu.steps));
@@ -875,11 +1137,6 @@ ShellRoot {
 
     // ---- what the service said ---------------------------------------------------------------------
     property var evBattery: []
-    // The shell's one battery reader, fed by the service under test (what the notifier and the lock are handed).
-    SiliconBatteryAdapter {
-        id: batteryAdapter
-        silicon: svc
-    }
     property var evAc: []
     property var evPower: []
     property var evRefused: []
@@ -1021,7 +1278,7 @@ ShellRoot {
             root.check("facts-cpu-knobs", c.epp === "balance_power" && c.turbo === true && c.governor === "powersave" && c.maxPerfPct === 100 && c.pl1W === 45 && c.pl2W === 115,
                        j([c.epp, c.turbo, c.governor, c.maxPerfPct, c.pl1W, c.pl2W]));
             root.check("facts-cpu-lists", j(c.eppChoices) === '["power","balance_power","balance_performance","performance"]' && j(c.governors) === '["performance","powersave"]', j([c.eppChoices, c.governors]));
-            root.check("facts-cpu-limits", c.capFloorW === 8 && j(c.capCeilW) === '{"pl1":45,"pl2":115}' && c.capsWritable === true && j(c.maxPerfRange) === '{"min":50,"max":100}', j([c.capFloorW, c.capCeilW, c.maxPerfRange]));
+            root.check("facts-cpu-limits", j(c.capFloorW) === '{"pl1":8,"pl2":8}' && j(c.capCeilW) === '{"pl1":45,"pl2":115}' && c.capsWritable === true && j(c.maxPerfRange) === '{"min":50,"max":100}', j([c.capFloorW, c.capCeilW, c.maxPerfRange]));
             root.check("facts-cpu-not-tweaked", c.tweaked === false && c.heldBy === "", j([c.tweaked, c.heldBy]));
             root.check("facts-caption-cpu", svc.caption.cpu === "Balanced" && svc.caption.cpuError === "", j(svc.caption));
             root.check("facts-helper", svc.helper.ok && svc.helper.installed && svc.helper.features.mux && svc.helper.features.caps && svc.helper.why === "", j(svc.helper));
@@ -1183,7 +1440,7 @@ ShellRoot {
         // The status alone is not the fact: after the stall time the caption says so, a flow that returns clears it at once, and a
         // dip that does not last never raises it.
         root.step("battery-stall: a drained pack on the mains, 'Charging', 0 W (the stall time is 2.5 s here)", function () {
-            svc.stallMs = 2500;
+            pack.stallMs = 2500;
             root.put(root.bat + "/uevent", root.uevent({ status: "Charging", pct: 1, powerUW: 0, energyUWh: 900000 }));
         }, function () { return svc.battery.status === "Charging" && svc.battery.pct === 1; }, 6000);
         root.step("battery-stall: ... not yet a stall (the caption is still the kernel's word)", function () {
@@ -1193,16 +1450,14 @@ ShellRoot {
             root.detail = j([svc.battery.stalled, svc.caption.battery]);
             return svc.battery.stalled === true && svc.caption.battery === "Plugged in · no charge is reaching the pack";
         }, 9000);
-        root.step("battery-stall: ... the shell's one reader says it too (the adapter the notifier is handed)", function () {
-            const ad = batteryAdapter;
-            root.check("battery-stall-adapter", ad.chargeStalled === true && ad.isCharging === true, j([ad.chargeStalled, ad.isCharging]));
+        root.step("battery-stall: ... the shell's one reader says it too (what the notifier is handed)", function () {
+            root.check("battery-stall-reader", pack.chargeStalled === true && pack.isCharging === true, j([pack.chargeStalled, pack.isCharging]));
         });
         root.step("battery-stall: the flow returns (30 W): cleared at once, the caption is the kernel's word again", function () {
             root.put(root.bat + "/uevent", root.uevent({ status: "Charging", pct: 1, powerUW: 30000000, energyUWh: 900000 }));
         }, function () { return svc.battery.wattsReal === 30; }, 6000);
-        root.step("battery-stall-clears: not stalled, and the adapter agrees", function () {
-            const ad = batteryAdapter;
-            root.check("battery-stall-clears", svc.battery.stalled === false && /^Charging/.test(svc.caption.battery) && ad.chargeStalled === false, j([svc.battery.stalled, svc.caption.battery]));
+        root.step("battery-stall-clears: not stalled, and the reader agrees", function () {
+            root.check("battery-stall-clears", svc.battery.stalled === false && /^Charging/.test(svc.caption.battery) && pack.chargeStalled === false, j([svc.battery.stalled, svc.caption.battery]));
         });
         root.step("battery-stall: a dip to 0 W that comes back inside the stall time is no stall", function () {
             root.put(root.bat + "/uevent", root.uevent({ status: "Charging", pct: 2, powerUW: 0, energyUWh: 1000000 }));
@@ -1215,7 +1470,7 @@ ShellRoot {
             root.check("battery-stall-dip", svc.battery.stalled === false, String(svc.battery.stalled));
         });
         root.step("battery: full again (the pack the rest of the run expects)", function () {
-            svc.stallMs = null;
+            pack.stallMs = null;
             root.put(root.acOnline, "1\n");
             root.put(root.bat + "/uevent", root.uevent({ status: "Full", pct: 100, powerUW: 0, energyUWh: 59455000 }));
         }, function () { return svc.battery.status === "Full" && svc.battery.ac === true && svc.battery.atTarget === true; }, 6000);
@@ -1347,53 +1602,53 @@ ShellRoot {
     function secPower() {
         let n0 = 0, t0 = 0, t1 = 0;
         root.step("power: the power_supply udev monitor is up (the service waits for its first status, then starts it)", null, function () {
-            root.detail = j([svc.powerWatching, svc.powerEventPolls]);
-            return svc.powerWatching === true;
+            root.detail = j([pack.watching, pack.eventReads]);
+            return pack.watching === true;
         }, 12000);
         root.step("power-start: ONE call started it, and nothing was read for an event yet", function () {
             const c = root.calls("udevadm.log").filter(function (x) { return x.text === "monitor --udev --subsystem-match=power_supply"; });
-            root.check("power-start", c.length === 1 && svc.powerEventPolls === 0, j([c.length, svc.powerEventPolls]));
+            root.check("power-start", c.length === 1 && pack.eventReads === 0, j([c.length, pack.eventReads]));
             // let the gap rule be clear of anything the beat or the steps before did: the first event reads at once
         });
         root.pause(1700);
         root.step("power: the charger is pulled and udev says so", function () {
-            n0 = svc.powerEventPolls;
+            n0 = pack.eventReads;
             t0 = Date.now();
             root.put(root.acOnline, "0\n");
             root.put(root.bat + "/uevent", root.uevent({ status: "Discharging", pct: 100, powerUW: 12000000, energyUWh: 59455000 }));
             root.powerEvents(1);
-        }, function () { return svc.powerEventPolls > n0; }, 3000);
+        }, function () { return pack.eventReads > n0; }, 3000);
         root.step("power-unplug: ONE event is ONE read, a moment after it (the debounce), not a beat's period later", function () {
             const dt = Date.now() - t0;
-            root.check("power-unplug-one-read", svc.powerEventPolls === n0 + 1 && dt < 900, j([svc.powerEventPolls - n0, dt]));
+            root.check("power-unplug-one-read", pack.eventReads === n0 + 1 && dt < 900, j([pack.eventReads - n0, dt]));
         }, function () { return svc.battery.ac === false && svc.battery.status === "Discharging"; }, 3000);
         root.step("power-unplug-fact: ... and the reading it took is the pack as it is now", function () {
             root.check("power-unplug-fact", svc.battery.ac === false && svc.battery.status === "Discharging", j([svc.battery.ac, svc.battery.status]));
         });
         root.pause(1700);
         root.step("power: a burst of five events, 100 ms apart", function () {
-            n0 = svc.powerEventPolls;
+            n0 = pack.eventReads;
             t0 = Date.now();
             root.powerEvents(5);
         }, function () { return Date.now() - t0 >= 2400; }, 6000);
         root.step("power-burst-one-read: ... was one read (the events are debounced)", function () {
-            root.check("power-burst-one-read", svc.powerEventPolls === n0 + 1, j([svc.powerEventPolls, n0]));
+            root.check("power-burst-one-read", pack.eventReads === n0 + 1, j([pack.eventReads, n0]));
         });
         root.pause(1700);
         root.step("power: two events 400 ms apart (the adapter's, then the pack's status)", function () {
-            n0 = svc.powerEventPolls;
+            n0 = pack.eventReads;
             t0 = Date.now();
             root.powerEvents(2, 0.4);
-        }, function () { return svc.powerEventPolls > n0; }, 3000);
+        }, function () { return pack.eventReads > n0; }, 3000);
         root.step("power-gap: the first was read at once; the second waits for the gap, then is read", function () {
             t1 = Date.now();
-            root.check("power-gap-first", svc.powerEventPolls === n0 + 1, j([svc.powerEventPolls - n0, t1 - t0]));
+            root.check("power-gap-first", pack.eventReads === n0 + 1, j([pack.eventReads - n0, t1 - t0]));
         }, function () { return Date.now() - t0 >= 1100; }, 3000);
         root.step("power-gap: ... and it is still waiting inside the gap", function () {
-            root.check("power-gap-waits", svc.powerEventPolls === n0 + 1, j([svc.powerEventPolls - n0, Date.now() - t0]));
-        }, function () { return svc.powerEventPolls >= n0 + 2; }, 3000);
+            root.check("power-gap-waits", pack.eventReads === n0 + 1, j([pack.eventReads - n0, Date.now() - t0]));
+        }, function () { return pack.eventReads >= n0 + 2; }, 3000);
         root.step("power-gap: ... and read once the gap ended (a chatty driver is never a 1 Hz poll)", function () {
-            root.check("power-gap-then-read", svc.powerEventPolls === n0 + 2 && Date.now() - t0 >= 1450, j([svc.powerEventPolls - n0, Date.now() - t0]));
+            root.check("power-gap-then-read", pack.eventReads === n0 + 2 && Date.now() - t0 >= 1450, j([pack.eventReads - n0, Date.now() - t0]));
         });
         root.step("power: plugged in again and full (the pack the rest of the run expects), read by the beat as before", function () {
             root.put(root.acOnline, "1\n");
@@ -2431,7 +2686,7 @@ ShellRoot {
             cardwireBus: "session"
             cardwireEnabled: true
             procRoot: root.tree + "/proc"
-            defaultPaths: ({ battery: root.tree + "/sys/class/power_supply/BAT0", ac: root.tree + "/sys/class/power_supply/AC0" })
+            batteryReader: pack
             drmRoot: root.tree + "/sys/class/drm"
             usbRoot: root.tree + "/sys/bus/usb/devices"
             evdiModule: root.tree + "/sys/module/evdi"
@@ -2961,12 +3216,11 @@ ShellRoot {
             helperWriteCommand: root.writeCmd
             cardwireEnabled: false
             procRoot: root.tree + "/proc"
-            defaultPaths: ({ battery: root.tree + "/sys/class/power_supply/BAT0", ac: root.tree + "/sys/class/power_supply/AC0" })
+            batteryReader: pack
             drmRoot: root.tree + "/sys/class/drm"
             usbRoot: root.tree + "/sys/bus/usb/devices"
             evdiModule: root.tree + "/sys/module/evdi"
             displayEnabled: false
-            powerEventsEnabled: false
             upowerEnabled: false
             holdSystemUpdate: false
             helperTimeoutMs: 8000

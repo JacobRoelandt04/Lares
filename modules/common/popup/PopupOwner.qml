@@ -26,7 +26,8 @@ Item {
     property var host: null                   // the screen's frame: engine, barOf(zone), keyGrabWindows
     property string zone: base.ownerId        // the module's name in lares.jsonc's zones
     property Item anchorItem: null            // the bar button: the popup hangs from its middle, and is built ahead when the pointer rests on it
-    property var outlet: null                 // a place on another bar (BarOutlet): while it has a `bar`, the popup hangs from it instead
+    // a place on another bar, { bar, along: 0 .. 1 from the bar's start on the SCREEN, its left or top end }: the popup hangs from it instead
+    property var outlet: base.host && base.host.outletOf ? base.host.outletOf(base.ownerId) : null
     property real anchorAlong: NaN            // no button: where along the bar (bar-local px); -1 = its middle
 
     property var engine: base.host ? base.host.engine : null
@@ -34,6 +35,11 @@ Item {
     property string barId: base.bar && base.bar.barId ? base.bar.barId : ""
     property var grabWindows: base.host ? base.host.keyGrabWindows : []
     readonly property bool _outside: !!base.outlet && !!base.outlet.bar
+    // A bar's own x runs against the screen on the bottom and left edges (BarSpot's rule).
+    function _outletAlong(): real {
+        const b = base.outlet.bar;
+        return (b.edge === "bottom" || b.edge === "left" ? 1 - base.outlet.along : base.outlet.along) * b.width;
+    }
 
     // ---- what it opens -----------------------------------------------------------------------------------------------------------
     property Component popupComponent: null
@@ -72,6 +78,8 @@ Item {
 
     // ---- what is true of it now ----------------------------------------------------------------------------------------------------
     readonly property bool popupMine: !!base.engine && base.engine.popupOpen && base.engine.popupOwnerId === base.ownerId
+    // ... and not under a fullscreen window, where nobody sees it: asked for there, it opens over that window (GooeyEngine.popupCovered)
+    readonly property bool popupUp: base.popupMine && !base.engine.popupCovered
     // on screen: opening, open, moving or closing (the content lives until the close ends)
     readonly property bool popupPresent: !!base.engine && !!base.engine.thePopup && base.engine.thePopup.ownerId === base.ownerId
                                          && base.engine.thePopup.phase !== "closed"
@@ -98,6 +106,10 @@ Item {
         });
     }
 
+    // The most the popup can be on this screen, { w, h } in its content's units: read at each open, for a content that has a size of the user's
+    // (ltop) and would rather ask for less than be drawn smaller (the engine's THE FIT).
+    property var room: null
+
     // ---- opening and closing ---------------------------------------------------------------------------------------------------------
     function toggle(): void {
         base._ask(false);
@@ -117,7 +129,7 @@ Item {
     }
 
     function _ask(byKey: bool): void {
-        if (base.popupMine) {
+        if (base.popupUp) {
             base.close();
             return;
         }
@@ -126,15 +138,20 @@ Item {
             base._open(byKey);
     }
     function _open(byKey: bool): void {
-        const from = base._outside ? base.outlet : base.anchorItem;
-        if (!base.engine || !base.bar || !base.ready || base.popupMine || (!from && isNaN(base.anchorAlong)))
+        const from = base.anchorItem;
+        if (!base.engine || !base.bar || !base.ready || base.popupUp || (!from && !base._outside && isNaN(base.anchorAlong)))
             return;
+        // (one that stands under a fullscreen window goes, unseen, and this one opens over it)
+        if (base.popupMine)
+            base.engine.dropCovered();
+        base.room = base.engine.roomFor ? base.engine.roomFor(base.ownerId, base.barId) : null;
         base.opening();
         base._freshen(base.content);
         // Read at the moment of opening, not bound: a mapToItem in a binding does not follow the layout that moved it.
-        // On a whole pixel, every popup alike.
-        const along = !isNaN(base.anchorAlong) ? (base.anchorAlong >= 0 ? base.anchorAlong : base.bar.width / 2)
-                                               : from.mapToItem(base.bar, from.width / 2, from.height / 2).x;
+        // On a whole pixel, every popup alike: the engine rests the box about this point, and on a half one every text in it is blurred.
+        const along = base._outside ? base._outletAlong()
+            : !isNaN(base.anchorAlong) ? (base.anchorAlong >= 0 ? base.anchorAlong : base.bar.width / 2)
+            : from.mapToItem(base.bar, from.width / 2, from.height / 2).x;
         base.engine.open(base.ownerId, base.barId, Math.round(along), null, null, base.popup.corner,
                          base.popupComponent, 1, { byKey: byKey });
     }

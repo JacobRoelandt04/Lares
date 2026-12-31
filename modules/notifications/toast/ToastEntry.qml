@@ -50,7 +50,6 @@ SwipeVerbCard {
     property GroupPalette groups: null
     property NotificationStyle style: null
     property real cardWidth: entry.style ? entry.style.toastWidth : 360
-    property color surfaceColor: Theme.surface
 
     // The record, re-read whenever the service says something changed, and
     // written only when it IS another record (NotificationRow's rule): the
@@ -100,7 +99,6 @@ SwipeVerbCard {
     readonly property bool _kept: !!entry.d && entry.d.kept === true
     rightRefuses: entry._kept && entry.rightVerb === "delete"
     leftRefuses: entry._kept && entry.leftVerb === "delete"
-    groundColor: entry.surfaceColor
     radius: face.radius
     // The swipe's tuning, from the one style (the mockup's Swipe tab).
     commitFraction: entry.style ? entry.style.swipeCommitFraction : 0.4

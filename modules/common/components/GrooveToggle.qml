@@ -38,9 +38,8 @@ Item {
     property real grooveThickness: 8
     property real ballSize: 14
     property int moveMs: 180
+    property bool animate: true
 
-    // What the toggle stands on: the ground its rim fades into.
-    property color surfaceColor: Theme.listBox
     property color grooveColor: Theme.panelSunk
     property color shadowColor: Theme.border
     property color bevelColor: Theme.bevel
@@ -55,6 +54,7 @@ Item {
 
     property real _on: toggle.checked ? 1 : 0
     Behavior on _on {
+        enabled: toggle.animate
         NumberAnimation {
             duration: toggle.moveMs
             easing.type: Easing.OutCubic
@@ -78,7 +78,6 @@ Item {
         baseWidth: toggle.width
         baseHeight: toggle.grooveThickness
         baseRadius: toggle.grooveThickness / 2
-        surfaceColor: toggle.surfaceColor
         backgroundColor: toggle.grooveColor
         bevelColor: toggle.bevelColor
         shadowColor: toggle.shadowColor
@@ -93,6 +92,9 @@ Item {
     Item {
         x: -2
         y: 0
+        // The ball covers the cut at rest, but a parent fading the parts
+        // separately would reveal an accent crescent under an off switch.
+        visible: toggle._on > 0
         width: Math.max(0, toggle._ballX + 2)
         height: toggle.height
         clip: true
@@ -102,7 +104,6 @@ Item {
             baseWidth: groove.baseWidth
             baseHeight: groove.baseHeight
             baseRadius: groove.baseRadius
-            surfaceColor: toggle.surfaceColor
             backgroundColor: toggle.onColor
             bevelColor: toggle.bevelColor
             shadowColor: Qt.darker(toggle.onColor, toggle.fillShadowDarken)
@@ -119,11 +120,9 @@ Item {
         baseHeight: toggle.ballSize
         baseRadius: toggle.ballSize / 2
         raised: true
-        surfaceColor: toggle.grooveColor
         backgroundColor: Mix.c(toggle.ballColor, toggle.ballHoverColor, toggle._hover)
         bevelColor: Theme.buttonBevel
         shadowColor: toggle.ballShadowColor
-        shadowToAlpha: true
         bevelWidth: 1
         shadowWidth: 2.5
     }

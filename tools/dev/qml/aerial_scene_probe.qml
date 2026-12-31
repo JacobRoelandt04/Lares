@@ -318,6 +318,7 @@ Window {
         // a connected device replaces the small print (the MACs fade out, the device's row is drawn)
         S.push(() => {
             const d = Facts.describe(null, 0);
+            d.wfm = "020000AABB01";                          // an address that is not known is not printed
             d.label = { docked: true, name: "homenet-ABC12", lineA: "5 GHz", lineB: "-48 dBm", via: "", hint: false, vpn: false, bt: [{ address: "AA:BB:CC:00:11:22", name: "Buds", kind: "headphones", battery: 60 }] };
             labScene.animate = false;
             labScene.state = d;

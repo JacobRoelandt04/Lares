@@ -33,13 +33,18 @@ var DEFAULTS = {
     aura: true,             // the aura comes with a take
     copy: "fallback",       // the text on the clipboard: what no field took | "always" all of it
     language: "auto",       // the plain key's: "auto" (detected) | "en" | "nl"
-    altLanguage: "nl",      // the Shift key's: "en" | "nl"
+    altLanguage: "",        // the Shift key's: "en" | "nl"; "": the system's own (secondLanguage)
     logKeep: 300,           // how many takes the log keeps
     askEndMs: 2500,         // a voice ask (Alt+fn+F10) ends by itself this long after its last sentence was written; 0: only the key ends it
     text: null              // the rules for the final text (sttlib/policy.py, docs/dictation.md): handed to the helper verbatim
 };
 
 var WORDS = { key: ["toggle", "hold"], copy: ["fallback", "always"], language: ["auto", "en", "nl"], altLanguage: ["en", "nl"] };
+
+// The Shift key's language: the one chosen, else the first of the system's languages ("nl-BE", "en-US") that dictation writes, else English.
+function secondLanguage(chosen, system) {
+    return chosen || system.map(l => l.slice(0, 2)).find(l => WORDS.altLanguage.indexOf(l) >= 0) || "en";
+}
 
 function config(raw) {
     var out = {};

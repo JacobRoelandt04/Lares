@@ -7,6 +7,7 @@ one single-threaded `poll()`. The contract is
 ```
 cargo build --offline --release            # ./target/release/screentimed (static-pie, see "Static")
 cargo test --offline && cargo clippy --offline --all-targets -- -D warnings && cargo fmt --check
+../get.sh screentimed                      # or without Rust: GitHub's build of these sources
 ./install.sh [--dry-run | --uninstall]     # the user's binary + unit, no root, no systemctl
 ```
 

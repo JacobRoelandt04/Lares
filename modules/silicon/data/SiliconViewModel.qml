@@ -48,6 +48,8 @@ Item {
     property var cores: root._seed.cores
     property var igpu: root._seed.igpu
     property var gpu: root._seed.gpu
+    property var names: root._seed.names          // { cpu, gpu, board }: what the board prints on the parts
+    property var lacks: ({})                      // what this machine can never do (the service's)
     property var memory: root._seed.memory
     property var display: root._seed.display
     property var battery: root._seed.battery
@@ -82,6 +84,10 @@ Item {
         root.cores = f.cores;
         root.igpu = f.igpu;
         root.gpu = f.gpu;
+        if (JSON.stringify(f.names) !== JSON.stringify(root.names))
+            root.names = f.names;
+        if (JSON.stringify(f.lacks) !== JSON.stringify(root.lacks))
+            root.lacks = f.lacks;
         root.memory = f.memory;
         root.display = f.display;
         root.battery = f.battery;
@@ -151,7 +157,7 @@ Item {
     }
 
     function _caption() {
-        root.caption = Model.buildCaption({ cpu: root.cpu, gpu: root.gpu, battery: root.battery, helper: root.helper },
+        root.caption = Model.buildCaption({ cpu: root.cpu, gpu: root.gpu, battery: root.battery, helper: root.helper, lacks: root.lacks },
                                           { cpu: root._errors.cpu, gpu: root._errors.gpu, battery: root._errors.battery });
     }
 

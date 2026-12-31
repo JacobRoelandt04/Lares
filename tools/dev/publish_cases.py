@@ -7,9 +7,10 @@
         keepall   nothing is left out of the export      -> case "first"
         localtz   the commit carries the local zone      -> case "utc" (the run pins TZ=Europe/Brussels)
         noremote  a clone does not look at what is online -> case "clone"
+        nostart   the shell is not started                -> case "nostart"
 
 A throwaway repository with a private folder, an invented private list and identity; nothing of the real repository is used
-but the tool itself and its leak check.
+but the tool itself and its leak check; its shell is a stand-in that says whether it starts.
 """
 import os
 import shutil
@@ -20,7 +21,7 @@ import tempfile
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 TOOL = os.path.join(ROOT, "tools", "publish", "lares-publish")
 ARM = os.environ.get("ARM", "")
-AIM = {"keepall": "first", "localtz": "utc", "noremote": "clone"}
+AIM = {"keepall": "first", "localtz": "utc", "noremote": "clone", "nostart": "nostart"}
 
 if ARM == "all":
     missed = []
@@ -42,6 +43,7 @@ with open(LIST, "w") as f:
 with open(NOID, "w") as f:
     f.write('{ "replace": { "Zorblax-Home": "HomeNet" } }\n')
 results = []
+STARTS = "echo 'does the shell start'; echo '  starts       %s'; exit 1\n"         # (1: something could still be set)
 
 
 def git(*a, env=None):
@@ -60,8 +62,8 @@ def commit(msg):
     git("-c", "user.name=Dev", "-c", "user.email=dev@example.com", "commit", "-q", "-m", msg)
 
 
-def tool(*a, lst=LIST):
-    env = dict(os.environ, LARES_PRIVACY_FILE=lst)
+def tool(*a, lst=LIST, path=""):
+    env = dict(os.environ, LARES_PRIVACY_FILE=lst, LARES_QUICKSHELL="true", PATH=path + os.environ["PATH"])
     env.pop("PUBLISH_ARM", None)
     if ARM:
         env["PUBLISH_ARM"] = ARM
@@ -83,6 +85,7 @@ try:
     put("src/a.qml", "Item {}\n")
     put("private/notes.md", "the Zorblax-Home network\n")          # private: must never reach `public`
     put("tools/publish/exclude.txt", "private/\n")
+    put("tools/shell/lares", STARTS % "yes, in 1.0 s. Loaded unseen: this folder")
     commit("one")
     secret_blob = git("rev-parse", "HEAD:private/notes.md")
     put("src/staged.qml", "Item { }\n")
@@ -125,6 +128,27 @@ try:
     code, out = tool("build")
     expect("clone", code == 0 and git("rev-parse", "public^") == pub2, out)
     pub2 = git("rev-parse", "public")
+
+    for name, body in (("nostart", STARTS % "no: modules/a.qml: No such file"), ("complains", STARTS % "yes, in 1.0 s, and it complains"), ("notool", None)):
+        if body is None:
+            git("rm", "-q", "tools/shell/lares")
+        else:
+            put("tools/shell/lares", body)
+        commit(name)
+        code, out = tool("build")
+        code2, out2 = tool("check")
+        expect(name, (code, code2) == (1, 1) and "does NOT start" in out and "may be published" not in out2 and git("rev-parse", "public") == pub2, out + out2)
+
+    # the check is killed half-way (here by its own exiftool): nothing is built, and it is not called a leak
+    put("src/a.png", "x\n")
+    commit("broke")
+    stub = os.path.join(WORK, "stub")
+    os.makedirs(stub)
+    with open(os.path.join(stub, "exiftool"), "w") as f:
+        f.write("#!/usr/bin/env bash\nkill -9 $PPID\n")
+    os.chmod(os.path.join(stub, "exiftool"), 0o755)
+    code, out = tool("build", path=stub + ":")
+    expect("broke", code == 1 and "broke off (exit -9)" in out and git("rev-parse", "public") == pub2, out)
 
     put("src/leak.js", "// near the zorblax home\n")
     commit("three")

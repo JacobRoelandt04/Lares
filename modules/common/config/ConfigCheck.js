@@ -18,7 +18,8 @@
 //     ["path", default]                      a text; `~/` is the home (the reader expands it)
 //     ["argv", default]                      a list of texts, the first one the program
 //     ["list", default, node, { min, max }]
-//     ["map",  default, node, { keys }]      any keys (`keys`: only these words), each value a node
+//     ["map",  default, node, { keys }]      any keys (`keys`: only these words; `known`: these are offered, others are taken too), each value a
+//                                            node; `unset`: what an entry nobody wrote means (the schema marks it `x-unset`)
 //     ["obj",  default, group]               a group that may be absent as a whole (a list's item, mostly)
 //     ["any",  default]
 //     ["either", default, node, node ...]    the first that fits
@@ -581,7 +582,14 @@ function schemaOf(n, path, words) {
                     s.properties[k] = schemaOf(n[2], path.concat([k]), words);
             } else {
                 s.additionalProperties = schemaOf(n[2], path.concat(["*"]), words);
+                if (o.known) {
+                    s.properties = {};
+                    for (const k of o.known)
+                        s.properties[k] = schemaOf(n[2], path.concat([k]), words);
+                }
             }
+            if (o.unset !== undefined)
+                s["x-unset"] = o.unset;
             break;
         case "obj": s = schemaOf(n[2], path, words); if (n[1] === null || o.null) s.type = ["object", "null"]; break;
         case "either":

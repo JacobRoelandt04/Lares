@@ -111,7 +111,7 @@ case "${ARM:-}" in
         root._enter();' ;;
     nolimit) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        running: root.active && root.working'; to='        running: false' ;;
     hungstop) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        onTriggered: root._closeOutput()'; to='' ;;
-    repair) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        if (root._phase === "streaming" && now !== null && want.res'; to='        if (false && want.res' ;;
+    repair) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        if (root._device !== "moonlight" && root._phase === "streaming" && now !== null && want.res'; to='        if (false && want.res' ;;
     restartloop) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        if (root._phase === "restarting" && root._again) {'; to='        if (root._phase === "restarting") {' ;;
     deafrestart) file=$KEEP; HARNESS=panorama_cast_probe.qml; from=' && root._phase !== "starting" && root._phase !== "restarting")'; to=' && root._phase !== "starting")' ;;
     mirroroutput) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        return root._internalName() !== "" && root._stored().mirror === true;'; to='        return false;' ;;
@@ -119,11 +119,7 @@ case "${ARM:-}" in
         noticeTimer.interval = root.noticeMs;
         noticeTimer.restart();
         return false;'; to='        return false;' ;;
-    scanswallows) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        if (root._held)
-            return;'; to='        if (root._held) {
-            root._finish();
-            return;
-        }' ;;
+    scanswallows) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        if (root._held) {'; to='        if (root._held) { root._finish(); return;' ;;
     nokeepsync) file=$KEEP; HARNESS=panorama_cast_probe.qml; from='        root.sync();
         if (root.popupOpen)'; to='        if (root.popupOpen)' ;;
     castdefault) file=$SVC; HARNESS=panorama_cast_probe.qml; from='        defaultQuality: root.settings.castQuality'; to='        defaultQuality: Staging.CAST_QUALITY' ;;

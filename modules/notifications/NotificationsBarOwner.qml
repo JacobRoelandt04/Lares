@@ -126,12 +126,6 @@ PopupOwner {
     }
     Binding {
         target: owner.pill
-        property: "cornerRadius"
-        value: owner.engine && owner.engine.maxR > 0 ? owner.engine.maxR : 20
-        when: !!owner.pill
-    }
-    Binding {
-        target: owner.pill
         property: "present"
         value: owner.pillWanted
         when: !!owner.pill

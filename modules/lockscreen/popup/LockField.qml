@@ -64,7 +64,6 @@ Item {
     // The ground the field is carved into (its rim is drawn from this towards
     // the bevel): the lock's surface by default; the auth toast's card
     // (Theme.listBox) passes its own.
-    property color surfaceColor: Theme.surface
 
     implicitWidth: 560
     implicitHeight: root.fieldHeight
@@ -178,7 +177,6 @@ Item {
         id: box
         anchors.fill: parent
         baseRadius: root.radius
-        surfaceColor: root.surfaceColor
         backgroundColor: Theme.listBox
         bevelColor: Theme.bevel
         bevelWidth: 1

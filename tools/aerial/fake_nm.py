@@ -15,9 +15,12 @@ EAP one), a wired jack without carrier. Activating a profile walks the device th
 or ends in need-auth then failed with a reason (a wrong or missing secret, a scenario outcome, `fail_next`).
 
 THE CONTROL CHANNEL (<dir>/ctl.sock, one JSON object per line each way): ap_add, ap_remove, ap_strength, set_carrier, wifi_hw,
-dnsmasq, proton_up / proton_down (the killswitch dummy comes first, as the real CLI does), bt_request / bt_cancel (the fake BlueZ
+dnsmasq, vpn_add (a saved VPN: `vpn` or `wireguard`), proton_up / proton_down (the killswitch dummy comes first, as the real CLI does), bt_request / bt_cancel (the fake BlueZ
 calls the registered agent), bt_adapter / bt_dev_add / bt_dev / bt_dev_remove / bt_adapter_remove (the fake BlueZ's adapter and
 devices: powerState, discovering, rssi ...; its ObjectManager is at "/"), fail_next, profile_remove, state, quit.
+
+A VPN comes up as on the real one (tools/dev/aerial_vpn_real.sh, 1.58): no device named, `Devices` is the network's under it, that network loses the default route to a
+full one, a password held for the user is asked of the registered secret agent twice (flags 4, then 5), and a refused one is StateChanged(4, 0).
 
 Only the shapes the aerial helper reads are implemented; this is not a general NetworkManager.
 """
@@ -59,7 +62,7 @@ SIG = {
     (NM + ".Device", "HwAddress"): "s", (NM + ".Device", "Autoconnect"): "b",
     (NM + ".Device.Wireless", "AccessPoints"): "ao", (NM + ".Device.Wireless", "ActiveAccessPoint"): "o",
     (NM + ".Device.Wireless", "LastScan"): "x", (NM + ".Device.Wireless", "Bitrate"): "u", (NM + ".Device.Wireless", "HwAddress"): "s",
-    (NM + ".Device.Wireless", "PermHwAddress"): "s", (NM + ".Device.Wireless", "Mode"): "u",
+    (NM + ".Device.Wireless", "PermHwAddress"): "s", (NM + ".Device.Wireless", "Mode"): "u", (NM + ".Device.Wireless", "WirelessCapabilities"): "u",
     (NM + ".Device.Wired", "Carrier"): "b", (NM + ".Device.Wired", "Speed"): "u", (NM + ".Device.Wired", "HwAddress"): "s",
     (NM + ".Device.Wired", "PermHwAddress"): "s",
     (NM + ".Device.Statistics", "RxBytes"): "t", (NM + ".Device.Statistics", "TxBytes"): "t",
@@ -159,6 +162,8 @@ def setting_value(sec, key, v):
         return dbus.Array([dbus.UInt32(x) for x in v], signature="u")
     if t == "aa{sv}":
         return typed("aa{sv}", v)
+    if isinstance(v, dict):         # a VPN's `data` and `secrets`
+        return dbus.Dictionary(v, signature="ss")
     if isinstance(v, bool):
         return dbus.Boolean(v)
     if isinstance(v, int):
@@ -301,7 +306,21 @@ class AP(Obj):
 
 
 class Active(Obj):
-    pass
+    @dbus.service.signal(NM + ".Connection.Active", signature="uu")
+    def StateChanged(self, state, reason):
+        pass
+
+
+class AgentManager(dbus.service.Object):
+    @dbus.service.method(NM + ".AgentManager", in_signature="s", out_signature="", sender_keyword="sender")
+    def Register(self, identifier, sender=None):
+        WORLD.secret_agent = sender
+        WORLD.log.append(("secret_agent", True))
+
+    @dbus.service.method(NM + ".AgentManager", in_signature="", out_signature="", sender_keyword="sender")
+    def Unregister(self, sender=None):
+        WORLD.secret_agent = None
+        WORLD.log.append(("secret_agent", False))
 
 
 class IPConfig(Obj):
@@ -371,6 +390,9 @@ class Profile(Obj):
 
     @dbus.service.method(NM + ".Settings.Connection", in_signature="", out_signature="a{sa{sv}}")
     def GetSettings(self):
+        return self.on_wire()
+
+    def on_wire(self):
         out = {}
         for sec, d in self.settings.items():
             out[sec] = dbus.Dictionary({k: setting_value(sec, k, v) for k, v in d.items()}, signature="sv")
@@ -419,6 +441,7 @@ class World:
         self.dnsmasq = bool(scen.get("dnsmasq", True))
         self.hw_on = True
         self.agent = None      # (sender, path, capability)
+        self.secret_agent = None   # the bus name of the one that registered
         self.bz = {}           # path -> BzObj (adapter + devices); the ObjectManager at "/" lists them
         self.bzman = None
         self.timers = []
@@ -458,7 +481,8 @@ class World:
                  NM + ".Device.Statistics": {"RxBytes": 0, "TxBytes": 0, "RefreshRateMs": 0}}
         if t == 2:
             props[NM + ".Device.Wireless"] = {"AccessPoints": [], "ActiveAccessPoint": "/", "LastScan": self.boot_ms(), "Bitrate": 0,
-                                              "HwAddress": d.get("hw", ""), "PermHwAddress": d.get("perm", d.get("hw", "")), "Mode": 2}
+                                              "HwAddress": d.get("hw", ""), "PermHwAddress": d.get("perm", d.get("hw", "")), "Mode": 2,
+                                              "WirelessCapabilities": int(d.get("capabilities", 0))}
         if t == 1:
             props[NM + ".Device.Wired"] = {"Carrier": bool(d.get("carrier", False)), "Speed": int(d.get("speed", 0)),
                                            "HwAddress": d.get("hw", ""), "PermHwAddress": d.get("perm", d.get("hw", ""))}
@@ -547,6 +571,10 @@ class World:
             st["802-3-ethernet"] = {}
             st["ipv4"] = {"method": "auto"}
             st["ipv6"] = {"method": "auto"}
+        elif conn["type"] == "vpn":
+            st["vpn"] = {"service-type": NM + "." + pr.get("kind", "openvpn"), "data": {"remote": "vpn.example", "password-flags": str(pr.get("flags", 0))}}
+            st["ipv4"] = {"method": "auto", "never-default": not pr.get("full", True)}
+            st["ipv6"] = {"method": "auto", "never-default": not pr.get("full", True)}
         elif conn["type"] == "wireguard":
             conn["interface-name"] = pr.get("ifname", "proton0")
             st["ipv4"] = {"method": "manual", "address-data": [{"address": "10.2.0.2", "prefix": 32}]}
@@ -559,6 +587,7 @@ class World:
             raise NmError("connection.type missing")
         path = NMP + "/Settings/%d" % self.nid("set")
         prof = Profile(path, settings)
+        prof.cfg = {}
         self.profiles[path] = prof
         self.settings_obj.NewConnection(dbus.ObjectPath(path))
         return prof
@@ -653,6 +682,8 @@ class World:
         prof = self.profiles.get(conn_path)
         if prof is None:
             raise UnknownConnection("no such connection")
+        if prof.type in ("vpn", "wireguard") and dev_path == "/":
+            return self.vpn_activate(prof)
         dev = next((d for d in self.devices.values() if d.path == dev_path), None)
         if dev is None:
             raise NmError("unknown device")
@@ -755,7 +786,73 @@ class World:
                 ip.drop()
         act.drop()
 
+    # ---- a saved VPN ------------------------------------------------------------------------------------------------------------
+    def vpn_activate(self, prof):
+        A, wg = NM + ".Connection.Active", prof.type == "wireguard"
+        base = next((a for a in self.actives.values() if a.p[A]["Default"] and a.p[A]["State"] == 2), None)
+        if base is None and not wg:
+            raise UnknownConnection("Could not find source connection.")
+        dev = self.add_device({"iface": prof.settings["connection"]["interface-name"], "type": 29, "state": 40}) if wg else None
+        path = NMP + "/ActiveConnection/%d" % self.nid("act")
+        act = Active(path, {A: {
+            "Connection": prof.path, "SpecificObject": "/" if wg else base.path, "Id": prof.id, "Uuid": prof.uuid, "Type": prof.type,
+            "Devices": [dev.path] if wg else list(base.p[A]["Devices"]), "State": 1, "Default": False, "Default6": False, "Vpn": not wg, "Ip4Config": "/", "Ip6Config": "/"}})
+        act.cfg = {"vpn": True, "base": base, "iface": prof.settings["connection"].get("interface-name", "")}
+        self.actives[path] = act
+        self.manager.setp(NM, ActiveConnections=[x.path for x in self.actives.values()])
+        self.log.append(("activate", prof.uuid, act.cfg["iface"], "vpn"))
+        right = prof.cfg.get("right", "")
+        flags = int(prof.settings.get("vpn", {}).get("data", {}).get("password-flags", 0))
+
+        def end(state, reason):
+            if path not in self.actives:
+                return
+            if state == 4:
+                return self.vpn_down(act, reason)
+            full = not prof.settings["ipv4"].get("never-default") and not wg
+            if full:
+                base.setp(A, Default=False)
+            act.setp(A, State=2, Default=full)
+            act.StateChanged(dbus.UInt32(2), dbus.UInt32(1))
+            self.mark_changed(prof)
+
+        def tried(password):
+            self.later(self.step, lambda: end(2, 1) if password == right else end(4, 0))
+
+        def ask(f):
+            if not self.secret_agent:
+                return end(4, 9)
+            self.log.append(("get_secrets", f))
+
+            def bad(e):
+                self.log.append(("get_secrets_error", e.get_dbus_name()))
+                if e.get_dbus_name().endswith("NoSecrets") and f == 4:
+                    return ask(5)
+                end(4, 9)
+            BUS.get_object(self.secret_agent, NMP + "/SecretAgent", introspect=False).GetSecrets(
+                prof.on_wire(), dbus.ObjectPath(prof.path), "vpn", dbus.Array([], signature="s"), dbus.UInt32(f), dbus_interface=NM + ".SecretAgent",
+                reply_handler=lambda r: tried(str(r["vpn"]["secrets"]["password"])), error_handler=bad, timeout=100)
+        if prof.cfg.get("silent"):
+            self.later(self.step * 2, lambda: end(4, 6))
+        elif flags & 3:
+            self.later(self.step, lambda: ask(4))
+        else:
+            tried(right)
+        return dbus.ObjectPath(path)
+
+    def vpn_down(self, act, reason):
+        base = act.cfg["base"]
+        act.setp(NM + ".Connection.Active", State=4)
+        act.StateChanged(dbus.UInt32(4), dbus.UInt32(reason))
+        if base is not None and base.path in self.actives:
+            base.setp(NM + ".Connection.Active", Default=True)
+        self.drop_active(act)
+        if act.cfg["iface"]:
+            self.remove_device(act.cfg["iface"])
+
     def finish_deactivate(self, act, reason, quiet=False):
+        if act.cfg.get("vpn"):
+            return self.vpn_down(act, 2)
         devs = [d for d in self.devices.values() if d.path in act.p[NM + ".Connection.Active"]["Devices"]]
         act.setp(NM + ".Connection.Active", State=3)
         for d in devs:
@@ -1101,6 +1198,10 @@ def control(msg, answer):
     if op == "fail_next":
         w.fail_next = {"outcome": "fail", "reason": int(msg.get("reason", 5)), "needAuth": bool(msg.get("needAuth", False))}
         return answer({"ok": True})
+    if op == "vpn_add":           # { id, type: "vpn"|"wireguard", flags, right (its password), full, silent (no server) }
+        p = w.add_profile(w.profile_settings(dict({"type": "vpn", "ifname": "wg-t", "autoconnect": False}, **msg["vpn"])))
+        p.cfg = msg["vpn"]
+        return answer({"ok": True, "uuid": p.uuid})
     if op == "proton_up":
         w.proton_up(msg.get("name", "NL#1"), msg.get("device", "proton0"))
         return answer({"ok": True})
@@ -1200,6 +1301,7 @@ def serve(d, scen_path):
         scen = json.load(f)
     WORLD = World(scen)
     BluezManager(BUS, "/org/bluez")
+    AgentManager(BUS, NMP + "/AgentManager")
     WORLD.bzman = BzManager(BUS, "/")
     if scen.get("bluez", True):
         bz_adapter(power_state=scen.get("bluezPowerState", "on"))

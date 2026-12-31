@@ -19,7 +19,6 @@ import "PresetFaceLayout.js" as FaceLayout
 //               monitor, windows: [{class, title, at, size, floating, fullscreen, pinned, group}]}] }
 //   style       PresetsStyle
 //   appLookup   AppLookup (class -> desktop entry, for the icon); null: the class is the icon's only name
-//   ground      what the face stands on (the card's fill): the screens' carve runs from it (docs/laws/layout.md, The ground of a carve)
 //
 // Facts only in the Repeaters' models (the plan is numbers and names, never a colour: a themed colour in a model rebuilds every delegate
 // on every frame of a theme fade). The plan is PresetFaceLayout.js, pure: a probe reads the same numbers.
@@ -30,7 +29,6 @@ Item {
     property var face: null
     property PresetsStyle style: PresetsStyle {}
     property var appLookup: null
-    property color ground: Theme.surface
 
     implicitWidth: 256
     implicitHeight: root.style.faceHeight
@@ -57,7 +55,6 @@ Item {
                 width: scr.modelData.w
                 height: scr.modelData.h
                 baseRadius: root.style.screenRadius
-                surfaceColor: root.ground
                 backgroundColor: Theme.listBox
                 bevelColor: Theme.bevel
                 shadowColor: Theme.border
@@ -110,7 +107,7 @@ Item {
                         appId: info.desktopId || ""
                         icon: info.icon || ""
                         kind: "app"
-                        archFallback: true
+                        markFallback: true
                     }
                 }
             }
@@ -158,7 +155,6 @@ Item {
             width: root.plan.badgeW
             height: root.plan.badgeH
             baseRadius: root.style.screenRadius
-            surfaceColor: root.ground
             backgroundColor: Theme.listBox
             bevelColor: Theme.bevel
             shadowColor: Theme.border
@@ -180,7 +176,7 @@ Item {
                     appId: sp.info.desktopId || ""
                     icon: sp.info.icon || ""
                     kind: "app"
-                    archFallback: true
+                    markFallback: true
                 }
             }
         }

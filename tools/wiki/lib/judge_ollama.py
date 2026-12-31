@@ -8,8 +8,8 @@
 Structured output, the way LlmBackend.classify does it: `format` = a JSON schema, stream:false, temperature
 0, `think:false` for a model that can think (ornith-1.5 thinks by default and would burn hundreds of
 tokens on a five-field answer). A model without a thinking switch answers HTTP 400 to `think`; the client
-retries once without it and remembers, per model. options.num_ctx 8192 (the size the residency figures
-in LlmModelNotes.qml were measured at: another num_ctx would reload the model), keep_alive "5m" while a
+retries once without it and remembers, per model. options.num_ctx 8192 (what the
+candidates were measured at: another num_ctx would reload the model), keep_alive "5m" while a
 run is going.
 
 The locator's paragraph is an ENUM of "0".."n-1" plus "none" (enum is the schema feature every Ollama
@@ -36,7 +36,7 @@ from .judge import Judge, JudgeError, JudgeUnavailable, clamp01, fill, prompts, 
 
 DEFAULT_URL = judge.DEFAULT_OLLAMA_URL
 NUM_CTX = 8192
-# resident on the 8 GiB card at ctx 8192 (LlmModelNotes.qml), fastest first
+# resident on the 8 GiB card at ctx 8192, fastest first
 CANDIDATES = ["gemma4:e2b", "granite4.2:3b", "gemma4:e4b", "granite4.2:8b", "ornith-1.5:9b"]
 
 

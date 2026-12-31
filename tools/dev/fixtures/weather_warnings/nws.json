@@ -1,0 +1,43 @@
+{
+ "features": [
+  {
+   "properties": {
+    "status": "Actual",
+    "messageType": "Alert",
+    "category": "Met",
+    "severity": "Moderate",
+    "event": "Wind Advisory",
+    "effective": "2026-12-24T23:33:00-08:00",
+    "onset": "2026-12-25T19:00:00-08:00",
+    "expires": "2026-12-25T07:45:00-08:00",
+    "ends": "2026-12-26T04:00:00-08:00"
+   }
+  },
+  {
+   "properties": {
+    "status": "Actual",
+    "messageType": "Alert",
+    "category": "Env",
+    "severity": "Unknown",
+    "event": "Air Quality Alert",
+    "effective": "2026-12-24T23:33:00-08:00",
+    "onset": "2026-12-25T19:00:00-08:00",
+    "expires": "2026-12-25T07:45:00-08:00",
+    "ends": "2026-12-26T04:00:00-08:00"
+   }
+  },
+  {
+   "properties": {
+    "status": "Actual",
+    "messageType": "Cancel",
+    "category": "Met",
+    "severity": "Extreme",
+    "event": "Winter Storm Warning",
+    "effective": "2026-12-24T23:33:00-08:00",
+    "onset": "2026-12-25T19:00:00-08:00",
+    "expires": "2026-12-25T07:45:00-08:00",
+    "ends": "2026-12-26T04:00:00-08:00"
+   }
+  }
+ ]
+}

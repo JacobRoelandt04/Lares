@@ -16,12 +16,15 @@
    "description": "A logical day starts at this local hour: a 01:00 session counts to the evening it started in.\nDefault 4; a whole number, 0 .. 23.\n\nTakes a whole number 0 .. 23. Default: 4."
   },
   "weekStart": {
-   "type": "integer",
+   "type": [
+    "integer",
+    "null"
+   ],
    "minimum": 1,
    "maximum": 7,
-   "default": 1,
-   "x-wants": "a whole number 1 .. 7",
-   "description": "The first day of the week: 1 = Monday ... 7 = Sunday. Default 1.\n\nTakes a whole number 1 .. 7. Default: 1."
+   "default": null,
+   "x-wants": "a whole number 1 .. 7 or null",
+   "description": "The first day of the week: 1 = Monday ... 7 = Sunday. null (the default): your system's (LC_TIME), as in the calendar.\n\nTakes a whole number 1 .. 7 or null. Default: null."
   },
   "sessionBreakMin": {
    "type": "integer",
@@ -57,9 +60,9 @@
   },
   "digest": {
    "type": "boolean",
-   "default": true,
+   "default": false,
    "x-wants": "true or false",
-   "description": "Monday's toast with last week's total. Default true.\n\nTakes true or false. Default: true."
+   "description": "Monday's toast with last week's total. Default false.\n\nTakes true or false. Default: false."
   },
   "ignore": {
    "type": "array",

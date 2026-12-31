@@ -12,7 +12,7 @@
 #   ARM=nofocus   the popup never asks the keyboard for a panel's field -- must FAIL (popup-asks-for-the-keyboard)
 #   ARM=tagback   an error tag is drawn again in the popup -- must FAIL (no-error-tag-ever)
 #   ARM=escskip   Escape closes the saved panel with a search typed, without clearing it first -- must FAIL (esc-clears-the-search-first)
-#   ARM=offscreen the panel's side is never judged against the screen: a popup at the screen's left end puts its detail off the screen -- must FAIL (left.*.inside-the-screen)
+#   ARM=offscreen the engine never looks for a side with room (its THE FIT): a popup at the screen's left end puts its detail off the screen -- must FAIL (left.*.inside-the-screen)
 #   ARM=grabkeys  a mouse-opened saved panel asks for the keys at once -- must FAIL (mouse-opened-saved-takes-no-keys)
 #   ARM=nowatchtake the popup never takes the watch toast's ask -- must FAIL (watch-toast-opens-its-panel)
 #   ARM=hoverfade the hover hull (a fill on the part under the pointer) is drawn again -- must FAIL (no-hover-fade)
@@ -75,7 +75,7 @@ if [ -n "${ARM:-}" ]; then
         escskip)
             patch modules/aerial/popup/AerialPopup.qml "return !!sec && sec.handleEscape();" "return false;" ;;
         offscreen)
-            patch modules/aerial/popup/AerialPopup.qml "root._sideNow = root._fitSide(root.sidePreference);" "root._sideNow = root.sidePreference;" ;;
+            patch modules/bar/gooey/GooeyEngine.qml 'for (const e of [opposite[C.wantEdge], "bottom", "top", "left", "right"]) {' 'for (const e of []) {' ;;
         grabkeys)
             patch modules/aerial/popup/AerialPopup.qml "(!sec.optionalKeys || root._byKey || sec._moved)" "true" ;;
         hoverfade)

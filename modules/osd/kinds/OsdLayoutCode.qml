@@ -48,7 +48,7 @@ Item {
     readonly property real nameLinePx: root.isPill ? root.style.pillTextPx : root.style.detailPx
 
     // Two letters in Audiowide, in a slot as wide as the widest pair ("MM"),
-    // so "US" -> "BE" does not move the name.
+    // so "US" -> "BE" does not move the name; a longer code ("LATAM") has its own width.
     FontMetrics {
         id: fm
         font.family: root.style.figureFont
@@ -65,10 +65,11 @@ Item {
     readonly property real wantW: root.vert
         ? Math.max(Math.ceil(codeText.implicitWidth), words.detail(root.lname)) + 2 * root.style.pad : 0
 
-    readonly property real codeW: {
+    readonly property real pairW: {
         const f = fm.font;
         return Math.ceil(fm.advanceWidth("MM")) + 1;
     }
+    readonly property real codeW: Math.max(root.pairW, Math.ceil(codeText.implicitWidth))
     // Where the code's CAPS stand in its box: its top, and its height. A card whose room is to be equal above and
     // below measures from the ink, not from a line box that carries leading of its own.
     readonly property real capH: {
@@ -97,9 +98,9 @@ Item {
     }
     readonly property real fitH: root.vert
         ? Math.ceil(root.style.pad + root.capH + root.style.layoutGap + nameFit.height + root.style.pad) : 0
-    // h: the code's slot, the gap, the name on one line; no wider than the style's width (it elides there).
+    // h: the code's slot, the gap, the name on one line; no wider than the style's width for a pair (it elides there).
     readonly property real fitW: root.vert || root.isPill ? 0
-        : Math.min(root.style.layoutHW, Math.ceil(2 * root.padX + root.codeW + root.style.cardGap + words.detailLine(root.lname)))
+        : Math.min(root.style.layoutHW + root.codeW - root.pairW, Math.ceil(2 * root.padX + root.codeW + root.style.cardGap + words.detailLine(root.lname)))
 
     Text {
         id: codeText

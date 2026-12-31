@@ -10,16 +10,20 @@
 #     alwaysoff    any empty list says Ollama is not running                -> none.online FAILS
 #     nobusy       busy no longer wins                                      -> busy FAILS
 #     alwaysshown  the empty line is drawn with models listed               -> healthy FAILS
+#     blindclear   a list that goes clears the service's flag, open or shut -> live.copy FAILS
+#     blindbirth   a shut list that is built clears it                       -> live.open FAILS
+#     noplace      the read after an answer does not complete its figure     -> tip.place FAILS
+#     leak         a private conversation's figure is kept                   -> tip.private FAILS
 #
 # Nothing here touches the machine: no ollama, no network; private XDG dirs.
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 NAME=LLM_PICKER_EMPTY
-declare -A NEEDLE=([nooffline]='offline' [alwaysoff]='none.online' [nobusy]='busy' [alwaysshown]='healthy')
+declare -A NEEDLE=([nooffline]='offline' [alwaysoff]='none.online' [nobusy]='busy' [alwaysshown]='healthy' [blindclear]='live.copy' [blindbirth]='live.open' [noplace]='tip.place' [leak]='tip.private')
 if [ "${ARM:-}" = all ] && [ -z "${LPE_INNER:-}" ]; then
     . tools/dev/result_lib.sh
     bad=0
-    for a in ${ONLY_ARMS:-nooffline alwaysoff nobusy alwaysshown}; do
+    for a in ${ONLY_ARMS:-nooffline alwaysoff nobusy alwaysshown blindclear blindbirth noplace leak}; do
         sb="/tmp/lares-sbx-lpe-arm-$a"
         # each arm in a FRESH copy of the tree this stands in -- also inside a gate's box copy, which has no .git, so the runner would
         # not re-exec and every arm would patch the same copy (an ARM=all loop in one copy carries every earlier arm's patch)
@@ -61,6 +65,10 @@ PY
         alwaysoff) arm $P ': root.offline ? "Ollama is not running" : "No models installed"' ': "Ollama is not running"' ;;
         nobusy) arm $P 'text: root.busy ? "Loading models…"' 'text: false ? "Loading models…"' ;;
         alwaysshown) arm $P 'visible: !root.models || root.models.length === 0' 'visible: true' ;;
+        blindclear) arm $P 'Component.onDestruction: if (root.open) root._setVramLive(false)' 'Component.onDestruction: root._setVramLive(false)' ;;
+        blindbirth) arm $P $'        if (root.open)\n            root._setVramLive(true);' '        root._setVramLive(root.open);' ;;
+        noplace) arm ${P/ModelPicker/Service} '            root._placeSpeed();' '' ;;
+        leak) arm ${P/ModelPicker/Service} '!stats || root._incognitoOf(cid)) return;' '!stats) return;' ;;
         *) echo "unknown ARM $ARM"; exit 2 ;;
     esac
 fi

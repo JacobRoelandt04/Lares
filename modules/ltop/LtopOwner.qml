@@ -47,6 +47,7 @@ PopupOwner {
             service: owner.service
             config: owner.config
             savedSize: owner.service ? owner.service.savedSize : null
+            room: owner.room
             keys: owner.keys
             // the list lands once the open is at rest (LtopPopup.openSettled): latched by the content
             openSettled: !!owner.engine && !!owner.engine.thePopup && owner.engine.thePopup.phase === "open"

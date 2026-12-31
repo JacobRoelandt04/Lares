@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 
 import "../common/theme"
-import "../common/components"
 
 // =============================================================================
 // AudioCardRow.qml -- the Configuration tab's row: a card, its Profile, and its Codec when it is a Bluetooth card. Profiles the card calls unavailable carry the
@@ -104,7 +103,6 @@ Item {
                 tip: self.service.canCall ? "" : self.service.healthReason
                 overlayItem: self.popup ? self.popup.overlayItem : null
                 fontFamily: self.fontFamily
-                ground: Theme.listBox
                 onPicked: from => self._openProfiles(from)
             }
         }
@@ -121,7 +119,6 @@ Item {
                 tip: self.service.canCall ? "" : self.service.healthReason
                 overlayItem: self.popup ? self.popup.overlayItem : null
                 fontFamily: self.fontFamily
-                ground: Theme.listBox
                 onPicked: from => self._openCodecs(from)
             }
         }

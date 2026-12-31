@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
-import "../common/theme"
 import "../common/components"
 import "../common/float"
 
@@ -70,8 +69,6 @@ Item {
             anchors.fill: parent
             baseRadius: card.style.cardRadius
             raised: true
-            shadowToAlpha: true
-            surfaceColor: Theme.surface
             backgroundColor: card.colors.surface
             bevelColor: card.colors.surface
             shadowColor: shadowFade.value

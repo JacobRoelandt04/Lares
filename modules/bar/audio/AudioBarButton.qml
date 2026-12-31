@@ -117,7 +117,6 @@ Item {
         baseRadius: Math.min(width, height) * 0.5
         bevelWidth: 0                       // no lit rim outside the edge, as silicon's pill
         shadowWidth: 2.5
-        surfaceColor: "transparent"
         backgroundColor: root.pillFill
         bevelColor: Theme.bevel
         shadowColor: root.pillEdge

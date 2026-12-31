@@ -972,9 +972,10 @@ Item {
             const m = cfgMissing.settings, b = cfgBad.settings;
             root.check("g: a missing file gives the defaults", cfgMissing.present === false && cfgMissing.lastError === "" && m.files.usbMount === "/mnt/android" && m.mirror.wifi.maxSize === 1600
                        && m.mirror.wifi.bitRate === "6M" && m.mirror.wifi.maxFps === 60 && m.adb.start === "onDemand" && m.adb.port === 5555 && m.shots.dir === "~/Pictures/Screenshots"
-                       && m.flip.onOpen === true && m.relight === true && m.files.open[0] === "kitty" && m.files.open.indexOf("{path}") > 0, root.j(m));
+                       && m.flip.onOpen === true && m.relight === true && m.cable === true && m.files.open.length === 0, root.j(m));
+            root.check("g: cable bool clamps cleanly", Model.parseConfig({ cable: false }).cable === false && Model.parseConfig({ cable: "no" }).cable === true);
             root.check("g: a bad value clamps or takes its default, comments allowed", cfgBad.present && b.mirror.wifi.maxSize === 0 && b.mirror.wifi.bitRate === "6M" && b.mirror.wifi.maxFps === 240
-                       && b.mirror.usb.maxSize === 16384 && b.adb.start === "onDemand" && b.adb.port === 65535 && b.adb.idleKillS === 0 && b.files.open[0] === "kitty" && b.files.usbMount === "/mnt/phone"
+                       && b.mirror.usb.maxSize === 16384 && b.adb.start === "onDemand" && b.adb.port === 65535 && b.adb.idleKillS === 0 && b.files.open.length === 0 && b.files.usbMount === "/mnt/phone"
                        && b.relight === true && b.devices["Pixel 6 Pro"].hidden === true && b.devices.x.skin === "", root.j(b));
             root.check("g: a file that does not parse keeps the defaults and names its line", cfgBroken.settings.files.usbMount === "/mnt/android" && /line \d+/.test(cfgBroken.lastError), cfgBroken.lastError);
             root.check("g: the service reads the same config", root.svcL.settings.files.open[0] === "echo" && root.svcL.settings.mirror.wifi.maxSize === 1600);

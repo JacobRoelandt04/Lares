@@ -65,7 +65,6 @@ Item {
             anchors.fill: parent
             visible: art.status !== Image.Ready
             baseRadius: root.coverRadius
-            surfaceColor: Theme.surface
             bevelColor: Theme.bevel
             shadowColor: Theme.border
             backgroundColor: Theme.panelSunk

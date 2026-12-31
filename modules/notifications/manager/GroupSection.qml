@@ -627,7 +627,6 @@ Column {
             // header springs back rather than flying off.
             rightFliesOff: !section._hasPins
             leftFliesOff: !section._hasPins
-            groundColor: section.surfaceColor
             radius: section._radius
             sideFade: section.sideFade
             // The swipe's tuning, from the one style (the mockup's Swipe tab).
@@ -671,7 +670,6 @@ Column {
                 errorColor: Theme.error
                 boxColor: Theme.headerBox
                 // The face slides over the well: its rim eases to alpha.
-                boxSurfaceColor: "transparent"
                 boxBevelColor: Theme.headerBoxBevel
                 boxShadowColor: Theme.headerBoxShadow
                 boxRadius: section._radius

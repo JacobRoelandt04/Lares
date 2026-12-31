@@ -314,8 +314,10 @@ Item {
             m = Math.max(m, Math.min(bd(c[0], c[1], s), bd(c[0], c[1], b)));
         return m + 60 * root._unit;
     }
-    // At boot the bed is whole from the first frame (no front: see `opaque` above).
-    readonly property real _bedFront: root._opaque ? 1e6 : Math.min(1, root._rise * 2) * root._reach
+    // As the last sheets peel away, draw the bed back to the shell.
+    // At boot the bed is whole from the first frame until the final fade.
+    readonly property real _bed: root._opaque ? 1 : Math.min(1, 2 * root._rise, 2 * (1 - root._clear))
+    readonly property real _clear: root.host ? root.host.clear : 0
 
     // A sheet's plateau: the surface, toward the deep tone by `tone`, a little toward the error tint on a fail.
     function _plateau(tone) {
@@ -326,8 +328,9 @@ Item {
 
     ShaderEffect {
         id: fx
+        property Item backdrop: root.host ? root.host.backdrop : null
         anchors.fill: parent
-        visible: root._opaque || root._presence > 0.001
+        visible: root._opaque || (root._presence > 0.001 && root._clear < 1)
         blending: true
         vertexShader: "../shaders/veil_paper.vert.qsb"
         fragmentShader: "../shaders/veil_paper.frag.qsb"
@@ -348,8 +351,8 @@ Item {
         // (a radius never larger than the box: a popup opening out of its bar starts smaller than its corners)
         property vector4d rad: Qt.vector4d(root._hasStone ? Math.min(root.stoneRadius, root.stoneRect.width / 2, root.stoneRect.height / 2) : 0,
                                            root._hasBar ? Math.min(root.barRadius, root.barRect.width / 2, root.barRect.height / 2) : 0, 0, 0)
-        property vector4d prs: Qt.vector4d(root._presence, root._opaque ? 1 : 0, 0, 0)
-        property vector4d frontBed: Qt.vector4d(root._bedFront, 0, 0, 0)
+        property vector4d prs: Qt.vector4d(root._bed, root._opaque ? 1 : 0, 0, 0)
+        property vector4d frontBed: Qt.vector4d(root._bed * root._reach, 0, 0, 0)
         property vector4d look1: Qt.vector4d(root.shadowSpread, root.shadowStrength, root.shadowDrop, root.bevelWidth)
         property vector4d look2: Qt.vector4d(root.bevelStrength * (root._dark ? root.darkBevel : 1), root._dark ? root.darkFaceGain : root.faceGain, root.liftGain, root.stoneShadow * root._attach)
         property vector4d alphas: Qt.vector4d(root._dark ? root.bedAlphaDark : root.bedAlpha, root._dark ? root.sheetAlphaDark : root.sheetAlpha, 0, 0)

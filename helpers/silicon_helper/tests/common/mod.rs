@@ -594,7 +594,7 @@ impl Sandbox {
         self.put(&nvidia, &format!("{status}\n"));
     }
 
-    /// (Intel's eDP `status` file, NVIDIA's), found by vendor.
+    /// (The `status` file of the eDP on Intel's or AMD's graphics, NVIDIA's), found by vendor.
     fn edp_connectors(&self) -> (PathBuf, PathBuf) {
         let drm = self.sys("class/drm");
         let (mut intel, mut nvidia) = (None, None);
@@ -606,7 +606,7 @@ impl Sandbox {
             }
             let vendor = fs::read_to_string(drm.join(card).join("device/vendor")).unwrap();
             let status = drm.join(&name).join("status");
-            if vendor.trim() == "0x8086" {
+            if ["0x8086", "0x1002"].contains(&vendor.trim()) {
                 intel = Some(status);
             } else {
                 nvidia = Some(status);

@@ -5,7 +5,7 @@
 # (a picture missing or a log that warns is a FAIL: it is a sheet, but a sheet of a QML that did not load is no sheet).
 #   WHAT=probe   the label's own laws (tools/dev/qml/aerial_r3_label_probe.qml): rows by count, a row's identity through a reorganisation, the leaver's fade, the drag's
 #                answers, the name's cut, the wipe's clock. Its verdict is the probe's AERIAL_R3_LABEL_PROBE RESULT line.
-#   ARM=noident  (rows are rebuilt at every change, never moved)   ARM=nocarry (a carried row stays drawn)   ARM=jumpwipe (the chrome snaps): each must FAIL, by its own check.
+#   ARM=noident  (rows are rebuilt at every change, never moved)   ARM=nocarry (a carried row stays drawn)   ARM=jumpwipe (the chrome snaps)   ARM=onecard (every machine's card is named the same): each must FAIL, by its own check.
 #   An arm patches the SANDBOX COPY it runs in (never this tree); an anchor that is gone fails the run.
 {
 set -u
@@ -34,6 +34,7 @@ if [ -n "${ARM:-}" ]; then
     case "$ARM" in
         noident) arm $L 'if (w && !used[r.key]) {' 'if (false) {' ;;
         nocarry) arm $L 'opacity: row.key === root.carriedBt && row.key !== "" ? 0 : row.pres' 'opacity: row.pres' ;;
+        onecard) arm $L 'text: root.card.name' 'text: "Intel® Wi-Fi 6E AX210"' ;;
         jumpwipe) arm $L 'if (!root.animate || !root._built) {
             chromeAnim.stop();' 'if (true) {
             chromeAnim.stop();' ;;

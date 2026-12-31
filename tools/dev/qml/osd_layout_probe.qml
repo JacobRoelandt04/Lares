@@ -30,6 +30,7 @@ Scope {
         live: root.mode === "live"
         onRequest: req => {
             root.cards = root.cards.concat([req.layout.name]);
+            root.lastCode = req.layout.code;
             console.log("OLP card " + req.layout.code + " (" + req.layout.name + ")");
         }
     }
@@ -43,9 +44,17 @@ Scope {
     }
 
     // `hyprctl -j devices` keyboards of the user's laptop: the physical keyboard is main; `extra` adds a headset's HID keys
+    property string lastCode: ""
+    // a switch as it goes: the event, then the fresh list a new name asks for (the main keyboard at `index` of us,be,latam)
+    function switchTo(kb: string, name: string, index: int): void {
+        src.simulateEvent(kb + "," + name);
+        src.simulateDevices(JSON.stringify({ keyboards: root.known.map(n => ({ name: n, layout: "us,be,latam", active_keymap: name, active_layout_index: index, main: n === kb })) }));
+    }
+    property var known: []
     function devices(mainName: string, extra: var): string {
         const names = ["video-bus", "power-button", "asus-wmi-hotkeys", "huawei-wmi-hotkeys", "at-translated-set-2-keyboard"].concat(extra || []);
-        return JSON.stringify({ keyboards: names.map(n => ({ name: n, layout: "us,be", variant: "", options: "grp:alts_toggle",
+        root.known = names;
+        return JSON.stringify({ keyboards: names.map(n => ({ name: n, layout: "us,be", variant: "", active_layout_index: 0, options: "grp:alts_toggle",
                                                               active_keymap: n === "audeze-maxwell-hid" ? "error" : "English (US)", main: n === mainName })) });
     }
     readonly property string kb: "at-translated-set-2-keyboard"
@@ -69,6 +78,9 @@ Scope {
             break;
         case 2:  // a REAL switch on the physical keyboard while the headset is plugged (and main)
             src.simulateEvent(root.kb + ",French (Belgian)");
+            root.check("a name not heard before waits for its code", root.cards.length === 0, root.cards.join());
+            root.switchTo(root.kb, "French (Belgian)", 1);
+            root.check("the code is the keyboard's own for that layout", root.lastCode === "BE", root.lastCode);
             src.simulateEvent("video-bus,French (Belgian)");
             src.simulateEvent("audeze-maxwell-hid,French (Belgian)");
             root.check("a real switch while plugged shows ONE card", root.cards.length === 1 && root.cards[0] === "French (Belgian)", root.cards.join());
@@ -89,6 +101,7 @@ Scope {
             src.simulateEvent("replacement-kb,English (US)");
             src.simulateDevices(JSON.stringify({ keyboards: [{ name: "replacement-kb", layout: "us,be", active_keymap: "English (US)", main: true }] }));
             src.simulateEvent("replacement-kb,French (Belgian)");
+            root.check("a name heard before does not wait", root.cards.length === 3 && root.lastCode === "BE", root.cards.join() + " " + root.lastCode);
             root.check("when the primary is gone the new main is the primary: its real switch shows", root.cards.length === 3 && root.cards[2] === "French (Belgian)", root.cards.join());
             break;
         default:

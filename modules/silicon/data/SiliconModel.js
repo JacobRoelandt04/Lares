@@ -1,6 +1,6 @@
 .pragma library
 .import "SiliconFormat.js" as Fmt
-.import "PowerMath.js" as Pm
+.import "../../common/system/PowerMath.js" as Pm
 .import "CardwireParse.js" as CardwireParse
 .import "HelperProto.js" as Proto
 
@@ -33,6 +33,8 @@
 //
 // FACTS of the card in the bar: `gpu.inUse`: the card is working (awake with a real user, wired as the display, or driving the external
 // display on its HDMI connector).
+// `gpu.lone`: the machine's only graphics chip is a card (`graphics` "card"): always there, awake, with the screen on it, and no mode to choose. It does
+// not make `gpu.present` true, which says that cardwire is there.
 //
 // FACTS of the MUX prompt and the Smart apps (CONTRACT section 11): `gpu.ignoredApps` (the ids of the Smart apps the
 // user chose "never ask again" for, persisted) and `ignored` on every `gpu.policies[]` row; on `gpu.mux` the
@@ -65,7 +67,7 @@
 // beyond it): each source must declare every one, so the mock cannot
 // drift from the service it stands in for.
 var MEMBERS = {
-    props: ["cpu", "cores", "igpu", "gpu", "memory", "display", "battery", "helper", "caption", "tuningTarget",
+    props: ["cpu", "cores", "igpu", "gpu", "names", "graphics", "memory", "display", "battery", "helper", "caption", "tuningTarget",
             "profileTarget", "gpuModeTarget", "chargeLimitTarget", "profileIndex", "gpuMode",
             "config", "configWarnings", "configError", "popupOpen", "idleState",
             "readingSerial", "readingMs", "readingAtMs", "bootProfile"],
@@ -178,8 +180,8 @@ var GROUP_SPEC = {
         lowAt: { t: "int", min: 5, max: 50, dflt: 15 }
     },
     fans: {
-        guard: { t: "bool", dflt: true },
-        resumeKick: { t: "bool", dflt: true }
+        guard: { t: "bool", dflt: false },
+        resumeKick: { t: "bool", dflt: false }
     },
     look: {
         // "eva" is the old name of "material" (the look was renamed 2026-11-21): still read, as material, with no warning.
@@ -504,7 +506,7 @@ function profileIndex(name) {
     return i < 0 ? 1 : i;
 }
 
-// The kernel's profile list in the scene's order, limited to the three silicon knows.
+// The profiles this machine has (HelperProto translated the kernel's words), in the scene's order.
 function orderedProfiles(list) {
     return PROFILES.filter(function (p) { return (list || []).indexOf(p) >= 0; });
 }
@@ -519,6 +521,21 @@ function orderedEpps(list) {
 
 function _clamp(v, lo, hi) {
     return Math.max(lo, Math.min(hi, v));
+}
+
+// Governors only the kernel's generic list has (cpufreq's: amd-pstate or intel_pstate in their passive modes, acpi-cpufreq). A driver
+// that picks the speed itself (intel_pstate, amd-pstate active) lists powersave and performance and nothing else.
+var GENERIC_GOVERNORS = ["schedutil", "ondemand", "conservative", "userspace"];
+
+function genericGovernors(names) {
+    return (names || []).some(function (g) { return GENERIC_GOVERNORS.indexOf(g) >= 0; });
+}
+
+// The governor a profile's `name` is here, or "" for none. By `powersave` a profile means what a driver of its own means: the speed
+// follows the load. The generic one of that name holds the LOWEST speed for good, so there it is the first that does follow the load.
+function profileGovernor(name, names) {
+    var follows = genericGovernors(names) && name === "powersave" ? ["schedutil", "ondemand", "conservative"] : [name];
+    return follows.filter(function (g) { return names.indexOf(g) >= 0; })[0] || "";
 }
 
 // What switching to profile `name` applies (CONTRACT: the profile's linked values from the
@@ -537,8 +554,9 @@ function linkedPatch(config, name, status) {
         return { patch: patch, notes: notes };
     var f = status.features, L = status.lists, lim = status.limits;
     if (c.governor !== null && f.governor) {
-        if (L.governors.indexOf(c.governor) >= 0)
-            patch.governor = c.governor;
+        var governor = profileGovernor(c.governor, L.governors);
+        if (governor !== "")
+            patch.governor = governor;
         else
             notes.push("the kernel offers no governor " + c.governor);
     }
@@ -554,8 +572,8 @@ function linkedPatch(config, name, status) {
     if (f.maxPerfPct && lim.maxPerfPct)
         patch.maxPerfPct = c.maxPerfPct !== null ? _clamp(c.maxPerfPct, lim.maxPerfPct.min, lim.maxPerfPct.max) : lim.maxPerfPct.max;
     if (f.caps && lim.capCeilW !== null && lim.capFloorW !== null) {
-        patch.pl1W = c.pl1W !== null ? _clamp(c.pl1W, lim.capFloorW, lim.capCeilW.pl1) : "firmware";
-        patch.pl2W = c.pl2W !== null ? _clamp(c.pl2W, lim.capFloorW, lim.capCeilW.pl2) : "firmware";
+        patch.pl1W = c.pl1W !== null ? _clamp(c.pl1W, lim.capFloorW.pl1, lim.capCeilW.pl1) : "firmware";
+        patch.pl2W = c.pl2W !== null ? _clamp(c.pl2W, lim.capFloorW.pl2, lim.capCeilW.pl2) : "firmware";
         if (patch.pl1W !== "firmware" && patch.pl2W !== "firmware" && patch.pl1W > patch.pl2W)
             patch.pl1W = patch.pl2W;
     }
@@ -610,7 +628,7 @@ function bootPlan(config, status, stored) {
     if (!status)
         return { want: want, action: "wait", words: [], patch: null, notes: [], why: "waiting for the silicon helper" };
     var lp = linkedPatch(config, want, status);
-    var words = Proto.applyWords(lp.patch);
+    var words = Proto.applyWords(lp.patch, status);
     var v = Proto.validatePatch(lp.patch, status);
     if (!v.ok)
         return { want: want, action: "refuse", words: words, patch: lp.patch, notes: lp.notes, why: v.why };
@@ -658,35 +676,14 @@ function _withIgnored(row, ignored) {
     return out;
 }
 
-// The input record the service (or the mock) hands over:
-//   nowMs, config (normalised), helper { installed, ok, why }, status (HelperProto.normaliseStatus) | null,
-//   sensors { clockMHz, loadPct, tempC, cores [{kind, load}], igpuBusy },
-//   cardwire { present, asked, why, mode, modes, dState, holders, blocked, policies, config } (`asked`: cardwire has been asked and
-//   its answer is a fact; false = "not yet", which `gpu.known` repeats; absent = a source that never asks, known),
-//   (helper's `answered` is the same word for the helper),
-//   smi { util, tempC, watts, vramUsedMB, vramTotalMB } | null,
-//   battery { sample (PowerMath.parseUevent) | null, figures (PowerMath.figures) | null, ac, limitPct },
-//   overheadW, lastFullMs (the service's own record), upower { ms, ok, why } | null (UpowerHistory: the newest moment
-//   UPower's charge history had the pack full, 0 when none, and why it could not say when it could not), hold { source,
-//   profile, reason } | null, muxOutcomeSeenAt,
-//   ignoredApps [app id] (the Smart apps the user chose "never ask again" for; optional),
-//   afterMuxMode (0 | 1 | 2 | null: the step asked for with a way back from dGPU-only, SiliconState's),
-//   memory (SysfsParse.parseMeminfo's answer | null),
-//   display { hdmi } (optional: an external display on the NVIDIA card's HDMI-A connector; false when absent),
-//   muxWindows { bootS, promptS } (optional: SiliconMock's pretend guard; the service's are the helper's constants)
-function buildFacts(inp) {
-    var st = inp.status;
-    var cfg = inp.config;
-    var v = st ? st.values : {};
-    var f = st ? st.features : { profile: false, epp: false, turbo: false, governor: false, maxPerfPct: false, caps: false, chargeLimit: false, mux: false };
-    var L = st ? st.lists : { profiles: [], epps: [], governors: [] };
-    var lim = st ? st.limits : { capFloorW: null, capCeilW: null, maxPerfPct: null, eppLocked: false };
+// `who`: { ok, why, status } of whoever sets the profile.
+function _cpuFacts(who, cfg, hold, sens) {
+    var st = who.status || Proto.normaliseStatus(null);
+    var v = st.values, f = st.features, L = st.lists, lim = st.limits;
     var caps = v.caps || {};
-    var sens = inp.sensors || {};
-    var helperOk = !!(inp.helper && inp.helper.ok && st);
-
-    var cpu = {
-        present: helperOk && f.profile,
+    return {
+        present: who.ok && f.profile,
+        why: who.ok && f.profile ? "" : who.why,
         profile: typeof v.profile === "string" ? v.profile : "",
         profiles: orderedProfiles(L.profiles),
         epp: typeof v.epp === "string" ? v.epp : "",
@@ -699,16 +696,45 @@ function buildFacts(inp) {
         maxPerfRange: lim.maxPerfPct ? { min: lim.maxPerfPct.min, max: lim.maxPerfPct.max } : { min: null, max: null },
         pl1W: _n(caps.pl1W),
         pl2W: _n(caps.pl2W),
-        capFloorW: lim.capFloorW,
-        capCeilW: lim.capCeilW ? { pl1: lim.capCeilW.pl1, pl2: lim.capCeilW.pl2 } : { pl1: null, pl2: null },
+        capFloorW: lim.capFloorW || { pl1: null, pl2: null },
+        capCeilW: lim.capCeilW || { pl1: null, pl2: null },
         capsWritable: f.caps && lim.capCeilW !== null,
         features: { profile: f.profile, epp: f.epp, turbo: f.turbo, governor: f.governor, maxPerfPct: f.maxPerfPct, caps: f.caps },
-        tweaked: helperOk && typeof v.profile === "string" ? tweaked(v.profile, cfg, st) : false,
-        heldBy: inp.hold ? String(inp.hold.source) : "",
+        tweaked: who.ok && typeof v.profile === "string" ? tweaked(v.profile, cfg, st) : false,
+        heldBy: hold ? String(hold.source) : "",
         clockMHz: _n(sens.clockMHz),
         loadPct: _n(sens.loadPct),
         tempC: _n(sens.tempC)
     };
+}
+
+// The input record the service (or the mock) hands over:
+//   nowMs, config (normalised), helper { installed, ok, why }, status (HelperProto.normaliseStatus) | null,
+//   cpu { ok, why, status } (optional: who sets the profile, where that is not the helper; the zone's facts are from its status),
+//   sensors { clockMHz, loadPct, tempC, cores [{kind, load}], igpuBusy },
+//   cardwire { present, asked, why, mode, modes, dState, holders, blocked, policies, config } (`asked`: cardwire has been asked and
+//   its answer is a fact; false = "not yet", which `gpu.known` repeats; absent = a source that never asks, known),
+//   (helper's `answered` is the same word for the helper),
+//   smi { util, tempC, watts, vramUsedMB, vramTotalMB } | null,
+//   battery { sample (PowerMath.parseUevent) | null, figures (PowerMath.figures) | null, ac, limitPct },
+//   overheadW, lastFullMs (the service's own record), upower { ms, ok, why } | null (UpowerHistory: the newest moment
+//   UPower's charge history had the pack full, 0 when none, and why it could not say when it could not), hold { source,
+//   profile, reason } | null, muxOutcomeSeenAt,
+//   ignoredApps [app id] (the Smart apps the user chose "never ask again" for; optional),
+//   afterMuxMode (0 | 1 | 2 | null: the step asked for with a way back from dGPU-only, SiliconState's),
+//   memory (SysfsParse.parseMeminfo's answer | null),
+//   names { cpu, gpu, board } (what the parts are called, Machine; "" is not known and nothing is printed),
+//   graphics (where a machine's ONE graphics chip is: "processor", "card"; "" two of them, or not known: the board is drawn after it),
+//   lacks { battery, limit, profiles, gpu } (what this machine can never do, Machine.lacks: a zone with nothing to choose has no words),
+//   display { hdmi } (optional: an external display on the NVIDIA card's HDMI-A connector; false when absent),
+//   muxWindows { bootS, promptS } (optional: SiliconMock's pretend guard; the service's are the helper's constants)
+function buildFacts(inp) {
+    var st = inp.status;
+    var cfg = inp.config;
+    var f = st ? st.features : { profile: false, epp: false, turbo: false, governor: false, maxPerfPct: false, caps: false, chargeLimit: false, mux: false };
+    var sens = inp.sensors || {};
+    var helperOk = !!(inp.helper && inp.helper.ok && st);
+    var cpu = _cpuFacts(inp.cpu || { ok: helperOk, why: helperOk ? "" : String((inp.helper || {}).why || ""), status: st }, cfg, inp.hold, sens);
 
     var cw = inp.cardwire || {};
     var smi = inp.smi || null;
@@ -718,12 +744,15 @@ function buildFacts(inp) {
     var after = _n(inp.afterMuxMode);
     after = after === 0 || after === 1 || after === 2 ? after : null;
     var muxAvailable = !!(st && f.mux);
-    var wiring = st ? (st.mux.wiringNow || st.mux.stored || "hybrid") : "hybrid";
+    // the machine's only graphics chip, on a card of its own: always there and awake, with the screen on it, and nobody chooses
+    var lone = inp.graphics === "card";
+    var wiring = lone ? "dgpu" : st ? (st.mux.wiringNow || st.mux.stored || "hybrid") : "hybrid";
     var modes = Array.isArray(cw.modes) ? cw.modes.slice() : [];
-    var dState = typeof cw.dState === "string" ? cw.dState : "";
+    var dState = lone ? "D0" : typeof cw.dState === "string" ? cw.dState : "";
     var cwCfg = cw.config || {};
     var gpu = {
         present: cw.present === true,
+        lone: lone,
         why: cw.present === true ? "" : String(cw.why || "cardwire is not running"),
         mode: _n(cw.mode),
         modes: modes,
@@ -833,6 +862,8 @@ function buildFacts(inp) {
         cores: Array.isArray(sens.cores) ? sens.cores.map(function (c) { return { kind: c.kind, load: _n(c.load) === null ? 0 : c.load }; }) : [],
         igpu: { busy: _n(sens.igpuBusy) },
         gpu: gpu,
+        names: { cpu: (inp.names && inp.names.cpu) || "", gpu: (inp.names && inp.names.gpu) || "", board: (inp.names && inp.names.board) || "" },
+        lacks: inp.lacks || {},
         memory: memory,
         display: display,
         battery: battery,
@@ -882,12 +913,15 @@ function _list(names) {
 
 function buildCaption(facts, errors) {
     var e = errors || {};
-    var cpu = facts.cpu, gpu = facts.gpu, bat = facts.battery, hp = facts.helper;
+    var cpu = facts.cpu, gpu = facts.gpu, bat = facts.battery;
+    var lacks = facts.lacks || {};
     var out = { cpu: "", gpu: "", battery: "", cpuError: e.cpu || "", gpuError: e.gpu || "", batteryError: e.battery || "" };
 
-    if (!hp.ok) {
+    if (lacks.profiles) {
+        out.cpu = "";
+    } else if (!cpu.present) {
         // a name and its reason (the popup sets "a · b" as a head over a tail; a sentence would not fit)
-        out.cpu = "Profile unknown · " + (hp.installed ? hp.why : "silicon-helper is not installed");
+        out.cpu = "Profile unknown · " + cpu.why;
     } else if (cpu.profile !== "") {
         var bits = [Fmt.profileLabel(cpu.profile)];
         if (cpu.heldBy !== "")
@@ -898,7 +932,7 @@ function buildCaption(facts, errors) {
     }
 
     if (!gpu.present) {
-        out.gpu = "Mode unknown · " + gpu.why;
+        out.gpu = lacks.gpu ? "" : "Mode unknown · " + gpu.why;
     } else {
         var mode = Fmt.gpuStepLabel(gpu.step);
         var g = [mode];

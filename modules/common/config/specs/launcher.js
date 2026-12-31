@@ -12,11 +12,11 @@ var SPEC = {
         enabled: ["bool", true],
         kinds: ["list", KINDS, ["word", undefined, KINDS]],
         takesEnter: ["bool", true],
-        homeCurrency: ["text", "EUR", { re: "^[A-Z]{3}$", like: "EUR" }],
+        homeCurrency: ["text", null, { re: "^[A-Z]{3}$", like: "EUR" }],
         currencies: ["list", ["USD", "EUR", "GBP", "JPY", "CHF"], ["text", undefined, { re: "^[A-Z]{3}$", like: "USD" }]],
         history: ["int", 20, 0, 200]
     },
-    keysFree: ["list", [{ "class": "kitty", title: "yazi" }], { "class": ["text", undefined], title: ["text", undefined] }],
+    keysFree: ["list", [], { "class": ["text", undefined], title: ["text", undefined] }],
     clickOutsideCloses: ["bool", false],
     keepQuerySec: ["num", 0, 0, 3600],
     hidden: ["list", [], ["text", undefined]]

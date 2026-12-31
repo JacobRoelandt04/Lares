@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The checks of tools/dev/cast_tool_probe.sh: the REAL lares-cast (with the real ffmpeg) in worlds of its own: a private bus with fake_air.py's Wi-Fi
-and TV, stub iw / ip / journalctl / systemctl / pactl / wf-recorder first in PATH. Never the machine's NetworkManager, sound server, outputs or TV.
+and TV, stub iw / ip / journalctl / systemctl / pactl and a synthetic recorder. Never the machine's NetworkManager, sound server, outputs or TV.
 
   tool_harness.py            every case, side by side: `CT ok|FAIL <case>: <check>`, then `CT RESULT PASS|FAIL`
   tool_harness.py ARM...     each fault (ARMS) in a copy of tools/panorama: the case it names must fail on the check it names ("all": every one)
@@ -55,6 +55,7 @@ class World:
                     "XDG_STATE_HOME": self.w + "/state", "LARES_CAST_SYSNET": self.w + "/net", "LARES_CAST_PORT": str(port), "LARES_CAST_SOURCE_PORT": str(port + 2),
                     "LARES_CAST_FIND": "2", "LARES_CAST_PAIR": "2", "LARES_CAST_TALK": "2.5", "LARES_CAST_DISPLAY": "2", "LARES_CAST_PICTURE": "3", "LARES_CAST_BEAT": "0.3",
                     "LARES_CAST_LINK_GRACE": "0.4", "LARES_CAST_STALL": "2.5", "LARES_CAST_REARM": "60", "LARES_CAST_REST": "1.2"}
+        self.env["LARES_CAST_RECORDER"] = HERE + "/cast-capture"
         self.tool = tooldir + "/lares-cast"
         self.p, self.evs, self.buf, self.t0 = None, [], b"", time.monotonic()
         self.air = subprocess.Popen(["setpriv", "--pdeathsig", "TERM", sys.executable, HERE + "/fake_air.py", self.w], env=self.env, stderr=open(self.w + "/air.err", "w"))
@@ -80,11 +81,13 @@ class World:
         size = [] if "--res" in args else ["--res", "1280x720", "--fps", "24"]          # a case that is not about the picture has a light one
         return self.run(["start", "--device", "wfd:02:AE:00:00:0A:01"] + where + size + (list(args) or ["--no-audio"]), **env)
 
-    def run(self, args, **env):
+    def run(self, args, shared=False, **env):
         e = dict(self.env)
         e.update({"LARES_CAST_" + k: str(v) for k, v in env.items()})
         self.t0 = time.monotonic()
-        self.p = subprocess.Popen([sys.executable, self.tool] + args, env=e, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(self.w + "/tool.err", "w"), bufsize=0)
+        if shared and args[0] == "start":
+            args = ["start", self.tool, "Test TV", *args[1:]]
+        self.p = subprocess.Popen([sys.executable, self.tool + ("-session" if shared else "")] + args, env=e, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(self.w + "/tool.err", "w"), bufsize=0)
         return self
 
     def until(self, pred, seconds=15):
@@ -213,7 +216,9 @@ def whole(c, new):
     w.order(output="LARES-CAST-1")
     c("the picture comes", w.until(lambda w: len(w.of("stats")) >= 12), w.evs[-5:])
     c("the states run in order, none twice", w.states() == ["scanning", "connecting", "negotiating", "streaming"], w.states())
-    c("the mode is the TV's", w.last("mode") == {"event": "mode", "width": 1920, "height": 1080, "fps": 30}, w.last("mode"))
+    c("the mode is the TV's", w.last("mode") == {"event": "mode", "width": 1920, "height": 1080, "fps": 30,
+      "choices": {"1920x1080": {"24": 20, "25": 20, "30": 20}, "1600x900": {"30": 20}, "1366x768": {"30": 20, "60": 20},
+                  "1280x720": {"24": 20, "25": 20, "30": 20, "60": 20}, "960x540": {"30": 20}}}, w.last("mode"))
     c("the display that was named is shown", w.shown() == ["eDP-1", "LARES-CAST-1"], w.shown())
     # (a machine with other suites on it encodes slower for a while, and the figures say so)
     true = lambda s: (27 <= (s.get("fps") or 0) <= 33 and (s.get("kbps") or 0) > 100 and s.get("signalDbm") == -52 and s.get("rttMs") is not None)
@@ -228,7 +233,7 @@ def whole(c, new):
     v = (json.loads(x or "{}").get("streams") or [{}])[0]
     c("what the TV got is H.264 baseline 1080p30 on the picture's packet id", (v.get("codec_name"), v.get("width"), v.get("height"), v.get("r_frame_rate"), v.get("id")) == ("h264", 1920, 1080, "30/1", "0x1011")
       and "Baseline" in v.get("profile", ""), v)
-    c("the transcript has the cast", all(x in w.read("state/lares/cast/cast.log") for x in ("rtsp  -> SET_PARAMETER", "run   ", "average held", "lock on")), w.read("state/lares/cast/cast.log")[-300:])
+    c("the transcript has the cast", all(x in w.read("state/lares/cast/cast.log") for x in ("rtsp  -> SET_PARAMETER", "run   ", "average held", "lock on", "longest send gap")), w.read("state/lares/cast/cast.log")[-300:])
     return w
 
 
@@ -242,6 +247,17 @@ def sound(c, new):
     c("the sound goes along: AAC, 48 kHz, two channels, on its packet id", (s.get("aac", {}).get("sample_rate"), s.get("aac", {}).get("channels"), s.get("aac", {}).get("id")) == ("48000", 2, "0x1100"), s)
     c("from the output's monitor", "-f pulse -i fake_sink.monitor" in w.read("ffmpeg.argv"), "")
     c("720p60 was agreed", w.last("mode").get("height") == 720 and w.last("mode").get("fps") == 60, w.last("mode"))
+
+
+@case
+def wide(c, new):
+    w = new().start("--no-audio", "--res", "1366x768", "--fps", "60", "--bitrate", "20M")
+    c("the fast VESA stream starts", w.until(lambda w: len(w.of("stats")) >= 5), w.evs[-5:])
+    w.stop()
+    x = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height,r_frame_rate,level", "-of", "json", w.w + "/rtp.ts"], capture_output=True, text=True)
+    v = (json.loads(x.stdout or "{}").get("streams") or [{}])[0]
+    c("VESA 1366x768 at 60 fps on the wire and in the dialogue", v == {"width": 1366, "height": 768, "level": 42, "r_frame_rate": "60/1"}
+      and "69 00 01 10 00000000 00002000 00000000" in w.read("state/lares/cast/cast.log") and "-maxrate 20000k" in w.read("ffmpeg.argv"), v)
 
 
 @case
@@ -457,15 +473,63 @@ for _s, _f in (("trial", {"rec__die": "dry"}), ("card", {"sta": ""}), ("find", {
 
 
 @case
-def killed(c, new):
-    w = new().start()
+def handoff(c, new):
+    w = new().start("--res", "1280x720", "--fps", "60", "--bitrate", "4M", "--no-audio", shared=True, HANDOFF=3)
+    c("a managed stream comes up", w.until(lambda w: w.streams()), w.evs)
+    w.order(output="LARES-CAST-1")
+    c("the new output is on the wire", w.until(lambda w: w.shown()[-1:] == ["LARES-CAST-1"]), w.shown())
+    sender = w.read("rec.log")
+    w.p.kill()
+    w.p.wait()
+    w.evs, w.buf = [], b""
+    w.run(["attach"], shared=True)
+    c("a new shell gets the same stream and its figures", w.until(lambda w: w.streams(), 4) and
+      w.last("resume").get("monitor") == "LARES-CAST-1" and w.last("resume").get("name") == "Test TV" and
+      w.last("mode").get("fps") == 60 and len(w.pairings()) == 1 and w.read("rec.log") == sender, w.evs[:4])
+    w.order(bitrate="6M")
+    c("the new shell can change the bitrate", w.until(lambda w: "-maxrate 6000k" in w.read("ffmpeg.argv"), 5), w.shown())
+    w.order(stop=True)
+    c("an explicit Stop ends the session and leaves no cast", w.done() == 0 and w.last("ended").get("code") == 0 and not w.clean(), w.evs[-3:])
+
+
+@case
+def abandoned(c, new):
+    w = new().start(shared=True, HANDOFF=0.5)
+    c("a managed mirror comes up", w.until(lambda w: w.streams()), w.evs)
+    w.p.kill()
+    w.p.wait()
+    c("a cast without a shell releases the link after grace", not w.clean(), w.left())
+
+
+@case
+def orphaned(c, new):
+    w = new()
+    w.write("hyprctl", '#!/bin/sh\necho "$@" > "$CAST_WORLD/sweep"\n')
+    os.chmod(w.w + "/hyprctl", 0o700)
+    w.env.update(PATH=w.w + ":" + w.env["PATH"], HYPRLAND_INSTANCE_SIGNATURE="fake-cast")
+    assert shutil.which("hyprctl", path=w.env["PATH"]) == w.w + "/hyprctl"
+    w.start(shared=True, HANDOFF=0.5)
     w.until(lambda w: w.streams())
+    w.order(output="LARES-CAST-1")
+    c("a virtual display is streaming", w.until(lambda w: w.shown()[-1:] == ["LARES-CAST-1"]), w.shown())
+    w.p.kill()
+    w.p.wait()
+    c("an orphaned display goes back to the engine for removal", not w.clean() and
+      w.read("sweep").strip() == 'eval panorama.cast_keep("[]")', w.read("sweep"))
+
+
+@case
+def killed(c, new):
+    # A moving picture can quit on the broken pipe alone. Stall the real run after a good trial so
+    # neither process is writing and only the death signal can release them.
+    w = new(rec__die="ok,dry").start(PICTURE=30)
+    c("the stalled recorder is up", w.until(lambda w: len(w.shown()) == 2), w.shown())
     w.p.kill()
     w.p.wait()
     end = time.monotonic() + 4
     mine = [1]
     while mine and time.monotonic() < end:
-        mine = [x for x in w.left() if "ffmpeg" in x or "wf-recorder" in x]
+        mine = [x for x in w.left() if "ffmpeg" in x or "cast-capture" in x]
         time.sleep(0.1)
     c("a tool that is killed takes its recorder and encoder along", not mine, mine)
 
@@ -479,14 +543,98 @@ def scans(c, new):
 
 
 @case
+def packets(c, new):
+    """Write one full and one short datagram, then a TS packet split across writes. No next frame to flush them."""
+    code = """
+import os, socket, struct, sys
+sys.path.insert(0, sys.argv[1])
+from wfd import rtp
+def ear():
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind(("127.0.0.1", 0))
+    sock.settimeout(1)
+    return sock
+data, control = ear(), ear()
+r, w = os.pipe()
+tx = rtp.Output(os.fdopen(r, "rb"), rtp.Target(*data.getsockname(), "127.0.0.1", 0, control.getsockname()[1]))
+tx.start()
+buf = b"".join(bytes([n]) * 188 for n in range(10))
+os.write(w, buf[:-100])
+a, b = data.recv(2048), data.recv(2048)
+os.write(w, buf[-100:])
+d = data.recv(2048)
+os.close(w)
+tx.join(1)
+assert not tx.is_alive() and not tx.error and tx.packets == 3
+assert len(a) == 1328 and len(b) == 388 and len(d) == 200 and a[12:] + b[12:] + d[12:] == buf
+first, second, last = [struct.unpack("!BBHII", p[:12]) for p in (a, b, d)]
+assert first[:2] == (128, 33) and first[4] == second[4] == last[4]
+assert (last[2] - first[2]) % 65536 == 2 and (last[3] - first[3]) % 2**32 < 90000
+sr = control.recv(2048)
+assert struct.unpack("!BBHI", sr[:8]) == (128, 200, 6, first[4])
+assert struct.unpack("!III", sr[16:28]) == (first[3], 1, 1316)
+assert len(sr) == 48 and sr[29] == 202
+"""
+    x = subprocess.run([sys.executable, "-B", "-c", code, os.path.dirname(new.tool)], capture_output=True, text=True, timeout=5)
+    c("a short RTP datagram leaves now, even with a partial TS packet pending", x.returncode == 0, x.stderr[-400:])
+
+
+@case
+def pressure(c, new):
+    """A keyframe fills a real datagram queue. Withhold reads briefly, then permanently."""
+    code = """
+import socket, sys, tempfile, time
+from unittest.mock import patch
+sys.path.insert(0, sys.argv[1])
+from wfd import rtp
+class Local(socket.socket):
+    def bind(self, addr):
+        self.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+    def sendto(self, packet, addr):
+        return super().sendto(packet, rx.getsockname())
+burst = [bytes([i]) * (7 * rtp.TS) for i in range(32)]
+for drain in (True, False):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as rx, tempfile.TemporaryFile() as frames:
+        rx.bind("")  # anonymous local destination, no network
+        rx.settimeout(1)
+        frames.write(b"".join(burst))
+        frames.seek(0)
+        tx = rtp.Output(frames, rtp.Target("127.0.0.1", 1, "127.0.0.1", 0, 0))
+        with patch.object(socket, "socket", return_value=Local(socket.AF_UNIX, socket.SOCK_DGRAM)):
+            tx.start()
+            deadline = time.monotonic() + 1
+            while not tx.packets and time.monotonic() < deadline:
+                time.sleep(0.005)
+            tx.join(0.05)
+            assert 0 < tx.packets < len(burst) and tx.is_alive(), (tx.packets, tx.error)
+            if drain:
+                assert [rx.recv(2048)[12:] for _ in burst] == burst
+            tx.join(1)
+            assert not tx.is_alive() and bool(tx.error) == (not drain), (tx.packets, tx.error)
+            if drain:
+                assert tx.longest_gap_ns >= 45_000_000 and tx.gap_start_ns >= 0
+"""
+    x = subprocess.run([sys.executable, "-B", "-c", code, os.path.dirname(new.tool)], capture_output=True, text=True, timeout=5)
+    c("a full send queue drains in order or times out", x.returncode == 0, x.stderr[-400:])
+
+
+@case
 def talk(c, new):
     """The dialogue alone: what each kind of sink is given."""
     code = """
 import sys; sys.path.insert(0, sys.argv[1])
 from wfd import rtsp as r
 lg = r.modes_of("40 00 01 10 000194FF 155575DF 00000555 00 0000 0000 1F none none, 02 10 000194FF 155575DF 00000555 00 0000 0000 1F none none")
-print(8 not in [m.bit for m in lg], r.choose(lg, 1920, 1080, 60)[1:4], r.choose(lg, 1920, 1080, 30)[1:4], r.choose(lg, 1280, 720, 60)[1:4], r.choose(lg, 3840, 2160, 24)[1:4], r.choose([], 1, 1, 1))
+print(8 not in [m.bit for m in lg if m.family == 0], r.choose(lg, 1920, 1080, 60)[1:4], r.choose(lg, 1920, 1080, 30)[1:4], r.choose(lg, 1280, 720, 60)[1:4], r.choose(lg, 3840, 2160, 24)[1:4], r.choose([], 1, 1, 1))
 print(r.modes_of(""), r.modes_of("00 00 02 10 00000080"), [m.bit for m in r.modes_of("00 00 03 10 00000080 x, 02 10 00000100")])
+assert r.choices(r.modes_of("00 00 01 01 000001E0 0 0")) == {"1280x720": {"30": 14}}
+assert r.choose(r.modes_of("00 00 01 10 00000180"), 1920, 1080, 60).fps == 60
+for mode in lg:
+    t = r.Dialogue(mode.width, mode.height, mode.fps, False, "", 0, 0)
+    t.mode = mode
+    assert r.modes_of(t.formats()) == [mode]
+    if mode.family == 2:
+        assert t.formats().startswith("42 00 01 02 00000000 00000000 00000100")
 d = r.Dialogue(1920, 1080, 30, True, "10.0.0.1", 7236, 19002); d.start()
 d.feed(b"RTSP/1.0 200 OK\\r\\nCSeq: 1\\r\\n\\r\\nOPTIONS * RTSP/1.0\\r\\nCSeq: 0\\r\\n\\r\\n")
 b = b"wfd_audio_codecs: LPCM 00000003 00\\r\\nwfd_video_formats: 40 00 01 10 000194FF 0 0 00 0000 0000 1F none none\\r\\nwfd_client_rtp_ports: RTP/AVP/UDP;unicast 53000 0 mode=play\\r\\n"
@@ -537,16 +685,31 @@ class Deaf:
     def close(self): pass
 g = F.Figures("", log.append, lambda: now[0]); g.came_up(now[0]); g.tv, g.sock = "192.0.2.1", Deaf(); e = beats(g, 14, 0)
 print(Deaf.sends, g.deaf, "rttMs" in e[-1])
+h = F.Figures(w + "/progress", log.append, lambda: now[0])
+h.on_block({"frame": "29"}, now[0])
+os.write(h.fd, b"frame=30\\nprogress=end\\n")
+h.sender_ended(now[0])
+h.read_progress(now[0])
+h.on_block({"frame": "1"}, now[0])
+print(h.total("frame"))
 """
     x = subprocess.run([sys.executable, "-B", "-c", code, os.path.dirname(new.tool)], capture_output=True, text=True, env={k: v for k, v in w.env.items() if k != "LARES_CAST_BEAT"})
     want = ["True -52 30.0 8000 1100 12 24 12 0", "3 1", "None None 13 15 1 0.0", "average held 15 s, reconnects 1, 30.0 fps, dropped 15, ", "10 True False"]
-    c("the rates, the totals over a reconnect, how far behind, the radio now and then, a TV without an echo left alone", x.stdout.splitlines() == want, x.stdout + x.stderr[-500:])
+    c("the rates, the totals over a reconnect, how far behind, the radio now and then, a TV without an echo left alone", x.stdout.splitlines()[:-1] == want, x.stdout + x.stderr[-500:])
+    c("the last progress block belongs to the old sender", x.stdout.splitlines()[-1:] == ["31"], x.stdout + x.stderr[-500:])
     os.unlink(w.w + "/net/p2p-wlan0-0/statistics/tx_bytes")
 
 
 # ---------------------------------------------------------------------------------------------------------------- the faults
 #        name           file                 what stands there                                       what stands there instead        case, its check
 ARMS = {
+    "nohandoff": ("lares-cast-session", "time.monotonic() - disconnected >= GRACE", "True", "handoff", "a new shell gets"),
+    "abandoned": ("lares-cast-session", "time.monotonic() - disconnected >= GRACE", "False", "abandoned", "a cast without"),
+    "nosweep": ("lares-cast-session", 'resume["monitor"].startswith("LARES-CAST-")', "False", "orphaned", "an orphaned display"),
+    "wrongmask": ("wfd/rtsp.py", "masks[m.family] = 1 << m.bit", "masks[0] = 1 << m.bit", "talk", "each sink gets"),
+    "rtpwait": ("wfd/rtp.py", "len(buf) // TS * TS", "len(buf) // (7 * TS) * (7 * TS)", "packets", "a short RTP datagram"),
+    "rtpfull": ("wfd/rtp.py", "sock.settimeout(0.5)", "sock.setblocking(False)", "pressure", "a full send queue"),
+    "rtpgap": ("wfd/rtp.py", "self.longest_gap_ns = sent - previous", "self.longest_gap_ns = 0", "pressure", "a full send queue"),
     "early": ("wfd/session.py", '        self.step("find")\n', '        self.say({"event": "want-output"})\n        self.step("find")\n', "whole", "the display is asked for once"),
     "nolock": ("wfd/session.py", "why = self.link.lock() if had else", 'why = "off" if had else', "whole", "one pairing, locked"),
     "lockstays": ("wfd/session.py", "self.link.unpair, self.link.unlock,", "self.link.unpair,", "whole", "nothing is left"),
@@ -578,7 +741,7 @@ ARMS = {
     "deafstop": ("wfd/loop.py", "if self.stopping and not self.deaf:", "if False:", "stop_pair", "Stop is heard"),
     "untied": ("wfd/sender.py", 'tied = ["setpriv", "--pdeathsig", "KILL", "--"]', "tied = []", "killed", "a tool that is killed"),
     "loosesession": ("wfd/rtsp.py", 'headers=["Session: " + self.session])', 'headers=["Session: %s;timeout=30" % self.session])', "talk", "each sink gets"),
-    "twice": ("wfd/session.py", "self.fig.sender_ended(time.monotonic())", "self.fig.next_sender()", "orders", "one encoder's last frames"),
+    "twice": ("wfd/figures.py", "while self.read_progress(now):", "while False:", "figures", "the last progress block"),
     "zerototals": ("wfd/figures.py", "            self.done[k] += self.run[k]\n", "", "figures", "the rates"),
     "nobehind": ("wfd/figures.py", "self.off = off if self.off is None else min(self.off, off)", "self.off = off", "figures", "the rates"),
     "allkeys": ("wfd/figures.py", "            if k in self.known:\n", "            if True:\n", "figures", "the rates"),
@@ -586,7 +749,8 @@ ARMS = {
     "echoforever": ("wfd/figures.py", 'if self.sum["asked"] >= ECHO_TRIES and self.sum["rtt_n"] == 0:', "if False:", "figures", "the rates"),
     "everyline": ("wfd/figures.py", "if self.beats % LOG_EVERY == 0:", "if True:", "figures", "the rates"),
     "norest": ("wfd/session.py", "rest = self.link.rest(REST_S)", "rest = 0", "again", "a cast right after another"),
-    "rounded": ("wfd/link.py", "f.write(repr(time.time()))", 'f.write("%.0f" % (time.time() + 0.5))', "linkdies", "said lost"),
+    # Force the rounded timestamp into the future even when a busy test machine delays the retry.
+    "rounded": ("wfd/link.py", "f.write(repr(time.time()))", 'f.write("%.0f" % (time.time() + 5))', "linkdies", "said lost"),
     "norestlost": ("wfd/session.py", "        if self.touched:\n", "        if self.touched and politely:\n", "linkdies", "said lost"),
     "m16again": ("wfd/rtsp.py", "                self.quiet = True\n", "                pass\n", "talk", "each sink gets"),
 }

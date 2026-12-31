@@ -18,6 +18,7 @@ import "modules/common/mockup"
 // `workspacesPitch`; the Run tab's Stage group moves them), and the real ClockBarButton standing in the slot. Nothing
 // reaches Hyprland: the workspaces are a stand-in list, and a click on a dot (or a swipe along the groove) lands on
 // that list instead of on `hl.dsp.focus`. Hovering the clock brings its seconds in, and the dots move out for them.
+// The special workspace's mark (workspaces.jsonc `special`) stands past the last dot when the Run tab says there is one.
 //
 // The panel tunes what the shell leaves at Workspaces' own defaults (the line, the dots, the ball, the carve, the
 // motion, the sparks, the colours); the timers' fills on the groove are tuned on the clock mockup's Bar tab. Save
@@ -37,7 +38,11 @@ MockupWindow {
 
     lists: ({
             grooveParams: win.grooveParams,
-            grooveColors: win.grooveColors
+            grooveColors: win.grooveColors,
+            markParams: win.markParams
+        })
+    targets: ({
+            markParams: mark
         })
 
     tabDefs: [
@@ -52,6 +57,10 @@ MockupWindow {
                     name: "Shape",
                     lists: ["grooveParams"],
                     groups: ["Line", "Carve", "Ball shadow", "Motion"]
+                },
+                {
+                    name: "Special",
+                    lists: ["markParams"]
                 },
                 {
                     name: "Sparks",
@@ -77,6 +86,8 @@ MockupWindow {
         property real lockMerge: 0
         property real lockSpread: 0
         property string lastSend: "(none)"
+        // a special workspace: "" none, "hidden", "shown" on this screen
+        property string special: Quickshell.env("WS_SPECIAL") || ""
         // The break nudge's inputs and a stand-in timer (the clock mockup has the real ones).
         property real durationMin: 50
         property real pauseMin: 5
@@ -85,19 +96,34 @@ MockupWindow {
         property real stepSec: 60
         property real easeMs: 700
         property real hiddenMin: 10
+        property bool hideOnPomodoro: true
         property bool idle: false
         property bool locked: false
+        property bool pomodoro: false
         property var timerFills: []
         property string lastBreak: "(none)"
         function log(t) { stand.lastBreak = t; }
         function startTimer(sec) {
             const n = bClock.now();
+            stand.pomodoro = false;
             stand.timerFills = [{ piece: -1, tone: 0, from: 0, to0: 0, to1: 1, t0: n, t1: n + sec * 1000 }];
             timerEnd.interval = Math.max(1, Math.ceil(sec * 1000 / bClock.scale));
             timerEnd.restart();
             stand.log("timer " + sec + " s started");
         }
-        function clearTimer() { timerEnd.stop(); stand.timerFills = []; }
+        function clearTimer() { timerEnd.stop(); stand.pomodoro = false; stand.timerFills = []; }
+        function setPomodoro(on) {
+            timerEnd.stop();
+            stand.pomodoro = on;
+            if (on) {
+                const n = bClock.now();
+                stand.timerFills = [{ piece: 0, tone: 1, from: 0, to0: 0, to1: 1, t0: n, t1: n + 1500000 }];
+                stand.log("pomodoro active" + (stand.hideOnPomodoro ? " (nudge hidden)" : " (nudge stays)"));
+            } else {
+                stand.timerFills = [];
+                stand.log("pomodoro ended");
+            }
+        }
         // An idle span of `min` clock-minutes: the monitor fires after the grace, input returns at the end.
         function idleFor(min) {
             idleOn.interval = Math.max(1, Math.ceil(bClock.realDelay(stand.graceSec * 1000)));
@@ -112,6 +138,8 @@ MockupWindow {
             const m = /workspace = (\d+)/.exec(lua);
             if (m)
                 stand.active = Number(m[1]);
+            if (lua.indexOf("toggle_special") >= 0)
+                stand.special = stand.special === "shown" ? "hidden" : "shown";
         }
     }
 
@@ -130,16 +158,24 @@ MockupWindow {
             else if (st === "timerend") { stand.startTimer(1.5); }
             else if (st === "reveal") bm.seek(0.3);                 // out of the hidden zone: the head eases in from the rail's start
             else if (st === "step" || st === "rewind") { bm.seek(0.5); stage2.start(); }
+            else if (st === "pomohide" || st === "pomokeep") {
+                stand.hideOnPomodoro = st === "pomohide";
+                bm.seek(0.7);
+                stage2.start();
+            }
         }
     }
-    // The second move of a sheet state: one more beat's step, or an idle span of 3 minutes (rewinds 0.3086 of the rail).
+    // The second move of a sheet state: one more beat's step, an idle span of 3 minutes, or a pomodoro starting.
     Timer {
         id: stage2
         interval: 1500
         repeat: false
         onTriggered: {
-            if (Quickshell.env("BREAKS_STATE") === "step") {
+            const st = Quickshell.env("BREAKS_STATE");
+            if (st === "step") {
                 bm.seek(0.52);
+            } else if (st === "pomohide" || st === "pomokeep") {
+                stand.setPomodoro(true);
             } else {
                 stand.idle = true;
                 bClock.jump(150000);
@@ -176,6 +212,7 @@ MockupWindow {
         hiddenS: stand.hiddenMin * 60
         idle: stand.idle
         locked: stand.locked
+        suppressed: stand.pomodoro && stand.hideOnPomodoro
         onFilled: stand.log("break nudge: full -> burst")
     }
 
@@ -184,14 +221,22 @@ MockupWindow {
         id: island
 
         readonly property real pad: 12
-        implicitWidth: Math.round(2 * stand.pitch + 64 + 100 * stand.k) + 2 * island.pad
+        implicitWidth: Math.round(2 * stand.pitch + 64 + 100 * stand.k) + 2 * island.pad + island.markRoom
+        // the frame gives the mark its room on the islands' clock (ShellFrame `lengths`)
+        property real markRoom: stand.special !== "" ? mark.implicitWidth : 0
+        Behavior on markRoom {
+            NumberAnimation {
+                duration: 180
+                easing.type: Easing.OutCubic
+            }
+        }
         implicitHeight: 40
 
         Workspaces {
             id: ws
             x: island.pad
             y: 0
-            width: island.width - 2 * island.pad
+            width: island.width - 2 * island.pad - island.markRoom
             height: island.height
             // ShellFrame's lines, from the same two numbers
             sizeScale: stand.k
@@ -211,6 +256,14 @@ MockupWindow {
             fills: stand.timerFills
             fillClock: bClock
             breakSource: bm
+        }
+        SpecialMark {
+            id: mark
+            x: ws.x + ws.width
+            groove: ws
+            name: stand.special !== "" ? "default" : ""
+            lit: stand.special === "shown"
+            reveal: island.markRoom / mark.implicitWidth
         }
         Timer {
             id: timerEnd
@@ -282,6 +335,29 @@ MockupWindow {
                         stand.extra = checked ? [{ id: 5 }, { id: 6 }] : [];
                         if (!checked && stand.active > 4)
                             stand.active = 1;
+                    }
+                }
+            }
+            TipRow {
+                tip: "A special workspace (a scratchpad): none, one that is out of sight, or one this screen shows. A click on the diamond goes from one to the other, as in the shell."
+                Layout.fillWidth: true
+                spacing: 6
+                Label {
+                    text: "special"
+                    color: "#8A8A8C"
+                    font.family: "Audiowide"
+                    font.pixelSize: 13
+                }
+                Repeater {
+                    model: ["none", "hidden", "shown"]
+                    delegate: Button {
+                        id: specialButton
+                        required property string modelData
+                        readonly property string value: specialButton.modelData === "none" ? "" : specialButton.modelData
+                        text: specialButton.modelData
+                        checkable: true
+                        checked: stand.special === specialButton.value
+                        onClicked: stand.special = specialButton.value
                     }
                 }
             }
@@ -388,7 +464,7 @@ MockupWindow {
                 }
             }
             TipRow {
-                tip: "A stand-in timer filling the whole rail (tone 0, like a countdown). It draws over the break fill; when it ends the same burst plays. The short one ends in 4 clock-seconds."
+                tip: "A stand-in timer filling the whole rail (tone 0, like a countdown) or a pomodoro focus session on piece 0 (tone 1). breaks.jsonc hideOnPomodoro (default true) eases the break fill away while a pomodoro is active."
                 Layout.fillWidth: true
                 Button {
                     text: "timer 4 s"
@@ -397,6 +473,16 @@ MockupWindow {
                 Button {
                     text: "timer 15 min"
                     onClicked: stand.startTimer(900)
+                }
+                CheckBox {
+                    text: "pomodoro"
+                    checked: stand.pomodoro
+                    onToggled: stand.setPomodoro(checked)
+                }
+                CheckBox {
+                    text: "hide on pomodoro"
+                    checked: stand.hideOnPomodoro
+                    onToggled: stand.hideOnPomodoro = checked
                 }
                 Button {
                     text: "clear timer"
@@ -657,6 +743,60 @@ MockupWindow {
                 font.family: "Audiowide"
                 font.pixelSize: 12
             }
+        }
+    ]
+
+    readonly property var markParams: [
+        {
+            label: "size px",
+            prop: "markSize",
+            group: "Mark",
+            blurb: "The special workspace's diamond past the last dot. Sizes are px before the size scale.",
+            tip: "The carved diamond from side to side, px before the size scale (a dot is 12).",
+            val: 9,
+            from: 5,
+            to: 14,
+            step: 0.5
+        },
+        {
+            label: "lit px",
+            prop: "fillSize",
+            group: "Mark",
+            tip: "The diamond that lights it while this screen shows the special workspace: a little over its slot, as the ball is over a dot.",
+            val: 10.5,
+            from: 5,
+            to: 16,
+            step: 0.5
+        },
+        {
+            label: "corner px",
+            prop: "cornerRadius",
+            group: "Mark",
+            tip: "How round the diamond's corners are, px before the size scale.",
+            val: 1.6,
+            from: 0,
+            to: 4,
+            step: 0.1
+        },
+        {
+            label: "gap px",
+            prop: "gap",
+            group: "Mark",
+            tip: "Between the last dot's edge and the diamond's tip, px before the size scale.",
+            val: 7,
+            from: 2,
+            to: 16,
+            step: 0.5
+        },
+        {
+            label: "light ms",
+            prop: "litMs",
+            group: "Mark",
+            tip: "How long the diamond takes to fill or empty.",
+            val: 200,
+            from: 0,
+            to: 600,
+            step: 10
         }
     ]
 

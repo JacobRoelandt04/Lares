@@ -1,7 +1,8 @@
-#!/usr/bin/python3
+#!/usr/bin/env python3
 """A stand-in for hyprctl, for the lares probes (tools/dev/lares_tool_probe.sh, lares_deploy_probe.sh) -- NEVER the
 compositor. What lares asks of Hyprland, answered the way Hyprland answers it:
     -j monitors                         one fake monitor (JSON)
+    -j binds                            ctl/binds.json, or []
     dispatch 'hl.dsp.exec_cmd("CMD")'   CMD started as a DETACHED child (what the compositor does for an exec_cmd); only the
                                         stubs of this world and the tool under test are started: anything else is refused
     notify ICON MS COLOUR TEXT          recorded, "ok" (Hyprland's own notification: the supervisor's crash-loop notice)
@@ -72,8 +73,12 @@ def main(argv):
     if not args:
         print("ok")
         return 0
+    if args[0] == "binds" and "-j" in argv:
+        path = os.path.join(CTL, "binds.json")
+        print(open(path).read() if os.path.exists(path) else "[]")
+        return 0
     if args[0] == "monitors" and "-j" in argv:
-        print(json.dumps([{"id": 0, "name": "FAKE-1", "focused": True, "width": 2880, "height": 1620}]))
+        print(json.dumps([{"id": 0, "name": "FAKE-1", "focused": True, "width": 2880, "height": 1620, "scale": 1.25, "transform": 0}]))
         return 0
     if failing(" ".join(args)):
         print("error: injected failure")

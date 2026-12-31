@@ -3,24 +3,26 @@
 // default: a missing key takes it. The shell only READS the file and re-reads it the moment you save; a mistake shows up as a line in
 // the popup, never as a crash. `//` and `/* */` comments are allowed. Keep only what you change.
 {
-    // Totals are reported in this currency. Only "EUR" is supported; every stock is still SHOWN in the currency it trades in.
-    "currency": "EUR",
+    // The currency of the totals, by its three letters ("USD", "CHF"); every stock is still SHOWN in the currency it trades in. null: the money
+    // of the country of your system's time zone.
+    "currency": null,
 
-    // Inflation: Eurostat's HICP for this country (a two-letter ISO code), monthly. Real figures are every cash flow re-expressed in
-    // today's euros with it.
-    "inflation": { "geo": "BE" },
+    // Inflation: the consumer prices of this country (a two-letter ISO code, or "EA" for the euro area), monthly, from Eurostat for the euro
+    // and from the IMF for everywhere else. Real figures are every cash flow re-expressed in today's money with it. null: the country of the
+    // system's time zone where that uses the totals' currency, else the currency's own country (for the euro "EA").
+    "inflation": { "geo": null },
 
-    // The share of every dividend kept back as tax, 0 up to (not including) 1 (0.30: the Belgian 30 % roerende voorheffing). Dividends are found
-    // automatically.
-    "dividendWithholding": 0.30,
+    // The share of every dividend your country keeps back as tax, 0 up to (not including) 1: 0.30 is 30 %. 0: dividends count as they are
+    // paid out. Dividends are found automatically.
+    "dividendWithholding": 0,
 
     // The summary card's cycling index cells, in any order (hovering them shows the biggest movers): Yahoo symbols, each a string or
     // { "symbol": .., "alias": .. } (the alias is shown instead of the symbol).
-    "indices": [{ "symbol": "^BFX",      "alias": "BEL 20" },
-                { "symbol": "^AEX",      "alias": "AEX" },
-                { "symbol": "^STOXX50E", "alias": "Euro Stoxx 50" },
+    "indices": [{ "symbol": "^STOXX50E", "alias": "Euro Stoxx 50" },
                 { "symbol": "^GSPC",     "alias": "S&P 500" },
                 { "symbol": "^IXIC",     "alias": "Nasdaq" },
+                { "symbol": "^FTSE",     "alias": "FTSE 100" },
+                { "symbol": "^N225",     "alias": "Nikkei 225" },
                 { "symbol": "EURUSD=X",  "alias": "EUR/USD" }],
 
     // The stock's detail comes back with the popup when it was on screen less than this many minutes ago. 0: never. 0 .. 1440.

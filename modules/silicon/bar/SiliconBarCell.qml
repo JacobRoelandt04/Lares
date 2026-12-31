@@ -46,7 +46,6 @@ Item {
     property real percent: 0                // 0..100
     property color fillColor: Theme.textPrimary
     property real fullPercent: 100          // the charge that fills the track: 100, or the limit while it is on
-    property color groundColor: "transparent"
     property color grooveColor: Theme.listBox
     property color grooveBevel: Theme.bevel
     property color grooveShadow: Theme.shadowDeep
@@ -85,7 +84,6 @@ Item {
         baseRadius: cell.radius
         bevelWidth: cell.bevelWidth
         shadowWidth: cell.shadowWidth
-        surfaceColor: cell.groundColor
         backgroundColor: Mix.c(cell.grooveColor, cell.pulseColor, cell.pulseTint * cell._flash)
         bevelColor: cell.grooveBevel
         shadowColor: cell.grooveShadow
@@ -101,7 +99,6 @@ Item {
         baseRadius: cell._fillRadius
         bevelWidth: cell.fillBevelWidth
         shadowWidth: cell.fillShadowWidth
-        surfaceColor: "transparent"
         backgroundColor: cell.fillColor
         bevelColor: Qt.lighter(cell.fillColor, 1.15)
         shadowColor: Qt.darker(cell.fillColor, 1.35)

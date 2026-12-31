@@ -160,6 +160,7 @@ Item {
 
     ShaderEffect {
         id: fx
+        property Item backdrop: root.host ? root.host.backdrop : null
         anchors.fill: parent
         blending: true
         visible: root.host && (root.host.presence > 0 || root.host.opaque) && root.width > 0

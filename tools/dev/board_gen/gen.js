@@ -6,7 +6,7 @@
 //   node tools/dev/board_gen/gen.js <scene>                 write <scene's outDir>/*.frag / *.vert
 //   node tools/dev/board_gen/gen.js <scene> --check         exit 1 when a written shader is stale (gate)
 //   node tools/dev/board_gen/gen.js <scene> <names>         only the shaders whose name contains one of these
-//   (tools/dev/silicon_shader_gen.js [--check] [names] is `gen.js silicon`, kept for the gates and the docs that name it)
+//   (tools/dev/silicon_shader_gen.js [--check] [names] is `gen.js silicon` and `gen.js silicon_solo`, silicon's two boards)
 //
 // Every shader that looks at the board is built from:
 //   <scene.srcDir>/<name>.frag.in | .vert.in   its own template (whoever owns that shader)
@@ -68,32 +68,34 @@ function assemble(name, G, scene) {
 function run(scene, argv) {
     const check = argv.includes("--check");
     const G = scene.loadGeometry();
+    const outName = scene.outName || ((n) => n);
     // optional name filters (`gen.js silicon silicon_holo`): a stream regenerates only the shaders it owns, so parallel streams never write each other's outputs
     const only = argv.filter((a) => !a.startsWith("--"));
-    const names = fs.readdirSync(scene.srcDir).filter((n) => n.endsWith(".frag.in") || n.endsWith(".vert.in")).map((n) => n.slice(0, -3))
-        .filter((n) => !only.length || only.some((o) => n.indexOf(o) >= 0));
+    const names = (scene.templates || fs.readdirSync(scene.srcDir).filter((n) => n.endsWith(".frag.in") || n.endsWith(".vert.in")).map((n) => n.slice(0, -3)))
+        .filter((n) => !only.length || only.some((o) => outName(n).indexOf(o) >= 0));
     let stale = 0;
     for (const name of names) {
         const text = assemble(name, G, scene);
-        const dst = path.join(scene.outDir, name);
+        const out = outName(name);
+        const dst = path.join(scene.outDir, out);
         const old = fs.existsSync(dst) ? fs.readFileSync(dst, "utf8") : null;
         if (check) {
             if (old !== text) {
-                console.log(`STALE ${name}`);
+                console.log(`STALE ${out}`);
                 stale++;
             } else {
-                console.log(`ok    ${name}`);
+                console.log(`ok    ${out}`);
             }
         } else if (old !== text) {
             fs.writeFileSync(dst, text);
-            console.log(`wrote ${name}`);
+            console.log(`wrote ${out}`);
         } else {
-            console.log(`same  ${name}`);
+            console.log(`same  ${out}`);
         }
     }
     if (check) {
         console.log(`${scene.resultName} RESULT ${stale ? "FAIL (" + stale + " stale: run node " + scene.tool + ")" : "PASS (" + names.length + " shaders)"}`);
-        process.exit(stale ? 1 : 0);
+        process.exitCode = stale || process.exitCode ? 1 : 0;
     }
 }
 

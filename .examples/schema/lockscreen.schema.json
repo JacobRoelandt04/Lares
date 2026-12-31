@@ -75,21 +75,21 @@
    "minimum": 1,
    "default": 250,
    "x-wants": "a number, 1 and up",
-   "description": "Milliseconds over which the still of the desktop blurs to full strength as the lock starts. Default 250; 1 and up.\n\nTakes a number, 1 and up. Default: 250."
+   "description": "Milliseconds until the blur beneath the moving veil reaches full strength, capped at veilRiseMs. Default 250; 1 and up.\n\nTakes a number, 1 and up. Default: 250."
   },
   "veilRiseMs": {
    "type": "number",
    "minimum": 0,
    "default": 1200,
    "x-wants": "a number, 0 and up",
-   "description": "Milliseconds over which the veil rises over the blurred desktop. Default 1200; 0 and up.\n\nTakes a number, 0 and up. Default: 1200."
+   "description": "Milliseconds for the veil and its blur to cover the desktop. Default 1200; 0 and up.\n\nTakes a number, 0 and up. Default: 1200."
   },
   "unlockHoldMs": {
    "type": "number",
    "minimum": 0,
    "default": 600,
    "x-wants": "a number, 0 and up",
-   "description": "After a successful unlock the veil holds at full presence this many milliseconds before it fades. Default 600; 0 and up.\n\nTakes a number, 0 and up. Default: 600."
+   "description": "Milliseconds after authentication for the veil to clear before the remaining material fades. Default 600; 0 and up.\n\nTakes a number, 0 and up. Default: 600."
   },
   "unlockMs": {
    "type": "number",

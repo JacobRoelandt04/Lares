@@ -7,10 +7,18 @@ theme-switch.py, whose real fault was not any one target but `stdout=DEVNULL, st
 dead for months and nothing said so. Here EVERY target prints `ok` or `FAIL <reason>` and the exit status is the number
 of FAILs.
 
-    themectl apply                  make the desktop match ~/.config/theme/state.json
+    themectl apply                  make the desktop match ~/.config/theme/state.json (--login, what the autostart runs: not when theme.jsonc
+                                    `apply` is "shell", which leaves the programs alone)
     themectl set <theme> [mode]     choose a theme (and mode), then apply
     themectl toggle                 light <-> dark, then apply
     themectl next                   the next theme (alphabetical); with one theme it says so and does nothing
+    themectl programs [--json]      the programs that can follow the theme: which do, which are here and were never asked about
+    themectl ask                    asks about each of those once, shows the lines it would write, and writes them after a yes
+    themectl add <program> ...      one program: shows the lines, asks, writes them and switches it on (`lares theme add kitty`)
+    themectl import <scheme.yaml> [<the other mode's>]     a base16 or base24 colour scheme becomes a theme (--name: what it is called)
+    themectl import <matugen's config.toml>                every program of it follows the theme, with matugen's own templates
+    themectl import <template> --to <file> --name <program>        one matugen template
+    themectl drop <program> ...     it stops following the theme, and its own files and settings come back
     themectl diff [theme [mode]]    what apply would change; writes nothing
     themectl list [--json]          themes, the current state, the targets (--json: one object, for a program)
     themectl doctor                 is the machine ready: programs, include lines, assets, templates, and per pair which preferred theme
@@ -20,7 +28,7 @@ of FAILs.
                                     apps' directories (never over a newer file); carry a pair the repo renamed over (RENAMES: no ghost of the
                                     old name); set yazi up for the wallpapers once (the plugin, init.lua, yazi.toml: tools/theme/yazi/)
     themectl migrate [--dry-run]    make the one-time edits of the apps' own configs that `doctor` asks for (originals kept; see MIGRATE)
-    themectl restore [target ...]   put back the originals themectl kept (~/.config/theme/backup); `restore migrate` is the edits above
+    themectl restore [target ...]   put back the files themectl kept (~/.config/theme/backup) and what stood in the settings it wrote; `restore migrate` is the edits above
     themectl wallpaper set <image>  ADD a picture to the CURRENT theme and mode's list (theme.jsonc wallpapers.<theme>.<mode>, by an edit of
                                     its text: comments and layout stay) and show it now; a notification with a Revert button says so (yazi's
                                     "Set as wallpaper" entry runs this); exactly one image, else refused
@@ -36,12 +44,13 @@ THE FILES.
   ~/.config/theme/state.json         {"theme": "eva", "mode": "light"} -- the only file a toggle writes; Theme.qml watches it
   ~/.config/theme/themes/<n>.json    the themes (L1); falls back to <shell>/themes/<n>.json until `install`
   ~/.config/quickshell/config/theme.jsonc   the theme's settings: "wallpapers": { "<theme>": { "light": "<path>" | ["<path>", ...], "dark": ... } },
-                                     "wallpaperFit": "cover" (the wallpaper target, hyprpaper), "targets" (one switched off), "pairs" (what
+                                     "wallpaperFit": "cover" (the wallpaper target, hyprpaper), "targets" (the programs that follow it), "pairs" (what
                                      `next` cycles). Until `lares config migrate` has made it, the same keys are the "theme" object of the
                                      shell's own file, config/lares.jsonc (shell.jsonc before it is moved); `wallpaper set` writes the one in force.
   ~/.local/state/theme/              wallpaper-bag.json (each slot's shuffle bag and current pick), wallpapers-active.txt (the current slot's
                                      pictures, for yazi's plugin)
   ~/.config/windows/compose.yaml     read for ONE thing, the volume mounted at /shared: the windows-vm target (windows/INSTALL.md). Nothing starts or talks to the VM.
+  ~/.config/theme/targets/<n>.json   a program Lares does not know: one target, written as in targets.json (docs/theme.md, "A program of your own")
   tools/theme/targets.json           per target: a template, an output file, a reload command   (~/.config/theme/targets.json
   tools/theme/templates/*            overrides it, ~/.config/theme/templates/ the templates)
   tools/theme/btop/*, fastfetch/*    what a link target ships (`shipped`): btop's custom themes, the logos; copied next to the link
@@ -65,10 +74,12 @@ stubs and the keyfile gsettings backend.
 Exit status: the number of FAILs (0..99); 100 = refused before any target ran (unknown theme, bad state, ...).
 """
 import argparse
+import concurrent.futures
 import contextlib
 import datetime
 import difflib
 import fcntl
+import functools
 import hashlib
 import json
 import math
@@ -111,7 +122,8 @@ class Paths:
     def expand(self, s):
         """${HOME} ${XDG_*} and a leading ~ in a path of targets.json."""
         m = {"HOME": self.home, "XDG_CONFIG_HOME": self.config, "XDG_CACHE_HOME": self.cache,
-             "XDG_STATE_HOME": self.state, "XDG_DATA_HOME": self.data}
+             "XDG_STATE_HOME": self.state, "XDG_DATA_HOME": self.data,
+             "XDG_RUNTIME_DIR": os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()}
         s = re.sub(r"\$\{([A-Z_]+)\}", lambda x: m.get(x.group(1), x.group(0)), s)
         if s == "~" or s.startswith("~/"):
             s = self.home + s[1:]
@@ -722,6 +734,22 @@ def jsonc_set(text, key, value):
     return out
 
 
+def jsonc_unset(text, key):
+    """The text without top-level `key`, whose value is a scalar: what jsonc_set added. A key that is not there changes nothing."""
+    kind, a, b = jsonc_find(text, key)
+    if kind != "found":
+        return text
+    toks = list(jsonc_tokens(text))
+    at = next(i for i, t in enumerate(toks) if t[1] == a)
+    more = toks[at + 1][0] == ","
+    start, end = toks[at - 2][1], toks[at + 1][2] if more else b
+    line = text.rfind("\n", 0, start) + 1
+    start = line - 1 if line and not text[line:start].strip() else start
+    if not more and toks[at - 3][0] == ",":                     # it was the last of several: the comma before it goes too
+        text, start, end = text[:toks[at - 3][1]] + text[toks[at - 3][2]:], start - 1, end - 1
+    return text[:start] + text[end:]
+
+
 @contextlib.contextmanager
 def locked(P):
     """One themectl at a time (a double click is two toggles, one after the other)."""
@@ -764,6 +792,46 @@ def own_file(P, path):
     man[path] = entry
     write_atomic(_manifest_path(P), json.dumps(man, indent=2, sort_keys=True) + "\n")
     return True
+
+
+def keep_value(P, spec, how, where, key, was):
+    """The first time themectl writes one KEY of what stays its owner's (gsettings, an ini, VS Code's settings), keep the value that stood there (None: none
+    did). The value and not the file: putting a whole file back would take away all they changed in it since. HOW is a name in VALUES."""
+    man = load_manifest(P)
+    name = " ".join((how, where, key))
+    if name in man:
+        return
+    man[name] = {"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "kind": "value", "target": spec["name"], "how": how, "where": where, "key": key, "was": was}
+    write_atomic(_manifest_path(P), json.dumps(man, indent=2, sort_keys=True) + "\n")
+
+
+def _put_text(edit):
+    """How a kept value goes back into a file: EDIT(text, key, value or None) -> the new text. A file that is gone is left so."""
+    def put(P, e):
+        real = os.path.realpath(e["where"])
+        text = _read_text(real)
+        new = edit(text, e["key"], e["was"]) if text is not None else None
+        if new != text:
+            write_atomic(real, new, mode=stat.S_IMODE(os.stat(real).st_mode))
+    return put
+
+
+def _put_gsettings(P, e):
+    p = run_cmd(["gsettings", "set", e["where"], e["key"], e["was"]], 20)
+    if p.returncode != 0:
+        raise OSError("gsettings set %s %s: %s" % (e["where"], e["key"], _first_line(p.stderr) or "exit %d" % p.returncode))
+
+
+def _put_evince(P, e):
+    with contextlib.suppress(OSError):
+        os.remove(_evince_want_file(P))
+    if _evince_installed(e["where"]):
+        _evince_apply({"schema": e["where"], "key": e["key"]}, e["was"] == "true", P, False, 20)
+
+
+VALUES = {"gsettings": _put_gsettings, "evince": _put_evince,
+          "ini": _put_text(lambda text, key, was: ini_set(text, *key.split("/", 1), was)), "line": _put_text(lambda text, key, was: line_set(text, key, was)),
+          "json": _put_text(lambda text, key, was: jsonc_unset(text, key) if was is None else jsonc_set(text, key, was))}
 
 
 def guard_output(P, path):
@@ -822,18 +890,31 @@ class Fail(Exception):
     """A target failed: the reason is the message."""
 
 
+class Missing(Fail):
+    """A program this machine does not have: said, and never counted as a fault."""
+
+
 def run_cmd(argv, timeout, cwd=None, extra_env=None):
     env = dict(os.environ)
     env.update(extra_env or {})
     try:
         p = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout, env=env, cwd=cwd)
     except FileNotFoundError:
-        raise Fail("%s: command not found" % argv[0])
+        raise Missing("%s is not installed" % argv[0])
     except subprocess.TimeoutExpired:
         raise Fail("%s: timed out after %ds" % (argv[0], timeout))
     except OSError as e:
         raise Fail("%s: %s" % (argv[0], e))
     return p
+
+
+def absent(spec, e=None):
+    """What this machine does not have, in words ("" nothing): the program a target's fault E is about, or the one the target is for
+    (targets.json `program`). Such a target is skipped, not failed: nobody has to install btop to change the theme."""
+    if isinstance(e, Missing):
+        return str(e)
+    prog = spec.get("program")
+    return "%s is not installed" % prog if prog and shutil.which(prog) is None else ""
 
 
 def _first_line(s):
@@ -853,14 +934,36 @@ def shell_theme_block(P):
         return {}
 
 
+def app_of(spec):
+    """The program a target belongs to: several of GTK's targets are one program to a person ("app": "gtk")."""
+    return spec.get("app") or spec["name"]
+
+
+def said_of(P, spec, said=None):
+    """What the theme's settings say of a target: true, false, or None (nobody was asked). Its own name first, then its program's."""
+    if said is None:
+        said = shell_theme_block(P).get("targets")
+    said = said if isinstance(said, dict) else {}
+    for k in (spec["name"], app_of(spec)):
+        if isinstance(said.get(k), bool):
+            return said[k]
+    # every program at once is for the tests alone (tools/dev/themectl_sandbox.py): a person says which
+    return True if os.environ.get("THEMECTL_TARGETS") == "all" else None
+
+
 def target_off(P, spec, only=None):
-    """Why a target does not run, "" when it does: switched off in targets.json, or by the theme's settings (theme.jsonc: "targets":
-    { "evince": false } }). `lares`, the state the shell itself reads, has no switch; a target named by --only runs whatever they say."""
+    """Why a target does not run, "" when it does. A program follows the theme when its owner said so (theme.jsonc "targets": { "kitty": true };
+    `themectl ask` and `add` write it). `lares`, the state the shell itself reads, always runs, and the wallpaper ("follows" in targets.json) unless it
+    is false: it has nothing to show until pictures are set. A target named by --only runs whatever they say."""
     if spec.get("enabled", True) is False:
         return "disabled in targets.json"
-    off = shell_theme_block(P).get("targets")
-    if spec["name"] != "lares" and spec["name"] not in (only or []) and isinstance(off, dict) and off.get(spec["name"]) is False:
-        return 'off in %stargets' % theme_config(P)[2]
+    if spec["name"] == "lares" or spec["name"] in (only or []):
+        return ""
+    said = said_of(P, spec)
+    if said is False:
+        return "off in %stargets" % theme_config(P)[2]
+    if said is None and not spec.get("follows"):
+        return "does not follow the theme: themectl add %s" % app_of(spec)
     return ""
 
 
@@ -922,9 +1025,9 @@ FALLBACKS = {"starshipHead": "accent", "starshipOk": "ok", "starshipError": "err
 
 
 # ASSET PREFERENCE LISTS. An asset that names an installed theme (gtkTheme, iconTheme, vscodeTheme) may be a LIST: the first entry that
-# is installed wins; none installed, the LAST entry is applied as it always was (so a list ends with today's fallback, and a user who
-# installs nothing gets the same writes as with a plain string). A string is a list of one. themes/*.json carries the lists,
-# tools/theme/packages.json says what installs each name, `doctor` and `packages` report the gap.
+# is installed wins; none installed, the LAST entry is applied (so a list ends with what its program has built in: Adwaita, Light Modern). A
+# string is a list of one. Icons are the exception: no icon theme is in every GTK, so without the theme's the user's own stay (Ctx.settings).
+# themes/*.json carries the lists, tools/theme/packages.json says what installs each name, `doctor` and `packages` report the gap.
 LIST_ASSETS = {"gtkTheme": "gtk", "iconTheme": "icon", "vscodeTheme": "vscode"}
 
 
@@ -935,8 +1038,9 @@ def _data_dirs(P):
 
 def vscode_theme_names(P):
     """The theme names VS Code knows here (its built-ins and the user's extensions): a set, or None when no VS Code is installed (read only)."""
-    names, found = set(), False
-    for d in (P.home + "/.vscode/extensions", "/usr/share/code/resources/app/extensions", "/opt/visual-studio-code/resources/app/extensions"):
+    names, found = {"Light Modern", "Dark Modern"}, False                 # (built in, wherever its own folder is)
+    for d in (P.home + "/.vscode/extensions", P.home + "/.vscode-oss/extensions", "/usr/share/code/resources/app/extensions", "/opt/visual-studio-code/resources/app/extensions",
+              "/usr/lib/code/extensions", "/usr/share/codium/resources/app/extensions", "/opt/vscodium-bin/resources/app/extensions"):
         if not os.path.isdir(d):
             continue
         found = True
@@ -988,6 +1092,8 @@ def resolve_assets(P, raw):
             picks[k] = (chosen, list(v), states)
         else:
             assets[k] = v
+        if k == "iconTheme" and not asset_installed(P, "icon", assets[k]):
+            assets[k] = ""
     return assets, errors, picks
 
 
@@ -1011,9 +1117,21 @@ def package_hint(pk, name):
         return "no package known"
     if e.get("vscode"):
         return "code --install-extension %s" % e["vscode"]
+    if e.get("pkg") and "arch" not in system_ids():
+        return "in Arch's repositories it is %s" % e["pkg"]
     if e.get("pkg"):
         return "%s %s" % ("sudo pacman -S" if e.get("repo") == "extra" else "yay -S", e["pkg"])
     return e.get("build") or "no package known"
+
+
+def _icon_themes(P, name):
+    """The icon themes that the theme NAME asks for."""
+    try:
+        th = load_theme(P, name)
+    except Refused:
+        return []
+    asked = [th.assets(m).get("iconTheme") or [] for m in MODES]
+    return [x for v in asked for x in (v if isinstance(v, list) else [v])]
 
 
 def package_report(P):
@@ -1031,6 +1149,22 @@ def package_report(P):
     return rows
 
 
+# The system's own glyph in a Nerd Font (nf-linux-*), by its name in os-release, then by what it is like; anything else is Tux.
+SYSTEM_GLYPHS = {"arch": 0xf303, "debian": 0xf306, "ubuntu": 0xf31b, "fedora": 0xf30a, "opensuse": 0xf314, "suse": 0xf314, "nixos": 0xf313, "manjaro": 0xf312,
+                 "endeavouros": 0xf322, "garuda": 0xf337, "artix": 0xf31f, "linuxmint": 0xf30e, "pop": 0xf32a, "zorin": 0xf32f, "nobara": 0xf380, "gentoo": 0xf30d,
+                 "void": 0xf32e, "alpine": 0xf300}
+
+
+@functools.lru_cache(maxsize=None)
+def system_ids():
+    """What this system calls itself, then what it is like: ["ubuntu", "debian"]."""
+    return _lib("machine").Machine().os_release()[0]
+
+
+def system_glyph():
+    return chr(next((SYSTEM_GLYPHS[i] for i in system_ids() if i in SYSTEM_GLYPHS), 0xf31a))
+
+
 class Ctx:
     """What a target sees: the paths, the options, the theme + mode, its resolved tokens and its assets."""
 
@@ -1045,7 +1179,7 @@ class Ctx:
         self.extra = {}                              # entries a target adds for its own templates (t_wallpaper: wallpaperPath, wallpaperFit)
 
     def base(self):
-        c = {"theme": self.theme.name, "mode": self.mode}
+        c = {"theme": self.theme.name, "mode": self.mode, "systemGlyph": system_glyph()}
         c.update(self.extra)
         for k, v in self.assets.items():
             c["assets." + k] = v
@@ -1058,9 +1192,25 @@ class Ctx:
             if n not in self.assets:
                 raise Fail("theme %s has no assets.%s.%s" % (self.theme.name, self.mode, n))
 
+    def settings(self, spec):
+        """(item, the value it asks for) of a target's `keys`. A key for a theme's icons that are not on this machine is left as it is."""
+        for item in spec["keys"]:
+            want = self.render(item["value"], spec["name"] + " " + item["key"])
+            if want or "{{assets." not in item["value"]:
+                yield item, want
+
+    def _picture(self):
+        """The wallpaper on screen, for a template that names it ("" without one)."""
+        try:
+            slot = wallpaper_slot(self.P, self.theme.name, self.mode)
+        except Fail:
+            slot = None
+        last = load_bags(self.P)["slots"].get(slot_key(self.theme.name, self.mode), bag_empty())["last"] if slot else None
+        return last if slot and last in slot["paths"] else (slot["paths"] or [""])[0] if slot else ""
+
     def template(self, name):
         for d in (self.P.theme_dir + "/templates", self.P.tools + "/templates"):
-            p = d + "/" + name
+            p = os.path.join(d, self.P.expand(name))        # (a path of its own stays as it is)
             t = _read_text(p)
             if t is not None:
                 return t, p
@@ -1069,6 +1219,12 @@ class Ctx:
     def render(self, text, name, extra=None):
         c = self.base()
         c.update(extra or {})
+        b = _borrow() if "colors." in text or "base16" in text or "<*" in text else None
+        if b and b.is_matugen(text):
+            try:
+                return b.render(text, {m: self.values if m == self.mode else self.theme.mode_values(m)[0] for m in MODES}, self.mode, {"image": self._picture()})
+            except (b.BorrowError, KeyError) as e:
+                raise Fail("template %s: %s" % (name, e))
         try:
             return render(text, c, self.values, name)
         except TemplateError as e:
@@ -1095,6 +1251,37 @@ def _include_note(spec, P):
     return ""
 
 
+def _each_reload(rl, argv_of, ctx):
+    """A reload told to every running process by itself (`each` in targets.json: {process, socket, argv}): one that listens on its own
+    socket is told there, any other gets the `argv` signal, followed by the pids. For kitty: its config reload puts a font size changed
+    by hand back to kitty.conf's, colours sent over the socket leave it alone."""
+    each = rl["each"]
+    p = run_cmd(["pgrep", "-x", each["process"]], ctx.timeout)
+    if p.returncode > 1:
+        raise Fail("pgrep: exit %d: %s" % (p.returncode, _first_line(p.stderr) or "no output"))
+    pids = p.stdout.split()
+    if not pids:
+        return "; no %s running" % each["process"]
+
+    def tell(pid):
+        sock = ctx.P.expand(each["socket"]).replace("{pid}", pid)
+        if not os.path.exists(sock):
+            return False
+        try:                            # a stopped process answers nobody: it must not hold the switch up
+            return run_cmd([a.replace("{socket}", sock) for a in argv_of(each["argv"])], min(ctx.timeout, 3)).returncode == 0
+        except (Fail, Missing):
+            return False
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        told = list(pool.map(tell, pids))
+    rest = [pid for pid, ok in zip(pids, told) if not ok]
+    if rest:
+        p = run_cmd(argv_of(rl["argv"]) + rest, ctx.timeout)
+        if p.returncode not in rl.get("okCodes", [0]):
+            raise Fail("%s: exit %d: %s" % (" ".join(rl["argv"]), p.returncode, _first_line(p.stderr) or "no output"))
+    n = len(pids) - len(rest)
+    return "; " + ", ".join(w for w in ("%d told over their socket" % n if n else "", "%d by %s" % (len(rest), " ".join(rl["argv"])) if rest else "") if w)
+
+
 def _do_reload(spec, ctx, out, changed):
     rl = spec.get("reload")
     if not rl:
@@ -1102,10 +1289,17 @@ def _do_reload(spec, ctx, out, changed):
     when = rl.get("when", "changed")
     if when == "changed" and not changed:
         return ""
-    argv = [ctx.render(a, spec["name"] + " reload", {"output": out}) for a in rl["argv"]]
+    def argv_of(words):
+        return [ctx.render(a, spec["name"] + " reload", {"output": out}) for a in words]
+    argv = argv_of(rl["argv"])
     if ctx.dry:
         return "; would run: " + " ".join(argv)
-    p = run_cmd(argv, ctx.timeout)
+    try:
+        if rl.get("each"):
+            return _each_reload(rl, argv_of, ctx)
+        p = run_cmd(argv, ctx.timeout)
+    except Missing as e:
+        return "; %s: what runs now keeps its look" % e
     ok_codes = rl.get("okCodes", [0])
     text = (p.stdout or "").strip()
     if p.returncode not in ok_codes:
@@ -1200,9 +1394,12 @@ def t_link(spec, ctx):
         raise Fail(str(e))
     resolved = target if os.path.isabs(target) else os.path.join(os.path.dirname(out), target)
     installed = ""
-    if not os.path.exists(resolved) and spec.get("shipped") and "/" not in target:
-        src = os.path.join(P.tools, spec["shipped"], target)
-        if os.path.isfile(src):
+    if spec.get("shipped") and "/" not in target:
+        made = os.path.join(P.theme_dir, spec["shipped"], target)            # one `import` made; a newer one replaces the copy
+        src = made if os.path.isfile(made) else os.path.join(P.tools, spec["shipped"], target)
+        if os.path.exists(resolved) and not (src == made and os.path.getmtime(made) > os.path.getmtime(resolved)):
+            pass
+        elif os.path.isfile(src):
             if ctx.dry:
                 installed = "would install %s from %s; " % (resolved, src)
             else:
@@ -1246,9 +1443,10 @@ def _gs_quote(v):
 def t_gsettings(spec, ctx):
     ctx.need_assets(spec.get("needs"))
     lines, did = [], []
-    for item in spec["keys"]:
-        want = ctx.render(item["value"], spec["name"] + " " + item["key"])
+    for item, want in ctx.settings(spec):
         p = run_cmd(["gsettings", "get", item["schema"], item["key"]], ctx.timeout)
+        if p.returncode != 0 and item["schema"].startswith("org.gnome.desktop.") and "No such schema" in p.stderr:
+            raise Missing("gsettings-desktop-schemas is not installed")
         if p.returncode != 0:
             raise Fail("gsettings get %s %s: %s" % (item["schema"], item["key"], _first_line(p.stderr) or "exit %d" % p.returncode))
         cur = p.stdout.strip()
@@ -1256,6 +1454,7 @@ def t_gsettings(spec, ctx):
             continue
         lines.append("-%s %s = %s\n+%s %s = %s\n" % (item["schema"], item["key"], cur, item["schema"], item["key"], _gs_quote(want)))
         if not ctx.dry:
+            keep_value(ctx.P, spec, "gsettings", item["schema"], item["key"], cur)
             q = run_cmd(["gsettings", "set", item["schema"], item["key"], want], ctx.timeout)
             if q.returncode != 0:
                 raise Fail("gsettings set %s %s: %s" % (item["schema"], item["key"], _first_line(q.stderr) or "exit %d" % q.returncode))
@@ -1418,6 +1617,9 @@ def t_evince(spec, ctx):
     if _read_text(_evince_want_file(ctx.P)) == wish:
         return "unchanged: %s" % state, ""
     try:
+        key = spec.get("key", "inverted-colors")
+        if "evince %s %s" % (schema, key) not in load_manifest(ctx.P):
+            keep_value(ctx.P, spec, "evince", schema, key, run_cmd(["gsettings", "get", schema, key], ctx.timeout).stdout.strip())
         write_atomic(_evince_want_file(ctx.P), wish)
     except OSError as e:
         raise Fail("cannot write %s: %s" % (_evince_want_file(ctx.P), e))
@@ -1517,38 +1719,47 @@ def t_gnome_accent(spec, ctx):
 def t_setting(spec, ctx):
     """One key of a settings file in JSON with comments, set by an edit of its TEXT (jsonc_set): VS Code's `workbench.colorTheme`,
     which theme-switch.py rewrote for two years (the theme's `assets.<mode>.vscodeTheme`: a name VS Code has installed). The file is
-    the user's own and long-lived, so nothing about it is kept for `restore` (a put-back would bring back every setting it has had
-    since) and nothing is written unless the value changed or the key is new; it is replaced atomically, through a symlink to where
-    the link points, with its own permission bits. No file -- the app is not installed, or never ran -- is no failure."""
+    the user's own and long-lived, so `restore` puts back this one value and never the file (keep_value), and nothing is
+    written unless the value changed or the key is new; it is replaced atomically, through a symlink to where
+    the link points, with its own permission bits. No file -- the app is not installed, or never ran -- is no failure. `file` can be a
+    list, for a program that comes in several builds, each with its own folder: every one that is here."""
     P = ctx.P
     ctx.need_assets(spec.get("needs"))
-    out = P.expand(spec["file"])
     key = spec["key"]
     want = ctx.render(spec["value"], spec["name"] + " " + key)
-    try:
-        guard_output(P, out)
-    except Refused as e:
-        raise Fail(str(e))
-    if not os.path.exists(out):
-        return "skipped: %s does not exist (the app is not installed, or has never run)" % out, ""
-    cur = _read_text(out)
-    if cur is None:
-        raise Fail("cannot read %s as text" % out)
-    try:
-        new = jsonc_set(cur, key, want)
-    except ValueError as e:
-        raise Fail("%s: %s -- nothing written" % (out, e))
-    if new == cur:
-        return "unchanged: %s %s = %s" % (os.path.basename(out), key, want), ""
-    diff = _udiff(cur, new, out)
-    if ctx.dry:
-        return "would set %s %s = %s" % (os.path.basename(out), key, want), diff
-    real = os.path.realpath(out)
-    try:
-        write_atomic(real, new, mode=stat.S_IMODE(os.stat(real).st_mode))
-    except OSError as e:
-        raise Fail("cannot write %s: %s" % (real, e))
-    return "set %s %s = %s (changed)" % (os.path.basename(out), key, want), diff
+    files = [P.expand(f) for f in (spec["file"] if isinstance(spec["file"], list) else [spec["file"]])]
+    said, diffs = [], []
+    for out in files:
+        try:
+            guard_output(P, out)
+        except Refused as e:
+            raise Fail(str(e))
+        if not os.path.exists(out):
+            continue
+        cur = _read_text(out)
+        if cur is None:
+            raise Fail("cannot read %s as text" % out)
+        try:
+            new = jsonc_set(cur, key, want)
+        except ValueError as e:
+            raise Fail("%s: %s -- nothing written" % (out, e))
+        what = "%s %s = %s" % (os.path.basename(out), key, want)
+        if new == cur:
+            said.append("unchanged: " + what)
+            continue
+        diffs.append(_udiff(cur, new, out))
+        if ctx.dry:
+            said.append("would set " + what)
+            continue
+        real = os.path.realpath(out)
+        try:
+            kind, a, b = jsonc_find(cur, key)
+            keep_value(P, spec, "json", out, key, json.loads(cur[a:b]) if kind == "found" else None)
+            write_atomic(real, new, mode=stat.S_IMODE(os.stat(real).st_mode))
+        except OSError as e:
+            raise Fail("cannot write %s: %s" % (real, e))
+        said.append("set %s (changed)" % what)
+    return "; ".join(said) or "skipped: %s does not exist (the app is not installed, or has never run)" % files[0], "".join(diffs)
 
 
 def t_command(spec, ctx):
@@ -1568,9 +1779,33 @@ def t_command(spec, ctx):
     raise Fail(last)
 
 
+def line_set(text, key, value):
+    """KEY=VALUE in a file of nothing but such lines (nwg-look's): replaced where it is, else added at the end. A VALUE of None takes the line away."""
+    lines = text.splitlines(keepends=True)
+    hit = next((i for i, l in enumerate(lines) if l.split("=", 1)[0] == key), None)
+    if value is None:
+        return "".join(l for i, l in enumerate(lines) if i != hit)
+    if hit is not None:
+        lines[hit] = "%s=%s%s" % (key, value, "\n" if lines[hit].endswith("\n") else "")
+        return "".join(lines)
+    return text + ("\n" if text and not text.endswith("\n") else "") + "%s=%s\n" % (key, value)
+
+
+def ini_get(text, section, key):
+    """The value of KEY in [SECTION], None without one."""
+    sect = None
+    for l in text.splitlines():
+        m = re.match(r"\s*\[([^\]]*)\]\s*$", l)
+        if m:
+            sect = m.group(1)
+        elif sect == section and re.match(r"\s*%s\s*=" % re.escape(key), l):
+            return l.split("=", 1)[1].strip()
+    return None
+
+
 def ini_set(text, section, key, value):
     """KEY=VALUE in [SECTION] of an ini file's TEXT: the line is replaced where it is, else added at the end of the section, else the
-    section is added. Nothing else in the file moves (comments, other sections, the line endings)."""
+    section is added. Nothing else in the file moves (comments, other sections, the line endings). A VALUE of None takes the line away."""
     nl = "\r\n" if "\r\n" in text else "\n"
     lines = text.splitlines(keepends=True)
     head = re.compile(r"^\s*\[([^\]]*)\]\s*$")
@@ -1586,10 +1821,12 @@ def ini_set(text, section, key, value):
             continue
         if sect == section:
             if keyrx.match(l):
-                lines[i] = "%s=%s%s" % (key, value, nl if l.endswith("\n") else "")
+                lines[i] = "%s=%s%s" % (key, value, nl if l.endswith("\n") else "") if value is not None else ""
                 return "".join(lines)
             if l.strip():
                 last_in = i
+    if value is None:
+        return text
     new = "%s=%s%s" % (key, value, nl)
     if last_in >= 0:
         if not lines[last_in].endswith("\n"):
@@ -1605,7 +1842,7 @@ def ini_set(text, section, key, value):
 def t_ini(spec, ctx):
     """Keys of an ini file's section (GTK's settings.ini), set by an edit of its TEXT (ini_set). gsettings is what a running GTK app and
     the shell's icon provider follow; settings.ini is what a GTK app started without a settings daemon reads, so the two are written
-    together: one source. The file is the user's own and long-lived: nothing is kept for `restore`, nothing is
+    together: one source. The file is the user's own and long-lived: `restore` puts back these values and never the file (keep_value), nothing is
     written unless a value changed, and a missing file is created and noted for `restore` to remove (a GTK program reads whatever is there)."""
     P = ctx.P
     ctx.need_assets(spec.get("needs"))
@@ -1618,29 +1855,32 @@ def t_ini(spec, ctx):
     if cur is None:
         raise Fail("cannot read %s as text" % out)
     new, did = cur, []
-    for item in spec["keys"]:
-        want = ctx.render(item["value"], spec["name"] + " " + item["key"])
+    for item, want in ctx.settings(spec):
         nxt = ini_set(new, spec["section"], item["key"], want)
         if nxt != new:
-            did.append("%s=%s" % (item["key"], want))
+            did.append((item["key"], want))
             new = nxt
+    said = ", ".join("%s=%s" % d for d in did)
     short = os.path.relpath(out, P.config) if out.startswith(P.config + "/") else out
     if not did:
         return "unchanged: %s" % short, ""
     diff = _udiff(cur, new, out)
     if ctx.dry:
-        return "would set %s %s" % (short, ", ".join(did)), diff
-    if not os.path.lexists(out):
-        try:
-            own_file(P, out)                        # a file themectl creates is taken away again by `restore`; one that was there is not kept
-        except OSError as e:
-            raise Fail("cannot keep a note of %s (nothing written): %s" % (out, e))
+        return "would set %s %s" % (short, said), diff
+    try:
+        if not os.path.lexists(out):
+            own_file(P, out)                        # a file themectl creates is taken away again by `restore`
+        elif out not in load_manifest(P):
+            for k, _ in did:
+                keep_value(P, spec, "ini", out, spec["section"] + "/" + k, ini_get(cur, spec["section"], k))
+    except OSError as e:
+        raise Fail("cannot keep a note of %s (nothing written): %s" % (out, e))
     real = os.path.realpath(out)
     try:
         write_atomic(real, new, mode=stat.S_IMODE(os.stat(real).st_mode) if os.path.exists(real) else None)
     except OSError as e:
         raise Fail("cannot write %s: %s" % (real, e))
-    return "set %s %s" % (short, ", ".join(did)), diff
+    return "set %s %s" % (short, said), diff
 
 
 def hyprpaper_named(argv, mon):
@@ -1893,8 +2133,7 @@ def t_nwglook(spec, ctx):
 
     (1) `file` (~/.local/share/nwg-look/gsettings): what nwg-look applied last, `key=value` lines under its own header, which `nwg-look -a`
         applies again. The keys the gtk target sets (`keys`: gtk-theme, icon-theme, color-scheme) take the pair's values; every other line
-        (the cursor, the font, the sounds: no target of themectl sets those) stays as nwg-look wrote it. Nothing is kept for `restore`: a
-        put-back would bring back a theme long gone.
+        (the cursor, the font, the sounds: no target of themectl sets those) stays as nwg-look wrote it. `restore` puts back these values.
     (2) `config` (~/.config/nwg-look/config, nwg-look's JSON): every key in `off` is false -- `export-gtk4-symlinks`, with which nwg-look's
         Apply deletes ~/.config/gtk-4.0/gtk.css and settings.ini and links the GTK theme's own in their place (the libadwaita target's
         stylesheet and the gtk4-ini target's file gone). Its original is kept for `restore` the first time, as every file themectl owns.
@@ -1917,27 +2156,20 @@ def t_nwglook(spec, ctx):
         cur = _read_text(f)
         if cur is None:
             raise Fail("cannot read %s as text" % f)
-        lines = cur.splitlines(keepends=True)
-        did = []
-        for item in spec["keys"]:
-            want = ctx.render(item["value"], spec["name"] + " " + item["key"])
-            line = "%s=%s\n" % (item["key"], want)
-            hit = [i for i, l in enumerate(lines) if l.split("=", 1)[0] == item["key"]]
-            if hit:
-                if lines[hit[0]].rstrip("\n") != line.rstrip("\n"):
-                    lines[hit[0]] = line if lines[hit[0]].endswith("\n") else line.rstrip("\n")
-                    did.append("%s=%s" % (item["key"], want))
-            else:
-                if lines and not lines[-1].endswith("\n"):
-                    lines[-1] += "\n"
-                lines.append(line)
+        new, did = cur, []
+        for item, want in ctx.settings(spec):
+            nxt = line_set(new, item["key"], want)
+            if nxt != new:
                 did.append("%s=%s" % (item["key"], want))
-        new = "".join(lines)
+                new = nxt
         if did:
             diff += _udiff(cur, new, f)
             if not ctx.dry:
                 real = os.path.realpath(f)
                 try:
+                    for d in did:
+                        k = d.split("=")[0]
+                        keep_value(P, spec, "line", f, k, next((l.split("=", 1)[1] for l in cur.splitlines() if l.startswith(k + "=")), None))
                     write_atomic(real, new, mode=stat.S_IMODE(os.stat(real).st_mode))
                 except OSError as e:
                     raise Fail("cannot write %s: %s" % (real, e))
@@ -1996,8 +2228,38 @@ def nwglook_running():
     return found
 
 
-TYPES = {"state": t_state, "file": t_file, "link": t_link, "gsettings": t_gsettings, "ini": t_ini, "setting": t_setting, "command": t_command,
+def t_broken(spec, ctx):
+    raise Fail(spec["broken"])
+
+
+TYPES = {"broken": t_broken, "state": t_state, "file": t_file, "link": t_link, "gsettings": t_gsettings, "ini": t_ini, "setting": t_setting, "command": t_command,
          "wallpaper": t_wallpaper, "vmshare": t_vmshare, "gnomeAccent": t_gnome_accent, "yazi": t_yazi, "nwglook": t_nwglook, "evince": t_evince}
+
+
+def own_targets(P, taken):
+    """The programs Lares does not know: ~/.config/theme/targets/<name>.json, one target each. A file that cannot be used is a target that says so
+    ("broken"), so one mistake in it does not stop the others."""
+    out, d = [], P.theme_dir + "/targets"
+    for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        if not f.endswith(".json"):
+            continue
+        name, why, t = f[:-5], "", None
+        try:
+            with open(d + "/" + f, encoding="utf-8") as fh:
+                t = json.loads(_jsonc_lib().strip(fh.read()))
+        except (OSError, ValueError) as e:
+            why = str(e)
+        if t is not None and not isinstance(t, dict):
+            why = "it is not an object"
+        if name in taken:
+            why = "targets.json has a target of that name"
+        elif not why and t.get("type", "file") == "file" and not (isinstance(t.get("output"), str) and isinstance(t.get("template"), str)):
+            why = "it needs \"template\" and \"output\""
+        t = dict(t) if isinstance(t, dict) and not why else {"broken": "%s/%s: %s" % (d, f, why)}
+        t.update(name=name if name not in taken else name + ".json", own=True)
+        t.setdefault("type", "broken" if t.get("broken") else "file")
+        out.append(t)
+    return out
 
 
 def load_targets(P):
@@ -2007,7 +2269,8 @@ def load_targets(P):
                 doc = load_json(p)
             except (OSError, ValueError) as e:
                 raise Refused("%s: %s" % (p, e))
-            return doc.get("options", {}), doc.get("targets", []), p
+            targets = doc.get("targets", [])
+            return doc.get("options", {}), targets + own_targets(P, {t["name"] for t in targets}), p
     raise Refused("no targets.json (looked in %s and %s)" % (P.theme_dir, P.tools))
 
 
@@ -2032,7 +2295,8 @@ def select(targets, only, skip):
 
 
 def run_targets(P, theme, mode, only=None, skip=None, dry=False, show_diff=False, out=sys.stdout):
-    """Run the targets in order; every one prints `ok` or `FAIL <reason>`. -> the number of FAILs."""
+    """Run the targets in order; every one prints `ok` or `FAIL <reason>` (one whose program is not installed is `ok ... skipped`).
+    -> the number of FAILs."""
     options, targets, _ = load_targets(P)
     chosen = select(targets, only, skip)
     ctx = Ctx(P, options, theme, mode, dry)
@@ -2064,8 +2328,9 @@ def run_targets(P, theme, mode, only=None, skip=None, dry=False, show_diff=False
             if show_diff and diff:
                 print("".join("      " + l + "\n" if not l.endswith("\n") else "      " + l for l in diff.splitlines(True)).rstrip("\n"), file=out)
         except Fail as e:
-            fails += 1
-            print("%-5s %-12s %s" % ("FAIL", name, e), file=out)
+            gone = absent(spec, e)
+            fails += not gone
+            print("%-5s %-12s %s" % (("ok", name, "skipped: " + gone) if gone else ("FAIL", name, e)), file=out)
         except Exception as e:                      # a bug in a target is a FAIL of that target, never a silent one
             fails += 1
             print("%-5s %-12s internal error: %s: %s" % ("FAIL", name, type(e).__name__, e), file=out)
@@ -2259,12 +2524,18 @@ def _parses(text):
         return False
 
 
+def _lib(name):
+    """A module of tools/lib."""
+    import importlib
+    there = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib")
+    if there not in sys.path:
+        sys.path.append(there)
+    sys.dont_write_bytecode = True                          # (the deployed copy is nobody's to write in)
+    return importlib.import_module(name)
+
+
 def _jsonc_lib():
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("themectl_jsonc", os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib", "jsonc.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return _lib("jsonc")
 
 
 def _jsonc_locate(text, path):
@@ -3248,20 +3519,22 @@ def _mig_kitty(P, path, text):
 MIGRATE = {"hyprland": _mig_hyprland, "btop": _mig_btop, "fastfetch": _mig_fastfetch, "hyprlock": _mig_hyprlock, "kitty": _mig_kitty}
 
 
-def migrate_plan(P):
-    """What `migrate` would do, read only: one entry per enabled target that names an `include`, in targets.json's order:
+def migrate_plan(P, names=None):
+    """What `migrate` would do, read only: one entry per enabled target (or each of NAMES) that names an `include`, in targets.json's order:
     {name, path, state: 'done' | 'edit' | 'fail', msg, link (what the file is a symlink to now), and for an edit old / new}."""
     _, targets, _ = load_targets(P)
     plan = []
     for spec in targets:
         inc = spec.get("include")
-        if not inc or target_off(P, spec):
+        if not inc or (spec["name"] not in names if names is not None else target_off(P, spec)):
             continue
         name = spec["name"]
         e = {"name": name, "path": P.expand(inc["file"]), "link": None}
         if os.path.islink(e["path"]):
             e["link"] = os.readlink(e["path"])
         text = _read_text(e["path"])
+        if text is None and name == "kitty" and not os.path.lexists(e["path"]):
+            text = ""                                       # kitty runs without a config: its first line may be this one
         if text is not None and re.search(inc["pattern"], text, re.M):
             e.update(state="done", msg="already done: %s reads the file themectl owns" % e["path"])
         elif name not in MIGRATE:
@@ -3334,6 +3607,270 @@ def cmd_migrate(P, args):
     return min(fails, 99)
 
 
+# ============================================================================ `programs | ask | add | drop`: which programs follow the theme
+# The theme's settings hold the answers ("targets": { "kitty": true }); a program nobody answered for is left alone. Every write of a file of somebody's
+# is shown as a diff first and asked: theme.jsonc, and the one line in a program's own config that makes it read what themectl writes (MIGRATE).
+
+def programs(P):
+    """Every program that can follow the theme: {name, title, says, targets, here (it is on this machine), said (True, False, None: never asked)}."""
+    _, targets, _ = load_targets(P)
+    said = shell_theme_block(P).get("targets")
+    out = {}
+    for t in targets:
+        if t["name"] == "lares" or t.get("follows"):
+            continue
+        a = out.setdefault(app_of(t), {"name": app_of(t), "title": app_of(t), "says": "", "targets": [], "here": False, "said": None, "own": bool(t.get("own")), "not": ""})
+        a["targets"].append(t)
+        if t["name"] == a["name"]:
+            a["title"], a["says"] = t.get("title") or a["title"], t.get("says") or ""
+            a["said"] = said_of(P, t, said)
+        look = t.get("found") or ([t["program"]] if t.get("program") else [])
+        a["here"] = a["here"] or any(os.path.exists(P.expand(x)) if "/" in x else shutil.which(x) is not None for x in look) or (bool(t.get("own")) and not look)
+        if t.get("onlyOn") and t["onlyOn"]["system"] not in system_ids():
+            a["here"], a["not"] = False, t["onlyOn"]["why"]
+    return list(out.values())
+
+
+def cmd_programs(P, args):
+    ps = programs(P)
+    if args.json:
+        print(json.dumps([{k: a[k] for k in ("name", "title", "says", "here", "said", "own")} for a in ps], indent=2, ensure_ascii=False))
+        return 0
+    for a in ps:
+        print("%-11s %s" % (a["name"], "follows the theme" if a["said"] else "left alone" if a["said"] is False else "never asked about" if a["here"] else a["not"] or "not on this machine"))
+    if any(a["here"] and a["said"] is None for a in ps):
+        print("\n`lares theme ask` asks about each; `lares theme add <program>` takes one.")
+    return 0
+
+
+def _find_programs(P, names):
+    known = {a["name"]: a for a in programs(P)}
+    out = []
+    for n in names:
+        if n not in known:
+            for a in known.values():
+                if any(t["name"] == n for t in a["targets"]):
+                    raise Refused('%s is a part of "%s": add that one' % (n, a["name"]))
+            raise Refused('Lares does not know "%s" (it knows: %s).\nA small file of your own teaches it: %s/targets/%s.json. docs/theme.md, "A program of your own", '
+                          "has one to copy." % (n, ", ".join(known), P.theme_dir, n))
+        broken = next((t["broken"] for t in known[n]["targets"] if t.get("broken")), "")
+        if broken or known[n]["not"]:
+            raise Refused(broken or "%s: %s" % (n, known[n]["not"]))
+        out.append(known[n])
+    return out
+
+
+def _answers_text(P, answers):
+    """(the file the theme's settings are in, its text, the text with ANSWERS in "targets"). The first answer makes theme.jsonc, unless the shell's own
+    file has a `theme` block: that one would not be read any more once there is a theme.jsonc."""
+    path, front, _ = theme_config(P)
+    old = _read_text(path)
+    if front:
+        try:
+            block = _jsonc_lib().loads(old).get("theme")
+        except (ValueError, AttributeError) as e:
+            raise Refused("%s cannot be read: %s" % (path, e))
+        if not block:
+            path, front = _jsonc_lib().resolve(P.theme_config), []
+            old = _read_text(path)
+    new = old if old is not None and _jsonc_lib().strip(old).strip() else (old or "") + (
+        "// theme.jsonc -- only your changes: a key left out is its default. Every key: .examples/theme.jsonc in the shell's folder.\n{\n}\n")
+    for name, yes in answers.items():
+        new = jsonc_set_path(new, front + ["targets", name], yes)
+    return path, old, new
+
+
+def _question(words):
+    print(words, end=" ", flush=True)
+    line = sys.stdin.readline()
+    if not sys.stdin.isatty():
+        print()
+    return line.strip().lower() if line else "q"
+
+
+def _change(P, answers, args):
+    """Show what ANSWERS ({program: true | false}) would write, ask, write it, and run what was switched on."""
+    on = [a for a in _find_programs(P, answers) if answers[a["name"]]]
+    path, old, new = _answers_text(P, answers)
+    plan = migrate_plan(P, {t["name"] for a in on for t in a["targets"]})
+    edits = [e for e in plan if e["state"] == "edit"]
+    if old != new:
+        sys.stdout.write(_udiff(old, new, path))
+    for e in edits:
+        sys.stdout.write(_udiff(e["old"], e["new"], e["path"]))
+    for e in plan:
+        if e["state"] == "fail":
+            inc = next(t["include"] for a in on for t in a["targets"] if t["name"] == e["name"])
+            print("%s: this line is for you to add, themectl does not know where it goes in %s:\n    %s" % (e["name"], e["path"], inc["line"]))
+    if old == new and not edits:
+        print("nothing to write: it is as you ask already")
+    elif not args.yes and _question("Write this? [y]es, [n]o, [q]uit:") not in ("y", "yes"):
+        print("nothing was written")
+        return 1
+    with locked(P):
+        if (_read_text(path), [_read_text(e["path"]) or "" for e in edits]) != (old, [e["old"] for e in edits]):
+            raise Refused("one of these files changed while you were asked: nothing was written")
+        for e in edits:
+            own_file(P, e["path"])
+            write_atomic(e["path"], e["new"], stat.S_IMODE(os.stat(e["path"]).st_mode) if os.path.exists(e["path"]) else 0o644)
+        if old != new:
+            real = os.path.realpath(path)
+            write_atomic(real, new, stat.S_IMODE(os.stat(real).st_mode) if old is not None else 0o644)
+    if not on:
+        return 0
+    if shell_theme_block(P).get("apply", "themectl") != "themectl":
+        print('note: %sapply is "shell", so a switch leaves every program alone until it is "themectl"' % theme_config(P)[2])
+        return 0
+    args.only, args.skip, args.dry = ",".join(t["name"] for a in on for t in a["targets"]), "", False
+    return cmd_apply(P, args)
+
+
+def cmd_ask(P, args):
+    open_ = [a for a in programs(P) if a["here"] and a["said"] is None]
+    if not open_:
+        print("nothing to ask: every program here that can follow the theme has its answer (`lares theme` lists them)")
+        return 0
+    print("%d program%s here can take the colours of the theme and follow it. Until you say yes, Lares touches none. Enter alone is no, q stops asking.\n"
+          % (len(open_), "" if len(open_) == 1 else "s"))
+    answers = {}
+    for a in open_:
+        w = _question("  %s%s [y]es, [n]o, [q]uit:" % (a["title"], ": " + a["says"] + "." if a["says"] else "."))
+        if w in ("q", "quit"):
+            break
+        answers[a["name"]] = w in ("y", "yes")
+    if not answers:
+        print("nothing was written")
+        return 1
+    print()
+    return _change(P, answers, args)
+
+
+def cmd_add(P, args):
+    for a in _find_programs(P, args.names):
+        if not a["here"]:
+            print("note: %s is not on this machine: it follows the theme once it is" % a["title"])
+    return _change(P, {n: True for n in args.names}, args)
+
+
+def _borrow():
+    """tools/theme/borrow.py: other people's schemes and templates."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    sys.dont_write_bytecode = True                          # (the deployed copy is nobody's to write in)
+    import borrow
+    return borrow
+
+
+def _slug(s):
+    return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
+
+
+def cmd_import(P, args):
+    files = [os.path.abspath(os.path.expanduser(f)) for f in args.files]
+    for f in files:
+        if not os.path.isfile(f):
+            raise Refused("there is no file %s" % f)
+    if all(f.endswith((".yaml", ".yml")) for f in files) and not args.to:
+        return _import_scheme(P, args, files)
+    if len(files) > 1:
+        raise Refused("one file at a time (two only for the light and the dark scheme of one theme)")
+    return _import_templates(P, args, files[0])
+
+
+def _import_scheme(P, args, files):
+    b = _borrow()
+    try:
+        schemes = [b.read_scheme(f) for f in files]
+        name = _slug(args.name or schemes[0]["name"])
+        if not name:
+            raise Refused("this scheme has no name: give one with --name")
+        if os.path.exists("%s/themes/%s.json" % (P.repo, name)):
+            raise Refused('Lares has a theme "%s" of its own: give this one another name with --name' % name)
+        doc, btop = b.pair(name, schemes[:2], P.repo + "/themes")
+        if len(schemes) > 2:
+            raise Refused("a theme is one scheme, or a light and a dark one")
+    except b.BorrowError as e:
+        raise Refused(str(e))
+    out = "%s/themes/%s.json" % (P.theme_dir, name)
+    old = _read_text(out)
+    if old is not None and not args.replace:
+        raise Refused("%s is there already: --replace writes it anew, --name gives this one another name" % out)
+    write_atomic(out, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
+    for n, text in btop.items():
+        write_atomic("%s/btop/%s" % (P.theme_dir, n), text)
+    print("wrote %s\n%s" % (out, doc["note"]))
+    print("The popup of the theme button has it the next time it opens; `lares theme set %s` shows it now." % name)
+    return 0
+
+
+def _import_templates(P, args, path):
+    """matugen's own config names the templates, their files and what makes a program read them again; without one, --name and --to do."""
+    import tomllib
+    if args.to:
+        if not args.name:
+            raise Refused("--name <program>: what is this template for?")
+        entries = {_slug(args.name): {"input_path": path, "output_path": os.path.abspath(os.path.expanduser(args.to))}}
+    else:
+        try:
+            with open(path, "rb") as f:
+                entries = tomllib.load(f).get("templates")
+        except (tomllib.TOMLDecodeError, UnicodeDecodeError):
+            entries = None
+        if not isinstance(entries, dict) or not entries:
+            raise Refused("%s is no colour scheme (.yaml) and no matugen config with templates in it. For one template: --name <program> --to <the file it makes>" % path)
+        if args.name:
+            entries = {k: v for k, v in entries.items() if k == args.name}
+            if not entries:
+                raise Refused("%s has no template %s" % (path, args.name))
+    b, known, new = _borrow(), {a["name"]: a for a in programs(P)}, []
+    base = os.path.dirname(path)
+    for key, e in entries.items():
+        name = _slug(key)
+        src, out = (os.path.normpath(os.path.join(base, P.expand(e[k]))) if isinstance(e, dict) and isinstance(e.get(k), str) else None for k in ("input_path", "output_path"))
+        odd = [k for k in ("input_path_modes", "expr_prefix", "expr_postfix", "block_prefix", "block_postfix") if isinstance(e, dict) and e.get(k)]
+        text = _read_text(src) if src else None
+        if name in known and not known[name]["own"]:
+            why = "Lares themes it itself: lares theme add %s" % name
+        elif not src or not out:
+            why = "it needs one input_path and one output_path"
+        elif odd:
+            why = "themectl has no %s" % odd[0]
+        elif text is None:
+            why = "%s cannot be read" % src
+        elif not b.is_matugen(text):
+            why = "%s has no colour of matugen's in it" % src
+        else:
+            why = ""
+        if why:
+            print("%s: left out: %s" % (name, why))
+            continue
+        t = {"template": src, "output": out, "says": "what %s makes" % os.path.basename(src)}
+        if isinstance(e.get("post_hook"), str) and e["post_hook"].strip():
+            t["reload"] = {"argv": ["sh", "-c", e["post_hook"]], "okCodes": [0, 1], "when": "changed", "label": e["post_hook"].strip().splitlines()[0]}
+        if e.get("pre_hook"):
+            print("%s: its pre_hook is not run" % name)
+        new.append((name, t))
+    if not new:
+        return 1
+    for name, t in new:
+        f = "%s/targets/%s.json" % (P.theme_dir, name)
+        write_atomic(f, json.dumps(t, indent=2, ensure_ascii=False) + "\n")
+        print("%s: %s -> %s%s" % (name, t["template"], t["output"], "; then runs: " + t["reload"]["argv"][2].strip() if t.get("reload") else ""))
+    print()
+    return _change(P, {name: True for name, _ in new}, args)
+
+
+def cmd_drop(P, args):
+    apps = _find_programs(P, args.names)
+    rc = _change(P, {n: False for n in args.names}, args)
+    man = load_manifest(P)
+    kept = {e.get("target") for e in man.values()}
+    args.targets, args.dry_run = [t["name"] for a in apps for t in a["targets"]
+                                  if t["name"] in kept or any(isinstance(t.get(k), str) and P.expand(t[k]) in man for k in ("output", "config", "file"))], False
+    return rc or (cmd_restore(P, args) if args.targets else 0)
+
+
 def cmd_restore(P, args):
     with locked(P):
         man = load_manifest(P)
@@ -3343,8 +3880,10 @@ def cmd_restore(P, args):
             wanted = set()
             for t in targets:
                 if t["name"] in names:
+                    vals = {n for n, e in man.items() if e.get("target") == t["name"]}
+                    wanted |= vals
                     for k in ("output", "config", "file"):
-                        if isinstance(t.get(k), str):
+                        if isinstance(t.get(k), str) and not (vals and P.expand(t[k]) not in man):
                             wanted.add(P.expand(t[k]))
                     if t.get("type") == "yazi":                     # what `install` set up for it
                         wanted |= {P.config + "/yazi/init.lua", P.config + "/yazi/plugins/wallpapers.yazi/main.lua"}
@@ -3365,6 +3904,17 @@ def cmd_restore(P, args):
             e = man.get(path)
             if e is None:
                 print("%-5s %-12s nothing kept for %s (themectl never owned it)" % ("ok", "restore", path))
+                continue
+            if e["kind"] == "value":
+                try:
+                    if not args.dry_run:
+                        VALUES[e["how"]](P, e)
+                        del man[path]
+                        write_atomic(_manifest_path(P), json.dumps(man, indent=2, sort_keys=True) + "\n")
+                    print("%-5s %-12s %s%s %s: %s" % ("ok", "restore", "would put back " if args.dry_run else "put back ", e["where"], e["key"], "it was not there" if e["was"] is None else e["was"]))
+                except (OSError, ValueError, Fail) as ex:
+                    fails += 1
+                    print("%-5s %-12s %s: %s" % ("FAIL", "restore", path, ex))
                 continue
             try:
                 if not args.dry_run:
@@ -3436,17 +3986,18 @@ def cmd_doctor(P, args):
     ctx = Ctx(P, options, theme, mode, True)
     for spec in targets:
         name = spec["name"]
-        off = target_off(P, spec)
+        off = "" if spec.get("broken") else target_off(P, spec)
         if off:
             line(True, name, off)
             continue
         if spec.get("themes") and theme.name not in spec["themes"]:
             line(True, name, "not for theme %s" % theme.name)
             continue
-        problems, notes = [], []
+        problems, gone = [], absent(spec)
         try:
             msg, _ = TYPES[spec["type"]](spec, ctx)
         except Fail as e:
+            gone = absent(spec, e)
             problems.append(str(e))
             msg = ""
         except Exception as e:
@@ -3461,9 +4012,11 @@ def cmd_doctor(P, args):
             progs.append("hyprpaper")
         if spec.get("reload"):
             progs.append(spec["reload"]["argv"][0])
+            if spec["reload"].get("each"):
+                progs.append("pgrep")
         for pr in progs:
             if shutil.which(pr) is None:
-                problems.append("%s is not on the PATH" % pr)
+                gone = gone or "%s is not installed" % pr
         if "output" in spec:
             d = os.path.dirname(P.expand(spec["output"]))
             probe = d
@@ -3481,10 +4034,16 @@ def cmd_doctor(P, args):
                 problems.append("%s does not read the file themectl owns; add: %s%s" % (f, inc["line"], " (`themectl migrate` makes it)" if name in MIGRATE else ""))
         if spec.get("name") == "hyprland" and not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
             problems.append("HYPRLAND_INSTANCE_SIGNATURE is not set (not in a Hyprland session: the live reload cannot run)")
-        if problems:
+        if gone:
+            line(True, name, gone, tag="note")
+        elif problems:
             line(False, name, "; ".join(problems))
         else:
             line(True, name, msg)
+            each = (spec.get("reload") or {}).get("each")
+            lacks = [n["line"] for n in each["needs"] if not re.search(n["pattern"], text, re.M)] if inc and each else []
+            if lacks:
+                line(True, name, "%s; to keep it, add to %s: %s (each kitty started after that)" % (each["without"], f, "  and  ".join(lacks)), tag="note")
             # the libadwaita target's stylesheet carries the pair's exact accent past any portal; without that target the named accent
             # in gsettings reaches libadwaita only when no portal answers for it
             if spec.get("type") == "gnomeAccent" and not os.environ.get("ADW_DISABLE_PORTAL") and not any(t.get("name") == "libadwaita" for t in targets):
@@ -3544,12 +4103,16 @@ def cmd_doctor(P, args):
             parts.append("%s %s: preferred %s missing; %s %s%s" % (tmode, LIST_ASSETS[key], "; ".join(miss), "falls back to" if idx == len(entries) - 1 else "uses",
                                                                   chosen, "" if states[idx] else " (not installed either)"))
         line(True, "pkg " + tname, " | ".join(parts), tag="note" if gap else "ok")
+    gone = sorted({x for n in theme_files(P) for x in _icon_themes(P, n) if not asset_installed(P, "icon", x)})
+    if gone:
+        line(True, "icons", "not installed: %s. Your own icon theme stays where a theme asks for one of these" % ", ".join(gone), tag="note")
     return min(fails, 99)
 
 
 def cmd_packages(P, args):
     """The install list: per pair, what is missing of its preferred themes, and the one command for all of it. Writes and installs nothing."""
     pk = load_packages(P)
+    arch = "arch" in system_ids()
     want, builds, pairs, exts = {"aur": [], "extra": []}, [], {}, []
     for tname, tmode, key, chosen, entries, states in package_report(P):
         for e, s in zip(entries[:-1], states[:-1]):
@@ -3562,6 +4125,8 @@ def cmd_packages(P, args):
                     pairs[tname].append(ent["vscode"])
                 if ent["vscode"] not in exts:
                     exts.append(ent["vscode"])
+            elif ent.get("pkg") and not arch:
+                pairs[tname].append(e)
             elif ent.get("pkg"):
                 if ent["pkg"] not in pairs[tname]:
                     pairs[tname].append(ent["pkg"])
@@ -3580,6 +4145,9 @@ def cmd_packages(P, args):
     for tname in sorted(pairs):
         print("%-12s %s" % (tname, " ".join(pairs[tname])))
     print()
+    if not arch:
+        print("Lares knows the packages of these GTK themes in Arch alone. Elsewhere: the package that holds the name above, or the theme's own folder in\n"
+              "~/.local/share/themes. Until one is there, GTK programs wear GTK's own.")
     if want["extra"]:
         print("sudo pacman -S --needed " + " ".join(sorted(want["extra"])))
     if want["aur"]:
@@ -3600,7 +4168,9 @@ def main(argv=None):
         p.add_argument("--only", default="", help="comma-separated target names")
         p.add_argument("--skip", default="", help="comma-separated target names")
         p.set_defaults(dry=dry)
-    common(sub.add_parser("apply"))
+    a = sub.add_parser("apply")
+    common(a)
+    a.add_argument("--login", action="store_true", help="the autostart's: does nothing when theme.jsonc apply is \"shell\"")
     s = sub.add_parser("set")
     s.add_argument("theme")
     s.add_argument("mode", nargs="?")
@@ -3613,6 +4183,19 @@ def main(argv=None):
     common(d, dry=True)
     ls = sub.add_parser("list")
     ls.add_argument("--json", action="store_true")
+    pr = sub.add_parser("programs", help="the programs that can follow the theme")
+    pr.add_argument("--json", action="store_true")
+    sub.add_parser("ask", help="ask about each program that is here, once").add_argument("--yes", action="store_true", help=argparse.SUPPRESS)
+    im = sub.add_parser("import", help="a base16 scheme, or matugen's templates")
+    im.add_argument("files", nargs="+", metavar="file")
+    im.add_argument("--name", help="what the theme, or the program, is called")
+    im.add_argument("--to", metavar="file", help="the file a matugen template makes")
+    im.add_argument("--replace", action="store_true", help="write a theme of that name anew")
+    im.add_argument("--yes", action="store_true", help="write without asking (for scripts)")
+    for word in ("add", "drop"):
+        ad = sub.add_parser(word, help="let programs follow the theme" if word == "add" else "leave programs alone again")
+        ad.add_argument("names", nargs="+", metavar="program")
+        ad.add_argument("--yes", action="store_true", help="write without asking (for scripts)")
     sub.add_parser("doctor")
     sub.add_parser("packages")
     i = sub.add_parser("install")
@@ -3650,6 +4233,9 @@ def main(argv=None):
     P = Paths()
     try:
         if args.cmd == "apply":
+            if args.login and shell_theme_block(P).get("apply", "themectl") != "themectl":
+                print("themectl: the shell switches the theme by itself (%sapply): nothing to do" % theme_config(P)[2])
+                return 0
             return cmd_apply(P, args)
         if args.cmd == "set":
             return cmd_apply(P, args, args.theme, args.mode)
@@ -3661,6 +4247,8 @@ def main(argv=None):
             return cmd_apply(P, args, args.theme, args.mode)
         if args.cmd == "list":
             return cmd_list(P, args)
+        if args.cmd in ("programs", "ask", "add", "drop", "import"):
+            return {"programs": cmd_programs, "ask": cmd_ask, "add": cmd_add, "drop": cmd_drop, "import": cmd_import}[args.cmd](P, args)
         if args.cmd == "doctor":
             return cmd_doctor(P, args)
         if args.cmd == "packages":

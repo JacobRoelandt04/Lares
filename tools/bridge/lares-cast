@@ -29,6 +29,7 @@ import os
 import queue
 import random
 import re
+import shutil
 import signal
 import socket
 import struct
@@ -41,7 +42,15 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from castlib import flv, lock, proto, wm  # noqa: E402
 from bridgelib import state as bstate, trace  # noqa: E402
 
-JAR = os.environ.get("LARES_CAST_JAR") or "/usr/share/scrcpy/scrcpy-server"
+
+def find_jar():
+    """The server file that comes with scrcpy, where scrcpy itself looks for it: its own variable, then the share folder beside its program."""
+    named = os.environ.get("LARES_CAST_JAR") or os.environ.get("SCRCPY_SERVER_PATH")
+    prog = shutil.which("scrcpy")
+    return named or os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(prog))) if prog else "/usr", "share/scrcpy/scrcpy-server")
+
+
+JAR = find_jar()
 KNOWN_VERSIONS = ("5.0.1", "5.1")     # the wire formats this client was written against (5.1: the same packets; a config packet
                                       #   now comes before EVERY key frame, which the readers below take as "no change")
 

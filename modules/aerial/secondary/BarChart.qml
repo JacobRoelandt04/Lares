@@ -5,6 +5,7 @@ import QtQuick.Shapes
 
 import "../../common/components"
 import "../../common/theme"
+import "../../common/locale"
 import "PanelWords.js" as Words
 
 // =============================================================================
@@ -131,7 +132,7 @@ Item {
         small: true
         x: chart.gutter
         y: chart.plotHeight + 6
-        text: chart.days.length > 0 ? Words.dayLabel(chart.days[0].day) : ""
+        text: chart.days.length > 0 ? Words.dayLabel(chart.days[0].day, Notation.style) : ""
     }
     PText {
         look: chart.look
@@ -139,7 +140,7 @@ Item {
         small: true
         x: chart.gutter + (chart._plotW - implicitWidth) / 2
         y: chart.plotHeight + 6
-        text: chart.days.length > 2 ? Words.dayLabel(chart.days[Math.floor(chart.days.length / 2)].day) : ""
+        text: chart.days.length > 2 ? Words.dayLabel(chart.days[Math.floor(chart.days.length / 2)].day, Notation.style) : ""
     }
     PText {
         look: chart.look

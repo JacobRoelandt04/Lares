@@ -36,7 +36,6 @@ Item {
     property real catCell: foot.style ? foot.style.catCell : 32
     property PickerStyle style: null
     property Item overlayItem: null
-    property color surfaceColor: Theme.surface
 
     signal catPicked(string id)
     signal toneClicked
@@ -53,7 +52,6 @@ Item {
         y: 0
         width: foot._catW
         height: foot.height
-        trackSurfaceColor: foot.surfaceColor
         fontFamily: foot.catFontFamily
         fontPixelSize: 15
         slotPaddingAlong: 4
@@ -98,7 +96,6 @@ Item {
         fontFamily: "Noto Color Emoji"
         fontPixelSize: 15
         bold: false
-        surfaceColor: foot.surfaceColor
         plateauColor: Theme.buttonPlateau
         plateauHoverColor: Theme.buttonPlateauHover
         bevelColor: Theme.buttonBevel

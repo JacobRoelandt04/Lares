@@ -68,7 +68,6 @@ Item {
                         width: part.width - 4
                         x: 2
                         height: 7
-                        ground: ls.ground
                         value: part.p.meter && ls.host ? ls.host.meter(part.p.id) : 0
                         low: Theme.error
                         mid: Theme.warn

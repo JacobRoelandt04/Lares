@@ -98,22 +98,19 @@ defaults below are the code's and `notifications.example.jsonc` documents them.
   "retention": { "count": 200, "days": 7 },
   "undoMs":    10000,
   "idleMs":    60000,                              // away-hold: IdleMonitor timeout
-  "sounds":    { "low": [], "normal": ["~/.local/share/sounds/notification.mp3",
-                                       "/usr/share/sounds/notification.mp3"],
-                 "critical": ["~/.local/share/sounds/notification-critical.mp3",
-                              "~/.local/share/sounds/notification.mp3",
-                              "/usr/share/sounds/notification.mp3"] },
+  "sounds":    { "low": [], "normal": ["~/.local/share/sounds/notification.mp3"],
+                 "critical": ["~/.local/share/sounds/notification-critical.mp3", "~/.local/share/sounds/notification.mp3"] },
                                                    // first file that exists wins; none = silent
   "soundVolume": -1,
   "dnd":       { "remember": true, "hours": [], "summary": true, "holdApps": [],
                  "breakthroughSources": ["clock", "auth"], "holdFullscreen": true, "holdScreencast": true },
-  "apps":      { "kitty": { "focusSuppress": false } },
+  "apps":      { "nm-applet": { "drop": true }, ... },      // the network and Bluetooth applets: the OSD tells their news
   "sources":   { }                                 // "<sourceId>": same keys as an app rule
 }
 ```
 App/source rule keys: `mute` (bool: no toast, no sound, still filed), `urgency`, `group`,
 `timeoutMs`, `sound` (path, `"none"`, or absent), `breakDnd` (bool: past DND, no other hold), `history` (bool), `focusSuppress` (bool,
-default true). App rules match `desktopEntry` first, then `appName`, case-insensitive.
+default true, for a terminal false). App rules match `desktopEntry` first, then `appName`, case-insensitive.
 
 ## P — pure policy (`.pragma library`, node-testable)
 
@@ -366,7 +363,6 @@ property string leftVerb: "delete"           // "delete" | ""
 property bool rightFliesOff: true            // pin/unpin: false -> springs back, still commits
 property bool leftFliesOff: true
 property real radius: 14
-property color groundColor                   // the surface the well is carved into
 property real commitFraction: 0.4            // of width, on release
 property bool dragEnabled: true              // left-button drag == swipe
 readonly property real offset                // px, + = right
@@ -410,7 +406,6 @@ reader re-requests its next boundary from `RelTime.format(...).nextMs`).
 ```
 property string text: "Clear"; property string undoText: "Undo"
 property int drainMs: 10000
-property color surfaceColor           // what it stands on
 readonly property bool undoing
 readonly property real drain          // 1 -> 0 while undoing
 function arm()                        // enter the undo state (after the host cleared)

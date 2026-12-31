@@ -6,7 +6,8 @@
 // The update popup decides this in its own QML (SystemUpdatePopup `_promptKind`, `_promptTitle`,
 // `_yesNoDefault`): the parser's kind, a backstop from the PHASE (the parser closes a prompt as
 // soon as any other line arrives, and the question is still there), and the terminal's own tail
-// heuristic for a "[Y/n]" that has no newline yet. The popup is not there when a card has to ask, so
+// heuristic for a "[Y/n]" that has no newline yet; and with none of those, that the run waits for something nobody has
+// words for (TerminalBackend.waitsFor: an editor, an unforeseen question), which the popup shows in its terminal. The popup is not there when a card has to ask, so
 // the same decision lives here, pure and tested; the table of titles is the popup's, word for word
 // ("the prompt's own words").
 //
@@ -14,10 +15,10 @@
 //   answer(kind, yes) -> the text to submit
 //
 // A sudo password is NOT a question of this kind: the update's sudo asks through the authentication
-// toast (AskpassSource), never on the terminal. `passwordPrompt` makes the whole thing null.
+// toast (AskpassSource), never on the terminal; one that is there all the same is the terminal's to answer.
 //
 // input: { parserKind, parserText, parserDefault, phase, answeredPhase, running,
-//          backendAwaiting, backendPassword, backendLastPrompt }
+//          backendAwaiting, backendPassword, backendLastPrompt, backendWaits, fullScreen }
 // =============================================================================
 
 // A PROMPT_* phase back to its kind (the popup's `_phasePromptKinds`).
@@ -38,7 +39,8 @@ var TITLES = {
     yay_cleanbuild: "Packages to cleanBuild?",
     yay_diffs: "Diffs to show?",
     yay_edit_pkgbuild: "PKGBUILDs to edit?",
-    yay_skip_dep: "Do you want to skip the above package for this upgrade?"
+    yay_skip_dep: "Do you want to skip the above package for this upgrade?",
+    terminal: "The update waits for you"
 };
 
 function _tailKind(lastPrompt) {
@@ -73,15 +75,16 @@ function _tailDefault(lastPrompt) {
 
 function classify(inp) {
     var i = inp || {};
-    if (i.backendPassword === true)
-        return null;
+    var inTerminal = i.backendWaits ? { kind: "terminal", title: TITLES.terminal, yesno: false, def: "" } : null;
+    if (i.backendPassword === true || i.fullScreen === true)
+        return inTerminal;
     var kind = String(i.parserKind || "");
     if (kind === "" && i.running === true && i.phase !== i.answeredPhase && PHASE_KINDS[i.phase])
         kind = PHASE_KINDS[i.phase];
     if (kind === "" && i.backendAwaiting === true)
         kind = _tailKind(i.backendLastPrompt);
     if (kind === "")
-        return null;
+        return inTerminal;
     var text = String(i.parserText || "");
     var question = text !== "" ? text : _tailQuestion(i.backendLastPrompt);
     var title = TITLES[kind];

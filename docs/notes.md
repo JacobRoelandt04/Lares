@@ -90,7 +90,7 @@ Editor
 | `holdKeys` | `true` | while the popup is out it has the keyboard (an exclusive layer keyboard, no focus grab) and the pointer is the other windows'; `false`: the keys follow the pointer, and `Alt+N` holds them with a focus grab until a click outside closes it |
 
 Where the popup opens is `lares.jsonc` `outlets.notes`. Everything else is look and feel, tuned in `mockups/notes.qml` (the tile sizes,
-browse and note sizes, the morph time, the swipe-back distance, the editor's fonts and sizes); Save writes the module.
+browse and note sizes, the morph time, the swipe-back distance, the editor's fonts and sizes); Save brings it to your shell.
 
 ## How it is built
 

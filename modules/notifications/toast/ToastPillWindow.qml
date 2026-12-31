@@ -30,7 +30,7 @@ PanelWindow {
     id: win
     FrameJournalHook { windowName: "toast-pill"; screenName: win._name }
 
-    // the OSD's style (the pill's material and its margin): not the notifications' -- named so
+    // the OSD's style (its pill's margin from the top): not the notifications' -- named so
     property var pillStyle: null
     readonly property var _sc: win.screen
     readonly property string _name: win._sc ? win._sc.name : ""
@@ -43,8 +43,8 @@ PanelWindow {
     // The live curtain on this screen (OsdPillWindow has the reason)
     property var lineWipe: null
 
-    // design px: the widest stack (a toast's width + its padding) and room for the five toasts' height, and the shadow's reach
-    readonly property real _reach: 22
+    // design px: the widest stack (a toast's width + its padding) and room for the five toasts' height, and what the plate's edge takes
+    readonly property real _reach: Math.ceil(toastPill.plate.extent) + 4
     readonly property real _designW: 460 + 2 * win._reach
     readonly property real _designH: 780 + win._reach
     readonly property int _marginTop: Math.round((win.pillStyle ? win.pillStyle.pillTop : 12) * win._k) - Math.round(win._reach * win._k)
@@ -93,7 +93,7 @@ PanelWindow {
             }
             ToastPill {
                 id: toastPill
-                style: win.pillStyle
+                ratio: win._ratio
                 x: Math.round(scaled.width - win._reach - width)
                 y: Math.round(win._reach)
             }

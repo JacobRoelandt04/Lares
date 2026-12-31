@@ -19,11 +19,11 @@
   "fps": 60,
   // On battery the frame rate is fps x this (never below 1). Default 0.5; a factor, 0 .. 1.
   "batteryFpsRatio": 0.5,
-  // Milliseconds over which the still of the desktop blurs to full strength as the lock starts. Default 250; 1 and up.
+  // Milliseconds until the blur beneath the moving veil reaches full strength, capped at veilRiseMs. Default 250; 1 and up.
   "blurInMs": 250,
-  // Milliseconds over which the veil rises over the blurred desktop. Default 1200; 0 and up.
+  // Milliseconds for the veil and its blur to cover the desktop. Default 1200; 0 and up.
   "veilRiseMs": 1200,
-  // After a successful unlock the veil holds at full presence this many milliseconds before it fades. Default 600; 0 and up.
+  // Milliseconds after authentication for the veil to clear before the remaining material fades. Default 600; 0 and up.
   "unlockHoldMs": 600,
   // Then the lock fades to the live desktop over this many milliseconds; the session is released by
   // unlockHoldMs + unlockMs + 400 at the latest. Default 400; 0 and up.

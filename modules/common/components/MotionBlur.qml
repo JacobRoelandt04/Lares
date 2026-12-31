@@ -35,32 +35,53 @@ Item {
 
     // --- Public API ---
     property Item source: null
+    // Optional Flickable enclosing `source` (with MotionBlur as a sibling of
+    // `source` inside `viewport.contentItem`). When set, capture and blur cover
+    // only the visible viewport slice instead of the whole content height — so
+    // a 1500-row list never allocates an oversized GPU texture or scales UV
+    // blur offsets by content height.
+    property Flickable viewport: null
     property real amount: 0
     property real threshold: 0.02
     property vector2d direction: Qt.vector2d(1, 0)
 
-    anchors.fill: source
+    readonly property bool _sliced: root.viewport !== null && root.source !== null
+    readonly property real _clipX: root._sliced ? Math.max(0, root.viewport.contentX - root.source.x) : 0
+    readonly property real _clipY: root._sliced ? Math.max(0, root.viewport.contentY - root.source.y) : 0
+    readonly property real _clipW: root._sliced
+        ? Math.max(0, Math.min(root.source.width - root._clipX,
+                               root.viewport.contentX + root.viewport.width - (root.source.x + root._clipX)))
+        : (root.source ? root.source.width : 0)
+    readonly property real _clipH: root._sliced
+        ? Math.max(0, Math.min(root.source.height - root._clipY,
+                               root.viewport.contentY + root.viewport.height - (root.source.y + root._clipY)))
+        : (root.source ? root.source.height : 0)
+
+    x: root.source ? root.source.x + root._clipX : 0
+    y: root.source ? root.source.y + root._clipY : 0
+    width: root._clipW
+    height: root._clipH
 
     readonly property bool _active: root.source !== null
                                     && root.amount > root.threshold
+                                    && root.width > 0
+                                    && root.height > 0
 
-    // Source-texture capture. Hidden only while the blur is active, so
-    // the original renders in place when nothing needs to smear.
-    // `live: root._active` instead of `live: true` avoids a real perf
-    // cost — at rest a live source is re-rendered into an offscreen
-    // texture every frame even though `visible:false` and the blur
-    // ShaderEffect is inactive. With many MotionBlur sites in a popup
-    // (one per Flickable) that compounds into mode-switch / resize
-    // stutter. The shader-active path still gets a fresh texture per
-    // frame; the rest path costs nothing.
+    // Source-texture capture. Detached (`sourceItem: null`) while idle so Qt
+    // does not allocate an offscreen QSGRhiLayer texture at rest; when active
+    // and sliced, `sourceRect` captures only the visible viewport window.
     ShaderEffectSource {
         id: srcTex
         anchors.fill: parent
-        sourceItem: root.source
+        sourceItem: root._active ? root.source : null
+        sourceRect: root._sliced ? Qt.rect(root._clipX, root._clipY, root._clipW, root._clipH)
+                                 : Qt.rect(0, 0, 0, 0)
         live: root._active
         hideSource: root._active
         visible: false
-        textureSize: dev.texSize(srcTex.width, srcTex.height)
+        textureSize: root._active
+            ? dev.texSize(Math.min(srcTex.width, 4096), Math.min(srcTex.height, 4096))
+            : Qt.size(1, 1)
     }
 
     // Blur pass. Reads from `srcTex` into the shader's `src` sampler,

@@ -10,9 +10,10 @@ import "../common/flourish"
 // =============================================================================
 // ShortcutRouter.qml -- the shell's keys, registered ONCE (CONTRACT section 2).
 //
-// GlobalShortcuts of the appid "lares", bound in Hyprland's Lua config (keybinds.lua; `lares binds` prints the lines and checks them).
-// `keys` is the whole table: a popup's key is one row naming its owner, and does one thing: `toggleByKey()` on the focused screen's
-// (docs/contracts/popup_owner.md). The others say what they do in `_acts`:
+// GlobalShortcuts of the appid "lares", bound in Hyprland's Lua config (lares_keys, or a bind of the user's own; `lares binds` checks them).
+// `keys` is the whole table, every popup's name in it: a row names the popup's owner (and its module, where lares.jsonc calls that something else), and
+// does one thing: `toggleByKey()` on the focused screen's (docs/contracts/popup_owner.md). Which key it gets is the user's; the same names are the
+// actions of tools/shell/lares.lua. The strips (power, idle, the tray) have none: they are the pointer's. The others say what they do in `_acts`:
 //
 //   bars       every screen's bars hide / show together
 //   lock       the lock, through the power reel's own path (ReelActions.firePower("lock"): the same command, and every
@@ -42,7 +43,7 @@ Scope {
     property var presses: []
 
     // The flourish group of a key's glyph, when it is not the key's own name ("" = the key's name).
-    readonly property var _flourishGroup: ({})
+    readonly property var _flourishGroup: ({ notifications: "bell" })
 
     // The screen (its frame) an owner is on: the one whose `owners` holds it.
     function _frameOf(key: string, o: var): var {
@@ -76,6 +77,19 @@ Scope {
         { name: "picker", does: "Open the emoji and symbol picker", owner: "picker" },
         { name: "ltop", does: "Open ltop, the system monitor", owner: "ltop" },
         { name: "notes", does: "Open the notes", owner: "notes" },
+        { name: "clock", does: "Open the clock and the calendar", owner: "clock" },
+        { name: "weather", does: "Open the weather", owner: "weather" },
+        { name: "stocks", does: "Open the stocks", owner: "stocks" },
+        { name: "player", does: "Open the music player", owner: "player" },
+        { name: "audio", does: "Open the sound devices and volumes", owner: "audio", module: "volume" },
+        { name: "aerial", does: "Open the network and Bluetooth", owner: "aerial" },
+        { name: "bridge", does: "Open the phone", owner: "bridge" },
+        { name: "panorama", does: "Open the displays", owner: "panorama" },
+        { name: "silicon", does: "Open the battery, processor and graphics card", owner: "silicon" },
+        { name: "notifications", does: "Open the notifications", owner: "notifications" },
+        { name: "llm", does: "Open the chat with the local model", owner: "llm" },
+        { name: "theme", does: "Open the themes", owner: "theme" },
+        { name: "update", does: "Open the system update", owner: "update" },
         { name: "popup-escape", does: "Close the open popup (Escape, bound while one is open)", act: "escape" },
         { name: "bars", does: "Hide or show all the bars", act: "bars" },
         { name: "lock", does: "Lock the session (the power reel's Lock)", act: "lock" }
@@ -100,7 +114,7 @@ Scope {
         }
         const key = row.owner;
         // a module that is switched off (lares.jsonc `modules`) has no popup to open
-        if (root.services.moduleOn && !root.services.moduleOn(key))
+        if (root.services.moduleOn && !root.services.moduleOn(row.module || key))
             return;
         const o = root.services.focusedOwner(key);
         if (!o)

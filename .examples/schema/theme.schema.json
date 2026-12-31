@@ -18,28 +18,11 @@
   },
   "targets": {
    "type": "object",
-   "additionalProperties": false,
+   "additionalProperties": {
+    "type": "boolean",
+    "x-wants": "true or false"
+   },
    "properties": {
-    "vscode": {
-     "type": "boolean",
-     "x-wants": "true or false",
-     "description": "Takes true or false."
-    },
-    "wallpaper": {
-     "type": "boolean",
-     "x-wants": "true or false",
-     "description": "Takes true or false."
-    },
-    "yazi": {
-     "type": "boolean",
-     "x-wants": "true or false",
-     "description": "Takes true or false."
-    },
-    "hyprland": {
-     "type": "boolean",
-     "x-wants": "true or false",
-     "description": "Takes true or false."
-    },
     "kitty": {
      "type": "boolean",
      "x-wants": "true or false",
@@ -55,7 +38,7 @@
      "x-wants": "true or false",
      "description": "Takes true or false."
     },
-    "libadwaita": {
+    "hyprland": {
      "type": "boolean",
      "x-wants": "true or false",
      "description": "Takes true or false."
@@ -65,27 +48,17 @@
      "x-wants": "true or false",
      "description": "Takes true or false."
     },
-    "nwg-look": {
+    "vscode": {
      "type": "boolean",
      "x-wants": "true or false",
      "description": "Takes true or false."
     },
-    "gnome-accent": {
+    "yazi": {
      "type": "boolean",
      "x-wants": "true or false",
      "description": "Takes true or false."
     },
     "evince": {
-     "type": "boolean",
-     "x-wants": "true or false",
-     "description": "Takes true or false."
-    },
-    "gtk3-ini": {
-     "type": "boolean",
-     "x-wants": "true or false",
-     "description": "Takes true or false."
-    },
-    "gtk4-ini": {
      "type": "boolean",
      "x-wants": "true or false",
      "description": "Takes true or false."
@@ -106,9 +79,10 @@
      "description": "Takes true or false."
     }
    },
+   "x-unset": false,
    "default": {},
    "x-wants": "an object",
-   "description": "THE PROGRAMS a switch by themectl touches: every one unless it is false here: vscode wallpaper yazi hyprland kitty btop starship libadwaita gtk\nnwg-look gnome-accent evince gtk3-ini gtk4-ini fastfetch hyprlock windows-vm. { \"evince\": false } leaves evince as it is.\n\nDefault: {}."
+   "description": "THE PROGRAMS that follow the theme: the ones that are true here, no other. `lares theme` lists them (kitty btop starship hyprland gtk vscode yazi\nevince fastfetch hyprlock windows-vm), `lares theme ask` asks about those on this machine, `lares theme add kitty` switches one on. \"gtk\" is\neverything of GTK and GNOME at once; one part of it can be left out by its own name (`themectl list`): { \"gtk\": true, \"gnome-accent\": false }.\n\nDefault: {}."
   },
   "pairs": {
    "type": "array",
@@ -138,7 +112,7 @@
    "maximum": 60,
    "default": 2,
    "x-wants": "a whole number 1 .. 60",
-   "description": "The frames a window stays on show (1-60), counted on the slowest monitor: its class's entry below, else this. A step that\nshows several windows stays as long as the one that needs most. If a window still comes back in the old colours, give its\nclass more frames (the class as `hyprctl clients` says it, or as the debug run names it; any case, never a part of it).\n\nTakes a whole number 1 .. 60. Default: 2."
+   "description": "The frames a window stays on show (1-60), counted on the slowest monitor: its class's entry below, else this. A step that\nshows several windows stays as long as the one that needs most. If a window still comes back in the old colours, give its\nclass more frames (the class as `hyprctl clients` says it, or as the debug run names it; any case, never a part of it):\n{ \"com.microsoft.VSCode\": 18, \"zen\": 26 } for an editor and a browser that are slow to repaint, say.\n\nTakes a whole number 1 .. 60. Default: 2."
   },
   "curtainRepaintClassFrames": {
    "type": "object",
@@ -148,7 +122,9 @@
     "maximum": 60,
     "x-wants": "a whole number 1 .. 60"
    },
-   "x-wants": "an object"
+   "default": {},
+   "x-wants": "an object",
+   "description": "Default: {}."
   },
   "curtainRepaintDebug": {
    "type": "boolean",

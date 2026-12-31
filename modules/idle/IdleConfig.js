@@ -17,14 +17,13 @@
 //       "ddcDeepLevel": 0,   the same for the deeper step; never above ddcDimLevel
 //       "awayAfter": 300,    with an external output connected: seconds with the focus on another output until the laptop
 //                            panel dims (to dimLevel); 0 = never
-//       "panel": "eDP",      the laptop panel: an output whose name starts with this
-//       "script": "~/.config/hypr/scripts/brightness.sh",    the user's own brightness script: soft gives the brightness back with
-//                                                            its --resume
-//       "stateFile": "/tmp/idle_backlight_value",            where that script keeps the brightness it saved: soft saves the full
-//                                                            raw value there before it dims, so --resume restores it exactly
+//       "panel": "",         the laptop panel: "" the one it has (an output named eDP-, LVDS- or DSI-), else an output whose name starts with this
+//       "script": "",        the user's own brightness script: soft gives the brightness back with its --resume; "" or not there: the shell does it itself
+//       "stateFile": "",     where the brightness is kept while the panel is dimmed: soft saves the full raw value there before it dims. "": a file of
+//                            this session's own, in $XDG_RUNTIME_DIR. With a `script` of yours: that script's file, so its --resume restores it exactly
 //       "brightnessctl": "brightnessctl"                     the program soft reads and sets the brightness with
-//       "zeroIsBlack": {"nvidia_0": false},                  where raw 0 turns the panel black, per backlight device (the shell's table: the
-//                                                            raw intel_backlight yes, nvidia_0 no); where it does not, "dark" is the lowest
+//       "zeroIsBlack": {"nvidia_0": false},                  where raw 0 turns the panel black, per backlight device (the shell's table:
+//                                                            intel_backlight yes, every other no); where it does not, "dark" is the lowest
 //                                                            value AND a black veil over the panel (lid closed, sleep fade)
 //       "lidRestore": 2.5,   hard idle with the lid closed: the seconds the panel takes to come back to its brightness when the lid
 //                            opens (it climbs the brightness keys' perceived curve, evenly in how bright it looks); 0 = at once
@@ -60,9 +59,9 @@ function defaults(home) {
         ddcDimLevel: 0.35,
         ddcDeepLevel: 0,
         awayAfterS: 300,
-        panel: "eDP",
-        script: h + "/.config/hypr/scripts/brightness.sh",
-        stateFile: "/tmp/idle_backlight_value",
+        panel: "",
+        script: "",
+        stateFile: "",
         brightnessctl: "brightnessctl",
         lidRestoreS: 2.5,
         sleepFade: true,
@@ -139,8 +138,8 @@ function _expand(p, home) {
     return p;
 }
 
-// raw: the parsed idle.jsonc (anything); home: the user's home directory. -> the settings the engine runs on.
-function parse(raw, home) {
+// raw: the parsed idle.jsonc (anything); home: the user's home directory; runtime: $XDG_RUNTIME_DIR. -> the settings the engine runs on.
+function parse(raw, home, runtime) {
     var h = typeof home === "string" ? home : "";
     var d = defaults(h);
     var o = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
@@ -160,7 +159,7 @@ function parse(raw, home) {
         awayAfterS: _seconds(o.awayAfter, d.awayAfterS),
         panel: _text(o.panel, d.panel),
         script: _expand(_text(o.script, d.script), h),
-        stateFile: _expand(_text(o.stateFile, d.stateFile), h),
+        stateFile: _expand(_text(o.stateFile, d.stateFile), h) || (runtime || "/tmp") + "/lares-idle-brightness",
         brightnessctl: _expand(_text(o.brightnessctl, d.brightnessctl), h),
         zeroIsBlack: _flags(o.zeroIsBlack),
         lidRestoreS: _span(o.lidRestore, d.lidRestoreS),

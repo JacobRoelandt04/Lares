@@ -1,4 +1,5 @@
 .pragma library
+.import "../locale/Names.js" as Names
 
 // =============================================================================
 // EditKeys.js -- the terminal's line-editing keys as pure functions on a string.
@@ -28,9 +29,7 @@
 // WITH A SELECTION a kill deletes the selection (a text field's habit, readline has none) and a move starts
 // from the caret.
 //
-// WORD CHARACTERS. Qt's JS engine has no \p{L}: letters and digits are ASCII alphanumerics, Latin-1 and
-// everything from U+0100 up except the punctuation, symbol, emoji and private-use (icon font) blocks.
-// Underscore is NOT a word character (readline's isn't).
+// WORD CHARACTERS are the letters and digits of any script (Names.isWord). Underscore is none (readline's isn't).
 //
 // Pure, no Qt: table-tested under node.
 // =============================================================================
@@ -72,18 +71,6 @@ function isKill(action) {
 }
 
 // ---- characters --------------------------------------------------------------------------------------------------------------
-function _isWordCp(cp) {
-    if (cp < 0x80)
-        return (cp >= 0x30 && cp <= 0x39) || (cp >= 0x41 && cp <= 0x5a) || (cp >= 0x61 && cp <= 0x7a);
-    if (cp < 0x100)
-        return cp === 0xaa || cp === 0xb5 || cp === 0xba || (cp >= 0xc0 && cp !== 0xd7 && cp !== 0xf7);
-    if (cp >= 0x2000 && cp <= 0x2bff) return false;   // punctuation, symbols, arrows, maths, dingbats
-    if (cp >= 0x3000 && cp <= 0x303f) return false;   // CJK punctuation
-    if (cp >= 0xe000 && cp <= 0xf8ff) return false;   // private use: the icon fonts
-    if (cp >= 0xfe00 && cp <= 0xfe0f) return false;   // variation selectors
-    if (cp >= 0x1f000 && cp <= 0x1faff) return false; // emoji and pictographs
-    return true;
-}
 function _isBlankCp(cp) {
     return cp === 0x20 || (cp >= 0x09 && cp <= 0x0d) || cp === 0xa0 || cp === 0x2029 || cp === 0x2028
         || (cp >= 0x2000 && cp <= 0x200a) || cp === 0x3000;
@@ -112,9 +99,9 @@ function _cpAt(text, i) {
 // ---- boundaries --------------------------------------------------------------------------------------------------------------
 function _wordBack(text, pos) {
     let i = pos, c;
-    while (i > 0 && !_isWordCp((c = _cpBefore(text, i)).cp))
+    while (i > 0 && !Names.isWord((c = _cpBefore(text, i)).cp))
         i = c.at;
-    while (i > 0 && _isWordCp((c = _cpBefore(text, i)).cp))
+    while (i > 0 && Names.isWord((c = _cpBefore(text, i)).cp))
         i = c.at;
     return i;
 }
@@ -128,9 +115,9 @@ function _bigWordBack(text, pos) {
 }
 function _wordForward(text, pos) {
     let i = pos, c;
-    while (i < text.length && !_isWordCp((c = _cpAt(text, i)).cp))
+    while (i < text.length && !Names.isWord((c = _cpAt(text, i)).cp))
         i = c.end;
-    while (i < text.length && _isWordCp((c = _cpAt(text, i)).cp))
+    while (i < text.length && Names.isWord((c = _cpAt(text, i)).cp))
         i = c.end;
     return i;
 }

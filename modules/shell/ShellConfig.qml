@@ -7,6 +7,7 @@ import Quickshell.Io
 import "../common/components"
 import "../common/components/JsonComments.js" as JsonComments
 import "../common/flourish/FlourishConfig.js" as FlourishCfg
+import "../common/system"
 import "../common/config/ConfigCheck.js" as Check
 import "../common/config/ConfigSpecs.js" as Specs
 import "ShellLayout.js" as Layout
@@ -80,8 +81,10 @@ Item {
     property real shadowSoftness: 0.6
     property real shadowBlend: 12
 
-    // The merged config; never null. (The modules that are switched off stand in no zone: THE MODULES, below.)
-    readonly property var config: Layout.merge(root._raw, root._consts, root.modulesOff)
+    // The merged config; never null. (The modules that are switched off stand in no zone: THE MODULES, below. With `plainBattery`, the
+    // host's word, silicon's place stays: the battery alone stands in it.)
+    property bool plainBattery: false
+    readonly property var config: Layout.merge(root._raw, root._consts, root.plainBattery ? Object.assign({}, root.modulesOff, { silicon: false }) : root.modulesOff)
     readonly property string lastError: root._lastError
     readonly property bool present: root._present
     // Bumps on every change of `config`.
@@ -145,11 +148,14 @@ Item {
         if (root._escapeProblem !== "")
             console.warn("ShellConfig: " + root.fileName + ": " + root._escapeProblem + " -- one press closes all");
     }
-    // THE TERMINAL the launcher runs a terminal app in, as a list; the app's own command is added at its end (`"terminal": ["kitty", "-e"]`).
-    readonly property var terminal: {
-        const t = root._raw ? root._raw.terminal : undefined;
-        return t instanceof Array && t.length > 0 && t[0] !== "" && t.every(x => typeof x === "string") ? t : ["kitty", "-e"];
+    // THE TERMINAL a terminal app runs in (the app's own command is added at its end) and what opens A FOLDER ({path}), as lists: the file's
+    // own, else what the system has, asked when it is used (tools/shell/lares-open).
+    function _command(key: string, otherwise: var): var {
+        const c = root._raw ? root._raw[key] : undefined;
+        return c instanceof Array && c.length > 0 && c[0] !== "" && c.every(x => typeof x === "string") ? c : otherwise;
     }
+    readonly property var terminal: root._command("terminal", [RepoRoot.opener, "terminal"])
+    readonly property var files: root._command("files", [RepoRoot.opener, "files", "{path}"])
     // THE POINTER OVER WHAT IT CAN ACT ON (ShellCursor, CursorCover): `"hoverCursor": true` lets it change (a hand, the beam, the resize
     // arrows); anything else ("false", the default, or no line) keeps the plain arrow everywhere. Hot, like the rest.
     readonly property bool hoverCursor: !!root._raw && root._raw.hoverCursor === true

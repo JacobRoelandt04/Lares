@@ -28,10 +28,11 @@
     //   epp, turbo, governor     not written at all (a tweak of those survives a switch).
     // Energy preference `epp`: power | balance_power | balance_performance | performance.
     // `turbo`: true | false. `governor`: powersave | performance (| schedutil ... where the kernel
-    // offers them). `maxPerfPct`: 1..100, a whole percent of the maximum performance.
+    // offers them; there "powersave" is taken as schedutil, for the kernel's own holds the lowest speed).
+    // `maxPerfPct`: 1..100, a whole percent of the maximum performance (Intel only).
     // `pl1W`, `pl2W`: the sustained and the burst package power limit in watts, 1..400; the helper
-    // only ever LOWERS them (floor 8 W, ceiling the firmware's own values: 45 W / 115 W here), on
-    // both RAPL interfaces, with PL1 <= PL2.
+    // only ever LOWERS them (never under 8 W, never over the firmware's own values), with PL1 <= PL2.
+    // On an AMD CPU only some ASUS laptops have them (docs/silicon.md, "An AMD CPU").
     "profiles": {
         "quiet":       { "epp": "power",         "turbo": false, "governor": "powersave", "maxPerfPct": null, "pl1W": null, "pl2W": null },
         "balanced":    { "epp": "balance_power", "turbo": true,  "governor": "powersave", "maxPerfPct": null, "pl1W": null, "pl2W": null },
@@ -47,9 +48,9 @@
     // The battery is low from this percentage down (of the pack the charge limit leaves): the bar's figure turns red and the OSD's card
     // comes. 5 .. 50. (The toasts' levels are notifications.jsonc sources.battery.)
     "battery": { "lowAt": 15 },
-    // The fan guard (a CPU hotter than its load explains: a card, and Performance held), and the fans' wake-up after a resume. Both answer a fault of this
-    // laptop's firmware. true | false.
-    "fans": { "guard": true, "resumeKick": true },
+    // For a laptop whose firmware forgets its fans, after a sleep mostly. "guard": a CPU hotter than its load explains gives a card, and Performance is
+    // held until it has cooled. "resumeKick": the power profile is written again after a resume. Both need silicon's helper. true | false.
+    "fans": { "guard": false, "resumeKick": false },
     // The popup's sounds. How loud they are is the mockup's. true | false.
     "sounds": true,
     // THE INTERACTION BOOST: while a motion of the shell runs (a popup opening, the island moving: a few hundred ms) the shell asks

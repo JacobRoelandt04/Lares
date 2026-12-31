@@ -1,49 +1,77 @@
-# What the shell uses beside its core programs, one row per thing, for `lares setup` (tools/shell/lares, needs_report): what is missing is
-# listed with what it is for, and one install line at the end holds every package. A missing row makes its feature absent; nothing else breaks.
-# Tab-separated: part, what to look for, the Arch package, where it comes from (repo | aur), what it is for.
-# What to look for: cmd:<program>  file:<path>  py:<python module>  font:<family>  icons:<icon theme>
-fonts	font:Inter	inter-font	repo	the shell's own text
-fonts	font:Audiowide	audiowide-font	aur	the bar and the titles
-fonts	font:Symbols Nerd Font	ttf-nerd-fonts-symbols	repo	every glyph of the shell
-fonts	font:Consolas	consolas-font	aur	the terminal view and code
-fonts	font:Exo 2	otf-exo	aur	the chat's text
-fonts	font:Noto Color Emoji	noto-fonts-emoji	repo	emoji
-icons	icons:Papirus	papirus-icon-theme	repo	the apps' icons
-idle and lock	cmd:hypridle	hypridle	repo	idle, sleep and the lock that goes before them
-idle and lock	cmd:hyprlock	hyprlock	repo	the lock's last resort
-idle and lock	cmd:sway	sway	repo	a hidden session that warms the lock's shaders (the first lock is slow without it)
-wallpaper	cmd:hyprpaper	hyprpaper	repo	the wallpaper, switched with the theme
-sound	cmd:pactl	libpulse	repo	the mixer
-sound	cmd:wpctl	wireplumber	repo	the volume
-sound	cmd:pw-play	pipewire-audio	repo	the shell's sounds
-player	cmd:mpd	mpd	repo	the music player
-player	cmd:ffprobe	ffmpeg	repo	what a track is
-brightness	cmd:brightnessctl	brightnessctl	repo	a laptop panel's and a keyboard's light
-brightness	cmd:ddcutil	ddcutil	repo	an external display's own brightness
-casting to a TV	cmd:wf-recorder	wf-recorder	repo	the picture that is sent (with ffmpeg, NetworkManager and wpa_supplicant)
-network	cmd:nmcli	networkmanager	repo	the network popup
-network	py:dbus	python-dbus	repo	the network popup
-network	py:gi	python-gobject	repo	the network popup, the bridge
-network	cmd:bluetoothctl	bluez-utils	repo	Bluetooth
-network	cmd:iw	iw	repo	Wi-Fi details and AirPlay's power save
-clipboard	cmd:wl-copy	wl-clipboard	repo	the clipboard
-clipboard	py:PIL	python-pillow	repo	pictures in the clipboard
-screenshots	cmd:grim	grim	repo	screenshots
-screenshots	cmd:slurp	slurp	repo	screenshots of a region
-screenshots	cmd:swappy	swappy	repo	editing a screenshot
-folders	cmd:inotifywait	inotify-tools	repo	notes, launcher scripts and downloads are noticed as they change
-notifications	cmd:notify-send	libnotify	repo	other programs' notices
-notifications	cmd:dbus-monitor	dbus	repo	what asks the screen to stay on
-notifications	cmd:udisksctl	udisks2	repo	the USB drive card
-update	cmd:yay	yay	aur	the system update
-update	cmd:checkupdates	pacman-contrib	repo	how many updates wait
-weather	file:/usr/lib/geoclue-2.0/demos/where-am-i	geoclue	repo	the weather where you are (or name a place in weather.jsonc)
-chat and wiki	cmd:ollama	ollama	repo	the local model (ollama-cuda, ollama-rocm on a GPU)
-chat and wiki	py:matplotlib	python-matplotlib	repo	formulas in an answer
-picker	py:fontTools	python-fonttools	repo	the Nerd Fonts icons
-helpers	cmd:cargo	rust	repo	building the screen-time daemon (and silicon's helper on a machine that has its hardware)
-bridge	cmd:kdeconnect-cli	kdeconnect	repo	the bridge to a phone
-bridge	cmd:adb	android-tools	repo	the phone's screen
-bridge	cmd:scrcpy	scrcpy	repo	the phone's screen
-bridge	cmd:aft-mtp-mount	android-file-transfer	repo	the phone's files over a cable
-bridge	cmd:sshfs	sshfs	repo	the phone's files over Wi-Fi
+# What the shell uses, one row per thing, for `lares setup` (tools/shell/lares, needs_report): what is missing is listed with what it is for, and
+# one install line for the machine's own package manager holds every package. The part `programs` is what nothing works without; anything else
+# that is missing makes its feature absent and breaks nothing.
+# Tab-separated: part, what to look for, then the package on Arch, Debian (Ubuntu too), Fedora, openSUSE and NixOS, what it is for.
+# What to look for: cmd:<program>  file:<path>[:<path> ...], one of them  share:<path in a data folder>  py:<python module>  qml:<Qt module>  font:<family>  mono:any (a monospace font)
+# icons:<icon theme>  plugin:<Qt plugin's file>  pc:<pkg-config requirement>
+# A package: its name; aur:<name>; copr:<owner/project>:<name>; py.<name> (NixOS: a package of its python3); font.<name> (NixOS: fonts.packages);
+# in.<program> (it comes inside that program's package, where nobody can look for it); - (the distribution has none).
+# Two names with a space between them are installed together: openSUSE's own branding of sway requires a whole desktop with it, and a second
+# notification daemon, so the plain one is named.
+# tools/dev/distros.sh installs every one of these lines on the distribution itself.
+programs	cmd:quickshell	quickshell	quickshell	copr:errornointernet/quickshell:quickshell	quickshell	quickshell	the shell's engine
+programs	cmd:hyprctl	hyprland	hyprland	copr:lionheartp/Hyprland:hyprland	hyprland	hyprland	Hyprland
+programs	cmd:git	git	git	git	git	git	a deploy
+programs	cmd:jq	jq	jq	jq	jq	jq	lares itself
+programs	cmd:python3	python	python3	python3	python3	python3	lares itself, and the helpers
+programs	cmd:gdbus	glib2	libglib2.0-bin	glib2	glib2-tools	glib	lares itself
+programs	cmd:flock	util-linux	util-linux	util-linux-core	util-linux	util-linux	lares itself
+programs	cmd:fc-list	fontconfig	fontconfig	fontconfig	fontconfig	fontconfig	the fonts
+programs	cmd:curl	curl	curl	curl	curl	curl	the weather, stocks, the wiki
+programs	plugin:wayland-shell-integration/libxdg-shell.so	qt6-base	qt6-wayland	qt6-qtbase-gui	qt6-wayland	in.quickshell	windows on Wayland: without it the shell runs and is not seen
+programs	qml:QtQuick.Effects	qt6-declarative	qml6-module-qtquick-effects	qt6-qtdeclarative	qt6-declarative-imports	in.quickshell	shadows and blurs
+programs	qml:Qt.labs.folderlistmodel	qt6-declarative	qml6-module-qt-labs-folderlistmodel	qt6-qtdeclarative	qt6-declarative-imports	in.quickshell	folders
+fonts	mono:any	ttf-dejavu	fonts-dejavu-mono	dejavu-sans-mono-fonts	dejavu-fonts	font.dejavu_fonts	code and the terminal view (the shell's other faces come with it)
+fonts	font:Noto Color Emoji	noto-fonts-emoji	fonts-noto-color-emoji	google-noto-color-emoji-fonts	google-noto-coloremoji-fonts	font.noto-fonts-color-emoji	emoji
+icons	icons:Papirus	papirus-icon-theme	papirus-icon-theme	papirus-icon-theme	papirus-icon-theme	papirus-icon-theme	the apps' icons
+idle and lock	cmd:hypridle	hypridle	hypridle	hypridle	hypridle	hypridle	idle, sleep and the lock that goes before them
+idle and lock	cmd:hyprlock	hyprlock	hyprlock	hyprlock	hyprlock	hyprlock	the lock's last resort
+idle and lock	cmd:sway	sway	sway	sway	sway sway-branding-upstream	sway	a hidden session that warms the lock's shaders (the first lock is slow without it)
+wallpaper	cmd:hyprpaper	hyprpaper	hyprpaper	hyprpaper	hyprpaper	hyprpaper	the wallpaper, switched with the theme
+sound	cmd:pactl	libpulse	pulseaudio-utils	pulseaudio-utils	pulseaudio-utils	pulseaudio	the mixer
+sound	cmd:wpctl	wireplumber	wireplumber	wireplumber	wireplumber	wireplumber	the volume
+sound	cmd:pw-play	pipewire-audio	pipewire-bin	pipewire-utils	pipewire-tools	pipewire	the shell's sounds
+sound	share:sounds/freedesktop/stereo/audio-test-signal.oga	sound-theme-freedesktop	sound-theme-freedesktop	sound-theme-freedesktop	sound-theme-freedesktop	sound-theme-freedesktop	the alarms' and the notifications' sounds, the sound popup's test tone
+player	cmd:mpd	mpd	mpd	mpd	mpd	mpd	the music player
+player	cmd:ffprobe	ffmpeg	ffmpeg	ffmpeg-free	ffmpeg	ffmpeg	what a track is
+brightness	cmd:brightnessctl	brightnessctl	brightnessctl	brightnessctl	brightnessctl	brightnessctl	a laptop panel's and a keyboard's light
+brightness	cmd:ddcutil	ddcutil	ddcutil	ddcutil	ddcutil	ddcutil	an external display's own brightness
+power profiles	file:/usr/share/dbus-1/system-services/org.freedesktop.UPower.PowerProfiles.service:/run/current-system/sw/share/dbus-1/system-services/org.freedesktop.UPower.PowerProfiles.service:/usr/local/libexec/silicon-helper	power-profiles-daemon	power-profiles-daemon	tuned-ppd	power-profiles-daemon	power-profiles-daemon	Quiet, Balanced and Performance, where silicon's own helper is not installed (beside TLP it is tlp-pd that has them)
+casting to a TV	cmd:ffmpeg	ffmpeg	ffmpeg	ffmpeg-free	ffmpeg	ffmpeg	the picture and sound sent to the TV
+casting to a TV	cmd:cc	gcc	gcc	gcc	gcc	gcc	build the recorder before pairing
+casting to a TV	cmd:pkg-config	pkgconf	pkg-config	pkgconf-pkg-config	pkgconf-pkg-config	pkg-config	find the recorder's libraries
+casting to a TV	cmd:wayland-scanner	wayland	libwayland-bin	wayland-devel	wayland-devel	wayland-scanner	build the screen capture interfaces
+casting to a TV	pc:wayland-client	wayland	libwayland-dev	wayland-devel	wayland-devel	wayland.dev	the recorder's Wayland client
+casting to a TV	pc:wayland-protocols >= 1.37	wayland-protocols	wayland-protocols	wayland-protocols-devel	wayland-protocols-devel	wayland-protocols	screen capture on a scaled display
+casting to a TV	pc:libavformat	ffmpeg	libavformat-dev	libavformat-free-devel	ffmpeg-8-libavformat-devel	ffmpeg.dev	pass frames to the encoder
+network	cmd:nmcli	networkmanager	network-manager	NetworkManager	NetworkManager	networkmanager	the network popup
+network	py:dbus	python-dbus	python3-dbus	python3-dbus	python3-dbus-python	py.dbus-python	the network popup
+network	py:gi	python-gobject	python3-gi	python3-gobject	python3-gobject	py.pygobject3	the network popup, the bridge
+network	cmd:bluetoothctl	bluez-utils	bluez	bluez	bluez	bluez	Bluetooth
+network	cmd:dnsmasq	dnsmasq	dnsmasq-base	dnsmasq	dnsmasq	dnsmasq	sharing the connection (the hotspot)
+network	cmd:secret-tool	libsecret	libsecret-tools	libsecret	libsecret-tools	libsecret	a VPN's password and the phone's PIN, kept in the keyring
+network	cmd:iw	iw	iw	iw	iw	iw	Wi-Fi details and AirPlay's power save
+clipboard	cmd:wl-copy	wl-clipboard	wl-clipboard	wl-clipboard	wl-clipboard	wl-clipboard	the clipboard
+clipboard	py:PIL	python-pillow	python3-pil	python3-pillow	python3-Pillow	py.pillow	pictures in the clipboard
+screenshots	cmd:grim	grim	grim	grim	grim	grim	screenshots
+screenshots	cmd:slurp	slurp	slurp	slurp	slurp	slurp	screenshots of a region
+screenshots	cmd:swappy	swappy	swappy	swappy	swappy	swappy	editing a screenshot
+folders	cmd:inotifywait	inotify-tools	inotify-tools	inotify-tools	inotify-tools	inotify-tools	notes, launcher scripts and downloads are noticed as they change
+notifications	cmd:notify-send	libnotify	libnotify-bin	libnotify	libnotify-tools	libnotify	other programs' notices
+notifications	cmd:dbus-monitor	dbus	dbus-bin	dbus-tools	dbus-1-tools	dbus	what asks the screen to stay on
+notifications	cmd:udisksctl	udisks2	udisks2	udisks2	udisks2	udisks2	the USB drive card
+update	cmd:yay	aur:yay	-	-	-	-	the Arch system update
+update	cmd:checkupdates	pacman-contrib	-	-	-	-	how many official Arch updates wait
+weather	file:/usr/lib/geoclue-2.0/demos/where-am-i:/usr/libexec/geoclue-2.0/demos/where-am-i	geoclue	geoclue-2-demo	geoclue2-demos	-	-	the weather where you are (or name a place in weather.jsonc)
+chat and wiki	cmd:ollama	ollama	-	ollama	ollama	ollama	the local model (ollama-cuda, ollama-rocm on a GPU)
+chat and wiki	py:matplotlib	python-matplotlib	python3-matplotlib	python3-matplotlib	python3-matplotlib	py.matplotlib	formulas in an answer
+picker	py:fontTools	python-fonttools	python3-fonttools	python3-fonttools	python3-fonttools	py.fonttools	the Nerd Fonts icons
+bridge	cmd:kdeconnect-cli	kdeconnect	kdeconnect	kde-connect	kdeconnect-kde	kdePackages.kdeconnect-kde	the bridge to a phone
+bridge	cmd:adb	android-tools	adb	android-tools	android-tools	android-tools	the phone's screen
+bridge	cmd:scrcpy	scrcpy	-	-	scrcpy	scrcpy	the phone's screen
+bridge	qml:QtMultimedia	qt6-multimedia	qml6-module-qtmultimedia	qt6-qtmultimedia	qt6-multimedia-imports	qt6.qtmultimedia	the phone's screen, drawn in the popup
+bridge	cmd:aft-mtp-mount	android-file-transfer	android-file-transfer	android-file-transfer	-	android-file-transfer	the phone's files over a cable
+bridge	cmd:fusermount3	fuse3	fuse3	fuse3	fuse3	fuse3	the phone's files
+bridge	cmd:sshfs	sshfs	sshfs	fuse-sshfs	sshfs	sshfs	the phone's files over Wi-Fi
+bridge	py:numpy	python-numpy	python3-numpy	python3-numpy	python3-numpy	py.numpy	the pictures of a phone you draw yourself
+bridge	py:scipy	python-scipy	python3-scipy	python3-scipy	python3-scipy	py.scipy	the pictures of a phone you draw yourself

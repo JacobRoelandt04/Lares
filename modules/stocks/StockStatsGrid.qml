@@ -79,7 +79,6 @@ Item {
     ShadowBox {
         anchors.fill: parent
         baseRadius: grid.radius
-        surfaceColor: Theme.surface
         bevelColor: Theme.bevel
         shadowColor: Theme.border
         backgroundColor: Theme.listBox
@@ -147,7 +146,6 @@ Item {
         ShadowBox {
             anchors.fill: parent
             baseRadius: height / 2
-            surfaceColor: Theme.listBox
             bevelColor: Theme.bevel
             shadowColor: Theme.border
             backgroundColor: Theme.panelSunk
@@ -162,7 +160,6 @@ Item {
             height: groove.height + 4
             baseRadius: width / 2
             raised: true
-            surfaceColor: Theme.panelSunk
             bevelColor: Theme.accentBevel
             shadowColor: Theme.buttonShadow
             backgroundColor: Theme.accent

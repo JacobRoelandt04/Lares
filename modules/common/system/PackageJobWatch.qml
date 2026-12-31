@@ -10,7 +10,7 @@ import "PackageJobRules.js" as Rules
 // the idle auto layer (IdleAuto: a package job asks for soft, so the machine does not suspend under it).
 //
 // WHAT IT SEES (PackageJobRules.js has the rules): a pacman / yay / paru command line that is a transaction (the restart guard's rule, one table
-// of cases for both), a makepkg build, and a GUI package manager's lock (pamac, PackageKit). It does NOT see checkupdates' `pacman -Sy
+// of cases for both), a makepkg build, a GUI package manager's lock (pamac, PackageKit), and with apt, dnf or zypper whoever holds the package database. It does NOT see checkupdates' `pacman -Sy
 // --dbpath <a copy>` (the shell's own update check, every few minutes), `yay -Qua`, a search or a query.
 //
 // WHY A PROCESS LOOK AND NOT ONLY /var/lib/pacman/db.lck. pacman holds the lock only for its own transaction: an AUR build (yay
@@ -47,6 +47,8 @@ Item {
     // Probes: another /proc and lock file, another launcher (the child dies with the shell however it dies).
     property string procRoot: "/proc"
     property string lockPath: "/var/lib/pacman/db.lck"
+    property string dbLocks: ""        // "": pkgjobs.py's own list of dpkg's and rpm's
+    property string locksPath: "/proc/locks"
     property var launcher: ["setpriv", "--pdeathsig", "TERM", "--"]
 
     readonly property bool active: root._active
@@ -108,7 +110,7 @@ Item {
         enabled: root.watch
         what: "PackageJobWatch: the package job scanner"
         command: root.launcher.concat(["python3", "-u", Qt.resolvedUrl("pkgjobs.py").toString().replace("file://", ""),
-            "--proc", root.procRoot, "--lock", root.lockPath, "--interval", String(root.intervalS)])
+            "--proc", root.procRoot, "--lock", root.lockPath, "--locks", root.locksPath, "--interval", String(root.intervalS)].concat(root.dbLocks !== "" ? ["--db", root.dbLocks] : []))
         onLine: text => {
             if (text === "")
                 return;

@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import "../../common/theme"
+import "../../common/locale"
 import "../../common/components" as Common
 import "../../common/components/Mix.js" as Mix
 
@@ -31,6 +32,10 @@ Item {
     property int yearModifier: Qt.ControlModifier
     // The host's call: today is neither on screen nor selected.
     property bool todayShown: false
+    // Optional quiet readout beside the month/year when a calendar overlay (Screen time, Pomodoro) is active.
+    property string overlayBadge: ""
+    property real overlayBadgeOpacity: 0
+    property color overlayBadgeColor: Theme.accent
 
     signal step(int months)
     signal returnToToday()
@@ -38,19 +43,15 @@ Item {
     implicitHeight: 40
     implicitWidth: 300
 
-    readonly property var _monthNames: [
-        "January","February","March","April","May","June",
-        "July","August","September","October","November","December"
-    ]
-
     Row {
+        id: monthRow
         anchors.left: parent.left
         anchors.leftMargin: 12
         anchors.verticalCenter: parent.verticalCenter
         spacing: 6
 
         Text {
-            text: root._monthNames[root.viewMonth]
+            text: Notation.text(new Date(root.viewYear, root.viewMonth, 1), "MMMM")
             color: root.textColor
             font.pixelSize: root.monthLabelPxSize
             font.family: root.fontFamily
@@ -63,6 +64,22 @@ Item {
             font.family: root.fontFamily
             font.bold: true
         }
+    }
+
+    Text {
+        id: badgeText
+        objectName: "monthOverlayBadge"
+        x: Math.round(monthRow.x + monthRow.width + 12)
+        anchors.verticalCenter: parent.verticalCenter
+        width: Math.max(0, todayBtn.x - x - 8)
+        elide: Text.ElideRight
+        text: root.overlayBadge
+        color: root.overlayBadgeColor
+        font.pixelSize: 11
+        font.family: root.fontFamily
+        font.bold: true
+        opacity: root.overlayBadgeOpacity * 0.85
+        visible: root.overlayBadgeOpacity > 0.001 && root.overlayBadge !== ""
     }
 
     component NavChevron: Item {

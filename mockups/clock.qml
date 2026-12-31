@@ -8,6 +8,7 @@ import Quickshell
 import "modules/common/mockup"
 import "modules/clock"
 import "modules/clock/data"
+import "modules/clock/data/pomo_history.js" as PH
 import "modules/common/components"
 import "modules/common/theme"
 import "modules/bar/workspaces"
@@ -166,6 +167,9 @@ MockupWindow {
         persist: false
         notifier: win.realNotify ? realNotifier : logNotifier
         sound: win.realSound ? realSound : null
+        // Lares comes without a sound: the desktop's own, for the Sound switch
+        sounds: ({ countdown: "alarm-clock-elapsed.oga", pomodoro: "complete.oga", alarm: "alarm-clock-elapsed.oga" })
+        Component.onCompleted: setPomoHistory(PH.seedMockHistory(timerClock.now()))
     }
 
     // The bar's dust when something finishes, as the bar-side owner will do it.
@@ -1071,11 +1075,11 @@ MockupWindow {
             label: "shift ms / px",
             prop: "precisionMsPerPx",
             group: "Winding",
-            tip: "With Shift held, the time moves this many ms per px the hand travels along the ring, whatever the quarter: 1000 is a second a pixel, for the exact second.",
-            val: 1000,
+            tip: "With Shift held on the countdown ring, the time moves this many ms per px the hand travels along the ring: 400 is 2.5 px per second for calm exact-second setting.",
+            val: 400,
             from: 100,
             to: 5000,
-            step: 100
+            step: 50
         },
         {
             label: "wheel step",
@@ -1101,20 +1105,40 @@ MockupWindow {
             label: "alarm detent",
             prop: "alarmDetentMin",
             group: "Winding",
-            tip: "Minutes per detent when dragging an alarm round the 24-hour dial. 5: a drag is for the rough time, the wheel (a minute a notch) for the exact one.",
+            tip: "Minutes per detent when dragging an alarm round the 24-hour dial. 5: a drag is for the rough time, Shift+drag or the wheel (a minute a notch) for the exact one.",
             val: 5,
             from: 1,
             to: 15,
             step: 1
         },
         {
+            label: "alarm drag gain",
+            prop: "alarmDragGain",
+            group: "Winding",
+            tip: "Scale factor on dragging the 24-hour alarm ring. At 1.0 a full turn is 24 h (~1.8 min/px, very twitchy); 0.55 slows it to ~1 min/px so landing on a 5-minute detent feels steady.",
+            val: 0.55,
+            from: 0.2,
+            to: 1.0,
+            step: 0.05
+        },
+        {
             label: "touchpad units",
             prop: "windPixelUnits",
             group: "Winding",
-            tip: "Two-finger travel (wheel units) per wheel step when winding with the touchpad. 150 is a short, deliberate slide per step; a mouse notch is always exactly one.",
-            val: 150,
-            from: 50,
-            to: 400,
+            tip: "Two-finger travel (wheel units) per step on the dial and center time figures: 1000 is the shell's universal WheelStepper detent (matching MinuteField and CardViewCycler). A mouse notch is always exactly one step.",
+            val: 1000,
+            from: 100,
+            to: 3000,
+            step: 25
+        },
+        {
+            label: "touchpad cooldown",
+            prop: "windCooldownMs",
+            group: "Winding",
+            tip: "Pause after each touchpad step on the dial or figures so one slide moves step by step instead of skipping numbers: 200 ms is WheelStepper's shell default.",
+            val: 200,
+            from: 0,
+            to: 600,
             step: 10
         },
         {
@@ -1157,6 +1181,26 @@ MockupWindow {
             from: 0,
             to: 400,
             step: 10
+        },
+        {
+            label: "roll ms",
+            prop: "figureRollMs",
+            group: "Motion",
+            tip: "How long one digit's odometer roll takes when a timer ticks or steps (320 matches the bar clock's seconds roll).",
+            val: 320,
+            from: 100,
+            to: 900,
+            step: 10
+        },
+        {
+            label: "roll stagger ms",
+            prop: "figureRollStaggerMs",
+            group: "Motion",
+            tip: "Cascade delay from right to left when several digits carry at once (e.g. 01:00 -> 00:59). 50 matches the bar clock.",
+            val: 50,
+            from: 0,
+            to: 200,
+            step: 5
         }
     ]
 

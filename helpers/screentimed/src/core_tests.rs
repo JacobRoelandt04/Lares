@@ -540,7 +540,7 @@ fn an_ignored_class_is_the_desktops_time() {
 
 #[test]
 fn the_digest_is_asked_once_per_week_at_the_first_activity() {
-    let mut h = H::new();
+    let mut h = H::with(Cfg { digest: true, ..Cfg::default() });
     h.at(D, 10, 0, 0).send(Input::Start { boot_id: "b".into(), saved: None, lock_pid: None, day: None });
     let o = h.send(Input::HyprUp { app: Some("a".into()), prog: None, mon: "m".into(), monitors: vec![] });
     let week: Vec<_> =
@@ -618,7 +618,7 @@ fn title_free_by_construction_core_inputs_carry_only_classes() {
 fn cfg_is_lenient_about_bad_values() {
     let v: Value = serde_json::from_str(r#"{"dayStartHour": 30, "weekStart": 7, "sessionBreakMin": "x", "digest": false, "aliases": {"a": "b", "c": 1}, "//": "n"}"#).unwrap();
     let c = Cfg::from_value(&v);
-    assert_eq!((c.day_start_hour, c.week_start, c.session_break_min, c.digest), (4, 7, 5, false));
+    assert_eq!((c.day_start_hour, c.week_start, c.session_break_min, c.digest), (4, Some(7), 5, false));
     assert_eq!(c.aliases.len(), 1);
 }
 

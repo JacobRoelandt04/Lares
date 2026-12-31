@@ -14,6 +14,7 @@ import "modules/silicon/scene"
 //           uncached     every BoardLayer straight into the window (no layer)
 //           forcecard    the card's patch drawn over a seated card (SiliconScene.forceCardPatch)
 //           patchoff     no hole and no patch: the board draws the package itself
+//           solo         the small board, as the popup has it (its own shaders)
 //           all          nothing hidden: the whole scene, for the before / after sheets
 //           nolod        diagnostic: the board pack with its two texture reads returned as 0 (PACKDIR/silicon_board_nolod.frag.qsb)
 //           noao         diagnostic: the board pack without its contact darkening (PACKDIR/silicon_board_noao.frag.qsb)
@@ -87,6 +88,7 @@ Window {
             flowW: -11
             forceCardPatch: root.variant === "forcecard"
             patchOff: root.variant === "patchoff"
+            solo: root.variant === "solo"
             Component.onCompleted: root.arrange(this)
         }
     }

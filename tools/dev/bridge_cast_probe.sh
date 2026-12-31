@@ -97,7 +97,7 @@ run_once() {
             root._trigger();' || return 3 ;;
         deskclick) arm "$tree/modules/bridge/screen/CastPage.qml" '        lockTrigger: !page._desktop' '        lockTrigger: true' || return 3 ;;
         bareprobe) arm "$tree/tools/dev/qml/bridge_cast_probe.qml" '        if (probe.work === "") {' '        if (false) {' || return 3 ;;
-        stalekey) arm "$tree/modules/bridge/cast/CastView.qml" 'running: root._wanted && root._awaiting && (player.mediaStatus' 'running: root._wanted && !root._hasPicture && (player.mediaStatus' || return 3 ;;
+        stalekey) arm "$tree/modules/bridge/cast/CastView.qml" 'running: root._wanted && root._awaiting && root._screen' 'running: root._wanted && !root._hasPicture && root._screen' || return 3 ;;
         reopendark) arm "$tree/modules/bridge/cast/CastView.qml" '(root.session.flowKnown ? root.session.flowing : true)' 'true' || return 3 ;;
         turnstops) arm "$tree/modules/bridge/screen/CastPage.qml" '        playing: page.shown' '        playing: page.visible' || return 3 ;;
         lookresize) arm "$tree/modules/bridge/data/BridgeService.qml" '            if (root.castTurning)

@@ -244,7 +244,6 @@ Column {
                             groups: bundle.groups
                             cardWidth: bundle.cardWidth
                             style: bundle.style
-                            surfaceColor: bundle.surfaceColor
                             // The pile as it lies under the away head: a record
                             // flying in is not counted until it lands (the clone
                             // brings the line). In a column it keeps the face it
@@ -270,7 +269,6 @@ Column {
                 groups: bundle.groups
                 cardWidth: bundle.cardWidth
                 style: bundle.style
-                surfaceColor: bundle.surfaceColor
                 highlighted: bundle.highlighted
                 bundleMore: bundle._headMore
                 bundleOpen: bundle.open
@@ -465,7 +463,6 @@ Column {
                     groups: bundle.groups
                     cardWidth: bundle.cardWidth
                     style: bundle.style
-                    surfaceColor: bundle.surfaceColor
                     pinHandler: bundle.pinHandler
                     sideFade: bundle.sideFade
                     expandedStore: bundle.expandedStore

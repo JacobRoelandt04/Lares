@@ -4,6 +4,7 @@ import QtQuick
 
 import "../../common/components/Mix.js" as Mix
 import "SceneGeometry.js" as Geo
+import "SoloGeometry.js" as Solo
 import "IsoCamera.js" as Cam
 import "Figures.js" as Fig
 import "MotionScripts.js" as Motion
@@ -23,7 +24,7 @@ import "MotionScripts.js" as Motion
 Item {
     id: root
 
-    implicitWidth: 760
+    implicitWidth: root.geo.WIDTH
     implicitHeight: root.naturalHeight
 
     // ---- look ----
@@ -42,6 +43,11 @@ Item {
     property real lightAngle: 128         // deg: 0 from the right, 90 from above (Lighting.js)
     property real lightElevation: 0.52    // toward the eye
     property real shadowStrength: 0.62
+
+    // ---- which board ----
+    // The machine's one graphics chip is in the processor (the view model's `graphics`): the board without the card, its slot and what runs to it. Its
+    // shaders are its own (`solo` of every layer), so the other board's know nothing of it.
+    property bool solo: false
 
     // ---- state the scene shows (the service's facts, eased by the clock) ----
     // A profile change lifts the CPU package, turns it and sets it down. Its turn in quarter turns:
@@ -83,7 +89,7 @@ Item {
     property real cpuZone: 1
     property real gpuZone: 1
     readonly property real cpuPower: Math.min(root.power, root.cpuZone)
-    readonly property real gpuPower: Math.min(root.power, root.gpuZone)
+    readonly property real gpuPower: root.solo ? 0 : Math.min(root.power, root.gpuZone)
     // The MUX request that waits for its restart: the GPU hologram breathes, a slow brightness pulse
     // (`muxBreath` is the amplitude 0..1 the director eases in and out; 1.6 s a breath, well under 3 Hz, one
     // hologram and never the whole field)
@@ -145,12 +151,14 @@ Item {
     // The board's figures as display strings (the contract): null before the first reading. `{ watts, time, timeMode,
     // sinceFull, condition, cycles, ram }`; Figures.js is the grammar. The popup binds it; an unlit display is a null / empty string.
     property var figures: null
+    // What this machine's parts are called, { cpu, gpu, board }: printed on the board
+    property var names: ({ cpu: "", gpu: "", board: "" })
     // The memory the RAM shows, `{ usedFraction }` (the RAM part draws it)
     property var memory: null
     // What the RAM shows: the memory's fact (read at the stats cadence, a fill moves a hair at a time: no easing, and a halted popup's figure
     // change costs its own few frames). The display's light is the iGPU's except in dGPU-only.
     readonly property real ramUsed: root.memory ? Math.max(0, Math.min(1, root.memory.usedFraction)) : 0
-    readonly property real displayDgpu: root.gpuMode === 3 ? 1 : 0
+    readonly property real displayDgpu: !root.solo && root.gpuMode === 3 ? 1 : 0
     // what the displays are told: four cell codes each in SceneGeometry.SEG7's order, the printed figures and the time label. The
     // cached board takes each printed figure as ONE number, so a watts tick that changes none of them leaves the board alone.
     readonly property var _figs: Fig.describe(root.figures, root.geo.SEG7)
@@ -185,7 +193,7 @@ Item {
     // goes and the board needs nothing; the card back it waits `cardSettleMs` still, takes its seat in one render, and the patch goes.
     // (A board that held the card where it stood would keep its edge pixels where the card overhangs the board's edge.)
     property bool _seated: true
-    readonly property bool cardPatchShown: (!root._seated || root.forceCardPatch) && root.cardDissolve < 0.9999 && !root.cardPatchOff
+    readonly property bool cardPatchShown: !root.solo && (!root._seated || root.forceCardPatch) && root.cardDissolve < 0.9999 && !root.cardPatchOff
     onCardLiftChanged: root._cardMoved()
     onCardDissolveChanged: root._cardMoved()
     function _cardMoved() {
@@ -203,7 +211,7 @@ Item {
     }
 
     // ---- camera ----
-    readonly property var geo: JSON.parse(Geo.json())
+    readonly property var geo: JSON.parse(root.solo ? Solo.json() : Geo.json())
     // the 760 x 560 fit, by the WIDTH alone (the scale and the board's top do not move when the popup's bottom plate goes), and the
     // popup height that holds the board with the camera's bottom margin: the popup binds its height to `naturalHeight`, so nothing here
     // may read this item's own height
@@ -225,6 +233,8 @@ Item {
         return { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) };
     }
     readonly property var cardRect: {
+        if (root.solo)
+            return { x: 0, y: 0, w: 0, h: 0 };
         const r = Cam.cardRect(root.geo, root.cam, root.cardRectPad, root.light3);
         const x0 = Math.max(0, r.x), y0 = Math.max(0, r.y);
         return { x: x0, y: y0, w: Math.max(0, Math.min(Math.ceil(root.width), r.x + r.w) - x0), h: Math.max(0, Math.min(Math.ceil(root.height), r.y + r.h) - y0) };
@@ -235,20 +245,28 @@ Item {
     // die's height its foot ring would float off the lifted package through every profile change)
     readonly property var cpuHoloAnchor: Cam.pkgPoint(root.geo, root.geo.ANCHORS.cpuHolo, root.turnRad(root.pkgQuarter), root.pkgLift)
     readonly property var cpuHoloRect: Cam.holoRect(root.cpuHoloAnchor, root.cam, Cam.HOLO.w, Cam.HOLO.base, Cam.HOLO.h, 10, Cam.lensReach(root.geo, root.geo.LENS.cpu), Cam.CONE_INK.cpu)
-    readonly property var gpuHoloRect: Cam.holoRect(root.geo.ANCHORS.gpuHolo, root.cam, Cam.HOLO.w, Cam.HOLO.base, Cam.HOLO.h, 10, Cam.lensReach(root.geo, root.geo.LENS.gpu), Cam.CONE_INK.gpu)
+    readonly property var gpuHoloAnchor: root.solo ? root.geo.ANCHORS.igpuTile : root.geo.ANCHORS.gpuHolo          // (solo: nothing is drawn at it)
+    readonly property var gpuHoloRect: Cam.holoRect(root.gpuHoloAnchor, root.cam, Cam.HOLO.w, Cam.HOLO.base, Cam.HOLO.h, 10, Cam.lensReach(root.geo, root.geo.LENS.gpu), Cam.CONE_INK.gpu)
     // the beam: from the graphics tile -- where the package's turn and lift have it -- to the die of the card's ghost, which hangs
     // over the card's place in its slot (the real card without its I/O bracket)
     readonly property var igpuAnchor: Cam.pkgPoint(root.geo, root.geo.ANCHORS.igpuTile, root.turnRad(root.pkgQuarter), root.pkgLift)
-    readonly property var cardCentre: [(root.geo.CARD.x0 + root.geo.CARD.x1) / 2, root.geo.CARD.rest + 1, (root.geo.CARD.z0 + root.geo.CARD.z1) / 2]       // the card's dust
-    readonly property var beamTarget: Cam.ghostDie(root.geo)
-    readonly property var beamRect: Cam.beamRect(root.geo, root.cam, root.igpuAnchor, root.beamTarget)
+    readonly property var cardCentre: root.solo ? root.igpuAnchor : [(root.geo.CARD.x0 + root.geo.CARD.x1) / 2, root.geo.CARD.rest + 1, (root.geo.CARD.z0 + root.geo.CARD.z1) / 2]       // the card's dust
+    readonly property var beamTarget: root.solo ? root.igpuAnchor : Cam.ghostDie(root.geo)
+    readonly property var beamRect: root.solo ? { x: 0, y: 0, w: 0, h: 0 } : Cam.beamRect(root.geo, root.cam, root.igpuAnchor, root.beamTarget)
 
     function turnRad(q) {
         return -q * Math.PI / 2;
     }
 
+    SilkPrint {
+        id: silkPrint
+        geo: root.geo
+        names: root.names
+    }
     BoardLayer {
         id: board
+        solo: root.solo
+        silk: silkPrint.silk
         anchors.fill: parent
         family: root.family
         dark: root.dark
@@ -284,6 +302,8 @@ Item {
 
     BoardLayer {
         id: cardPatch
+        solo: root.solo
+        silk: silkPrint.silk
         // the card leaving or coming back, live over its footprint: the cached board under it keeps the card where it stood
         visible: root.cardPatchShown
         cached: false
@@ -326,6 +346,8 @@ Item {
 
     BoardLayer {
         id: patch
+        solo: root.solo
+        silk: silkPrint.silk
         // the package in its pose, whole, over the board's hole. A layer at rest (it costs nothing per frame); drawn straight into the window while
         // the package moves, because a layer whose content changes every tick asks for a second frame per tick (measured: 75 fps presented against 63)
         visible: !root.patchOff
@@ -372,6 +394,7 @@ Item {
 
     GlowLayer {
         anchors.fill: parent
+        solo: root.solo
         family: root.family
         dark: root.dark
         renderScale: root.renderScale
@@ -409,6 +432,7 @@ Item {
         figE: root._fig4(4)
         figF: root._fig4(5)
         figG: root._fig4(6)
+        figH: root._fig4(7)
         ramUsed: root.ramUsed
         displayDgpu: root.displayDgpu
         colours2: root.style.palette2
@@ -421,6 +445,7 @@ Item {
     // ---- particles on the board, and the sparks behind the hologram planes ----
     component Field: ParticleField {
         anchors.fill: parent
+        solo: root.solo
         pxPerMm: root.cam.s
         originX: root.cam.ox
         originY: root.cam.oy
@@ -461,7 +486,7 @@ Item {
         emitter: "gpu"
         pass: 0
         power: root.gpuPower
-        anchor: root.geo.ANCHORS.gpuHolo
+        anchor: root.gpuHoloAnchor
         energy: root.gpuUtil * root.dgpuAwake
         colour: root.gpuLive
     }
@@ -493,7 +518,7 @@ Item {
         anchor: root.igpuAnchor
         target: root.beamTarget
         colour: root.gpuColour
-        presence: root.beam
+        presence: root.solo ? 0 : root.beam
         energy: root.igpuBusy
     }
     Holo {
@@ -519,7 +544,7 @@ Item {
         y: root.gpuHoloRect.y
         width: root.gpuHoloRect.w
         height: root.gpuHoloRect.h
-        anchor: root.geo.ANCHORS.gpuHolo
+        anchor: root.gpuHoloAnchor
         symbol: root.gpuSymbol
         nextSymbol: root.gpuNextSymbol
         derez: root.gpuDerez
@@ -528,7 +553,7 @@ Item {
         energy: root.gpuUtil
         // seated and allowed: shown; Integrated (the card out) hides it; asleep (D3cold) it dims; a MUX
         // request waiting for its restart makes it breathe, a factor of its own so a sleeping card breathes too
-        presence: (1 - root.beam) * (1 - root.cardDissolve)
+        presence: root.solo ? 0 : (1 - root.beam) * (1 - root.cardDissolve)
         awake: root.dgpuAwake
         breath: root.breathFactor
     }
@@ -546,7 +571,7 @@ Item {
         emitter: "gpu"
         pass: 1
         power: root.gpuPower
-        anchor: root.geo.ANCHORS.gpuHolo
+        anchor: root.gpuHoloAnchor
         energy: root.gpuUtil * root.dgpuAwake
         colour: root.gpuLive
     }

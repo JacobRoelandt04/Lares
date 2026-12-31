@@ -81,8 +81,14 @@ Scope {
                 trial: { token: "t1", phase: "trying", verdict: "" }, bound: [], log: [] }) + "' > '" + root.dir + "/rt/lares/panorama.json.tmp' && mv '" + root.dir + "/rt/lares/panorama.json.tmp' '" + root.dir + "/rt/lares/panorama.json'");
     }
 
-    // the version the tree's engine.lua says (the state of an engine that is current)
-    readonly property int engineNow: 6
+    // the version the tree's engine.lua says (the state of an engine that is current): read, for a number written here is wrong at the next engine
+    readonly property int engineNow: Number((/^local ENGINE_VERSION = (\d+)$/m.exec(engineView.text()) || [])[1] || 0)
+    FileView {
+        id: engineView
+        path: Quickshell.env("EL_ENGINE") || ""
+        blockLoading: true
+        printErrors: false
+    }
     readonly property var data: ({ v: 1, displays: { "a b": { label: "x", custom: false, internal: true, port: "eDP-1", placeholder: false } },
                                    setups: {}, split: { "3": "a b" } })
 

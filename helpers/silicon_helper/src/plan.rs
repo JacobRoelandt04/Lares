@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use crate::fsx::{parse_decimal_uw, parse_u64, read_opt, watts_text};
 use crate::json::Json;
 use crate::knobs::Knob;
-use crate::machine::{Machine, CAP_FLOOR_UW};
+use crate::machine::{Machine, Ppt, TurboFile, UW};
 use crate::whitelist::Class;
 use crate::writer::{WriteError, Writer};
 
@@ -88,17 +88,22 @@ pub struct Target {
 pub enum GotKind {
     /// Text; the word for "the files disagree".
     Text(&'static str),
-    /// `no_turbo` text as a boolean (turbo on).
-    Turbo,
+    /// The turbo file's text as a boolean (turbo on).
+    Turbo(TurboFile),
     Int,
     Watts,
+    /// Nothing had to be written: the machine is there already.
+    Unwritten,
 }
 
 #[derive(Clone, Debug)]
 pub struct Step {
     pub knob: Knob,
     pub want: Json,
+    /// What the knob is; `got` is read from these.
     pub targets: Vec<Target>,
+    /// Written after them, because the write above makes the firmware forget it.
+    pub after: Vec<Target>,
     pub got: GotKind,
 }
 
@@ -214,15 +219,33 @@ fn plain_uint(raw: &str, max_len: usize) -> Option<u64> {
     parse_u64(raw)
 }
 
-fn plan_profile(m: &Machine, w: &Writer, raw: &str) -> Result<Step, Entry> {
+/// Each file of the platform profile with the value it holds, or `raw` in all of them.
+fn profile_targets(m: &Machine, w: &Writer, knob: Knob, raw: Option<&str>) -> Result<Vec<Target>, Entry> {
+    m.profile
+        .iter()
+        .flat_map(|p| &p.files)
+        .map(|file| {
+            let value = raw.unwrap_or(&file.1);
+            vet_all(w, knob, value, Class::Profile, std::slice::from_ref(file), value, &handler_label)
+        })
+        .collect::<Result<Vec<_>, Entry>>()
+        .map(|v| v.into_iter().flatten().collect())
+}
+
+fn plan_profile(m: &Machine, w: &Writer, req: &Request, raw: &str) -> Result<Step, Entry> {
     let k = Knob::Profile;
     let Some(p) = &m.profile else { return Err(absent(k, raw, "this machine has no platform profile control")) };
     if raw == "custom" {
         return Err(refuse(k, raw, "custom is the kernel's word for a mix of profiles, not one to choose"));
     }
     choose(&p.choices, k, raw, "a profile")?;
-    let targets = vet_all(w, k, raw, Class::Profile, &p.files, raw, &handler_label)?;
-    Ok(Step { knob: k, want: Json::str(raw), targets, got: GotKind::Text("custom") })
+    let targets = profile_targets(m, w, k, Some(raw))?;
+    // asus-armoury's limits end with the profile they were asked in; what the call does not name keeps its value
+    let mut after = Vec::new();
+    for other in [Knob::Pl1, Knob::Pl2].into_iter().filter(|o| req.get(*o).is_none()) {
+        after.extend(ppt_again(m, w, k, other)?);
+    }
+    Ok(Step { knob: k, want: Json::str(raw), targets, after, got: GotKind::Text("custom") })
 }
 
 fn plan_governor(m: &Machine, w: &Writer, raw: &str) -> Result<Step, Entry> {
@@ -230,7 +253,7 @@ fn plan_governor(m: &Machine, w: &Writer, raw: &str) -> Result<Step, Entry> {
     let Some(g) = &m.governor else { return Err(absent(k, raw, "this machine has no cpufreq governor control")) };
     choose(&g.choices, k, raw, "a governor")?;
     let targets = vet_all(w, k, raw, Class::Governor, &g.files, raw, &policy_label)?;
-    Ok(Step { knob: k, want: Json::str(raw), targets, got: GotKind::Text("mixed") })
+    Ok(Step { knob: k, want: Json::str(raw), targets, after: Vec::new(), got: GotKind::Text("mixed") })
 }
 
 fn plan_epp(m: &Machine, w: &Writer, req: &Request, raw: &str) -> Result<Step, Entry> {
@@ -245,18 +268,18 @@ fn plan_epp(m: &Machine, w: &Writer, req: &Request, raw: &str) -> Result<Step, E
         return Err(Entry::failed(k, want_of(k, raw), Code::Locked, "EPP is fixed while the governor is performance"));
     }
     let targets = vet_all(w, k, raw, Class::Epp, &e.files, raw, &policy_label)?;
-    Ok(Step { knob: k, want: Json::str(raw), targets, got: GotKind::Text("mixed") })
+    Ok(Step { knob: k, want: Json::str(raw), targets, after: Vec::new(), got: GotKind::Text("mixed") })
 }
 
 fn plan_turbo(m: &Machine, w: &Writer, raw: &str) -> Result<Step, Entry> {
     let k = Knob::Turbo;
-    let Some((file, _)) = &m.turbo else { return Err(absent(k, raw, "this CPU driver has no turbo switch")) };
+    let Some(t) = &m.turbo else { return Err(absent(k, raw, "this CPU driver has no turbo switch")) };
     if raw != "0" && raw != "1" {
         return Err(refuse(k, raw, "turbo must be 0 or 1"));
     }
-    let value = if raw == "1" { "0" } else { "1" };
-    let targets = vet_all(w, k, raw, Class::Turbo, &[(file.clone(), String::new())], value, &one_label("no_turbo"))?;
-    Ok(Step { knob: k, want: Json::Bool(raw == "1"), targets, got: GotKind::Turbo })
+    let (value, name) = (t.kind.text(raw == "1"), if t.kind == TurboFile::Boost { "boost" } else { "no_turbo" });
+    let targets = vet_all(w, k, raw, Class::Turbo, &[(t.file.clone(), String::new())], value, &one_label(name))?;
+    Ok(Step { knob: k, want: Json::Bool(raw == "1"), targets, after: Vec::new(), got: GotKind::Turbo(t.kind) })
 }
 
 fn plan_max_perf(m: &Machine, w: &Writer, raw: &str) -> Result<Step, Entry> {
@@ -277,7 +300,7 @@ fn plan_max_perf(m: &Machine, w: &Writer, raw: &str) -> Result<Step, Entry> {
         &n.to_string(),
         &one_label("max_perf_pct"),
     )?;
-    Ok(Step { knob: k, want: Json::Int(i64::from(n)), targets, got: GotKind::Int })
+    Ok(Step { knob: k, want: Json::Int(i64::from(n)), targets, after: Vec::new(), got: GotKind::Int })
 }
 
 /// `firmware` (the recorded ceiling) or watts, whole or with up to three decimals (`45`, `45.5`).
@@ -291,8 +314,8 @@ fn parse_cap(raw: &str, ceiling_uw: u64) -> Result<u64, String> {
 
 fn plan_cap(m: &Machine, w: &Writer, req: &Request, knob: Knob) -> Result<Step, Entry> {
     let raw = req.get(knob).unwrap_or("");
-    if m.zones.is_empty() {
-        return Err(absent(knob, raw, "this machine has no RAPL package limits"));
+    if m.zones.is_empty() && m.ppt.is_none() {
+        return Err(absent(knob, raw, "this machine has no power limits the kernel can set"));
     }
     let Some((ceil1, ceil2)) = m.ceilings().filter(|_| m.caps_ready()) else {
         return Err(absent(
@@ -301,10 +324,11 @@ fn plan_cap(m: &Machine, w: &Writer, req: &Request, knob: Knob) -> Result<Step, 
             "the firmware's power limits are not on record for this boot, so they cannot be lowered safely",
         ));
     };
-    let ceiling = if knob == Knob::Pl1 { ceil1 } else { ceil2 };
+    let (floor1, floor2) = m.floors();
+    let (floor, ceiling) = if knob == Knob::Pl1 { (floor1, ceil1) } else { (floor2, ceil2) };
     let uw = parse_cap(raw, ceiling).map_err(|why| refuse(knob, raw, why))?;
-    if uw < CAP_FLOOR_UW {
-        return Err(refuse(knob, raw, format!("below the {} W floor", watts_text(CAP_FLOOR_UW))));
+    if uw < floor {
+        return Err(refuse(knob, raw, format!("below the {} W floor", watts_text(floor))));
     }
     if uw > ceiling {
         return Err(refuse(knob, raw, format!("above the firmware's {} W", watts_text(ceiling))));
@@ -315,21 +339,18 @@ fn plan_cap(m: &Machine, w: &Writer, req: &Request, knob: Knob) -> Result<Step, 
     let (want1, want2) = (asked(Knob::Pl1, ceil1), asked(Knob::Pl2, ceil2));
     let reporter = if req.get(Knob::Pl1).is_some() { Knob::Pl1 } else { Knob::Pl2 };
     if knob == reporter {
-        for z in &m.zones {
-            let (p1, p2) = (want1.unwrap_or(z.pl1_uw), want2.unwrap_or(z.pl2_uw));
+        let zones = m.zones.iter().map(|z| (z.pl1_uw, z.pl2_uw, format!(" on the {} zone", z.kind.name())));
+        let ppt = m.ppt.iter().map(|p| (p.pl1.now * UW, p.pl2.now * UW, String::new()));
+        for (now1, now2, place) in zones.chain(ppt) {
+            let (p1, p2) = (want1.unwrap_or(now1), want2.unwrap_or(now2));
             if p1 > p2 {
-                return Err(refuse(
-                    knob,
-                    raw,
-                    format!(
-                        "PL1 ({} W) would be above PL2 ({} W) on the {} zone",
-                        watts_text(p1),
-                        watts_text(p2),
-                        z.kind.name()
-                    ),
-                ));
+                let (p1, p2) = (watts_text(p1), watts_text(p2));
+                return Err(refuse(knob, raw, format!("PL1 ({p1} W) would be above PL2 ({p2} W){place}")));
             }
         }
+    }
+    if let Some(p) = &m.ppt {
+        return plan_ppt(m, w, req, p, knob, uw);
     }
     let targets = m
         .zones
@@ -345,7 +366,45 @@ fn plan_cap(m: &Machine, w: &Writer, req: &Request, knob: Knob) -> Result<Step, 
             })
         })
         .collect::<Result<Vec<_>, Entry>>()?;
-    Ok(Step { knob, want: Json::Num(watts_text(uw)), targets, got: GotKind::Watts })
+    Ok(Step { knob, want: Json::Num(watts_text(uw)), targets, after: Vec::new(), got: GotKind::Watts })
+}
+
+fn ppt_target(w: &Writer, knob: Knob, path: &Path, watts: u64) -> Result<Target, Entry> {
+    let value = watts.to_string();
+    let path = w.vet(Class::Ppt, path).map_err(|e| refuse(knob, &value, e.to_string()))?;
+    Ok(Target { label: "asus-armoury".to_string(), path, class: Class::Ppt, value })
+}
+
+/// The write that puts asus-armoury's limit `of` back after a platform profile was written, if somebody asked for one.
+fn ppt_again(m: &Machine, w: &Writer, knob: Knob, of: Knob) -> Result<Option<Target>, Entry> {
+    let limit = m.ppt.as_ref().map(|p| p.of(of));
+    limit.and_then(|l| Some((l, l.asked()?))).map(|(l, watts)| ppt_target(w, knob, &l.file, watts)).transpose()
+}
+
+/// asus-armoury's limits (`machine::PptLimit`). A number is written as it is. The ceiling means "nothing asked": the kernel has no
+/// word for that, so the driver's copy goes back to its own value and the platform profile is written again, which loads the
+/// limits that belong to it -- a Quiet's own may be far below the ceiling, and the ceiling's number would raise them.
+fn plan_ppt(m: &Machine, w: &Writer, req: &Request, p: &Ppt, knob: Knob, uw: u64) -> Result<Step, Entry> {
+    let (limit, raw) = (p.of(knob), watts_text(uw));
+    if !uw.is_multiple_of(UW) {
+        return Err(refuse(knob, &raw, "this machine takes whole watts"));
+    }
+    let watts = uw / UW;
+    let mut step = Step { knob, want: Json::Num(raw), targets: Vec::new(), after: Vec::new(), got: GotKind::Int };
+    if watts != limit.own {
+        step.targets.push(ppt_target(w, knob, &limit.file, watts)?);
+        return Ok(step);
+    }
+    if limit.asked().is_none() {
+        return Ok(Step { got: GotKind::Unwritten, ..step });
+    }
+    step.targets.push(ppt_target(w, knob, &limit.file, limit.own)?);
+    step.after = profile_targets(m, w, knob, req.get(Knob::Profile))?;
+    let other = if knob == Knob::Pl1 { Knob::Pl2 } else { Knob::Pl1 };
+    if req.get(other).is_none() {
+        step.after.extend(ppt_again(m, w, knob, other)?);
+    }
+    Ok(step)
 }
 
 pub fn plan_charge_limit(m: &Machine, w: &Writer, raw: &str) -> Result<Step, Entry> {
@@ -364,7 +423,7 @@ pub fn plan_charge_limit(m: &Machine, w: &Writer, raw: &str) -> Result<Step, Ent
         raw,
         &one_label("charge_control_end_threshold"),
     )?;
-    Ok(Step { knob: k, want: Json::Int(n), targets, got: GotKind::Int })
+    Ok(Step { knob: k, want: Json::Int(n), targets, after: Vec::new(), got: GotKind::Int })
 }
 
 /// Validate every knob of `req`, independently; the verdicts come in the apply order.
@@ -374,7 +433,7 @@ pub fn plan(m: &Machine, w: &Writer, req: &Request) -> Vec<(Knob, Result<Step, E
         .filter_map(|knob| {
             let raw = req.get(knob)?;
             let verdict = match knob {
-                Knob::Profile => plan_profile(m, w, raw),
+                Knob::Profile => plan_profile(m, w, req, raw),
                 Knob::Governor => plan_governor(m, w, raw),
                 Knob::Epp => plan_epp(m, w, req, raw),
                 Knob::Turbo => plan_turbo(m, w, raw),
@@ -418,11 +477,7 @@ fn got_json(kind: GotKind, texts: &[String]) -> Json {
         GotKind::Text(different) => {
             Json::str(if texts.iter().all(|t| *t == first) { first } else { different.to_string() })
         }
-        GotKind::Turbo => match first.as_str() {
-            "0" => Json::Bool(true),
-            "1" => Json::Bool(false),
-            other => Json::str(other),
-        },
+        GotKind::Turbo(file) => file.on(&first).map_or_else(|| Json::str(first.as_str()), Json::Bool),
         GotKind::Int => parse_u64(&first)
             .map_or_else(|| Json::str(first.as_str()), |n| Json::Int(i64::try_from(n).unwrap_or(i64::MAX))),
         GotKind::Watts => {
@@ -432,6 +487,7 @@ fn got_json(kind: GotKind, texts: &[String]) -> Json {
                 None => Json::str(first.as_str()),
             }
         }
+        GotKind::Unwritten => Json::Null,
     }
 }
 
@@ -439,7 +495,7 @@ fn got_json(kind: GotKind, texts: &[String]) -> Json {
 pub fn run_step(w: &Writer, step: &Step) -> Entry {
     let mut errors: Vec<String> = Vec::new();
     let mut refused_by_door = false;
-    for t in &step.targets {
+    for t in step.targets.iter().chain(&step.after) {
         if let Err(e) = w.write(step.knob.name(), t.class, &t.path, &t.value) {
             refused_by_door |= matches!(e, WriteError::Refused(_));
             errors.push(format!("{}: {e}", t.label));
@@ -447,7 +503,7 @@ pub fn run_step(w: &Writer, step: &Step) -> Entry {
     }
     let mut texts: Vec<String> = Vec::new();
     let mut differing: Vec<String> = Vec::new();
-    for t in &step.targets {
+    for t in step.targets.iter().chain(&step.after) {
         match read_opt(&t.path) {
             Some(text) => {
                 if !same(&text, &t.value) {
@@ -458,7 +514,8 @@ pub fn run_step(w: &Writer, step: &Step) -> Entry {
             None => errors.push(format!("{}: cannot be read back", t.label)),
         }
     }
-    let got = got_json(step.got, &texts);
+    texts.truncate(step.targets.len());
+    let got = if matches!(step.got, GotKind::Unwritten) { step.want.clone() } else { got_json(step.got, &texts) };
     let join = |v: &[String]| v.iter().take(2).cloned().collect::<Vec<_>>().join("; ");
     let (code, why) = if !errors.is_empty() {
         (if refused_by_door { Code::Refused } else { Code::Io }, join(&errors))
@@ -471,7 +528,8 @@ pub fn run_step(w: &Writer, step: &Step) -> Entry {
 }
 
 /// The order to run `steps` in: the fixed one -- except that the two caps swap when raising
-/// PL1 past a zone's current PL2 needs PL2 first, so PL1 <= PL2 holds at every instant.
+/// PL1 past a zone's current PL2 needs PL2 first, so PL1 <= PL2 holds at every instant, and
+/// when PL2 goes back to the profile's own (which writes the profile: PL1 has to come after it).
 /// Indexes into `steps`.
 pub fn exec_order(steps: &[Step], m: &Machine) -> Vec<usize> {
     let mut order: Vec<usize> = (0..steps.len()).collect();
@@ -480,7 +538,8 @@ pub fn exec_order(steps: &[Step], m: &Machine) -> Vec<usize> {
         let raises_past = order.get(a).and_then(|&i| steps.get(i)).is_some_and(|s1| {
             s1.targets.iter().zip(&m.zones).any(|(t, z)| parse_u64(&t.value).is_some_and(|new1| new1 > z.pl2_uw))
         });
-        if raises_past {
+        let forgets = order.get(b).and_then(|&i| steps.get(i)).is_some_and(|s2| !s2.after.is_empty());
+        if raises_past || forgets {
             order.swap(a, b);
         }
     }
@@ -554,7 +613,9 @@ mod tests {
         let t = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         assert_eq!(got_json(GotKind::Text("mixed"), &t(&["a", "a"])), Json::str("a"));
         assert_eq!(got_json(GotKind::Text("mixed"), &t(&["a", "b"])), Json::str("mixed"));
-        assert_eq!(got_json(GotKind::Turbo, &t(&["0"])), Json::Bool(true));
+        assert_eq!(got_json(GotKind::Turbo(TurboFile::NoTurbo), &t(&["0"])), Json::Bool(true));
+        assert_eq!(got_json(GotKind::Turbo(TurboFile::Boost), &t(&["0"])), Json::Bool(false));
+        assert_eq!(got_json(GotKind::Turbo(TurboFile::Boost), &t(&["7"])), Json::str("7"));
         assert_eq!(got_json(GotKind::Int, &t(&["80"])), Json::Int(80));
         assert_eq!(got_json(GotKind::Watts, &t(&["45000000", "30000000"])), Json::Num("30".into()));
     }
@@ -572,6 +633,7 @@ mod tests {
                     value: v.to_string(),
                 })
                 .collect(),
+            after: Vec::new(),
             got: GotKind::Watts,
         }
     }
@@ -598,6 +660,66 @@ mod tests {
         // one cap alone, or other knobs around them, keep the fixed order
         let steps = [cap_step(Knob::Pl2, &[30_000_000])];
         assert_eq!(exec_order(&steps, &m), [0]);
+    }
+
+    /// An ASUS laptop without RAPL limits: Quiet, SPL 15 to 45 W and SPPT 35 to 65 W, the driver's copies at `now`.
+    fn ppt_writes(tag: &str, now: (&str, &str), words_: &[&str]) -> Vec<String> {
+        use crate::roots::{Roots, TestOpts};
+        use crate::writer::Faults;
+        let d = std::env::temp_dir().join(format!("sh-plan-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let put = |rel: &str, text: &str| {
+            let p = d.join("sys").join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, format!("{text}\n")).unwrap();
+        };
+        put("firmware/acpi/platform_profile", "quiet");
+        put("firmware/acpi/platform_profile_choices", "quiet balanced performance");
+        let armoury = "devices/virtual/firmware-attributes/asus-armoury";
+        for (name, now, min, own) in [("ppt_pl1_spl", now.0, "15", "45"), ("ppt_pl2_sppt", now.1, "35", "65")] {
+            for (file, text) in [("current", now), ("min", min), ("default", own), ("max", "80")] {
+                put(&format!("{armoury}/attributes/{name}/{file}_value"), text);
+            }
+        }
+        std::fs::create_dir_all(d.join("sys/class/firmware-attributes")).unwrap();
+        std::os::unix::fs::symlink(d.join("sys").join(armoury), d.join("sys/class/firmware-attributes/asus-armoury"))
+            .unwrap();
+        let roots = Roots::from_test(&TestOpts { sysfs_root: Some(d.clone()), ..Default::default() }).unwrap();
+        let faults = Faults::none();
+        let (m, w) = (Machine::discover_for_write(&roots), Writer::new(&roots, &faults));
+        let steps = require_all(plan(&m, &w, &Request::parse(&words(words_)).unwrap())).unwrap();
+        let mut out = Vec::new();
+        for s in exec_order(&steps, &m).into_iter().map(|i| &steps[i]) {
+            for t in s.targets.iter().chain(&s.after) {
+                let parts: Vec<_> = t.path.iter().rev().map(|c| c.to_string_lossy().into_owned()).take(2).collect();
+                let name = if t.class == Class::Ppt { &parts[1][4..7] } else { "profile" };
+                out.push(format!("{name}={}", t.value));
+            }
+        }
+        let _ = std::fs::remove_dir_all(&d);
+        out
+    }
+
+    #[test]
+    fn the_firmware_s_own_limits_come_back_with_the_profile_and_what_was_asked_is_written_after_it() {
+        let own = ("45", "65");
+        // nothing asked: a switch writes the profile and no number, so a Quiet keeps its own lower limits
+        let switch = &["profile=balanced", "pl1_w=firmware", "pl2_w=firmware"][..];
+        assert_eq!(ppt_writes("a", own, switch), ["profile=balanced"]);
+        assert!(ppt_writes("b", own, &["pl1_w=firmware"]).is_empty());
+        assert!(ppt_writes("c", own, &["pl1_w=45"]).is_empty(), "the ceiling is the same as nothing asked");
+        assert_eq!(ppt_writes("d", own, &["pl1_w=30"]), ["pl1=30"]);
+        // asked, and taken back: the driver's copy first, then the profile, which loads its own
+        assert_eq!(ppt_writes("e", ("30", "65"), &["pl1_w=firmware"]), ["pl1=45", "profile=quiet"]);
+        let got = ppt_writes("f", ("30", "65"), &["profile=balanced", "pl1_w=firmware"]);
+        assert_eq!(got.last().unwrap(), "profile=balanced");
+        assert!(!got.contains(&"profile=quiet".to_string()), "{got:?}");
+        // what the call does not name keeps its value over the profile's write
+        assert_eq!(ppt_writes("g", ("30", "50"), &["profile=balanced"]), ["profile=balanced", "pl1=30", "pl2=50"]);
+        assert_eq!(ppt_writes("h", ("30", "50"), &["pl2_w=firmware"]), ["pl2=65", "profile=quiet", "pl1=30"]);
+        // one asked, the other taken back: the number comes last, whichever of the two it is
+        assert_eq!(ppt_writes("i", ("45", "50"), &["pl1_w=20", "pl2_w=firmware"]).last().unwrap(), "pl1=20");
+        assert_eq!(ppt_writes("j", ("30", "65"), &["pl1_w=firmware", "pl2_w=50"]).last().unwrap(), "pl2=50");
     }
 
     #[test]

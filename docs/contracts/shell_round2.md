@@ -48,7 +48,7 @@ Hyprland's own output scale, every pixel-resolution graphic rendered at the scal
   then nobody resizes for "too small".
 
 ### 1a. As built (stream SC, merged 14c379c1, 2026-10-21)
-- `modules/shell/scale/`: `ScaleConfig.js` (the block parsed and clamped: global 0.5..4, ratios 0.5..2; per-output keys win key by key)
+- `modules/shell/scale/`: `ScaleConfig.js` (the block parsed and clamped: global `"auto"` or 0.5..4, ratios 0.5..2; per-output keys win key by key)
   and the `ShellScale` singleton (its `source` is ShellConfig's parsed object, bound in ShellServices).
 - `modules/common/components/`: `ScaleRoot` (the scaled Item; ShellScreen's body and the two pill windows hold one), `DeviceScale`
   (`value` from the nearest ScaleRoot, else the window's ratio; `size(w, h)` for decodes; `texSize(w, h)` for layers and
@@ -145,7 +145,7 @@ Hook lines in files that were nobody's (each is one statement and a comment):
 
 | file | line |
 |---|---|
-| `modules/silicon/data/SiliconBatteryAdapter.qml` | `signal reading`, emitted after `_flush()` in `_refresh()`: an event arrives WITH its reading (identity written last); stream SI will be told |
+| `modules/common/system/BatteryData.qml` | `signal reading`, emitted after its members and its events: an event arrives WITH its reading |
 | `modules/osd/data/OsdKinds.js` (+ `osd.example.jsonc`, `osd_js_cases.js`, `test_osd_sources_probe.qml`, the adapter probe) | `kinds.battery.route = "off"` after the loop in `defaultConfig()` |
 | `modules/stocks/data/StocksViewModel.qml` | `timeoutMs: 0` removed from `notifyAlerts` (the sticky alert) |
 | `modules/stocks/data/StocksConfig.qml` (+ `stocks.example.jsonc`) | `sudden: { pct, minutes, bySymbol }`, normalised (a bad value is a line in `lastError`, the default stays) |

@@ -43,7 +43,7 @@ Item {
         // long line runs on over the next card, plainly visible once this card is lifted above it.
         clip: true
         color: Theme.textPrimary
-        font.family: "Consolas"
+        font.family: Fonts.mono
         font.bold: true
         font.pixelSize: 12
         lineHeight: 16

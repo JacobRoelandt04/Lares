@@ -156,7 +156,6 @@ Scope {
         ShadowBox {
             anchors.fill: parent
             baseRadius: 14
-            surfaceColor: Theme.surface
             bevelColor: Theme.bevel
             shadowColor: Theme.border
             backgroundColor: Theme.listBox
@@ -220,7 +219,6 @@ Scope {
                 width: 279.4
                 height: 230.2
                 baseRadius: 14
-                surfaceColor: Theme.surface
                 bevelColor: Theme.bevel
                 shadowColor: Theme.border
                 backgroundColor: Theme.listBox

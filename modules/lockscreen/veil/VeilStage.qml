@@ -40,8 +40,10 @@ Item {
     default property alias external: slot.data
 
     property string proposal: "relief"
-    // Boot: nothing behind the lock -- no still, the veil opaque.
+    // The mockup supplies the boot wallpaper. A render without one
+    // exercises the opaque fallback, independent of the user's settings.
     property bool boot: false
+    property Component bootBackdrop: null
     property bool showPopup: true
     property real presence: 1
     // Idle: `autoIdle` rests the veil after `idleSeconds` without input, as
@@ -136,7 +138,7 @@ Item {
     Image {
         id: stillImage
         anchors.fill: parent
-        visible: !stage.boot
+        visible: !stage.boot || host.okTime >= 0
         source: "file://" + RepoRoot.dir + "/mockups/fixtures/lockscreen/desktop_" + (stage.dark ? "dark" : "light") + "_blur.png"
         smooth: true
         mipmap: false
@@ -144,13 +146,21 @@ Item {
         asynchronous: false
     }
 
+    Loader {
+        id: bootLayer
+        anchors.fill: parent
+        active: stage.boot
+        visible: host.okTime < 0
+        sourceComponent: stage.bootBackdrop
+    }
+
     LockVeil {
         id: host
         anchors.fill: parent
         proposal: stage.proposal
         presence: stage.presence
-        opaque: stage.boot
-        still: stage.boot ? null : stillImage
+        boot: stage.boot
+        still: stage.boot ? bootLayer.item as Item : stillImage
         awake: stage.awake
         running: stage.clockRunning
         fps: stage.onBattery ? stage.fps * stage.batteryFpsRatio : stage.fps

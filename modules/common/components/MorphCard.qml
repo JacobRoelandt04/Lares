@@ -94,8 +94,6 @@ Item {
         bottomRightRadius: card._r(2)
         bottomLeftRadius: card._r(3)
         raised: card.raised
-        shadowToAlpha: true
-        surfaceColor: "transparent"
         bevelColor: card._bevel
         shadowColor: card.raised ? Theme.buttonShadow : Theme.border
         shadowEdgeAlpha: card.shadowInk

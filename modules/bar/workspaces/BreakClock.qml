@@ -16,8 +16,9 @@ import "../../common/system"
 // the rail `fills` and `filled()` (BreakModel has the rules).
 //
 // config/breaks.jsonc (hand-edited, read hot; .examples/breaks.jsonc): enabled, durationMin, pauseMin, idleGraceSec, rewindPower,
-// stepSec, stepEaseMs, hiddenMin. The IdleMonitor's timeout is idleGraceSec (an idle shorter than that is use); the longer spans
-// are rewound by BreakModel's curve, whatever caused them (idle, lock, suspend).
+// stepSec, stepEaseMs, hiddenMin, hideOnPomodoro. The IdleMonitor's timeout is idleGraceSec (an idle shorter than that is use); the longer spans
+// are rewound by BreakModel's curve, whatever caused them (idle, lock, suspend). While a pomodoro session is active and hideOnPomodoro is true,
+// the nudge hides away (eased out) and pauses until the pomodoro ends.
 // `live: false` (a mock, a probe) starts no IdleMonitor and reads no file; `apply(obj)` stands in for the file.
 // =============================================================================
 Singleton {
@@ -27,15 +28,19 @@ Singleton {
     property bool live: Quickshell.env("SHELL_SERVICES") !== "mock" && Quickshell.env("LARES_BREAK_LIVE") !== "0"
     // Written by the shell: the session is locked (a lock is an idle span from the lock to the unlock).
     property bool locked: false
+    // Written by the shell: a pomodoro session is in progress (running, paused or waiting for the next phase).
+    property bool pomodoroActive: false
     property string configPath:
         (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/quickshell/config/breaks.jsonc"
 
     readonly property var fills: model.fills
     readonly property bool full: model.full
+    readonly property bool suppressed: root.pomodoroActive && root.hideOnPomodoro
     signal filled
 
     property var _raw: ({})
-    readonly property bool enabled: root._raw.enabled !== false
+    readonly property bool enabled: root._raw.enabled === true
+    readonly property bool hideOnPomodoro: root._raw.hideOnPomodoro !== false
     readonly property real durationMin: root._num(root._raw.durationMin, 50, 1, 600)
     readonly property real pauseMin: root._num(root._raw.pauseMin, 5, 0.1, 120)
     readonly property real idleGraceSec: root._num(root._raw.idleGraceSec, 30, 1, 3600)
@@ -75,6 +80,7 @@ Singleton {
     BreakModel {
         id: model
         armed: root.enabled && root.live
+        suppressed: root.suppressed
         durationS: root.durationMin * 60
         pauseS: root.pauseMin * 60
         graceS: root.idleGraceSec

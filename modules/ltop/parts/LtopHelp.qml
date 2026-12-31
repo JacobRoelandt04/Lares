@@ -66,7 +66,6 @@ Item {
         anchors.fill: parent
         raised: true
         baseRadius: 14
-        surfaceColor: Theme.listBox
         backgroundColor: Theme.surface
         shadowColor: Theme.shadowDeep
         bevelColor: Theme.bevel

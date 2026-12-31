@@ -19,8 +19,8 @@ starts at `dayStartHour` (04:00) local time on that date.
 | restart state | `$XDG_DATA_HOME/lares/screentime/state.json` |
 | config | `$XDG_CONFIG_HOME/quickshell/config/screentime.jsonc`. Optional: every key has a compiled default. Re-read on SIGHUP. The repo carries `screentime.example.jsonc` |
 
-Config keys and defaults: `dayStartHour` 4, `weekStart` 1 (1 = Monday … 7 = Sunday),
-`sessionBreakMin` 5, `maxBackdateS` 900, `flushS` 300, `checkS` 60, `digest` true,
+Config keys and defaults: `dayStartHour` 4, `weekStart` the system's, asked of `locale` (1 = Monday … 7 = Sunday; Monday where it does not say),
+`sessionBreakMin` 5, `maxBackdateS` 900, `flushS` 300, `checkS` 60, `digest` false,
 `aliases` {} (class → class, applied before anything is recorded: merges classes that are the
 same app), `names` {} (class → display name, used by the digest only).
 

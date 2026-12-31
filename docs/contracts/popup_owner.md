@@ -34,11 +34,12 @@ calls `toggleByKey()`. A null service means the module is absent, and nothing op
 | who | `ownerId` | the engine's id of this popup, and its row in `scale.popups` |
 | | `host` | the screen's `ShellFrame`: gives `engine`, `bar` (by `zone`, default the id) and `grabWindows` |
 | where | `anchorItem` | the bar button: the popup hangs from its middle, on a whole pixel |
-| | `outlet` | a place on another bar (`BarOutlet`); while it has a `bar` the popup hangs from it instead |
+| | `outlet` | a place on another bar, `{ bar, along }` (`along` 0 .. 1 from its start on the screen); while it has a `bar` the popup hangs from it instead. With a `host` it is the user's: lares.jsonc `outlets`, by `ownerId` |
 | | `anchorAlong` | no button: where along the bar, -1 its middle |
 | what | `popupComponent`, `service`, `ready` | the content; the service; there is something to build it from (default: a service) |
 | | `prebuildHeld` | not now: a build ahead of the click would land on something that moves |
 | | `shown` | the host's word that the popup's window is being looked at |
+| | `room` | read: the most the popup can be on this screen, `{ w, h }` in its content's units, new at each open. Only for a content whose size is the user's; the engine keeps every other inside the screen itself ([The fit](gooey_engine.md)) |
 
 `popup { ... }` is how it behaves, one line per owner:
 
@@ -54,6 +55,7 @@ calls `toggleByKey()`. A null service means the module is absent, and nothing op
 | out | name | meaning |
 |---|---|---|
 | state | `popupMine` | the engine's popup is this owner's |
+| | `popupUp` | ... and not under a fullscreen window: what "is it open?" means to whoever would open or close it |
 | | `popupPresent`, `popupShown` | on screen in any phase, the closing too; its content is being seen |
 | | `motionRunning` | a loop in the content may run: present, `shown`, in a visible window |
 | | `keyOpened` | its key opened it: the engine's fact (`keyOwners`), false again once it is given back from under another popup |

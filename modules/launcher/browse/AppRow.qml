@@ -108,7 +108,6 @@ Item {
         baseWidth: row.width
         baseHeight: row.height
         baseRadius: row.tune ? row.tune.wellRadius : 10
-        surfaceColor: "transparent"
         bevelColor: Theme.bevel
         shadowColor: Theme.border
         backgroundColor: Mix.c(Theme.panelSunk, Theme.accent, 0.14)

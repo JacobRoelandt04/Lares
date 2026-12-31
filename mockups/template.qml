@@ -16,7 +16,7 @@ import "modules/common/mockup"
 // The framework (modules/common/mockup/, contract in
 // docs/contracts/mockup_framework.md) owns the window: the stage on the left
 // that follows the content's implicit size and magnifies it, and the tabbed
-// control panel on the right with the * marks, Reset, "Save to mockup" and
+// control panel on the right with the * marks, Reset, Save and
 // the profiles. This file provides four things and nothing else:
 //
 //   content   the drop-in item, sized by its own implicitWidth/Height
@@ -32,10 +32,10 @@ MockupWindow {
     id: win
 
     // Names the profile directory (~/.config/quickshell/mockup_profiles/<id>/)
-    // and, by default, the file "Save to mockup" writes back into.
+    // and, by default, this file.
     moduleId: "template"
     // Say where this file is (mockupFile: RepoRoot.dir + "/mockups/<name>.qml") whenever it is not mockups/<moduleId>.qml,
-    // or Save to mockup has nothing to write into.
+    // or a deploy cannot find the rows of what you saved.
     title: "Template mockup"
     content: demo
 
@@ -175,7 +175,7 @@ MockupWindow {
     //
     // One array per component. `val` is this file's default for that
     // property: pushed into the target on load, restored by Reset, compared
-    // against for the * marks, and rewritten in place by "Save to mockup".
+    // against for the * marks. A Save keeps your values beside the config, never here.
     //
     // EVERY entry carries a `tip` -- what it does and why the default is
     // what it is -- and a `group`; the first entry of a group may carry a

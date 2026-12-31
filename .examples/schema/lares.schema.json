@@ -143,7 +143,7 @@
      "description": "Takes a list of words (\"power\", \"idle\", \"theme\", \"notes\", \"llm\", \"windowtray\", \"weather\", \"clock\", \"stocks\", \"player\", \"volume\", \"aerial\", \"bridge\", \"panorama\", \"silicon\", \"update\", \"notifications\" or \"network\"). Default: [\"player\",\"volume\",\"aerial\",\"bridge\",\"panorama\",\"silicon\",\"update\",\"notifications\"]."
     }
    },
-   "description": "The modules of each island, in order (left to right). Ids: power idle theme notes llm windowtray weather clock stocks player\nvolume aerial bridge panorama silicon update notifications (`network` is still read as aerial). Move an id to another zone to move the module; a module left out comes back in its\nown zone at the end; an unknown id or a second copy is ignored."
+   "description": "The modules of each island, in order (left to right). Ids: power idle theme notes llm windowtray weather clock stocks player\nvolume aerial bridge panorama silicon update notifications (`network` is still read as aerial). Move an id to another zone to move the module; a module left out comes back in its\nown zone at the end (its icon goes with \"hidden\"); an unknown id or a second copy is ignored."
   },
   "islands": {
    "type": "object",
@@ -171,6 +171,31 @@
    "default": {},
    "x-wants": "an object",
    "description": "The island lengths in px, per output (by connector name: `hyprctl monitors`); \"default\" for any output not named. A length left\nout is what the modules need (the room at the ends, their widths, the gaps and the title's slot, which follows the title), so the\ndefaults fit 2880 px. A length given here (a whole number above 0) is FIXED: leave the left one out for the island to follow the\ntitle. Example:\n  \"islands\": { \"eDP-1\": { \"left\": 760, \"centre\": 640, \"right\": 480 }, \"default\": { \"left\": 800 } }\n\nDefault: {}."
+  },
+  "hidden": {
+   "type": "array",
+   "items": {
+    "enum": [
+     "theme",
+     "notes",
+     "llm",
+     "weather",
+     "stocks",
+     "player",
+     "volume",
+     "aerial",
+     "bridge",
+     "panorama",
+     "silicon",
+     "update",
+     "notifications",
+     "network"
+    ],
+    "x-wants": "\"theme\", \"notes\", \"llm\", \"weather\", \"stocks\", \"player\", \"volume\", \"aerial\", \"bridge\", \"panorama\", \"silicon\", \"update\", \"notifications\" or \"network\""
+   },
+   "default": [],
+   "x-wants": "a list of words (\"theme\", \"notes\", \"llm\", \"weather\", \"stocks\", \"player\", \"volume\", \"aerial\", \"bridge\", \"panorama\", \"silicon\", \"update\", \"notifications\" or \"network\")",
+   "description": "The icons you leave out of the bar. The module stays on, and its popup opens by its key (`lares keys`) from where the icon would be, or from\nits place in \"outlets\". Any of: theme notes llm weather stocks player volume aerial bridge panorama silicon update notifications. To switch a\nmodule off altogether: \"modules\". Example: [\"weather\", \"stocks\"]\n\nTakes a list of words (\"theme\", \"notes\", \"llm\", \"weather\", \"stocks\", \"player\", \"volume\", \"aerial\", \"bridge\", \"panorama\", \"silicon\", \"update\", \"notifications\" or \"network\"). Default: []."
   },
   "outlets": {
    "type": "object",
@@ -249,22 +274,417 @@
        "description": "Takes a number 0 .. 1. Default: 0."
       }
      },
-     "description": "ltop (the system monitor, Ctrl+Shift+Escape) has no button: a slim bar only, the bottom one's start by default."
+     "description": "these have no button: a slim bar only"
+    },
+    "launcher": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "bar": {
+       "enum": [
+        "left",
+        "right",
+        "bottom"
+       ],
+       "default": "bottom",
+       "x-wants": "\"left\", \"right\" or \"bottom\"",
+       "description": "Takes \"left\", \"right\" or \"bottom\". Default: \"bottom\"."
+      },
+      "along": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1,
+       "default": 0.5,
+       "x-wants": "a number 0 .. 1",
+       "description": "Takes a number 0 .. 1. Default: 0.5."
+      }
+     }
+    },
+    "clipboard": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "bar": {
+       "enum": [
+        "left",
+        "right",
+        "bottom"
+       ],
+       "default": "bottom",
+       "x-wants": "\"left\", \"right\" or \"bottom\"",
+       "description": "Takes \"left\", \"right\" or \"bottom\". Default: \"bottom\"."
+      },
+      "along": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1,
+       "default": 0.5,
+       "x-wants": "a number 0 .. 1",
+       "description": "Takes a number 0 .. 1. Default: 0.5."
+      }
+     }
+    },
+    "picker": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "bar": {
+       "enum": [
+        "left",
+        "right",
+        "bottom"
+       ],
+       "default": "bottom",
+       "x-wants": "\"left\", \"right\" or \"bottom\"",
+       "description": "Takes \"left\", \"right\" or \"bottom\". Default: \"bottom\"."
+      },
+      "along": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1,
+       "default": 0.5,
+       "x-wants": "a number 0 .. 1",
+       "description": "Takes a number 0 .. 1. Default: 0.5."
+      }
+     }
+    },
+    "clock": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "bar": {
+       "enum": [
+        "left",
+        "right",
+        "bottom",
+        "top"
+       ],
+       "default": "top",
+       "x-wants": "\"left\", \"right\", \"bottom\" or \"top\"",
+       "description": "Takes \"left\", \"right\", \"bottom\" or \"top\". Default: \"top\"."
+      },
+      "along": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1,
+       "default": 0,
+       "x-wants": "a number 0 .. 1",
+       "description": "Takes a number 0 .. 1. Default: 0."
+      }
+     },
+     "x-wants": "an object"
+    },
+    "weather": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "bar": {
+       "enum": [
+        "left",
+        "right",
+        "bottom",
+        "top"
+       ],
+       "default": "top",
+       "x-wants": "\"left\", \"right\", \"bottom\" or \"top\"",
+       "description": "Takes \"left\", \"right\", \"bottom\" or \"top\". Default: \"top\"."
+      },
+      "along": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1,
+       "default": 0,
+       "x-wants": "a number 0 .. 1",
+       "description": "Takes a number 0 .. 1. Default: 0."
+      }
+     },
+     "x-wants": "an object"
+    },
+    "stocks": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "bar": {
+       "enum": [
+        "left",
+        "right",
+        "bottom",
+        "top"
+       ],
+       "default": "top",
+       "x-wants": "\"left\", \"right\", \"bottom\" or \"top\"",
+       "description": "Takes \"left\", \"right\", \"bottom\" or \"top\". Default: \"top\"."
+      },
+      "along": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1,
+       "default": 0,
+       "x-wants": "a number 0 .. 1",
+       "description": "Takes a number 0 .. 1. Default: 0."
+      }
+     },
+     "x-wants": "an object"
+    },
+    "player": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "bar": {
+       "enum": [
+        "left",
+        "right",
+        "bottom",
+        "top"
+       ],
+       "default": "top",
+       "x-wants": "\"left\", \"right\", \"bottom\" or \"top\"",
+       "description": "Takes \"left\", \"right\", \"bottom\" or \"top\". Default: \"top\"."
+      },
+      "along": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1,
+       "default": 0,
+       "x-wants": "a number 0 .. 1",
+       "description": "Takes a number 0 .. 1. Default: 0."
+      }
+     },
+     "x-wants": "an object"
+    },
+    "audio": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "bar": {
+       "enum": [
+        "left",
+        "right",
+        "bottom",
+        "top"
+       ],
+       "default": "top",
+       "x-wants": "\"left\", \"right\", \"bottom\" or \"top\"",
+       "description": "Takes \"left\", \"right\", \"bottom\" or \"top\". Default: \"top\"."
+      },
+      "along": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1,
+       "default": 0,
+       "x-wants": "a number 0 .. 1",
+       "description": "Takes a number 0 .. 1. Default: 0."
+      }
+     },
+     "x-wants": "an object"
+    },
+    "aerial": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "bar": {
+       "enum": [
+        "left",
+        "right",
+        "bottom",
+        "top"
+       ],
+       "default": "top",
+       "x-wants": "\"left\", \"right\", \"bottom\" or \"top\"",
+       "description": "Takes \"left\", \"right\", \"bottom\" or \"top\". Default: \"top\"."
+      },
+      "along": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1,
+       "default": 0,
+       "x-wants": "a number 0 .. 1",
+       "description": "Takes a number 0 .. 1. Default: 0."
+      }
+     },
+     "x-wants": "an object"
+    },
+    "bridge": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "bar": {
+       "enum": [
+        "left",
+        "right",
+        "bottom",
+        "top"
+       ],
+       "default": "top",
+       "x-wants": "\"left\", \"right\", \"bottom\" or \"top\"",
+       "description": "Takes \"left\", \"right\", \"bottom\" or \"top\". Default: \"top\"."
+      },
+      "along": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1,
+       "default": 0,
+       "x-wants": "a number 0 .. 1",
+       "description": "Takes a number 0 .. 1. Default: 0."
+      }
+     },
+     "x-wants": "an object"
+    },
+    "panorama": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "bar": {
+       "enum": [
+        "left",
+        "right",
+        "bottom",
+        "top"
+       ],
+       "default": "top",
+       "x-wants": "\"left\", \"right\", \"bottom\" or \"top\"",
+       "description": "Takes \"left\", \"right\", \"bottom\" or \"top\". Default: \"top\"."
+      },
+      "along": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1,
+       "default": 0,
+       "x-wants": "a number 0 .. 1",
+       "description": "Takes a number 0 .. 1. Default: 0."
+      }
+     },
+     "x-wants": "an object"
+    },
+    "silicon": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "bar": {
+       "enum": [
+        "left",
+        "right",
+        "bottom",
+        "top"
+       ],
+       "default": "top",
+       "x-wants": "\"left\", \"right\", \"bottom\" or \"top\"",
+       "description": "Takes \"left\", \"right\", \"bottom\" or \"top\". Default: \"top\"."
+      },
+      "along": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1,
+       "default": 0,
+       "x-wants": "a number 0 .. 1",
+       "description": "Takes a number 0 .. 1. Default: 0."
+      }
+     },
+     "x-wants": "an object"
+    },
+    "update": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "bar": {
+       "enum": [
+        "left",
+        "right",
+        "bottom",
+        "top"
+       ],
+       "default": "top",
+       "x-wants": "\"left\", \"right\", \"bottom\" or \"top\"",
+       "description": "Takes \"left\", \"right\", \"bottom\" or \"top\". Default: \"top\"."
+      },
+      "along": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1,
+       "default": 0,
+       "x-wants": "a number 0 .. 1",
+       "description": "Takes a number 0 .. 1. Default: 0."
+      }
+     },
+     "x-wants": "an object"
+    },
+    "notifications": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "bar": {
+       "enum": [
+        "left",
+        "right",
+        "bottom",
+        "top"
+       ],
+       "default": "top",
+       "x-wants": "\"left\", \"right\", \"bottom\" or \"top\"",
+       "description": "Takes \"left\", \"right\", \"bottom\" or \"top\". Default: \"top\"."
+      },
+      "along": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1,
+       "default": 0,
+       "x-wants": "a number 0 .. 1",
+       "description": "Takes a number 0 .. 1. Default: 0."
+      }
+     },
+     "x-wants": "an object"
+    },
+    "theme": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "bar": {
+       "enum": [
+        "left",
+        "right",
+        "bottom",
+        "top"
+       ],
+       "default": "top",
+       "x-wants": "\"left\", \"right\", \"bottom\" or \"top\"",
+       "description": "Takes \"left\", \"right\", \"bottom\" or \"top\". Default: \"top\"."
+      },
+      "along": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1,
+       "default": 0,
+       "x-wants": "a number 0 .. 1",
+       "description": "Takes a number 0 .. 1. Default: 0."
+      }
+     },
+     "x-wants": "an object"
     }
    },
-   "description": "Where notes and the LLM open: a slim bar (\"left\", \"right\" or \"bottom\") and where along it, 0 .. 1 from its start on the screen (0 is the top of a\nside bar, under the island: the popup rests flush in the corner), or \"top\": under its own button, as every other popup."
+   "description": "Where a popup opens: a slim bar (\"left\", \"right\" or \"bottom\") and where along it, 0 .. 1 from its start on the screen (0 is the top of a\nside bar, under the island: the popup rests flush in the corner), or \"top\": under its own button. The ones not named here open under their\nbutton; any of them can be put somewhere else: clock weather stocks player audio aerial bridge panorama silicon update notifications theme.\nExample: \"weather\": { \"bar\": \"right\", \"along\": 0.5 }"
   },
   "scale": {
    "type": "object",
    "additionalProperties": false,
    "properties": {
     "global": {
-     "type": "number",
-     "minimum": 0.5,
-     "maximum": 4,
-     "default": 1.25,
-     "x-wants": "a number 0.5 .. 4",
-     "description": "Takes a number 0.5 .. 4. Default: 1.25."
+     "anyOf": [
+      {
+       "enum": [
+        "auto"
+       ],
+       "x-wants": "\"auto\""
+      },
+      {
+       "type": "number",
+       "minimum": 0.5,
+       "maximum": 4,
+       "x-wants": "a number 0.5 .. 4"
+      }
+     ],
+     "default": "auto",
+     "x-wants": "\"auto\", or a number 0.5 .. 4",
+     "description": "Takes \"auto\", or a number 0.5 .. 4. Default: \"auto\"."
     },
     "bar": {
      "type": "number",
@@ -598,10 +1018,21 @@
       "additionalProperties": false,
       "properties": {
        "global": {
-        "type": "number",
-        "minimum": 0.5,
-        "maximum": 4,
-        "x-wants": "a number 0.5 .. 4"
+        "anyOf": [
+         {
+          "enum": [
+           "auto"
+          ],
+          "x-wants": "\"auto\""
+         },
+         {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 4,
+          "x-wants": "a number 0.5 .. 4"
+         }
+        ],
+        "x-wants": "\"auto\", or a number 0.5 .. 4"
        },
        "bar": {
         "type": "number",
@@ -882,7 +1313,7 @@
      "description": "Default: {}."
     }
    },
-   "description": "THE SCALE. \"global\" is DEVICE pixels per DESIGN pixel -- the one number to turn: 1.25 makes the whole shell 25 % bigger (the bar,\nthe popups, the pill windows and every texture, canvas and decoded image in them) on any output, whatever scale Hyprland itself\ngives that output: the two are independent, the shell divides Hyprland's own out. 1.0 is the size the modules were designed at.\n0.5 .. 4.\n\"bar\" and \"popup\" are RATIOS on it (0.5 .. 2) for when the proportions between the bar and the popups feel off: \"bar\" scales the\nmain bar -- its 40 px thickness (and the room the windows keep clear of it), the lengths of the islands and every module in them --\nand \"popup\" every popup's content, with the radius, the fillets and the snaps the surface is drawn with; a popup that continues\nits bar's cell (the reel strips, the tray's strip) follows \"bar\". The outlet bars stay the compositor's own 6 px gap.\n\"popups\" is one popup's OWN ratio, by its owner's id (silicon, weather, clock, stocks, player, aerial (`network` is read as aerial), bridge, panorama, update, notifications (the\nmanager), notes, llm, clipboard, launcher, windowtray), 0.5 .. 2: that popup's content is laid out in its own units and drawn this\nmuch larger INSTEAD of \"popup\" (an entry says what the popup's ratio is; it is not a factor on \"popup\"), with its radius, its\ntextures and the box it asks the engine for. Silicon's board is read at 1.35 (its text is small at the global scale) and the LLM's\nchat at 1.1 (a feature-rich popup, a little bigger); an entry of yours replaces that one, `\"popups\": { \"silicon\": 1.0 }` puts it back.\n\"<id>.detail\" is the ratio of a popup's DETAIL -- every card that opens beside it: its secondary, that card's own, and the tray's\nlabel and menus under the reel's strip -- by the same owner id: `\"popups\": { \"silicon.detail\": 1.2 }` draws silicon's tuning and GPU\ncards at 1.2 while the board stays at its own. A detail is independent of its main popup: with no \"<id>.detail\" entry it takes the\nplain \"popup\" ratio, never its main popup's (so silicon's cards are 1.0 at \"popup\": 1.0 although its board is 1.35). Same range, same\n\"outputs\" override as \"popups\".\n\"pills\" is the same for the floating pills -- the OSD's (\"osd\"), the toasts' (\"toast\") and the popups' that float over a fullscreen\nwindow (\"popup\"); a pill with no entry takes \"popup\".\n\"outputs\": an entry per output (connector names) wins over the block's own value, key by key (\"popups\" and \"pills\" too):\n  \"outputs\": { \"eDP-1\": { \"global\": 1.5 }, \"DP-3\": { \"global\": 1.0, \"popup\": 1.1, \"popups\": { \"silicon\": 1.2, \"silicon.detail\": 1.1 }, \"pills\": { \"osd\": 1.1 } } }\nAnything that is not a number is the default. Read when the shell starts (the shell runs with QS_DISABLE_FILE_WATCHER=1:\n`lares restart`); where the file watcher is on, a saved change applies at once."
+   "description": "THE SCALE. \"global\" is how big the whole shell is (the bar, the popups, the pill windows and every texture, canvas and decoded image\nin them). \"auto\": as big as Hyprland's own scale of each monitor makes everything else on it, and smaller where the bar would not fit\n(with every module on it needs about 1260 px at scale 1, less with some switched off). A number, 0.5 .. 4, is DEVICE pixels per DESIGN\npixel on every output, whatever Hyprland's scale is: 1.0 is the size the modules were designed at, 1.25 is 25 % bigger.\n\"bar\" and \"popup\" are RATIOS on it (0.5 .. 2) for when the proportions between the bar and the popups feel off: \"bar\" scales the\nmain bar -- its 40 px thickness (and the room the windows keep clear of it), the lengths of the islands and every module in them --\nand \"popup\" every popup's content, with the radius, the fillets and the snaps the surface is drawn with; a popup that continues\nits bar's cell (the reel strips, the tray's strip) follows \"bar\". The outlet bars stay the compositor's own 6 px gap.\n\"popups\" is one popup's OWN ratio, by its owner's id (silicon, weather, clock, stocks, player, aerial (`network` is read as aerial), bridge, panorama, update, notifications (the\nmanager), notes, llm, clipboard, launcher, windowtray), 0.5 .. 2: that popup's content is laid out in its own units and drawn this\nmuch larger INSTEAD of \"popup\" (an entry says what the popup's ratio is; it is not a factor on \"popup\"), with its radius, its\ntextures and the box it asks the engine for. Silicon's board is read at 1.35 (its text is small at the global scale) and the LLM's\nchat at 1.1 (a feature-rich popup, a little bigger); an entry of yours replaces that one, `\"popups\": { \"silicon\": 1.0 }` puts it back.\n\"<id>.detail\" is the ratio of a popup's DETAIL -- every card that opens beside it: its secondary, that card's own, and the tray's\nlabel and menus under the reel's strip -- by the same owner id: `\"popups\": { \"silicon.detail\": 1.2 }` draws silicon's tuning and GPU\ncards at 1.2 while the board stays at its own. A detail is independent of its main popup: with no \"<id>.detail\" entry it takes the\nplain \"popup\" ratio, never its main popup's (so silicon's cards are 1.0 at \"popup\": 1.0 although its board is 1.35). Same range, same\n\"outputs\" override as \"popups\".\nOn a screen that has no room for that, the popup is drawn as large as fits.\n\"pills\" is the same for the floating pills -- the OSD's (\"osd\"), the toasts' (\"toast\") and the popups' that float over a fullscreen\nwindow (\"popup\"); a pill with no entry takes \"popup\".\n\"outputs\": an entry per output (connector names) wins over the block's own value, key by key (\"popups\" and \"pills\" too):\n  \"outputs\": { \"eDP-1\": { \"global\": 1.5 }, \"DP-3\": { \"global\": \"auto\", \"popup\": 1.1, \"popups\": { \"silicon\": 1.2, \"silicon.detail\": 1.1 }, \"pills\": { \"osd\": 1.1 } } }\nAnything else is the default. Read when the shell starts (the shell runs with QS_DISABLE_FILE_WATCHER=1:\n`lares restart`); where the file watcher is on, a saved change applies at once."
   },
   "shadow": {
    "anyOf": [
@@ -1042,7 +1473,7 @@
      "type": "string",
      "default": "application-x-executable",
      "x-wants": "a text",
-     "description": "The one icon shown when the theme has none for an app. The window title shows the Arch logo instead for a window with no icon.\n\nTakes a text. Default: \"application-x-executable\"."
+     "description": "The one icon shown when the theme has none for an app. The window title shows your system's mark instead for a window with no icon.\n\nTakes a text. Default: \"application-x-executable\"."
     }
    },
    "description": "APP ICONS are the icon theme the desktop uses -- what GTK reports (gsettings org.gnome.desktop.interface icon-theme: themectl writes\nPapirus-Light / Papirus-Dark by mode). Quickshell takes the theme once, at start, so a theme CHANGED under a running shell shows after\nits restart. A script in the launcher shows text-x-script unless its `# icon:` header names an icon the theme has."
@@ -1915,17 +2346,30 @@
    "description": "THE BAR GLYPHS' FLOURISHES: played by a hover, played by the key that opens a module's popup. (The OLED care's random ones are \"oled\" below.)"
   },
   "terminal": {
-   "type": "array",
+   "type": [
+    "array",
+    "null"
+   ],
    "items": {
     "type": "string"
    },
    "minItems": 1,
-   "default": [
-    "kitty",
-    "-e"
+   "default": null,
+   "x-wants": "a command as a list of texts, like [\"kitty\", \"-e\", \"yazi\"] or null",
+   "description": "THE TERMINAL a terminal app runs in, as a list; the app's own command is added at the end: [\"kitty\", \"-e\"], [\"foot\"]. null: the system's own\n(xdg-terminal-exec, $TERMINAL, or the first one installed; `tools/shell/lares-open which` says which that is).\n\nTakes a command as a list of texts, like [\"kitty\", \"-e\", \"yazi\"] or null. Default: null."
+  },
+  "files": {
+   "type": [
+    "array",
+    "null"
    ],
-   "x-wants": "a command as a list of texts, like [\"kitty\", \"-e\", \"yazi\"]",
-   "description": "The terminal the launcher runs a terminal app in, as a list; the app's own command is added at the end.\n\nTakes a command as a list of texts, like [\"kitty\", \"-e\", \"yazi\"]. Default: [\"kitty\",\"-e\"]."
+   "items": {
+    "type": "string"
+   },
+   "minItems": 1,
+   "default": null,
+   "x-wants": "a command as a list of texts, like [\"kitty\", \"-e\", \"yazi\"] or null",
+   "description": "THE FILE MANAGER a folder opens in (a USB drive, a mounted phone), as a list; {path} is the folder: [\"thunar\", \"{path}\"]. null: the one the system\nopens folders with (`xdg-mime query default inode/directory`). Links go to the system's own browser (`xdg-settings get default-web-browser`).\n\nTakes a command as a list of texts, like [\"kitty\", \"-e\", \"yazi\"] or null. Default: null."
   },
   "recorders": {
    "type": "array",
@@ -1961,7 +2405,7 @@
      "type": "string",
      "default": "auto",
      "x-wants": "a text",
-     "description": "\"auto\" is the bench's pick: Parakeet hears every take and writes English; Canary writes the Dutch sentences -- every one\nwhen the take runs on the NVIDIA card, only in a Shift+fn+F10 take on the iGPU (there it costs ~2-3 s a sentence). Or\n\"parakeet-tdt-0.6b-v3\" alone (fast) | \"canary-1b-v2\" alone | \"parakeet-tdt-0.6b-v3+canary-1b-v2\" (Canary for every final).\n\nTakes a text. Default: \"auto\"."
+     "description": "\"auto\" is the bench's pick: Parakeet hears every take and writes English; Canary writes the Dutch sentences -- every one\nwhen the take runs on the NVIDIA card, only in a `dictate-nl` take anywhere else (there it costs ~2-3 s a sentence). Or\n\"parakeet-tdt-0.6b-v3\" alone (fast) | \"canary-1b-v2\" alone | \"parakeet-tdt-0.6b-v3+canary-1b-v2\" (Canary for every final).\n\nTakes a text. Default: \"auto\"."
     },
     "device": {
      "enum": [
@@ -1972,7 +2416,7 @@
      ],
      "default": "auto",
      "x-wants": "\"auto\", \"cuda\", \"gpu\" or \"cpu\"",
-     "description": "Where a take runs, chosen at each take: \"auto\" the NVIDIA card when the GPU mode puts it on the bus (Hybrid, Smart -- there\nallow \"lares-stt\" in silicon's list), on AC and on battery, else the Arc iGPU | \"cuda\" the same | \"gpu\" the iGPU always | \"cpu\".\n\nTakes \"auto\", \"cuda\", \"gpu\" or \"cpu\". Default: \"auto\"."
+     "description": "Where a take runs, chosen at each take: \"auto\" the NVIDIA card when the GPU mode puts it on the bus (Hybrid, Smart -- there\nallow \"lares-stt\" in silicon's list), on AC and on battery, else Intel's graphics in the processor, else the processor's cores |\n\"cuda\" the same | \"gpu\" the graphics in the processor always | \"cpu\".\n\nTakes \"auto\", \"cuda\", \"gpu\" or \"cpu\". Default: \"auto\"."
     },
     "tidy": {
      "type": "boolean",
@@ -2053,7 +2497,7 @@
      "minimum": 0,
      "default": 2500,
      "x-wants": "a number, 0 and up",
-     "description": "A voice ask (Alt+fn+F10: say a question, the local model answers it) ends by itself this long, ms, after its last sentence\nwas written and nobody speaks (8 s when nothing was said at all); 0: only the key ends it. Ctrl+fn+F10 transcribes the\nsound of the focused window instead (a video, a call) and puts the transcript on the clipboard when you press it again.\n\nTakes a number, 0 and up. Default: 2500."
+     "description": "A voice ask (`dictate-ask`: say a question, the local model answers it) ends by itself this long, ms, after its last sentence\nwas written and nobody speaks (8 s when nothing was said at all); 0: only the key ends it. `dictate-source` transcribes the\nsound of the focused window instead (a video, a call) and puts the transcript on the clipboard when you press its key again.\n\nTakes a number, 0 and up. Default: 2500."
     },
     "key": {
      "enum": [
@@ -2101,16 +2545,17 @@
      ],
      "default": "auto",
      "x-wants": "\"auto\", \"en\" or \"nl\"",
-     "description": "The language of the key (\"auto\": English unless the model knows better) and of Shift+key. \"auto\" | \"en\" | \"nl\"; \"en\" | \"nl\".\n\nTakes \"auto\", \"en\" or \"nl\". Default: \"auto\"."
+     "description": "The language of the key (\"auto\": English unless the model knows better) and of Shift+key. \"auto\" | \"en\" | \"nl\"; \"en\" | \"nl\", null: the\nsystem's own language when it is one of the two, else English.\n\nTakes \"auto\", \"en\" or \"nl\". Default: \"auto\"."
     },
     "altLanguage": {
      "enum": [
       "en",
-      "nl"
+      "nl",
+      null
      ],
-     "default": "nl",
-     "x-wants": "\"en\" or \"nl\"",
-     "description": "Takes \"en\" or \"nl\". Default: \"nl\"."
+     "default": null,
+     "x-wants": "\"en\" or \"nl\" or null",
+     "description": "Takes \"en\" or \"nl\" or null. Default: null."
     },
     "logKeep": {
      "type": "integer",
@@ -2193,7 +2638,7 @@
      "description": "The final text's rules (tools/stt/sttlib/textrules.py); a missing key is its default."
     }
    },
-   "description": "DICTATION (a prototype, on unless \"enabled\" is false; it needs tools/stt/setup.sh once; docs/dictation.md). fn+F10 (XF86Launch5) starts and stops a take,\nShift+fn+F10 one in Dutch; the binds are lines of your keybinds.lua (`lares binds` prints them). The microphone listens from the press, and the aura's smaller\nhalf (the centre island) comes at once; the whole aura comes when the words can appear (the model loaded: ~5 s after a start or\na rest, at once otherwise) -- nothing said meanwhile is lost. A muted mic is unmuted for the take and muted again after. The words appear underlined in the focused text field (an app's, or the shell's LLM input and\nnotes editor) and correct themselves while you speak; a pause writes the sentence for good. With no text field focused, the\ntext is on the clipboard at the stop. The speech model runs locally: tools/stt/setup.sh sets it up once (a private Python under\n~/.local/share/lares/stt, the model in ~/.cache/lares-stt). Hot, like the rest of the file."
+   "description": "DICTATION, in English and Dutch (a prototype, on unless \"enabled\" is false; it needs tools/stt/setup.sh once; docs/dictation.md). The key you gave `dictate` starts\nand stops a take, the one of `dictate-nl` a take in \"altLanguage\" (`lares keys` proposes free ones). The microphone listens from the press, and the aura's smaller\nhalf (the centre island) comes at once; the whole aura comes when the words can appear (the model loaded: ~5 s after a start or\na rest, at once otherwise) -- nothing said meanwhile is lost. A muted mic is unmuted for the take and muted again after. The words appear underlined in the focused text field (an app's, or the shell's LLM input and\nnotes editor) and correct themselves while you speak; a pause writes the sentence for good. With no text field focused, the\ntext is on the clipboard at the stop. The speech model runs locally: tools/stt/setup.sh sets it up once (a private Python under\n~/.local/share/lares/stt, the model in ~/.cache/lares-stt). Hot, like the rest of the file."
   },
   "oled": {
    "type": "object",
@@ -2372,7 +2817,7 @@
      "type": "boolean",
      "default": true,
      "x-wants": "true or false",
-     "description": "mpd\n\nTakes true or false. Default: true. Read as the shell starts."
+     "description": "the music player\n\nTakes true or false. Default: true. Read as the shell starts."
     },
     "volume": {
      "type": "boolean",
@@ -2402,7 +2847,7 @@
      "type": "boolean",
      "default": true,
      "x-wants": "true or false",
-     "description": "battery, CPU profiles, GPU modes, fans: an ASUS laptop's\n\nTakes true or false. Default: true. Read as the shell starts."
+     "description": "the battery, power profiles, GPU modes, fans, the charge limit: made for an ASUS laptop (off: the bar has the battery alone)\n\nTakes true or false. Default: true. Read as the shell starts."
     },
     "update": {
      "type": "boolean",
@@ -2441,7 +2886,7 @@
      "description": "the system monitor (its daemon, ltopd, is lares setup's to install)\n\nTakes true or false. Default: true. Read as the shell starts."
     }
    },
-   "description": "THE MODULES. false: the module is not loaded at all -- no service, no button on the bar, no popup, no key, no process of its own. For a\nmachine that has no use for one (a desktop: \"silicon\", the battery and the laptop's CPU / GPU control). Read once, as the shell starts:\n`lares restart` after a change. Only the ones you switch off need a line. \"clipboard\": false takes the picker along (it pastes\nthrough the clipboard). The clock, the window title with the tray, the notifications and the launcher are always there.\ntrue | false."
+   "description": "THE MODULES. false: the module is not loaded at all -- no service, no button on the bar, no popup, no key, no process of its own. For a\nmachine that has no use for one (no battery: \"silicon\", which `lares init` writes). Read once, as the shell starts:\n`lares restart` after a change. Only the ones you switch off need a line. \"clipboard\": false takes the picker along (it pastes\nthrough the clipboard). The clock, the window title with the tray, the notifications and the launcher are always there.\ntrue | false."
   },
   "input": {
    "type": "object",
@@ -2558,28 +3003,11 @@
     },
     "targets": {
      "type": "object",
-     "additionalProperties": false,
+     "additionalProperties": {
+      "type": "boolean",
+      "x-wants": "true or false"
+     },
      "properties": {
-      "vscode": {
-       "type": "boolean",
-       "x-wants": "true or false",
-       "description": "Takes true or false."
-      },
-      "wallpaper": {
-       "type": "boolean",
-       "x-wants": "true or false",
-       "description": "Takes true or false."
-      },
-      "yazi": {
-       "type": "boolean",
-       "x-wants": "true or false",
-       "description": "Takes true or false."
-      },
-      "hyprland": {
-       "type": "boolean",
-       "x-wants": "true or false",
-       "description": "Takes true or false."
-      },
       "kitty": {
        "type": "boolean",
        "x-wants": "true or false",
@@ -2595,7 +3023,7 @@
        "x-wants": "true or false",
        "description": "Takes true or false."
       },
-      "libadwaita": {
+      "hyprland": {
        "type": "boolean",
        "x-wants": "true or false",
        "description": "Takes true or false."
@@ -2605,27 +3033,17 @@
        "x-wants": "true or false",
        "description": "Takes true or false."
       },
-      "nwg-look": {
+      "vscode": {
        "type": "boolean",
        "x-wants": "true or false",
        "description": "Takes true or false."
       },
-      "gnome-accent": {
+      "yazi": {
        "type": "boolean",
        "x-wants": "true or false",
        "description": "Takes true or false."
       },
       "evince": {
-       "type": "boolean",
-       "x-wants": "true or false",
-       "description": "Takes true or false."
-      },
-      "gtk3-ini": {
-       "type": "boolean",
-       "x-wants": "true or false",
-       "description": "Takes true or false."
-      },
-      "gtk4-ini": {
        "type": "boolean",
        "x-wants": "true or false",
        "description": "Takes true or false."
@@ -2646,6 +3064,7 @@
        "description": "Takes true or false."
       }
      },
+     "x-unset": false,
      "default": {},
      "x-wants": "an object",
      "description": "Default: {}."
@@ -2688,7 +3107,9 @@
       "maximum": 60,
       "x-wants": "a whole number 1 .. 60"
      },
-     "x-wants": "an object"
+     "default": {},
+     "x-wants": "an object",
+     "description": "Default: {}."
     },
     "curtainRepaintDebug": {
      "type": "boolean",

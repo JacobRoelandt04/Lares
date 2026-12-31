@@ -125,8 +125,8 @@ Item {
             const pr = root.service ? root.service.proton : null;
             const px = pr && pr.state === "up" && pr.server ? pr.server.country : "";
             const p = root.globe.lightPos(g.code);
-            // the light the tunnel hangs on: its country's, and the "fastest" light while the tunnel up is the one that light raised (the facts' `fastest`)
-            const tun = (px !== "" && g.code === px) || (g.code === "fastest" && !!pr && pr.state === "up" && pr.fastest === true);
+            // the light the tunnel hangs on: its country's, and the "fastest" light while the tunnel up is the one that light raised (the globe's `fastestLit`)
+            const tun = (px !== "" && g.code === px) || (g.code === "fastest" && root.globe.fastestLit);
             return { key: g.code, kind: tun ? "tunnel" : "country", x: p ? p.x : g.x, y: p ? p.y : g.y,
                      entry: { kind: "net", ssid: g.name, form: "named", arc: 0, signal: 100, secured: false, known: true, publicNet: false, bands: [], bestBand: "5", sec: "" } };
         }

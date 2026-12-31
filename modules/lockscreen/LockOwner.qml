@@ -97,7 +97,6 @@ Item {
     property var screentime: null
     property var mpd: null
     property var wikiService: null
-    property var locale: null
     // A test's own socket path; empty derives it from the environment.
     property string socketPathOverride: ""
     // false: no server at all (a MOCK shell has no lock to talk to: a server of its own would meet a stale file of the last run
@@ -213,7 +212,6 @@ Item {
                     screentime: owner.screentime
                     mpd: owner.mpd
                     wikiService: owner.wikiService
-                    locale: owner.locale
                     greetingName: owner.effectiveName
                     bandOrder: owner.bandOrder
                     footOrder: owner.footOrder

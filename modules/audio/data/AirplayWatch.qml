@@ -7,6 +7,7 @@ import Quickshell.Services.Pipewire
 
 import "../../common/components"
 import "../../common/components/JsonComments.js" as JsonComments
+import "../../common/system"
 import "AirplayRules.js" as Rules
 
 // =============================================================================
@@ -52,7 +53,7 @@ Item {
     property string stateFile: ""
     property string helperPath: "/usr/local/libexec/silicon-helper"
     // Where the interfaces' `ifindex` files are (the probe's fixture overrides it).
-    property string netSysfs: "/sys/class/net"
+    property string netSysfs: SysRoot.sys + "/class/net"
     property int startHoldMs: 2000
     property int recheckMs: 30000
     property int reconcileMs: 3000
@@ -339,7 +340,7 @@ Item {
         root._cur = j;
         if (j.kind === "get") {
             job.command = ["sh", "-c",
-                'command -v iw > /dev/null 2>&1 || { echo "@@RC 127"; exit 0; }; iw dev "$1" get power_save 2> /dev/null; echo "@@RC $?"',
+                'PATH=$PATH:/usr/sbin:/sbin; command -v iw > /dev/null 2>&1 || { echo "@@RC 127"; exit 0; }; iw dev "$1" get power_save 2> /dev/null; echo "@@RC $?"',
                 "sh", root.iface];
         } else {
             job.command = ["sh", "-c",

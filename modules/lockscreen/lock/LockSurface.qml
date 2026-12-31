@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
 import Quickshell.Wayland
 
 import "../../common/components"
@@ -52,17 +51,20 @@ import "../../common/system"
 //
 // THE FIRST FRAMES AT BOOT. The screen stays the tty's black until the veil's floor is on it, whole: before the lock
 // asks, Hyprland's --locked-cmd black; while it asks, LockRoot's cover (THE COVER: Hyprland draws the workspace in that
-// span); then this surface, opaque BLACK from its first frame until the veil has risen. That first frame is a bare one
+// span); then this surface, opaque BLACK from its first frame until the veil starts rising. That first frame is a bare one
 // (the veil is built after `secure`, as on every lock), so the lock is secure one frame after it asks, whatever the
-// veil's shaders cost to compile; the black holds while they do, and the rise starts only once the veil exists. A boot
-// veil is opaque and draws its whole floor in its first frame (each veil's `opaque`): nothing is ever seen through it.
+// veil's shaders cost to compile. The boot backdrop covers the entire surface as the veil rises. Only the selected
+// wallpaper can colour the veil before authentication.
 // =============================================================================
 WlSessionLockSurface {
     id: root
 
     // LockRoot; null until set (see above).
     property var ctx: null
+    // qmllint disable missing-property
+    // QuickshellScreenInfo.name is absent from the linter’s type description.
     readonly property string screenName: root.screen ? root.screen.name : ""
+    // qmllint enable missing-property
     // This surface's desktop layer has finished fading (or has none).
     property bool unlockDone: false
     // The compositor has given this surface the keyboard (Qt: the window is active). LockRoot counts the surfaces that
@@ -71,10 +73,9 @@ WlSessionLockSurface {
     onScreenChanged: if (root.ctx) console.log("LARESLOCK fact surface: " + root.screenName + " is on its screen")
     onKeyboardActiveChanged: if (root.ctx) root.ctx.surfaceKeyboard(root.screenName, root.keyboardActive)
 
-    // Opaque black at boot until the veil has risen (THE FIRST FRAMES AT BOOT); clear otherwise: a normal lock's first
-    // frame shows the live desktop through it (THE FIRST FRAMES ARE BARE ONES, below), and an unlock fades to the desktop
-    // beneath, long after the veil is up.
-    color: root._boot && !root.veilUp ? "black" : "transparent"
+    // A boot starts black. Even a blind unlock during the rise can reveal
+    // the desktop once DesktopLayer gets the compositor's confirmation.
+    color: root._boot && !root._unlocking ? "black" : "transparent"
 
     // ---- the desktop layer's answers ---------------------------------------------------
     readonly property var _desk: deskLoader.item
@@ -154,7 +155,7 @@ WlSessionLockSurface {
 
     // THE FIRST FRAMES ARE BARE ONES. From the instant the lock asks for the session the compositor draws no layer that carries the above_lock rule until this surface
     // has a buffer, which is why the supervisor gives the bars that rule only once the lock is secure (tools/lockscreen/lares-lock, the header): until then they are
-    // ordinary layers under xray, and this surface must stay CLEAR over them. What this window does in the span is its length: the desktop layer (a shader pyramid, a ScreencopyView) and the veil's whole scene, built
+    // ordinary layers under xray, and this surface must stay CLEAR over them. What this window does in the span is its length: the desktop layer (a blur, a ScreencopyView) and the veil's whole scene, built
     // synchronously in the first frame, put `locked` 100-250 ms after the request (median 130, the test Hyprland);
     // a surface that builds nothing before it is locked gets it in ~45. Building them in the turn after a bare first frame does not do
     // it (the build shares the CPU with the compositor's frame that says `locked`: 90-280). So the surface commits a clear frame, stays
@@ -182,7 +183,7 @@ WlSessionLockSurface {
         });
         veilLoader.setSource(Qt.resolvedUrl("../veil/LockVeil.qml"), {
             "proposal": c.veilName,
-            "opaque": root._boot,
+            "boot": root._boot,
             "presence": 0,
             "awake": true,
             "fps": c.awake.fps
@@ -221,6 +222,9 @@ WlSessionLockSurface {
         Loader {
             id: deskLoader
             anchors.fill: parent
+            // A cold veil can take several frames to compile. Keep the
+            // bare black frame until the material starts moving with it.
+            visible: !root._boot || root._presence > 0
             // built after `locked` (see `_build`), in slices between frames: a cold compile of the layer holds the thread for a second
             asynchronous: !root._boot
         }
@@ -529,8 +533,6 @@ WlSessionLockSurface {
             baseHeight: card._popup ? card._popup.implicitHeight + 24 : 200
             baseRadius: 14
             raised: true
-            shadowToAlpha: true
-            surfaceColor: Theme.surface
             backgroundColor: Theme.surface
             bevelColor: Theme.buttonBevel
             shadowColor: Theme.border
@@ -550,15 +552,9 @@ WlSessionLockSurface {
                 running: true
             }
 
-            // The popup's time and date formats.
-            LocaleConfig {
-                id: locale
-            }
-
-            // The battery cell of the popup: read here, only while the fallback is shown.
+            // The battery cell of the popup: read here, only while the fallback is shown (this is the lock's own process: no shell to ask).
             BatteryData {
                 id: battery
-                polling: true
             }
 
             Loader {
@@ -571,7 +567,6 @@ WlSessionLockSurface {
                             "fallback": true,
                             "lockState": root.ctx.lockState,
                             "battery": battery,
-                            "locale": locale,
                             "greetingName": root.ctx.config.greetingName,
                             "greets": root.ctx.config.greeting,
                             "bandOrder": root.ctx.config.popupBand
@@ -604,7 +599,7 @@ WlSessionLockSurface {
                 id: clock
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: 22
-                text: Qt.formatTime(mini.now, "hh:mm")
+                text: Notation.face(mini.now)
                 color: Theme.textPrimary
                 font.pixelSize: 54
                 font.bold: true

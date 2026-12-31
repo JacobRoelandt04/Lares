@@ -54,15 +54,12 @@
     "idleMs": 60000,
 
     // The sound per urgency: the FIRST file in the list that exists plays;
-    // none existing = silent. A sender's sound-file / sound-name hint comes
+    // none existing = silent. Lares comes without a sound: put your own there, or name another file. A sender's sound-file / sound-name hint comes
     // first, its suppress-sound hint silences it, and nothing sounds under DND.
     "sounds": {
         "low": [],
-        "normal": ["~/.local/share/sounds/notification.mp3",
-                   "/usr/share/sounds/notification.mp3"],
-        "critical": ["~/.local/share/sounds/notification-critical.mp3",
-                     "~/.local/share/sounds/notification.mp3",
-                     "/usr/share/sounds/notification.mp3"]
+        "normal": ["~/.local/share/sounds/notification.mp3"],
+        "critical": ["~/.local/share/sounds/notification-critical.mp3", "~/.local/share/sounds/notification.mp3"]
     },
 
     // How loud they are, 0 .. 1; -1 plays them at the level of the sound server's stream.
@@ -99,10 +96,9 @@
     //                         (the OSD tells the network and bluetooth news, so the two applets are dropped)
     //   "history": false      never written to the history file
     //   "focusSuppress": true file silently while the app's own window is
-    //                         focused (the default; kitty is exempt so a
-    //                         terminal's notifications still show)
+    //                         focused (the default, but for a terminal: the
+    //                         program that runs in it may be another one)
     "apps": {
-        "kitty": { "focusSuppress": false },
         // The OSD's network and bluetooth cards say it all: the applets' own toasts would be duplicates. nm-applet posts as
         // desktop entry "org.freedesktop.network-manager-applet", app "NetworkManager Applet"; blueman as "Blueman".
         // { "drop": false } brings one back.
@@ -156,7 +152,7 @@
             "rebootPackages": ["linux", "linux-lts", "linux-zen", "linux-hardened", "linux-rt", "linux-rt-lts", "systemd", "mesa"]
         },
 
-        // THE BATTERY. Fed by silicon's battery (the one reader the shell has).
+        // THE BATTERY.
         "battery": {
             "enabled": true,
             // The charge falling to one of these, while discharging, puts ONE card up; each deeper level replaces
@@ -169,9 +165,9 @@
                 { "pct": 8,  "urgency": "critical", "hibernate": true,  "breakDnd": false, "timeoutMs": 60000 },
                 { "pct": 3,  "urgency": "critical", "hibernate": true,  "breakDnd": true,  "timeoutMs": -1 }
             ],
-            // What the Hibernate button does: "dud" says hibernate is not set up yet (the machine has no resume
-            // device); "systemctl" runs `systemctl hibernate`, for the day it works.
-            "hibernate": "dud",
+            // What the Hibernate button runs: "power", what the power button's does (no button while power.jsonc has no command for
+            // it) | "systemctl", `systemctl hibernate` whatever the power button has.
+            "hibernate": "power",
             // "Charged to 80 %": the pack reached its charge limit (or 100). Off: the OSD's battery card says it.
             "limitReached": false,
             // A runaway process: the draw stays `factor` times above the usual (and over `minW` watts) for
@@ -209,7 +205,7 @@
             "enabled": true,
             "mount": true,            // the card's Mount button; false: no Mount button
             "openAfterMount": true,   // Mount opens the drive too
-            "openCommand": ["kitty", "-o", "background_opacity=0.75", "--title", "yazi", "yazi", "{path}"],  // what Open runs, detached; {path} is the first mount point
+            "openCommand": null,      // what Open runs, as a list, when it is not the "files" of lares.jsonc; {path} is the first mount point
             "unsafeWarn": true,       // a card when a drive vanishes while it was still mounted
             "safeSec": 10,            // how long "can be removed" stays once the drive has gone (0: it goes with the drive)
             "debounceMs": 600         // how long the devices must be quiet after udisks speaks

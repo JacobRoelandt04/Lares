@@ -24,7 +24,6 @@
 #   noflip          an OsdOwner going inactive keeps what it had out                    (H7)
 #   noreport        a hosted manager owner does not report its lane's unseen state     (H8)
 #   nopass          OsdService does not hand its audio backend to the source            (H9)
-#   instant         BatterySource's Loader is active at creation again (stage N3)       (H9: BatteryData built)
 #   sourcesbuild    the five sources' hosted guard removed                              (the static guard check)
 #   noholdsource    NotificationService does not hand focusSource to its holds          (H10)
 #   osdnosource     OsdOwner's active / fullscreen defaults ignore the tracker           (H10)
@@ -63,9 +62,10 @@ fi
 OUT="$SCRATCH/shell_hosted_m2_probe"
 mkdir -p "$OUT"
 
-# the sources that can build a service of their own (a Loader behind the hosted guard), and the two that read the shell's AerialService and never build one
-SRCS="AudioSource MpdSource BatterySource"
-NOBUILD="NetSource BtSource"
+# the sources that can build a service of their own (a Loader behind the hosted guard), and the three that read the shell's (the AerialService, the
+# BatteryData) and never build one
+SRCS="AudioSource MpdSource"
+NOBUILD="NetSource BtSource BatterySource"
 GUARD='active: root.live && root.backend === null && !root.shellHosted'
 
 prepare() {  # cfg: the snapshot the probe (and an ARM) works on
@@ -125,7 +125,7 @@ verdict() {  # cfg log: prints the probe's lines and the log-clean verdict; 0 on
 }
 
 # ---- the arms --------------------------------------------------------------------------------------
-ARMS="twostores shortcutalways flagwrite mgrwrite openall nocatch norelease alongy osdeverywhere noflip noreport nopass instant sourcesbuild noholdsource osdnosource osdnoscreen osdnews authnosource"
+ARMS="twostores shortcutalways flagwrite mgrwrite openall nocatch norelease alongy osdeverywhere noflip noreport nopass sourcesbuild noholdsource osdnosource osdnoscreen osdnews authnosource"
 needle() {
     case "$1" in
         twostores) echo "H1 one LauncherService in the whole shell" ;;
@@ -140,7 +140,6 @@ needle() {
         noflip) echo "H7 a screen that goes inactive" ;;
         noreport) echo "H8 an owner reports it itself" ;;
         nopass) echo "H9 OsdService hands the shell's backends" ;;
-        instant) echo "H9 BatterySource whose adapter arrives" ;;
         sourcesbuild) echo "H9 static guard" ;;
         noholdsource) echo "H10 the service hands focusSource" ;;
         osdnosource) echo "H10 an OsdOwner given the tracker" ;;
@@ -204,11 +203,6 @@ import Quickshell.Hyprland
         nopass) notif_arm "$m/osd/data/OsdService.qml" \
             '        backend: root.audioBackend
 ' '' ;;
-        instant) notif_arm "$m/osd/data/sources/BatterySource.qml" \
-            '        active: root.live && root.backend === null && !root.shellHosted && root.ownBackend
-        sourceComponent: BatteryData {}' \
-            '        active: root.live && root.backend === null
-        sourceComponent: BatteryData { polling: false }' ;;
         noholdsource) notif_arm "$m/notifications/data/NotificationService.qml" \
             '        focusSource: root.focusSource
         config: root.config' '        config: root.config' ;;

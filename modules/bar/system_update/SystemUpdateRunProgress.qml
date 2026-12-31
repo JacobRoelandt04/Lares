@@ -30,6 +30,8 @@ Item {
 
     property var parser: null
     property bool running: false
+    // what the run waits for that the parser has no words for (TerminalBackend.waitsFor)
+    property string waitsFor: ""
     // The SnapshotService (or null): with it the run's plan has a snapshot step when the rule wants one for
     // the run's upgrade list (decided once the list is read), and without it only when the hook speaks.
     property var snapshots: null
@@ -55,6 +57,7 @@ Item {
         if (!p)
             return null;
         return {
+            appStages: p.appStages, appsOnly: p.appsOnly, appStage: p.appStage,
             phase: p.phase, subPhase: p.subPhase, packages: p.totalPackages, aurCount: p.aurBuildsTotal,
             kind: p.runKind, snapshotState: p.snapshotState, snapshotProgress: p.snapshotProgress,
             totalDownloadBytes: p.totalDownloadBytes, downloadPct: p.downloadPct,
@@ -62,7 +65,7 @@ Item {
             installsDone: p.installsDone, installsTotal: p.installsTotal,
             hooksDone: p.hooksDone, hooksTotal: p.hooksTotal,
             aurBuildsDone: p.aurBuildsDone, aurSourcesDone: p.aurSourcesDone, sourceFetchPct: p.sourceFetchPct,
-            awaiting: p.awaitingUserInput, failing: p.errorCount > 0, exitCode: p.exitCode
+            awaiting: p.awaitingUserInput || root.waitsFor !== "", failing: p.errorCount > 0, exitCode: p.exitCode
         };
     }
     // A plain object kept in place (a `var` holding the state is mutated by the module): no binding reads it.

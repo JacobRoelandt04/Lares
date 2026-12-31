@@ -405,7 +405,7 @@
         "light": {
             "gtkTheme": [
                 "Colloid-Pink-Light",
-                "XFCE_Colour_Lite_Pink"
+                "Adwaita"
             ],
             "iconTheme": "Papirus-Light",
             "fastfetchLogo": "archlogo_riso_light.png",
@@ -418,7 +418,7 @@
         "dark": {
             "gtkTheme": [
                 "Colloid-Pink-Dark",
-                "XFCE_Colour_Dark_Pink"
+                "Adwaita-dark"
             ],
             "iconTheme": "Papirus-Dark",
             "fastfetchLogo": "archlogo_riso_dark.png",

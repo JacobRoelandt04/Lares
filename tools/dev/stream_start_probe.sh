@@ -7,6 +7,7 @@
 #   tools/dev/stream_start_probe.sh               STREAM_START RESULT PASS | FAIL
 #   ARM=norecall tools/dev/stream_start_probe.sh  the recorded start is left standing: "switched off while the config loads" and "no helper" red
 #   ARM=nodevice tools/dev/stream_start_probe.sh  the keyboard light's watcher does not ask whether there is a device: "no helper" red
+#   ARM=onelight tools/dev/stream_start_probe.sh  "auto" knows one driver's name only: "a light of any name" red
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 . tools/dev/result_lib.sh
@@ -16,8 +17,11 @@ trap '[ -n "${KEEP:-}" ] || rm -rf "$D"' EXIT
 mkdir -p "$D/cfg/theme" "$D/state" "$D/cache"
 printf '{"theme":"eva","mode":"light"}\n' > "$D/cfg/theme/state.json"
 printf '#!/bin/sh\necho helper >> "%s/ran"\nexec sleep 60\n' "$D" > "$D/python-stub"
-chmod +x "$D/python-stub"
+printf '#!/bin/sh\necho "auto:$2" >> "%s/ran"\nexec sleep 60\n' "$D" > "$D/python-stub-auto"
+chmod +x "$D/python-stub" "$D/python-stub-auto"
+mkdir -p "$D/leds/input2::capslock" "$D/leds/tpacpi::kbd_backlight"; echo 2 | tee "$D/leds/tpacpi::kbd_backlight/brightness" > "$D/leds/tpacpi::kbd_backlight/max_brightness"
 : > "$D/ran"
+mkdir -p "$D/state/lares"; echo '{ "version": 1, "keyboardLight": "tpacpi::kbd_backlight" }' > "$D/state/lares/machine.json"
 ARMCMD="" NEEDLE=""
 arm() {   # arm <file> <old> <new>
     printf '%s' "$2" > "$D/arm.from"; printf '%s' "$3" > "$D/arm.to"
@@ -26,7 +30,8 @@ arm() {   # arm <file> <old> <new>
 case "${ARM:-}" in
     "") ;;
     norecall) arm modules/common/components/SupervisedStream.qml '            root._proc.running = false;     // a start Quickshell has only recorded' '            // ' ; NEEDLE="switched off while the config loads" ;;
-    nodevice) arm modules/osd/data/sources/KbdLightSource.qml 'enabled: root.live && root.device !== ""' 'enabled: root.live'; NEEDLE="no keyboard light: no helper" ;;
+    nodevice) arm modules/osd/data/sources/KbdLightSource.qml 'enabled: root.live && root.led !== ""' 'enabled: root.live'; NEEDLE="no keyboard light: no helper" ;;
+    onelight) arm modules/osd/data/sources/KbdLightSource.qml '? Machine.keyboardLight :' '? "asus::kbd_backlight" :'; NEEDLE="the light of the machine file" ;;
     *) echo "unknown ARM=$ARM"; exit 2 ;;
 esac
 run='set -e; '"$ARMCMD"'env -u WAYLAND_DISPLAY QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=rhi SSP_DIR='"$D"' XDG_CONFIG_HOME='"$D"'/cfg XDG_STATE_HOME='"$D"'/state XDG_CACHE_HOME='"$D"'/cache timeout 60 quickshell -p tools/dev/qml/stream_start_probe.qml'

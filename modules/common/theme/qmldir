@@ -1,2 +1,5 @@
 singleton Theme 1.0 Theme.qml
+singleton ThemeWallpaper 1.0 ThemeWallpaper.qml
 singleton BarText 1.0 BarText.qml
+singleton Fonts 1.0 Fonts.qml
+singleton ShellEdge 1.0 ShellEdge.qml

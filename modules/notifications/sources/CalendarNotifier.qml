@@ -4,6 +4,7 @@ import QtQuick
 
 import "SourceGlyphs.js" as G
 import "CalendarReminders.js" as Cal
+import "../../common/locale"
 
 // =============================================================================
 // CalendarNotifier.qml -- an appointment is about to start (source "calendar"; SOURCES.md, "Later sources").
@@ -63,7 +64,7 @@ SourceBase {
     }
 
     function _say(r, now) {
-        const t = Cal.text(r, now);
+        const t = Cal.text(r, now, Notation.style);
         src.post(r.key, {
             title: t.title, body: t.body, urgency: "normal", timeoutMs: src.settings.timeoutMs,
             actions: [{ id: "open", label: "Open calendar", run: () => src.host.open("clock") }],

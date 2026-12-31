@@ -24,6 +24,7 @@ import QtQuick
 //   settings    this source's resolved block (SourceSettings)
 //   attended    the source's own popup is open: its posts file silently
 //   post(key, spec) / withdraw(key)
+//   opening(keys)   the "Open" button and the click of a card, for the first of these popups that is there; {} with none (its module is off)
 //
 // A source implements `onActivated` / `onDeactivated` for what it must start and stop (a
 // timer, a stream); the base has already withdrawn its posts when `active` falls.
@@ -54,6 +55,10 @@ Item {
     }
     function has(key) {
         return posterItem.has(key);
+    }
+    function opening(keys) {
+        const key = keys.find(k => src.host.canOpen(k));
+        return key === undefined ? {} : { actions: [{ id: "open", label: "Open", run: () => src.host.open(key) }], onDefault: () => src.host.open(key) };
     }
 
     // The source switches on / off (once it has been built: a parent's onCompleted can run before its

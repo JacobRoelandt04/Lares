@@ -1227,9 +1227,8 @@ MockupWindow {
     //  VALUES
     //
     // One array per component. `val` is this file's default for that
-    // property (the component's own default, unless the file was saved with
-    // other numbers): pushed into the target on load, restored by Reset,
-    // compared against for the * marks, and rewritten by Save to mockup.
+    // property (the component's own default): pushed into the target on load,
+    // restored by Reset, compared against for the * marks.
     // =====================================================================
     // WikiPopup's own frame.
     readonly property var frameParams: [

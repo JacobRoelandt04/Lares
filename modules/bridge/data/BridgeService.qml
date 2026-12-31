@@ -46,7 +46,7 @@ import "BridgeScenarios.js" as Scenarios
 // An ended job is acknowledged (`ack <id>`) after its toast -- also a job that ended while no shell ran (the first line carries it).
 //
 // INJECTED, all optional: `notifier`, `runner` (a CommandRunner: openFiles), `clipboard` (a ClipboardService: copyText), `osd`
-// (default the OsdBus singleton).
+// (default the OsdBus singleton), `designs` (a PhoneDesigns: the phones somebody drew, which the popup draws its own in).
 // =============================================================================
 Item {
     id: root
@@ -71,9 +71,28 @@ Item {
     property var runner: null
     property var clipboard: null
     property var osd: OsdBus
+    property var designs: null
 
     // "" | "mirror" | "files": the page on show. It lives here because a popup's content is per screen and destroyed on close.
     property string page: ""
+
+    // Cable hidden by click, per device key: persists across popup opens/closes within this Lares session, resets on physical USB replug.
+    property var _cableHidden: ({})
+    property var _prevUsb: ({})
+    property int _cableHiddenRev: 0
+    function cableHidden(key: string): bool {
+        const _ = root._cableHiddenRev;
+        return key !== "" && root._cableHidden[key] === true;
+    }
+    function toggleCableHidden(key: string): void {
+        if (key === "")
+            return;
+        if (root._cableHidden[key] === true)
+            delete root._cableHidden[key];
+        else
+            root._cableHidden[key] = true;
+        root._cableHiddenRev++;
+    }
 
     // The mock's clocks (ms): a scenario's later lines, a send's steps, the answer to an action (0 = the next turn).
     property int mockLineMs: 1200
@@ -222,6 +241,8 @@ Item {
         return d !== null && Model.canOf(d, "facts").ok ? root._ask("facts", key, {}) : false;
     }
 
+    // What opens a folder when bridge.jsonc names nothing: the shell's (lares.jsonc `files`).
+    property var filesCommand: [RepoRoot.opener, "files", "{path}"]
     // `files.open` with {path} replaced, started detached through the injected CommandRunner. The mount point is the tool's.
     function openFiles(key: string, which: string): bool {
         if (which !== "usb" && which !== "wifi")
@@ -232,7 +253,7 @@ Item {
             point = root.settings.files.usbMount;
         if (point === "")
             return false;
-        const argv = Model.openArgv(root.settings.files.open, point);
+        const argv = Model.openArgv(root.settings.files.open.length > 0 ? root.settings.files.open : root.filesCommand, point);
         root._record("openFiles", key, { which: which, point: point, argv: argv });
         if (root.live && root.runner)
             root.runner.run(argv, { detached: true });
@@ -482,12 +503,24 @@ Item {
             root._castFail = "The mockup has no phone to cast";
             return true;
         }
+        if (root.castMissing()) {
+            root._castPrep = false;
+            root._castFail = "Qt Multimedia is not installed";
+            return true;
+        }
         // a Desktop never unlocks the phone: Android keeps the new display usable while the phone is locked, and the lock screen's
         // focus is display 0's, so the tool would refuse to type anyway (measured on the user's phone, 2026-11-21)
         // bridge.jsonc cast.unlock: "start" in it, or the PIN is not typed at the start
         root._castPrepRun(key, m === "mirror" && d.pin === "set" && root.settings.cast.unlock.indexOf("start") >= 0);
         return true;
     }
+    // Whether this machine cannot draw a cast (no Qt Multimedia), asked at a cast's start: the module is loaded then and not with the shell.
+    function castMissing(): bool {
+        if (root._castPlayer === null)
+            root._castPlayer = Qt.createComponent(Qt.resolvedUrl("../cast/CastPlayer.qml"));
+        return root._castPlayer.status === Component.Error;
+    }
+    property Component _castPlayer: null
     // castprep walks the transport; at a cast START, when a PIN is kept, it types it into a locked phone first (a cast started on a
     // locked phone shows its lock screen otherwise). A reconnect never does: nobody asked for it, and a phone that locked meanwhile
     // stays locked until the user clicks its picture (the user's rule, round 6). A Mirror HOLDS the phone's screen on (`--hold`:
@@ -925,6 +958,7 @@ Item {
     function _syncRows(devs: var): void {
         const keys = devs.map(d => d.key);
         const diff = Model.diffKeys(root._keys, keys);
+        let cableChanged = false;
         for (let r = 0; r < diff.removed.length; r++) {
             const k = diff.removed[r];
             const idx = root._rowIndex(k);
@@ -935,9 +969,22 @@ Item {
             }
             delete root._byKey[k];
             delete root._sigs[k];
+            delete root._prevUsb[k];
+            if (root._cableHidden[k] === true) {
+                delete root._cableHidden[k];
+                cableChanged = true;
+            }
         }
         for (let i = 0; i < devs.length; i++) {
             const d = devs[i];
+            const hasUsb = d.usb !== null;
+            const hadUsb = root._prevUsb[d.key] === true;
+            // unplugging or physically replugging the cable clears any click-hide so the cable returns on replug
+            if ((!hasUsb || !hadUsb) && root._cableHidden[d.key] === true) {
+                delete root._cableHidden[d.key];
+                cableChanged = true;
+            }
+            root._prevUsb[d.key] = hasUsb;
             const sig = JSON.stringify(d);
             if (!Object.prototype.hasOwnProperty.call(root._byKey, d.key)) {
                 const fresh = rowRecord.createObject(root, { d: d });
@@ -953,6 +1000,8 @@ Item {
                 root._sigs[d.key] = sig;
             }
         }
+        if (cableChanged)
+            root._cableHiddenRev++;
         root._keys = keys;
         if (diff.changed)
             root._rowSerial++;

@@ -11,15 +11,19 @@
     },
     {
       "name": "vscode",
+      "title": "VS Code",
+      "found": ["code", "codium", "${XDG_CONFIG_HOME}/Code/User/settings.json"],
+      "says": "its colour theme (workbench.colorTheme in its settings.json)",
       "type": "setting",
       "needs": ["vscodeTheme"],
-      "file": "${XDG_CONFIG_HOME}/Code/User/settings.json",
+      "file": ["${XDG_CONFIG_HOME}/Code/User/settings.json", "${XDG_CONFIG_HOME}/Code - OSS/User/settings.json", "${XDG_CONFIG_HOME}/VSCodium/User/settings.json"],
       "key": "workbench.colorTheme",
       "value": "{{assets.vscodeTheme}}",
       "doc": "VS Code's workbench.colorTheme (the theme's assets.<mode>.vscodeTheme: a name VS Code has installed), set by an edit of the settings.json TEXT -- the file has comments and a trailing comma, so nothing is parsed and re-written; VS Code applies the change as the file lands -- about 0.4 s later, longer while its window is hidden: the SECOND target, so that it has taken the theme before the curtain shows its hidden window (ThemeControl, the hidden windows). theme-switch.py did this for two years; no file (VS Code not installed) is no failure; nothing is kept for `restore` (it is the user's long-lived file)"
     },
     {
       "name": "wallpaper",
+      "follows": true,
       "type": "wallpaper",
       "template": "hyprpaper.conf",
       "output": "${XDG_CONFIG_HOME}/hypr/hyprpaper.conf",
@@ -29,6 +33,8 @@
     },
     {
       "name": "yazi",
+      "found": ["yazi"],
+      "says": "\"Remove from wallpapers\" on the pictures that are in use",
       "type": "yazi",
       "list": "${XDG_STATE_HOME}/theme/wallpapers-active.txt",
       "config": "${XDG_CONFIG_HOME}/yazi/yazi.toml",
@@ -37,24 +43,44 @@
     },
     {
       "name": "hyprland",
+      "title": "Hyprland",
+      "found": ["hyprctl"],
+      "says": "the borders of the windows and their shadow",
       "type": "file",
       "template": "hyprland-theme.lua",
       "output": "${XDG_CONFIG_HOME}/hypr/config/theme.lua",
       "reload": { "argv": ["hyprctl", "eval", "dofile(\"{{output}}\")"], "when": "always", "expect": "^ok", "label": "hyprctl eval dofile" },
-      "include": { "file": "${XDG_CONFIG_HOME}/hypr/hyprland.lua", "pattern": "require\\W+config/theme", "line": "pcall(require, \"config/theme\")   -- after require(\"config/appearance\"); guarded, so a missing file is not an error" },
+      "include": { "file": "${XDG_CONFIG_HOME}/hypr/hyprland.lua", "pattern": "require\\W+config/theme|tools/shell/lares\\.lua", "line": "pcall(require, \"config/theme\")   -- after require(\"config/appearance\"); guarded, so a missing file is not an error" },
       "doc": "window borders, group borders, the shadow colour and Hyprglass's default_theme: a generated .lua, applied live by hyprctl eval (never hyprctl reload); a config.reloaded handler in it says the Hyprglass mode again after plugins.lua"
     },
     {
       "name": "kitty",
+      "says": "its colours",
+      "program": "kitty",
       "type": "file",
       "template": "kitty-current-theme.conf",
       "output": "${XDG_CONFIG_HOME}/kitty/current-theme.conf",
-      "reload": { "argv": ["pkill", "-USR1", "-x", "kitty"], "okCodes": [0, 1], "when": "changed", "label": "pkill -USR1 kitty" },
+      "reload": {
+        "argv": ["kill", "-USR1"], "okCodes": [0, 1], "when": "changed",
+        "each": {
+          "process": "kitty",
+          "socket": "${XDG_RUNTIME_DIR}/kitty-{pid}",
+          "argv": ["kitten", "@", "--to", "unix:{socket}", "set-colors", "--all", "--configured", "{{output}}"],
+          "needs": [
+            { "pattern": "^\\s*allow_remote_control\\s+(y|yes|true|socket|socket-only)\\s*$", "line": "allow_remote_control socket-only" },
+            { "pattern": "^\\s*listen_on\\s+unix:\\$\\{XDG_RUNTIME_DIR\\}/kitty\\s*$", "line": "listen_on unix:${XDG_RUNTIME_DIR}/kitty" },
+            { "pattern": "^\\s*auto_reload_config\\s+-", "line": "auto_reload_config -1" }
+          ],
+          "without": "a switch puts a font size changed with ctrl+shift+plus back to kitty.conf's"
+        }
+      },
       "include": { "file": "${XDG_CONFIG_HOME}/kitty/kitty.conf", "pattern": "^\\s*include\\s+current-theme\\.conf\\s*$", "line": "include current-theme.conf" },
-      "doc": "colours, cursor, selection and the 16 ANSI slots; kitty reloads its config on SIGUSR1"
+      "doc": "colours, cursor, selection and the 16 ANSI slots. A kitty that listens (the lines under `needs`) is sent the colours alone; any other reloads its config on SIGUSR1, which also puts its font size back to kitty.conf's. auto_reload_config is off there because kitty watches the files it includes and would reload by itself as this one is written"
     },
     {
       "name": "btop",
+      "says": "its colours",
+      "program": "btop",
       "type": "link",
       "needs": ["btopTheme"],
       "output": "${XDG_CONFIG_HOME}/btop/themes/current.theme",
@@ -66,6 +92,8 @@
     },
     {
       "name": "starship",
+      "found": ["starship"],
+      "says": "the whole prompt: starship.toml is replaced by the one of Lares, which has its colours in kitty alone",
       "type": "file",
       "template": "starship.toml",
       "output": "${XDG_CONFIG_HOME}/starship.toml",
@@ -73,6 +101,7 @@
     },
     {
       "name": "libadwaita",
+      "app": "gtk",
       "type": "file",
       "template": "libadwaita-gtk.css",
       "output": "${XDG_CONFIG_HOME}/gtk-4.0/gtk.css",
@@ -80,6 +109,9 @@
     },
     {
       "name": "gtk",
+      "title": "GTK and GNOME programs",
+      "found": ["gsettings"],
+      "says": "their theme, their icons, light or dark, and the accent colour",
       "type": "gsettings",
       "needs": ["gtkTheme", "iconTheme"],
       "keys": [
@@ -91,6 +123,7 @@
     },
     {
       "name": "nwg-look",
+      "app": "gtk",
       "type": "nwglook",
       "needs": ["gtkTheme", "iconTheme"],
       "file": "${XDG_DATA_HOME}/nwg-look/gsettings",
@@ -105,6 +138,7 @@
     },
     {
       "name": "gnome-accent",
+      "app": "gtk",
       "type": "gnomeAccent",
       "schema": "org.gnome.desktop.interface",
       "key": "accent-color",
@@ -112,12 +146,16 @@
     },
     {
       "name": "evince",
+      "title": "Evince, the document viewer",
+      "found": ["evince"],
+      "says": "documents in inverted colours while the theme is dark",
       "type": "evince",
       "invertIn": ["dark"],
       "doc": "Evince (Document Viewer) shows documents with inverted colours in the modes invertIn names: the default for a new document (gsettings org.gnome.Evince.Default inverted-colors), the copy evince keeps per document in its GVfs metadata (metadata::evince::inverted-colors) for every document GTK's recent list names, and every evince window open now (its inverted-colors window action over D-Bus). Skipped when evince is not installed"
     },
     {
       "name": "gtk3-ini",
+      "app": "gtk",
       "type": "ini",
       "needs": ["gtkTheme", "iconTheme"],
       "file": "${XDG_CONFIG_HOME}/gtk-3.0/settings.ini",
@@ -130,6 +168,7 @@
     },
     {
       "name": "gtk4-ini",
+      "app": "gtk",
       "type": "ini",
       "needs": ["gtkTheme", "iconTheme"],
       "file": "${XDG_CONFIG_HOME}/gtk-4.0/settings.ini",
@@ -142,16 +181,21 @@
     },
     {
       "name": "fastfetch",
+      "says": "the colour of its logo",
+      "onlyOn": { "system": "arch", "why": "the logos Lares has for it are those of Arch" },
+      "program": "fastfetch",
       "type": "link",
       "needs": ["fastfetchLogo"],
       "output": "${XDG_CONFIG_HOME}/fastfetch/archlogo_current.png",
       "target": "{{assets.fastfetchLogo}}",
       "shipped": "fastfetch",
       "include": { "file": "${XDG_CONFIG_HOME}/fastfetch/config.jsonc", "pattern": "archlogo_current\\.png", "line": "\"source\": \"~/.config/fastfetch/archlogo_current.png\"" },
-      "doc": "archlogo_current.png -> the theme's logo for this mode: the user's own (eva, everbox) or one the repo ships in tools/theme/fastfetch/ (the line logo in the mode's accent, made by tools/theme/pairgen.py --logos), copied next to the link when first used"
+      "doc": "archlogo_current.png -> the theme's logo for this mode: one of tools/theme/fastfetch/ (the line logo in the mode's accent, most made by tools/theme/pairgen.py --logos), copied next to the link when first used"
     },
     {
       "name": "hyprlock",
+      "says": "the colours of the lock that is there when the one of Lares fails",
+      "program": "hyprlock",
       "type": "file",
       "template": "hyprlock-colors.conf",
       "output": "${XDG_CONFIG_HOME}/hypr/hyprlock-colors.conf",
@@ -160,6 +204,9 @@
     },
     {
       "name": "windows-vm",
+      "title": "a Windows VM",
+      "found": ["${XDG_CONFIG_HOME}/windows/compose.yaml"],
+      "says": "light or dark in Windows itself, through the folder it shares",
       "type": "vmshare",
       "compose": "${XDG_CONFIG_HOME}/windows/compose.yaml",
       "guest": "/shared",

@@ -208,7 +208,7 @@ RowLayout {
     // ---- the one crossfade clock -----------------------------------------
     TipRow {
         Layout.fillWidth: false
-        tip: "How long every themed colour in the shell takes to cross from the old theme to the new one. One clock drives all of them, so nothing arrives early. GLOBAL: a shell-wide view setting, not a property of the module on the stage, so it is in neither the module's profiles nor its Save to mockup. 420 ms is long enough to read as a change of light and short enough not to feel like waiting; 0 switches instantly."
+        tip: "How long every themed colour in the shell takes to cross from the old theme to the new one. One clock drives all of them, so nothing arrives early. GLOBAL: a shell-wide view setting, not a property of the module on the stage, so it is in neither the module's profiles nor its Save. 420 ms is long enough to read as a change of light and short enough not to feel like waiting; 0 switches instantly."
 
         Label {
             text: "fade"

@@ -5,6 +5,7 @@ import "../../../common/theme"
 import "../../../common/components"
 import "../../../common/components/Mix.js" as Mix
 import "../../../common/scroll"
+import "LlmModelFacts.js" as Facts
 
 // =============================================================================
 // LlmModelPicker.qml
@@ -146,11 +147,10 @@ import "../../../common/scroll"
 // popup, entangled with its terminal ownership and diagnostics, so this is
 // the same shape written a second time rather than an extraction.
 //
-// WHAT EACH MODEL IS FOR. Hovering a row opens the model's NOTES from
-// LlmModelNotes to the LEFT of the drop-down, never over the list: the
-// strengths as short lines, the caveats fainter, and the compare sentence
-// last, at a fixed width so twelve tips are one shape. A model the registry
-// has nothing on gets no tip.
+// WHAT IS KNOWN ABOUT EACH MODEL. Hovering a row opens a tip to the LEFT of the
+// drop-down, never over the list, at a fixed width so twelve tips are one shape:
+// how fast it answers here (measured, LlmSpeeds), then what the server says about
+// it (LlmModelFacts), then what it may be handed to read. No line is written by hand.
 //
 // THE TOOLS DOT IS A CLAIM OR A MEASUREMENT. The server's `tools` capability
 // is derived from the chat template -- a claim, not a test -- and the service
@@ -289,10 +289,6 @@ Item {
     // The host's floating layer (LlmPopup.overlayItem). REQUIRED in a real
     // host -- see the header. Null falls back to local parenting.
     property Item   overlayItem: null
-    // The model notes: anything with the
-    //   notesFor(modelId) -> { strengths: [], caveats: [], compare, source } | null
-    // shape. LlmModelNotes by default; a host or a probe may hand in its own.
-    property var    notes: LlmModelNotes { }
     // The probe verdicts by model id: { state: "none" | "declared"
     // | "proven" | "failed", ms, why }, or just the state word. The composer
     // rebuilds it from `service.toolProbeInfo` on every `toolProbeChanged`.
@@ -328,7 +324,6 @@ Item {
     // ---- Palette ----
     property color surfaceColor: Theme.surface          // ground the pill stands on
     property color fieldColor: Theme.panelSunk          // the drop-down's fill
-    property color listBoxColor: Theme.listBox          // what the drop-down lies OVER
     property color headerBoxColor: Theme.headerBox
     property color bevelColor: Theme.bevel
     property color shadowColor: Theme.border
@@ -1058,7 +1053,10 @@ Item {
             ? root.service.ctxInfo(root.current) : null;
     }
     onServiceChanged: {
-        root._setVramLive(root.open);
+        // (a shut list says nothing: the prewarm builds and destroys an unseen
+        // copy while another screen's list may be open)
+        if (root.open)
+            root._setVramLive(true);
         root._refreshCtx();
         root._refreshVram();
         root._refreshMoe();
@@ -1147,69 +1145,18 @@ Item {
         swipeSelfHandled: false
         fontFamily: root.fontFamily
         fontPixelSize: root._tabFontSize
-        trackSurfaceColor: root.fieldColor
         trackBevelColor: root.shadowColor
         trackShadowColor: root.deepShadowColor
         trackBackgroundColor: root.headerBoxColor
         trackBevelWidth: 1
-        pillSurfaceColor: root.headerBoxColor
         pillBevelColor: root.accentBevel
         pillShadowColor: root.buttonShadow
         pillBackgroundColor: root.accent
-        // THE PILL SITS IN THE GROOVE. A raised ShadowBox paints its drop
-        // shadow OUTSIDE its edge, and with `shadowToAlpha` off -- which is
-        // what TabSelector uses -- that band is OPAQUE: `pillSurfaceColor`
-        // shaded down to the shadow, laid over whatever is under it. At the
-        // default 3 it is exactly as wide as `pillInset`, so it reaches the
-        // track's own edge and repaints the track's inset shadow out of
-        // existence. Measured in light mode, reading inward from the track's
-        // edge: the free half of the track (no pill over it) goes 195, 214,
-        // 220 -- dark at the edge, easing into the header-box fill -- and
-        // beside a pill with the default shadow it goes 219, 215, 198, the
-        // same ramp upside down, because that is the PILL's shadow and the
-        // groove is gone. Pill and track then read as one flat step. At 1.5
-        // the apron stops halfway across the inset: the same three pixels
-        // read 195, 217, 209 -- the track's own edge back to the value it has
-        // where nothing covers it. The invariant is apron < inset: what
-        // stands proud may not paint over the channel it stands in.
-        pillShadowWidth: 1.5
         textColor: root.primaryText
         activeTextColor: root.textOnAccent
     }
 
-    // ---- One line of the notes tip -----------------------------------------
-    // A mark in a slot of its own, then the words, wrapping under
-    // themselves rather than under the mark -- a list, not a paragraph.
-    readonly property real _noteMarkW: Math.max(root._advance(tipMetrics, "+ "),
-                                                root._advance(tipMetrics, "− "))
-    component NoteLine: Item {
-        id: noteLine
-        property string mark: ""
-        property string body: ""
-        property color tint: root.primaryText
-        width: parent ? parent.width : 0
-        implicitHeight: noteBody.implicitHeight
-        height: implicitHeight
-        Text {
-            x: 0
-            width: root._noteMarkW
-            text: noteLine.mark
-            color: noteLine.tint
-            font.family: root.fontFamily
-            font.pixelSize: root.tipFontSize
-        }
-        Text {
-            id: noteBody
-            x: root._noteMarkW
-            width: Math.max(0, noteLine.width - root._noteMarkW)
-            wrapMode: Text.WordWrap
-            text: noteLine.body
-            color: noteLine.tint
-            font.family: root.fontFamily
-            font.pixelSize: root.tipFontSize
-        }
-    }
-    // What the row's model may be handed to read: "reads files up to 78 KB",
+    // What the row's model may be handed to read: "Reads text files up to 78 KiB",
     // with the way to more when its context is held below its trained window.
     // "" when the service cannot say. The cap is the service's (`textCapInfo`).
     function _capTextOf(id) {
@@ -1220,27 +1167,27 @@ Item {
         if (!c || c.bytes <= 0)
             return "";
         const kb = c.bytes >= 1048576 ? (c.bytes / 1048576).toFixed(1) + " MiB" : Math.round(c.bytes / 1024) + " KiB";
-        let t = "reads text files up to " + kb;
+        let t = "Reads text files up to " + kb;
         if (c.bound === "ceiling")
             t += " (the most the module hands over)";
         else if (c.trained > c.ctx * 1.5)
-            t += " at its " + c.ctx + "-token context -- a larger context reads more";
+            t += " at its " + c.ctx + "-token context; a larger one reads more";
         return t;
     }
-    // The row's tip is its notes, then what it reads: it opens for either.
-    function _tipOf(id) {
-        return root._notesOf(id) !== null || root._capTextOf(id).length > 0;
-    }
-    // The notes for a row, or null when the registry has nothing worth a tip.
-    function _notesOf(id) {
-        const n = root.notes;
-        if (!n || typeof n.notesFor !== "function")
-            return null;
-        const r = n.notesFor(id);
-        if (!r) return null;
-        const hasLines = (r.strengths && r.strengths.length > 0)
-                      || (r.caveats && r.caveats.length > 0);
-        return (hasLines || (r.compare && String(r.compare).length > 0)) ? r : null;
+    // The tip's lines: [{ text, lead, gap }], `gap` for the first line of a group.
+    function tipLinesOf(m) {
+        const id = m && m.id ? String(m.id) : "";
+        const svc = root.service;
+        const out = [];
+        if (svc && typeof svc.speedOf === "function")
+            out.push({ text: Facts.measured(svc.speedOf(id)), lead: true, gap: false });
+        const groups = [Facts.described(m), [root._capTextOf(id)]];
+        for (let g = 0; g < groups.length; g++) {
+            const lines = groups[g].filter(t => t.length > 0);
+            for (let i = 0; i < lines.length; i++)
+                out.push({ text: lines[i], lead: false, gap: i === 0 && out.length > 0 });
+        }
+        return out;
     }
 
     // ---- The capability dots, one component for the pill and the rows ------
@@ -1326,7 +1273,6 @@ Item {
         anchors.fill: parent
         raised: true
         baseRadius: 8
-        surfaceColor: root.surfaceColor
         backgroundColor: Mix.c(root.buttonPlateau, root.buttonPlateauHover, root._pillHoverF)
         bevelColor: root.buttonBevel
         shadowColor: root.buttonShadow
@@ -1431,8 +1377,8 @@ Item {
         onTriggered: { root._refreshVram(); root._refreshMoe(); }
     }
     // A popup destroyed with the list open would leave the service polling
-    // fast forever.
-    Component.onDestruction: root._setVramLive(false)
+    // fast forever; one destroyed with it shut has nothing to clear.
+    Component.onDestruction: if (root.open) root._setVramLive(false)
 
     // Dismiss layer: full-bleed over the overlay (or, parentless fallback, a
     // deliberately huge sheet -- nothing in the popup clips this band). It does
@@ -1546,7 +1492,6 @@ Item {
             // The ground OUTSIDE the box is whatever the list floats over,
             // which -- opening upward from the composer -- is the transcript's
             // container, not the popup's surface.
-            surfaceColor: root.listBoxColor
             backgroundColor: root.fieldColor
             bevelColor: root.bevelColor
             shadowColor: root.shadowColor
@@ -2151,12 +2096,10 @@ Item {
                             }
                         }
 
-                        // WHAT THIS MODEL IS FOR: the notes, to
-                        // the LEFT of the drop-down. The row starts `_pad`
-                        // inside the box's edge, so the gap carries the tip
-                        // past that edge by the shell's tip gap -- never
-                        // over the list. Nothing when the registry has
-                        // nothing to say.
+                        // What is known about this model, to the LEFT of the
+                        // drop-down. The row starts `_pad` inside the box's edge,
+                        // so the gap carries the tip past that edge by the shell's
+                        // tip gap -- never over the list.
                         HoverTip {
                             // NOT WHILE THE BOX IS MOVING: a tip
                             // maps its anchor once, at open, and this row
@@ -2164,7 +2107,7 @@ Item {
                             // mid-flight hangs where the row was. It comes
                             // back on its own delay once the box has settled.
                             show: rowArea.containsMouse && !dropdown._resizing
-                                  && root._tipOf(row._id)
+                                  && root.tipLinesOf(row.modelData).length > 0
                             anchorItem: row
                             overlayItem: root.overlayItem
                             side: "left"
@@ -2184,12 +2127,6 @@ Item {
                         Component {
                             id: notesTipContent
                             Item {
-                                id: notesBody
-                                readonly property var notes: root._notesOf(row._id)
-                                readonly property var strengths: notesBody.notes && notesBody.notes.strengths ? notesBody.notes.strengths : []
-                                readonly property var caveats: notesBody.notes && notesBody.notes.caveats ? notesBody.notes.caveats : []
-                                readonly property string compare: notesBody.notes && notesBody.notes.compare ? String(notesBody.notes.compare) : ""
-                                readonly property string reads: root._capTextOf(row._id)
                                 implicitWidth: root.notesTipWidth + 6
                                 implicitHeight: notesCol.implicitHeight
                                 Column {
@@ -2198,56 +2135,18 @@ Item {
                                     width: root.notesTipWidth
                                     spacing: 2
                                     Repeater {
-                                        model: notesBody.strengths
-                                        NoteLine {
-                                            required property string modelData
-                                            mark: "+"
-                                            body: modelData
-                                            tint: root.primaryText
+                                        model: root.tipLinesOf(row.modelData)
+                                        Text {
+                                            id: tipLine
+                                            required property var modelData
+                                            width: notesCol.width
+                                            topPadding: tipLine.modelData.gap ? 4 : 0
+                                            wrapMode: Text.WordWrap
+                                            text: tipLine.modelData.text
+                                            color: tipLine.modelData.lead ? root.primaryText : root.mutedText
+                                            font.family: root.fontFamily
+                                            font.pixelSize: root.tipFontSize
                                         }
-                                    }
-                                    Repeater {
-                                        model: notesBody.caveats
-                                        NoteLine {
-                                            required property string modelData
-                                            mark: "−"
-                                            body: modelData
-                                            tint: root.faintText
-                                        }
-                                    }
-                                    // The compare sentence, last, a
-                                    // paragraph of its own.
-                                    Item {
-                                        width: 1
-                                        height: 4
-                                        visible: notesBody.compare.length > 0
-                                                 && (notesBody.strengths.length > 0 || notesBody.caveats.length > 0)
-                                    }
-                                    Text {
-                                        width: parent.width
-                                        visible: notesBody.compare.length > 0
-                                        wrapMode: Text.WordWrap
-                                        text: notesBody.compare
-                                        color: root.mutedText
-                                        font.family: root.fontFamily
-                                        font.pixelSize: root.tipFontSize
-                                    }
-                                    // What it may read, last: a fact of the
-                                    // module, not of the registry.
-                                    Item {
-                                        width: 1
-                                        height: 4
-                                        visible: notesBody.reads.length > 0
-                                                 && (notesBody.strengths.length > 0 || notesBody.caveats.length > 0 || notesBody.compare.length > 0)
-                                    }
-                                    Text {
-                                        width: parent.width
-                                        visible: notesBody.reads.length > 0
-                                        wrapMode: Text.WordWrap
-                                        text: notesBody.reads
-                                        color: root.mutedText
-                                        font.family: root.fontFamily
-                                        font.pixelSize: root.tipFontSize
                                     }
                                 }
                             }
@@ -2399,7 +2298,6 @@ Item {
                 ShadowBox {
                     anchors.fill: parent
                     baseRadius: 8
-                    surfaceColor: root.fieldColor
                     backgroundColor: root.headerBoxColor
                     bevelColor: root.bevelColor
                     // Focus lives in the inset shadow, the same place a

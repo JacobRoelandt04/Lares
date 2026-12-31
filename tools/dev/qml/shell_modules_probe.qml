@@ -96,7 +96,11 @@ ShellRoot {
                     h.font = root.frame.cfg.font;
                     console.log("SMOD HOT " + JSON.stringify(h));
                     const keys = {};
-                    for (const k of ["notes", "clipboard", "picker", "launcher", "ltop"]) {
+                    root.frame.owners.launcher.liveWindow = false;       // it would ask Hyprland which window is under it first
+                    // every popup the frame has (its owners, less the strips and the cards) and every key that names one
+                    const popups = Object.keys(root.frame.owners).filter(o => ["osd", "windowtray", "power", "idle"].indexOf(o) < 0);
+                    keys.unnamed = popups.filter(o => !router.keys.some(r => r.owner === o));
+                    for (const k of router.keys.filter(r => r.owner).map(r => r.name)) {
                         router.press(k);
                         const o = mockServices.focusedOwner(k);
                         keys[k] = !!o && o.popupMine === true;

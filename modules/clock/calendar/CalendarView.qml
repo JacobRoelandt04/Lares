@@ -74,6 +74,9 @@ Item {
     property var usageTint: null
     property real usageTintF: 0
     property color usageTintColor: Theme.accent
+    // Pomodoro history overlay (P key), passed to every row.
+    property var pomoOverlay: null
+    property real pomoOverlayF: 0
     property color selectedTextColor: Theme.textOnAccent
     property color weekOffsetAccentColor: Theme.accent
 
@@ -228,6 +231,8 @@ Item {
                 usageTint: root.usageTint
                 usageTintF: root.usageTintF
                 usageTintColor: root.usageTintColor
+                pomoOverlay: root.pomoOverlay
+                pomoOverlayF: root.pomoOverlayF
 
                 onDaySelected: (d) => root.daySelected(d)
                 onArrivedAtTarget: root._onStripArrived()

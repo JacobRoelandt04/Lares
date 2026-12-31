@@ -1,25 +1,57 @@
-// One beat of everything: the totals always (they feed the 30-minute history), the per-process scan only while
-// a client watches processes. What runs with nobody listening is exactly: /proc/stat, meminfo, diskstats,
-// mounts, the net counters, sensors, the battery, the GPUs' guard (and their figures where the guard allows),
-// the NPUs. No fd walk unless an awake headless GPU needs its holders.
+// One beat of everything. What a beat reads follows who looks:
+//
+//   nobody (ltop closed, what runs all day)   the figures the graphs draw, straight from the kernel's counters into the history's row:
+//                                             a handful of files kept open, no text written, no process looked at
+//   somebody                                  a tick: those, what else the boxes show, and the processes if they are watched
+//
+// Only an awake card that drives no display makes a closed ltop look at the processes (who holds it: guard.rs).
+use crate::bpf::Bpf;
 use crate::cpu::Cpu;
-use crate::fdscan::FdScan;
+use crate::exclude::{Exclude, Rule};
 use crate::gpu::Gpus;
-use crate::history::History;
+use crate::gpuprocs;
+use crate::history::{Drawn, History};
 use crate::mem::Mem;
 use crate::net::Net;
-use crate::netbpf::NetBpf;
 use crate::npu::Npus;
 use crate::power::Power;
 use crate::procs::Procs;
 use crate::roots::Roots;
 use crate::sensors::Sensors;
-use crate::util::wall_ms;
+use crate::tasks::{Ask, Tasks};
+use crate::util::{list_dir, read_trim, wall_ms, APART_MS};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
+use std::io::Write;
 
-/// The slow sources of the last whole beat: gpus, sensors, npus, the processes' GPU figures, power.
-type Slow = (Value, Value, Value, HashMap<u32, crate::gpu::ProcGpu>, Value);
+/// What a tick is for.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Look {
+    /// Every sensor, not the CPU's alone.
+    pub sensors: bool,
+    /// The processes, with what the columns shown need (`fds`: the GPUs').
+    pub procs: Option<Ask>,
+    /// Every process's row, changed or not (a client of the first protocol).
+    pub every_row: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pace {
+    /// The beat (a second): the history's row.
+    Whole,
+    /// One between whole beats, for a client that asked for a faster rate: the cheap fast sources again (cpu, memory, the disks', the
+    /// network, the processes), the slow ones as they were.
+    Sub,
+    /// A tick somebody asked for now: the last beat's figures as they are, and what only a look needs.
+    Again,
+}
+
+/// Nobody looking, the energy counters are read every this many beats (`power::Energy`), and what the machine consists of is looked over
+/// every `LAY_OUT` (every `LAY_OUT_OPEN` while somebody looks).
+const WARM: u64 = 10;
+const LAY_OUT: u64 = 60;
+const LAY_OUT_OPEN: u64 = 10;
+const START: u64 = 5;
 
 pub struct Collector {
     pub roots: Roots,
@@ -31,56 +63,67 @@ pub struct Collector {
     npus: Npus,
     power: Power,
     pub procs: Procs,
-    scan: FdScan,
-    pub bpf: Option<NetBpf>,
+    tasks: Tasks,
+    pub bpf: Option<Bpf>,
+    pub exclude: Exclude,
     pub history: History,
+    drawn: Drawn,
+    /// What those who follow the processes want of them, None: nobody does. Their list is kept from look to look.
+    follow: Option<Ask>,
     pub tick: u64,
-    /// Whole beats so far: the clock of every slow cadence (mounts, addresses, sensors, the GPU list), which
-    /// a faster rate asked by a client must not speed up.
+    /// Whole beats so far: the clock of every slow cadence, which a faster rate must not speed up.
     pub whole: u64,
     pub beat_ms: u64,
-    /// What a sub-beat repeats from the last whole beat (the GPUs, the sensors, the NPUs and the processes'
-    /// GPU figures are read once a whole beat whatever the rate).
-    slow: Option<Slow>,
-    pub host: String,
-    /// Thread CPU per section, summed (`LTOPD_PROFILE=1` with --beats: the cost probe's ablation).
+    /// The beat of the last layout (0: due now), and what was there.
+    laid_at: u64,
+    names: Vec<String>,
+    /// The slow sources were read for a look since the last whole beat.
+    looked: bool,
+    gpu_procs_ms: u64,
+    buf: Vec<u8>,
+    host: String,
+    /// The CPU time of each part of the beats so far, ns (`LTOPD_PROFILE=1`); not of the first `START`, which find everything anew.
     pub prof: Option<BTreeMap<&'static str, u64>>,
-}
-
-fn hostname(r: &Roots) -> String {
-    crate::util::read_trim(&r.proc_path("sys/kernel/hostname")).unwrap_or_default()
 }
 
 impl Collector {
     pub fn new(roots: Roots, beat_ms: u64, history_beats: usize) -> Self {
-        let cpu = Cpu::new(&roots);
-        let mem = Mem::new(&roots);
-        let sensors = Sensors::new(&roots);
-        let host = hostname(&roots);
-        Collector {
-            cpu,
-            mem,
-            net: Net::default(),
-            sensors,
+        let mut c = Collector {
+            cpu: Cpu::new(&roots),
+            mem: Mem::new(&roots),
+            net: Net::new(&roots),
+            sensors: Sensors::default(),
             gpus: Gpus::default(),
             npus: Npus::default(),
             power: Power::default(),
-            procs: Procs::new(),
-            scan: FdScan::default(),
+            procs: Procs::default(),
+            tasks: Tasks::default(),
             bpf: None,
+            exclude: Exclude::default(),
             history: History::new(history_beats),
+            drawn: Drawn(Some(Vec::new())),
+            follow: None,
             tick: 0,
             whole: 0,
             beat_ms,
-            slow: None,
-            host,
+            laid_at: 0,
+            names: Vec::new(),
+            looked: false,
+            gpu_procs_ms: 0,
+            buf: Vec::new(),
+            host: read_trim(&roots.proc_path("sys/kernel/hostname")).unwrap_or_default(),
             prof: None,
             roots,
-        }
+        };
+        c.draw(Drawn::default());
+        c
     }
 
     /// Whether ltop is open (any client said so): the GPU watch rule's input (guard.rs `Watch`).
     pub fn set_open(&mut self, open: bool) {
+        if open && !self.gpus.open {
+            self.laid_at = 0;
+        }
         self.gpus.open = open;
     }
 
@@ -89,218 +132,215 @@ impl Collector {
         self.gpus.watch_cfg = cfg;
     }
 
+    /// Which series the graphs draw.
+    pub fn draw(&mut self, drawn: Drawn) {
+        if drawn != self.drawn {
+            self.cpu.draw(&mut self.history, &drawn);
+            self.drawn = drawn;
+        }
+    }
+
+    /// What those who follow the processes want of them together, None: nobody does.
+    pub fn follow(&mut self, what: Option<Ask>) {
+        self.follow = what;
+        if let Some(b) = self.bpf.as_mut() {
+            b.count_net(what.is_some_and(|a| a.net));
+        }
+    }
+
+    /// Traffic exclusion rules for aerial (merged across clients).
+    pub fn set_exclude(&mut self, rules: Vec<Rule>, now_ms: u64) {
+        self.exclude.set_rules(rules, &self.roots, self.bpf.as_mut(), &mut self.tasks, now_ms);
+    }
+
+    /// Atomic snapshot of interface total + excluded counters.
+    pub fn exclude_snapshot(&mut self) -> Value {
+        self.exclude.snapshot(&self.roots, self.bpf.as_ref(), &mut self.net, &mut self.buf)
+    }
+
     /// The static facts a client gets on connecting.
     pub fn hello(&self) -> Value {
         json!({
-            "t": "hello", "v": 1, "beatMs": self.beat_ms, "historyBeats": self.history.cap(), "historyCap": self.history.cap(),
+            "t": "hello", "v": 2, "beatMs": self.beat_ms, "historyBeats": self.history.cap(), "historyCap": self.history.cap(),
             "cpuName": self.cpu.name, "cores": self.cpu.cores, "memTotal": self.mem.total,
-            "host": self.host, "clkTck": self.procs.clk_tck,
+            "host": self.host, "clkTck": crate::tasks::clk_tck(),
             "netPerProcess": self.bpf.is_some(),
-            "kernel": crate::util::read_trim(&self.roots.proc_path("sys/kernel/osrelease")),
+            "netExclude": self.bpf.as_ref().is_some_and(Bpf::excl_supported),
+            // what this boot is: the kernel, its options (not where it was loaded from) and the firmware
+            "kernel": read_trim(&self.roots.proc_path("sys/kernel/osrelease")),
+            "cmdline": read_trim(&self.roots.proc_path("cmdline")).map(|l| {
+                l.split_ascii_whitespace().filter(|w| !w.starts_with("BOOT_IMAGE=") && !w.starts_with("initrd=")).collect::<Vec<_>>().join(" ")
+            }),
+            "bios": read_trim(&self.roots.sys_path("class/dmi/id/bios_version")),
         })
     }
 
-    /// One beat. `want_procs`: somebody watches the process list.
-    /// One beat. `want_procs`: a client watches the process list; `attended`: any client is connected (the
-    /// sources that are costly and slow to change are read on their attended cadence, else a slower one).
-    pub fn beat(&mut self, now_ms: u64, want_procs: bool, attended: bool) -> Value {
-        self.beat_at(now_ms, want_procs, attended, true)
-    }
-
-    /// One beat, whole or not. A sub-beat (a client asked for a rate faster than the beat: the `rate` command)
-    /// reads the cheap fast sources again (cpu, memory and disks' rates, the network, the processes) and repeats
-    /// the slow ones; it carries no history sample (`h`): the history stays one sample a whole beat.
-    pub fn beat_at(&mut self, now_ms: u64, want_procs: bool, attended: bool, whole: bool) -> Value {
-        self.tick += 1;
-        let whole = whole || self.slow.is_none();
+    /// One beat. `look`: somebody gets a tick, and it is given back as JSON without its closing brace (server.rs adds each client's rows of
+    /// the history).
+    pub fn beat(&mut self, now_ms: u64, pace: Pace, look: Option<&Look>) -> Option<Vec<u8>> {
+        let whole = pace == Pace::Whole || self.whole == 0;
+        let mut t0 = thread_ns(&self.prof);
         if whole {
             self.whole += 1;
+            self.looked = false;
         }
-        let wt = self.whole;
-        let r = self.roots.clone();
-        let want_procs = want_procs || cfg!(feature = "arm-alwaysprocs");
-        let mut t0 = thread_ns();
-        let cpu = self.cpu.collect(&r, now_ms);
-        lap(&mut self.prof, "cpu", &mut t0);
-        let mem = self.mem.collect(&r, now_ms, wt, attended);
-        lap(&mut self.prof, "mem", &mut t0);
-        let net = self.net.collect(&r, now_ms, wt);
-        lap(&mut self.prof, "net", &mut t0);
-        let pids = if want_procs { self.procs.pids(&r, wt) } else { Vec::new() };
-        lap(&mut self.prof, "pids", &mut t0);
-        let (gpus, sensors, npus, gpu_procs, power) = if whole {
-        // The fd walk: for the process columns, or for the holders of an awake headless GPU (the guard).
-        self.gpus.refresh(&r, wt);
-        lap(&mut self.prof, "gpulist", &mut t0);
-        let need_holders = self.gpus.cards().iter().any(|c| {
-            let st = crate::util::read_trim(&c.dev.join("power/runtime_status"));
-            st.as_deref() == Some("active") && !c.boot_vga
-        });
-        let scan = if want_procs || need_holders {
-            let every = if want_procs { crate::fdscan::FULL_EVERY } else { crate::fdscan::CLOSED_EVERY };
-            let hot: Vec<String> =
-                self.gpus.cards().iter().filter(|c| !c.boot_vga).flat_map(|c| c.nodes.iter().cloned()).collect();
-            self.scan.update(&r, wt, if want_procs { Some(&pids) } else { None }, every, &hot);
-            Some(&self.scan)
-        } else {
-            self.scan.clear();
-            None
-        };
-        lap(&mut self.prof, "scan", &mut t0);
-        let (gpus, gpu_procs) = self.gpus.collect(&r, wt, now_ms, scan, want_procs);
-        lap(&mut self.prof, "gpus", &mut t0);
-        let sensors = self.sensors.collect(&r, wt, self.cpu.cores, &self.gpus.blocked, attended, want_procs);
-        lap(&mut self.prof, "sensors", &mut t0);
-        let npus = self.npus.collect(&r, now_ms);
-        lap(&mut self.prof, "npus", &mut t0);
-        let power = self.power.collect(&r, wt, now_ms, &self.gpus.blocked);
-        lap(&mut self.prof, "power", &mut t0);
-        self.slow = Some((gpus.clone(), sensors.clone(), npus.clone(), gpu_procs.clone(), power.clone()));
-        (gpus, sensors, npus, gpu_procs, power)
-        } else {
-            let s = self.slow.clone().unwrap_or_default();
-            (s.0, s.1, s.2, s.3, s.4)
-        };
-        let procs = if want_procs {
-            let net_p: HashMap<u32, (u64, u64)> = match self.bpf.as_mut() {
-                Some(b) => b.rates(now_ms),
-                None => HashMap::new(),
-            };
-            Some(self.procs.collect(&r, self.tick, now_ms, &pids, self.cpu.cputimes, self.mem.total, &net_p, &gpu_procs))
-        } else {
-            self.procs.reset();
-            None
-        };
-        lap(&mut self.prof, "procs", &mut t0);
-        let out = json!({
-            "t": "tick", "seq": self.tick, "wall": wall_ms(), "whole": whole,
-            "cpu": cpu, "mem": mem, "net": net, "gpus": gpus, "npus": npus, "sensors": sensors,
-            "power": power, "procs": procs,
-        });
-        // The sample is in the tick too (`h`): a client continues the history it was sent with the very figures
-        // the ring keeps, with no second copy of this function to drift from it.
-        let mut out = out;
+        self.lay_out(whole, look.is_some());
+        self.lap("layout", &mut t0);
+        if whole || pace == Pace::Sub {
+            self.cpu.read(&mut self.buf, whole.then_some(&mut self.history));
+            self.lap("cpu", &mut t0);
+            self.mem.read(&self.roots, now_ms, &mut self.buf, whole.then_some(&mut self.history));
+            self.lap("mem", &mut t0);
+            self.net.read(&self.roots, now_ms, &mut self.buf, whole.then_some(&mut self.history));
+            self.lap("net", &mut t0);
+        }
+        let slow = whole || (look.is_some() && !self.looked);
+        let procs = look.and_then(|l| l.procs).or(cfg!(feature = "arm-alwaysprocs").then(Ask::default));
+        self.look_at_procs(now_ms, slow, procs);
+        self.lap("procs", &mut t0);
+        if slow {
+            self.slow_sources(now_ms, look, &mut t0);
+        }
         if whole {
-            let sample = history_sample(&out);
-            self.history.push(&sample);
-            out["h"] = json!(sample);
+            self.history.push();
+        } else {
+            self.history.clear();
         }
-        lap(&mut self.prof, "history", &mut t0);
-        out
+        let line = look.map(|l| self.write(whole, l));
+        self.lap("write", &mut t0);
+        line
     }
 
-}
+    /// What the machine consists of: a card, a sensor, an NPU that came or went.
+    fn lay_out(&mut self, whole: bool, looks: bool) {
+        let due = whole && self.whole >= self.laid_at + if looks { LAY_OUT_OPEN } else { LAY_OUT };
+        if self.laid_at > 0 && !due {
+            return;
+        }
+        self.laid_at = self.whole;
+        let r = &self.roots;
+        let names: Vec<String> = ["drm", "hwmon", "accel", "powercap", "power_supply"]
+            .iter()
+            .flat_map(|c| list_dir(&r.sys_path("class").join(c)))
+            .collect();
+        if names == self.names && self.whole > 1 {
+            return;
+        }
+        self.names = names;
+        self.gpus.lay_out(r, &mut self.history);
+        self.npus.lay_out(r, &mut self.history);
+        self.sensors.lay_out(r);
+        self.power.lay_out(r);
+    }
 
-fn lap(prof: &mut Option<BTreeMap<&'static str, u64>>, name: &'static str, t0: &mut u64) {
-    if let Some(p) = prof.as_mut() {
-        let t = thread_ns();
-        *p.entry(name).or_insert(0) += t - *t0;
-        *t0 = t;
+    /// The processes, where the look wants them or the guard asks who holds a card.
+    fn look_at_procs(&mut self, now_ms: u64, slow: bool, wanted: Option<Ask>) {
+        let guarded = slow && self.gpus.wake(self.whole, now_ms);
+        if wanted.is_none() && !guarded {
+            if slow && self.exclude.needs_pid_refresh() {
+                self.exclude.refresh_pids(&self.roots, self.bpf.as_mut(), &mut self.tasks, now_ms);
+            } else if slow && self.follow.is_none() {
+                self.procs.reset();
+                self.tasks.rest();
+            }
+            return;
+        }
+        // (the guard's own look between two ticks counts for those who follow too)
+        let mut ask = wanted.or(self.follow).unwrap_or_default();
+        ask.fds |= guarded;
+        let r = &self.roots;
+        let raws = self.tasks.scan(r, self.bpf.as_mut(), &ask, now_ms);
+        self.procs.take(raws, &ask, now_ms, self.cpu.cores);
+        if slow && self.exclude.needs_pid_refresh() {
+            let raws_copy: Vec<crate::tasks::Raw> = self.procs.list.iter().map(|p| p.raw).collect();
+            self.exclude.refresh_from_raws(r, self.bpf.as_mut(), &raws_copy);
+        }
+        if ask.fds {
+            let guarded: &[String] = if guarded { &self.gpus.guarded } else { &[] };
+            for p in &mut self.procs.list {
+                p.gpu.walk(r, self.bpf.as_ref(), &p.raw, guarded, now_ms);
+            }
+        }
+    }
+
+    /// The sources read once a whole beat, and once more for a look that comes after it.
+    fn slow_sources(&mut self, now_ms: u64, look: Option<&Look>, t0: &mut u64) {
+        let r = &self.roots;
+        let looks = look.is_some();
+        self.looked |= looks;
+        let gpu_procs = look.and_then(|l| l.procs).is_some_and(|a| a.fds);
+        let holders = gpuprocs::holders(&self.procs.list);
+        self.gpus.read(r, self.whole, now_ms, &holders, looks, gpu_procs, &self.drawn, &mut self.history);
+        let since = now_ms.saturating_sub(self.gpu_procs_ms);
+        if gpu_procs && since >= APART_MS {
+            gpuprocs::read(r, &mut self.gpus, &mut self.procs.list, since);
+            self.gpu_procs_ms = now_ms;
+        }
+        self.lap("gpus", t0);
+        self.sensors.read(self.whole, now_ms, &self.gpus.blocked, look.map(|l| l.sensors), Some(&mut self.history));
+        self.lap("sensors", t0);
+        self.npus.read(now_ms, looks, &mut self.history);
+        self.lap("npus", t0);
+        self.cpu.read_more(&self.roots, now_ms, looks, Some(&mut self.history));
+        if looks {
+            self.power.read(now_ms, &self.gpus.blocked);
+        } else if self.whole % WARM == 0 {
+            self.cpu.package.read(now_ms);
+            self.gpus.warm(now_ms);
+            self.power.warm(now_ms);
+        }
+        self.lap("power", t0);
+    }
+
+    fn write(&mut self, whole: bool, look: &Look) -> Vec<u8> {
+        self.tick += 1;
+        let r = &self.roots;
+        let mut o = Vec::with_capacity(16 << 10);
+        let _ = write!(o, "{{\"t\":\"tick\",\"seq\":{},\"wall\":{},\"whole\":{whole}", self.tick, wall_ms());
+        let parts = [
+            ("cpu", self.cpu.json(r)),
+            ("mem", self.mem.json(r)),
+            ("net", self.net.json(r, self.whole)),
+            ("gpus", self.gpus.json()),
+            ("npus", self.npus.json()),
+            ("sensors", self.sensors.json(look.sensors)),
+            ("power", self.power.json()),
+        ];
+        for (name, v) in parts {
+            let _ = write!(o, ",\"{name}\":{v}");
+        }
+        o.extend_from_slice(b",\"procs\":");
+        if look.procs.is_some() {
+            self.procs.json(r, &self.gpus, self.mem.total, look.every_row, &mut o);
+        } else {
+            o.extend_from_slice(b"null");
+        }
+        o
+    }
+
+    fn lap(&mut self, name: &'static str, t0: &mut u64) {
+        if self.prof.is_some() {
+            let t = thread_ns(&self.prof);
+            if let Some(p) = self.prof.as_mut().filter(|_| self.whole > START) {
+                *p.entry(name).or_insert(0) += t - *t0;
+            }
+            *t0 = t;
+        }
+    }
+
+    /// Each part and its µs a beat.
+    pub fn profile(&self) -> Vec<(&'static str, f64)> {
+        let beats = self.whole.saturating_sub(START).max(1) as f64;
+        self.prof.iter().flatten().map(|(part, ns)| (*part, *ns as f64 / 1e3 / beats)).collect()
     }
 }
 
-fn thread_ns() -> u64 {
-    // LTOPD_PROFILE=ctx counts the section's voluntary context switches (blocking reads) instead of its CPU.
-    if std::env::var_os("LTOPD_PROFILE").is_some_and(|v| v == "ctx") {
-        return std::fs::read_to_string("/proc/thread-self/status")
-            .ok()
-            .and_then(|t| t.lines().find(|l| l.starts_with("voluntary_ctxt_switches")).and_then(|l| l.split_whitespace().nth(1)?.parse().ok()))
-            .unwrap_or(0)
-            * 1_000_000;
+/// The CPU time this thread has used (0 without a profile).
+fn thread_ns(prof: &Option<BTreeMap<&'static str, u64>>) -> u64 {
+    if prof.is_none() {
+        return 0;
     }
     let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
     ts.tv_sec as u64 * 1_000_000_000 + ts.tv_nsec as u64
-}
-
-/// The figures a graph draws, by series name.
-pub fn history_sample(t: &Value) -> BTreeMap<String, f64> {
-    let mut s = BTreeMap::new();
-    let mut put = |k: String, v: &Value| {
-        if let Some(x) = v.as_f64() {
-            s.insert(k, x);
-        }
-    };
-    put("cpu.total".into(), &t["cpu"]["total"]);
-    if let Some(f) = t["cpu"]["fields"].as_object() {
-        for (k, v) in f {
-            put(format!("cpu.{k}"), v);
-        }
-    }
-    if let Some(c) = t["cpu"]["cores"].as_array() {
-        for (i, v) in c.iter().enumerate() {
-            put(format!("cpu.core.{i}"), v);
-        }
-    }
-    put("cpu.watts".into(), &t["cpu"]["watts"]);
-    put("cpu.freq".into(), &t["cpu"]["freqMHz"]);
-    put("cpu.temp".into(), &t["sensors"]["cpu"]["c"]);
-    let total = t["mem"]["total"].as_f64().unwrap_or(1.0).max(1.0);
-    for k in ["used", "available", "cached", "free"] {
-        if let Some(v) = t["mem"][k].as_f64() {
-            put(format!("mem.{k}"), &json!(v * 100.0 / total));
-        }
-    }
-    if let (Some(u), Some(tt)) = (t["mem"]["swapUsed"].as_f64(), t["mem"]["swapTotal"].as_f64()) {
-        if tt > 0.0 {
-            put("mem.swap".into(), &json!(u * 100.0 / tt));
-        }
-    }
-    if let Some(a) = t["mem"]["devices"].as_array() {
-        for d in a {
-            let n = d["dev"].as_str().unwrap_or("");
-            put(format!("dev.{n}.read"), &d["read"]);
-            put(format!("dev.{n}.write"), &d["write"]);
-            put(format!("dev.{n}.busy"), &d["busy"]);
-        }
-    }
-    if let Some(a) = t["mem"]["disks"].as_array() {
-        for d in a {
-            let n = d["mount"].as_str().unwrap_or("");
-            put(format!("disk.{n}.read"), &d["read"]);
-            put(format!("disk.{n}.write"), &d["write"]);
-        }
-    }
-    if let Some(a) = t["net"]["ifaces"].as_array() {
-        for i in a {
-            let n = i["name"].as_str().unwrap_or("");
-            put(format!("net.{n}.down"), &i["down"]);
-            put(format!("net.{n}.up"), &i["up"]);
-        }
-    }
-    if let Some(a) = t["gpus"].as_array() {
-        for g in a {
-            let n = g["id"].as_str().unwrap_or("");
-            put(format!("gpu.{n}.util"), &g["util"]);
-            put(format!("gpu.{n}.watts"), &g["watts"]);
-            put(format!("gpu.{n}.temp"), &g["tempC"]);
-            put(format!("gpu.{n}.clock"), &g["clockMHz"]);
-            put(format!("gpu.{n}.memutil"), &g["memUtil"]);
-            if let (Some(u), Some(tt)) = (g["vramUsed"].as_f64(), g["vramTotal"].as_f64()) {
-                if tt > 0.0 {
-                    put(format!("gpu.{n}.vram"), &json!(u * 100.0 / tt));
-                }
-            }
-        }
-    }
-    if let Some(a) = t["npus"].as_array() {
-        for g in a {
-            put(format!("npu.{}.util", g["id"].as_str().unwrap_or("")), &g["util"]);
-        }
-    }
-    if let Some(a) = t["sensors"]["temps"].as_array() {
-        for x in a {
-            put(format!("temp.{}", x["id"].as_str().unwrap_or("")), &x["c"]);
-        }
-    }
-    if let Some(a) = t["sensors"]["fans"].as_array() {
-        for x in a {
-            put(format!("fan.{}", x["id"].as_str().unwrap_or("")), &x["rpm"]);
-        }
-    }
-    put("power.total".into(), &t["power"]["totalW"]);
-    put("bat.percent".into(), &t["sensors"]["battery"]["percent"]);
-    put("bat.watts".into(), &t["sensors"]["battery"]["watts"]);
-    drop(put);
-    s
 }

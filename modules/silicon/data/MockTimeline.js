@@ -167,7 +167,7 @@ function defaultStatus() {
             epps: ["performance", "balance_performance", "balance_power", "power"],
             governors: ["performance", "powersave"]
         },
-        limits: { capFloorW: 8, capCeilW: { pl1: 45, pl2: 115 }, maxPerfPct: { min: 50, max: 100 }, eppLocked: false },
+        limits: { capFloorW: { pl1: 8, pl2: 8 }, capCeilW: { pl1: 45, pl2: 115 }, maxPerfPct: { min: 50, max: 100 }, eppLocked: false },
         paths: {},
         prechecks: { mux: { ok: true, why: "" } },
         mux: { stored: "hybrid", wiringNow: "hybrid", record: null },

@@ -17,7 +17,8 @@ KDE Connect id -> USB serial (`links` in the result), and a serial that is an ad
 import re
 
 from . import parse
-from . import state as st
+from . import state as st        # (puts tools/lib on the path)
+import names  # noqa: E402
 
 SKIN_NAMES = [(re.compile(r"^(REDMAGIC 10|NX789)", re.I), "redmagic-10s-pro-moonlight")]
 GENERIC = "generic"
@@ -25,7 +26,7 @@ COMPUTERS = ("desktop", "laptop")
 
 
 def norm(s):
-    return re.sub(r"[^a-z0-9]", "", str(s).lower())
+    return "".join(names.words(s))
 
 
 def skin_of(cfg, key, name):

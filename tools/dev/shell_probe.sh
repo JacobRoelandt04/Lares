@@ -9,6 +9,8 @@
 #   SCALE=1.25 tools/dev/shell_probe.sh          the shell's configured global scale (shell.json's `scale.global`, written into the
 #                                            mock config before the shell starts); the checks speak design px to the shell and
 #                                            logical px to the compositor (round 2, stream SC)
+#   SCALE=auto HYPR_SCALE=1.25 tools/dev/shell_probe.sh   the automatic scale: Hyprland's own on each output; at HYPR_SCALE=2.4 (LOCK-1 is
+#                                            1200 logical px wide, less than the bar needs) lowered until the bar fits
 #   HYPR_SCALE=1.5 tools/dev/shell_probe.sh      Hyprland's own scale of LOCK-1 (LOCK-2 stays 1): the shell's size must not move
 #   SCALE_OUT2=1.75 tools/dev/shell_probe.sh     LOCK-2 gets its OWN entry in shell.json (`scale.outputs.LOCK-2.global`), which wins over the
 #                                            block's global: with SCALE=1.25 HYPR_SCALE=1.5 the two outputs run at three different numbers
@@ -19,7 +21,7 @@
 #   ARM=all tools/dev/shell_probe.sh             every ARM below, each must fail its own check
 #
 # What it holds (tools/dev/shell_platform_probe.py has the checks):
-#   p1  the ready line, the mock mode, `status`, the service census (exactly one of each, no BatteryData), and the OSD
+#   p1  the ready line, the mock mode, `status`, the service census (exactly one of each), and the OSD
 #       owner reads the focus tracker
 #   p2  hyprctl's layers: lares-bar on the TOP layer on each output and no other window of the shell at rest; the main bar reserves 40, the slim bars 0
 #   p3  the input mask on a REAL compositor: a click on an island is the shell's; on the slim bars, in the void between islands,
@@ -58,6 +60,7 @@
 #   fixedreserve the output's reserve is the engine's in design px, not x k                                                p2
 #   fixedslim    the outlet bars are 6 design px, not 6 / k                                                                p12
 #   noindep      the frame's scale is the configured number, not divided by the window's pixel ratio                      p12
+#   nofit        the automatic scale is Hyprland's own on an output the bar does not fit on                                 p12 (SCALE=auto HYPR_SCALE=2.4)
 #   nooutputs    the per-output entries of the scale block are ignored (LOCK-2 gets the global)                            p12 (SCALE_OUT2)
 set -u
 cd "$(dirname "$0")/../.." || exit 1
@@ -68,7 +71,7 @@ export LOCK_ENV="${LOCK_ENV:-shp0}"
 SANDBOX="${SANDBOX:-${SCRATCH:-/tmp}/lares-sandbox-shp}"
 SCR="${SCRATCH:-/tmp}/shellprobe-$LOCK_ENV"
 ONLY="${ONLY:-}"
-ARMS_ALL="slimmask nomask nolayer nokeyboard noreserve noaggregate allosd noscale fixedreserve fixedslim noindep nooutputs noratiobar noratiopopup nozonerow nothick stuckreserve"
+ARMS_ALL="slimmask nomask nolayer nokeyboard noreserve noaggregate allosd noscale fixedreserve fixedslim noindep nofit nooutputs noratiobar noratiopopup nozonerow nothick stuckreserve"
 SCALE="${SCALE:-1}"
 HYPR_SCALE="${HYPR_SCALE:-1}"
 SCALE_OUT2="${SCALE_OUT2:-}"
@@ -80,12 +83,12 @@ if [ "${ARM:-}" = "all" ]; then
     rc=0
     # the group each ARM must fail (a stale anchor that breaks something ELSE proves nothing)
     declare -A NEED=([slimmask]="p3" [nomask]="p3" [nolayer]="p2" [nokeyboard]="p5" [noreserve]="p2" [noaggregate]="p10" [allosd]="p8"
-                     [noscale]="p12" [fixedreserve]="p2" [fixedslim]="p12" [noindep]="p12" [nooutputs]="p12"
+                     [noscale]="p12" [fixedreserve]="p2" [fixedslim]="p12" [noindep]="p12" [nooutputs]="p12" [nofit]="p12"
                      [noratiobar]="p2" [noratiopopup]="p14" [nozonerow]="p4" [nothick]="p12" [stuckreserve]="p9" [replacedframe]="p15")
     for a in ${ONLY_ARMS:-$ARMS_ALL}; do
         # the scale ARMs need a scale to bite on
         ascale="$SCALE"; ahypr="$HYPR_SCALE"; aout="$SCALE_OUT2"; abar="$BAR_RATIO"; apop="$POPUP_RATIO"
-        case "$a" in noscale|fixedreserve|fixedslim) [ "$ascale" = 1 ] && ascale=1.25 ;; noindep) [ "$ascale" = 1 ] && ascale=1.25; [ "$ahypr" = 1 ] && ahypr=1.5 ;; nooutputs) [ "$ascale" = 1 ] && ascale=1.25; [ -z "$aout" ] && aout=1.75 ;; esac
+        case "$a" in nofit) ascale=auto; ahypr=2.4 ;; noscale|fixedreserve|fixedslim) [ "$ascale" = 1 ] && ascale=1.25 ;; noindep) [ "$ascale" = 1 ] && ascale=1.25; [ "$ahypr" = 1 ] && ahypr=1.5 ;; nooutputs) [ "$ascale" = 1 ] && ascale=1.25; [ -z "$aout" ] && aout=1.75 ;; esac
         # the ratio ARMs need a ratio to bite on
         case "$a" in noratiobar|nozonerow|nothick) [ "$abar" = 1 ] && abar=1.25 ;; noratiopopup) [ "$apop" = 1 ] && apop=1.25 ;; esac
         out=$(ARM="$a" ONLY="$ONLY" SCALE="$ascale" HYPR_SCALE="$ahypr" SCALE_OUT2="$aout" BAR_RATIO="$abar" POPUP_RATIO="$apop" SANDBOX="$SANDBOX-$a" LOCK_ENV="${LOCK_ENV}${a:0:3}" SCRATCH="${SCRATCH:-/tmp}" bash "$0" 2>&1)
@@ -157,7 +160,8 @@ case "${ARM:-}" in
     fixedreserve) arm "$SB/modules/shell/ShellScreen.qml" 1 'reserveSrc.ring, win.frameScale, screenFrame.reserveOn)' 'reserveSrc.ring, 1, screenFrame.reserveOn)' ;;
     fixedslim) arm "$SB/modules/shell/ShellFrame.qml" 1 '    readonly property real slim: 6 / Math.max(0.01, frame.frameScale)' '    readonly property real slim: 6' ;;
     noindep) arm "$SB/modules/shell/scale/ShellScale.qml" 1 '        return root.configured(name, "frame") / root.dpr(item);' '        return root.configured(name, "frame");' ;;
-    nooutputs) arm "$SB/modules/shell/scale/ScaleConfig.js" 1 '    const e = _has(cfg.outputs, name) ? cfg.outputs[name] : {};' '    const e = {};' ;;
+    nofit) arm "$SB/modules/shell/scale/ScaleConfig.js" 1 'Math.min(Math.round(out.scale * 120) / 120, fits)' 'Math.round(out.scale * 120) / 120' ;;
+    nooutputs) arm "$SB/modules/shell/scale/ScaleConfig.js" 1 '    return _has(cfg.outputs, name) ? cfg.outputs[name] : {};' '    return {};' ;;
     noratiobar) arm "$SB/modules/shell/ShellScreen.qml" 1 '                barRatio: ShellScale.ratio(win.outputName, "bar")' '                barRatio: 1' ;;
     noratiopopup) arm "$SB/modules/bar/gooey/GooeyBody.qml" 1 '        return Math.max(0.01, bar ? e.barRatio : e.popupRatio);' '        return Math.max(0.01, bar ? e.barRatio : 1);' ;;
     nozonerow) arm "$SB/modules/shell/ShellFrame.qml" 1 '        factor: frame.barRatio
@@ -200,12 +204,13 @@ grep -aq "SHP ready" "$CLOG" || { rl_noresult SHELL_PROBE "$CLOG"; exit 1; }
 
 # The scale: lares.jsonc's `scale`, in the mock's config dir, before the shell starts (the mock reads its files from
 # <state>/lares-shell-mock/config/). Always written, the ring off with it (its 3 px are in the reserve): the shipped
-# defaults are the user's own sizes (2026-12-14), not 1. Hot, so p13 rewrites it.
+# default is automatic, not 1. Hot, so p13 rewrites it.
 CFGD="$("$E" dir)/state/lares-shell-mock/config"
 mkdir -p "$CFGD"
 OUTS=""
 [ -n "$SCALE_OUT2" ] && OUTS=", \"outputs\": { \"LOCK-2\": { \"global\": $SCALE_OUT2 } }"
-printf '{ "scale": { "global": %s, "bar": %s, "popup": %s, "popups": {}%s }, "border": false }\n' "$SCALE" "$BAR_RATIO" "$POPUP_RATIO" "$OUTS" > "$CFGD/lares.jsonc"
+G=$SCALE; [ "$SCALE" != auto ] || G='"auto"'
+printf '{ "scale": { "global": %s, "bar": %s, "popup": %s, "popups": {}%s }, "border": false }\n' "$G" "$BAR_RATIO" "$POPUP_RATIO" "$OUTS" > "$CFGD/lares.jsonc"
 
 # The shell, mock services, the mock's focus following the nested compositor's pointer. A private runtime, config, state
 # and cache are lock_env's; HOME is the user's but nothing below HOME is written (the mock keeps to the state dir).

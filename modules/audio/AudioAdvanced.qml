@@ -17,7 +17,6 @@ Column {
     property AudioStyle style: AudioStyle {}
     property string fontFamily: "Inter"
     property Item overlayItem: null
-    property color ground: Theme.listBox         // what it is carved into: the row's
     spacing: 6
     topPadding: 4
 
@@ -95,7 +94,6 @@ Column {
                     anchors.verticalCenter: parent.verticalCenter
                     trackWidth: 26
                     checked: fmt.on
-                    surfaceColor: adv.ground
                     onToggled: c => {
                         const next = adv.row.formats.filter(f => f !== fmt.modelData.id);
                         if (c)

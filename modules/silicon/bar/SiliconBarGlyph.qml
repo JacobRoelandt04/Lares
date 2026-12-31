@@ -40,7 +40,9 @@ Item {
     property real flexU: 0
     property real flexStrength: 1
 
-    readonly property string text: glyph.profile === 0 ? "\u{F032A}"
+    // a machine with no profiles: the processor itself (md-chip)
+    property bool chip: false
+    readonly property string text: glyph.chip ? "\u{F061A}" : glyph.profile === 0 ? "\u{F032A}"
         : (glyph.profile === 1 ? "\u{F05D1}" : "\u{F140B}")
 
     implicitWidth: glyph.box

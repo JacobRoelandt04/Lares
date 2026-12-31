@@ -12,7 +12,7 @@ import "../OsdKinds.js" as Kinds
 //   signal request(var req)    one partial CONTRACT section 1 request
 //
 // The backend is the shell's ONE AerialService (`aerialBackend` of the OsdService): its facts change under `serial` (bumped LAST,
-// once per publication), OsdKinds.netModelOf folds wifi / wired / proton into a reading and OsdKinds.diffNet turns two readings into
+// once per publication), OsdKinds.netModelOf folds wifi / wired / proton / vpn into a reading and OsdKinds.diffNet turns two readings into
 // events. The FIRST build is the baseline and says nothing, and neither does anything inside `warmupMs` of it (the facts fill in as
 // the helper answers: the connected network appears AFTER the first build). A signal-strength wobble, a scan, a device appearing say
 // nothing: only the connected network changing, a network's failure appearing (the service's own words: "Wrong password"), a wired
@@ -77,7 +77,7 @@ Item {
         ignoreUnknownSignals: true
         function onSerialChanged() {
             const b = root.backend;
-            root._observe(Kinds.netModelOf({ wifi: b.wifi, wired: b.wired, proton: b.proton }));
+            root._observe(Kinds.netModelOf({ wifi: b.wifi, wired: b.wired, proton: b.proton, vpn: b.vpn }));
         }
         function onOsd(kind: string, payload: var) {
             if (kind === "autoTunnel")

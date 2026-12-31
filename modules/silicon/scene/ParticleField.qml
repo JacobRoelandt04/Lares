@@ -34,6 +34,7 @@ ShaderEffect {
     id: root
 
     // ---- the scene's contract ----
+    property bool solo: false            // the board without a graphics card (SoloGeometry.js): its own shader, the same uniforms
     property string emitter: "cpu"
     property int pass: 0                  // sparks: 0 draws those behind the hologram's plane, 1 those in front
     property int count: 0                 // particles in the mesh; 0 = the emitter's own default (<= 8192)
@@ -137,7 +138,7 @@ ShaderEffect {
     // The ROOT of this file: a literal path would resolve against the file that instantiates it, so the path is a Qt.resolvedUrl, and
     // `source` is declared for Qt's built-in shader, which samples it and which the effect can hold before that binding lands.
     property var source: null
-    vertexShader: Qt.resolvedUrl("../shaders/silicon_particles.vert.qsb")
+    vertexShader: Qt.resolvedUrl("../shaders/silicon_" + (root.solo ? "solo_" : "") + "particles.vert.qsb")
     fragmentShader: Qt.resolvedUrl("../shaders/silicon_particles.frag.qsb")
     property vector4d cfgMesh: Qt.vector4d(4 * root._n - 1, root._n, root._kind, root.pass)
     property vector4d cfgView: Qt.vector4d(root.originX, root.originY, root.pxPerMm, root.family)

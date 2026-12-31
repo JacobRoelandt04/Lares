@@ -15,11 +15,14 @@
 #     noguard          deploy is not guarded                         -> "deploy is refused while db.lck exists"
 #     noslow           a crash loop restarts fast for ever, unsaid    -> "the crash loop is said ONCE"
 #     noupdatesaid     the notice leaves a running update out         -> "the notice says that a system update is running"
+#     looksname        another Save does not make another copy         -> "a name of its own"
+#     lookslock        the lock's copy goes without the saved looks   -> "the lock's copy wears them too"
+#     looksfatal       a broken looks.json stops a deploy             -> "a broken looks.json never stops a deploy"
 #     nostale          a dead session's record is never cleared       -> "a dead session's record is cleared"
 #     staleflag        `binds` never calls a line STALE               -> "a bind running a command that is gone is STALE"
 #     cleanupkeepsuser the cleanup drops the user's comment lines too  -> "every line you wrote and every shell line stays"
 #     chezwrite        the cleanup writes chezmoi's source too       -> "chezmoi's source is left alone"
-#     portalblind      setup never judges the portal units           -> "the portal units that are installed (not the termfilechooser's) are TO DO"
+#     portalblind      setup never judges the portal units           -> "the portal units that are installed (not the termfilechooser's) have a row"
 #     portalnotinst    setup asks a drop-in for an uninstalled unit  -> the same
 #     portalwrong      the printed line writes another drop-in       -> "the printed line wrote session.conf (Requisite=graphical-session.target)"
 #     noshim           deploy places no shim at the old names         -> "the shims are in the SNAPSHOTS"
@@ -33,6 +36,11 @@
 #     cleanupnovenv    cleanup-old-name ignores the dictation's venv  -> "it refuses for the dictation's venv"
 #     cleanupnolines   cleanup-old-name ignores your lines            -> "it refuses for your lines"
 #     cleanuplock      cleanup-old-name ignores a lock of the old name -> "it refuses for a lock of the old name"
+#     unforgets        uninstall leaves out a line for a file that is there -> "after those lines only Lares itself is left"
+#     srundo           setup --run walks on into a step's undo        -> "never its undo"
+#     unnostop         uninstall --run goes on while the shell runs  -> "the shell was stopped before its files went"
+#     unenter          uninstall --run takes Enter for yes           -> "Enter alone is no"
+#     optcounts        what is not set up yet counts as a thing to do -> "nothing is missing: exit 0"
 #     boostuid         setup takes a boost unit of another uid for yours -> "R6: a unit written for another uid is TO DO"
 #
 # THE WORLD. A temp dir holds a HOME, an XDG_RUNTIME_DIR, a git repo (the fixture "repo" with a COPY of tools/shell -- the code
@@ -64,6 +72,10 @@
 #   redeploy    a new commit: the supervisor stops the shell, moves current, starts it; lares-ime's changed source is said, an
 #               unchanged one is not; older snapshots pruned (the supervisor's own kept)
 #   apply       apply --commit: committed, the shell deployed on it
+#   looks       (after deploy) what a mockup's Save keeps (config/looks.json): `looks apply` makes the deployed commit's copy again with the
+#               values laid over it and restarts the shell on it, the lock's copy wears them too, a second one does nothing; `status` says
+#               when they are not the ones in the copy; a package transaction refuses it; a row without a place is named; a broken file gives
+#               the plain copy; `looks drop` goes back to Lares's own
 #   pacman      the guard: deploy and restart refused (exit 4; the refusal said through hyprctl notify), apply commits and is not
 #               deployed (exit 4); a deploy after it catches up
 #   fallback    the former panic command: the shell restarted, the line called stale (a notice), nothing else started
@@ -75,12 +87,15 @@
 #               stale lines made on purpose; nothing written; with them fixed, exit 0
 #   setup       every check; the root steps run AS PRINTED on the fake root (sudo dropped), twice, then their undo: /etc byte for
 #               byte; a notification daemon D-Bus could start, masked
+#   setuprun    `lares setup --run` for a newcomer, in a terminal with an answer to each question: nothing without a yes, then everything
+#   newcomer    (after deploy) a fresh home: four things to do, and none left after the command, the deploy and the one line
+#   uninstall   a home and a root with what Lares leaves: the command changes nothing, its printed lines take everything out, and only that
 #   boost       (after deploy) R6, the interaction boost: no row while silicon's helper is not installed; a helper that has
 #               boost-serve: optional ("-") until silicon.jsonc asks, then TO DO; the step's lines run AS PRINTED on the fake root
 #               (sudo dropped), twice: the unit is the snapshot's template with your uid, systemctl asked to enable it; ok; a unit of
 #               another uid is TO DO; the undo takes it out (/etc byte for byte); an older helper gets the rebuild line
 #   cast        (after deploy) R9, casting's two rights: TO DO only while panorama.jsonc casts; the printed lines run on the fake root
-#   ltop        (after deploy) R8, ltop's collector: TO DO while the module is on; the printed install.sh line run on the fake root
+#   ltop        (after deploy) R8, ltop's collector: not set up yet while the module is on; the printed install.sh line run on the fake root
 #               (LTOPD_ROOT, a stand-in binary), twice: binary, socket for your uid, the password-only PAM file; ok; another uid's
 #               unit TO DO; the printed undo: /etc byte for byte; the module off in lares.jsonc: "-" and no step
 #   namemove    (a second world, today's layout: our state / cache / data under the Quickshell names, a deployed shell of the OLD name under
@@ -216,10 +231,13 @@ arm_needle() {
         noslow)           echo "the crash loop is said ONCE" ;;
         noupdatesaid)     echo "the notice says that a system update is running" ;;
         nostale)          echo "a dead session's record is cleared" ;;
+        looksname)        echo "a name of its own" ;;
+        lookslock)        echo "the lock's copy wears them too" ;;
+        looksfatal)       echo "a broken looks.json never stops a deploy" ;;
         staleflag)        echo "a bind running a command that is gone is STALE" ;;
         cleanupkeepsuser) echo "every line you wrote and every shell line stays" ;;
         chezwrite)        echo "chezmoi's source is left alone" ;;
-        portalblind|portalnotinst) echo "the portal units that are installed (not the termfilechooser's) are TO DO" ;;
+        portalblind|portalnotinst) echo "the portal units that are installed (not the termfilechooser's) have a row" ;;
         portalwrong)      echo "the printed line wrote session.conf (Requisite=graphical-session.target)" ;;
         noshim)           echo "the shims are in the SNAPSHOTS" ;;
         shimalways)       echo "the same deploy takes the shims away" ;;
@@ -233,6 +251,11 @@ arm_needle() {
         cleanupnolines)   echo "it refuses for your lines" ;;
         cleanuplock)      echo "it refuses for a lock of the old name" ;;
         sddmfirst)        echo "SDDM is switched only together with" ;;
+        srundo)           echo "never its undo" ;;
+        unnostop)         echo "the shell was stopped before its files went" ;;
+        unenter)          echo "Enter alone is no" ;;
+        unforgets)        echo "after those lines only Lares itself is left" ;;
+        optcounts)        echo "nothing is missing: exit 0" ;;
         boostuid)         echo "R6: a unit written for another uid is TO DO" ;;
         alwayscolour)     echo "setup: the printed steps hold 5 commands" ;;
         nocolour)         echo "setup on a terminal: the commands are coloured" ;;
@@ -246,6 +269,7 @@ arm_scenarios() {
         noguard) echo "deploy start pacman" ;;
         noslow|noupdatesaid) echo "deploy start crashloop" ;;
         nostale) echo "deploy start stale" ;;
+        looksname|lookslock|looksfatal) echo "deploy start looks" ;;
         staleflag) echo "deploy binds" ;;
         cleanupkeepsuser|chezwrite) echo "cleanup" ;;
         portalblind|portalnotinst|portalwrong) echo "deploy setup" ;;
@@ -254,6 +278,9 @@ arm_scenarios() {
         migrateown|noputback|qtshaderours|naivemove) echo "namemove" ;;
         cleanupnovenv|cleanupnolines|cleanuplock) echo "namemove namedeploy nameroot namecleanup" ;;
         sddmfirst) echo "namemove namedeploy nameroot" ;;
+        srundo) echo "deploy setuprun" ;;
+        unforgets|unnostop|unenter) echo "uninstall" ;;
+        optcounts) echo "deploy newcomer" ;;
         boostuid) echo "deploy boost" ;;
         alwayscolour|nocolour) echo "deploy setup" ;;
     esac
@@ -304,6 +331,12 @@ elif arm == "noupdatesaid":
 elif arm == "nostale":
     patch("lares", "    [ -n \"$rec\" ] || return 1\n    [ \"$rec\" != \"${HYPRLAND_INSTANCE_SIGNATURE:-}\" ] || return 1\n    supervisor_alive && return 1\n    hypr_answers_on \"$rec\" && return 1\n    return 0\n}",
           "    return 1\n}")
+elif arm == "looksname":
+    patch("lares", '    [ -n "$id" ] && printf \'%s%s\' "${1:0:28}" "$id" || printf \'%s\' "$1"\n', '    printf \'%s\' "$1"\n')
+elif arm == "lookslock":
+    patch("lares", '[ ! -f "$tmp/$x" ] || cp "$DEPLOY_DIR/$rev/$x" "$tmp/$x"', ':')
+elif arm == "looksfatal":
+    patch("lares", '    SNAP=$(copy_name "$sha")\n', '    SNAP=$(copy_name "$sha")\n    looks_py ident > /dev/null || die "broken looks"\n')
 elif arm == "staleflag":
     patch("lares-config.py", '    """Why an exec command is stale: a `lares` command that is gone, a snapshot path the snapshot does not have."""\n',
           '    """Why an exec command is stale: a `lares` command that is gone, a snapshot path the snapshot does not have."""\n    return []\n')
@@ -311,6 +344,17 @@ elif arm == "cleanupkeepsuser":
     patch("lares-config.py", "        if MARK_OLD.match(line):\n", "        if MARK_OLD.match(line) or line.lstrip().startswith((\"--\", \"#\")):\n")
 elif arm == "chezwrite":
     patch("lares-config.py", "        if os.path.realpath(path).startswith(cz_dir + os.sep):\n", "        if False:\n")
+elif arm == "unforgets":   # a part whose files are there and whose command is not printed
+    patch("lares-uninstall.sh", '        un_cmd "sudo rm $ROOT_DLDDC_RULE && sudo udevadm control --reload"\n', "        UN_N=1; UN_ALL=9\n")
+elif arm == "srundo":
+    patch("lares-setup-run.sh", '/^    (undo|Timeshift, LAST)/q; p', '/^    (Timeshift, LAST)/q; p')
+elif arm == "unnostop":   # --run goes on while the shell still runs
+    patch("lares-uninstall.sh", '            if ! un_cmd "kill $(supervisor_pid)"; then\n', '            if false; then\n')
+    patch("lares-uninstall.sh", '            wait_until 15 un_stopped ||', '            true ||')
+elif arm == "unenter":    # --run takes Enter for yes
+    patch("lares-ask.sh", '            y|yes) return 0 ;;\n            ""|n|no)', '            ""|y|yes) return 0 ;;\n            n|no)')
+elif arm == "optcounts":   # what is not set up yet counts as a thing to do
+    patch("lares", 'SETUP_LATER=$(( SETUP_LATER + 1 )); }', 'SETUP_TODO+=("$1"); }')
 elif arm == "portalblind":   # setup never judges the portal units: a machine with no drop-in reads "ok"
     patch("lares", "            *graphical-session.target*) ;;\n            *) printf '%s\\n' \"$u\" ;;\n", "            *) ;;\n")
 elif arm == "portalnotinst":   # an uninstalled unit is asked for a drop-in too
@@ -384,7 +428,8 @@ SESSION_SIG=fakesig
 . "$FIX/probe_lib.sh"
 
 TOOLSRC=$W/tools/shell   # the code under test: a copy (an ARM patches it), committed into the fixture repo
-export LARES_PACMAN_LOCK=$W/fake/pacman/db.lck LARES_PM_COMMS="pmstub yaystub"
+# (no package manager is looked for by name: lares_tool_probe.sh proves that part, and its stand-ins would refuse a deploy here)
+export LARES_PACMAN_LOCK=$W/fake/pacman/db.lck LARES_PM_COMMS="no-such-pm" LARES_PM_LOCKS="$W/fake/pacman/not-here"
 export LARES_GEOCLUE_AGENT=$FIX/geoclue/agent
 export LARES_ROOT_PREFIX=$W/root LARES_DBUS_SERVICES=$W/dbus LARES_EGL_PLATFORMS=$W/egl   # no NVIDIA platforms in the fake machine: setup checks none
 export LARES_READY_TIMEOUT=10 LARES_OWNER_WAIT=3 LARES_STOP_TIMEOUT=2 LARES_BACKOFF=0.2 LARES_START_WAIT=3
@@ -484,7 +529,8 @@ world_up() {
     make_repo
     mkdir -p "$REPO/tools/shell"
     cp -R "$TOOLSRC/." "$REPO/tools/shell/"
-    ( cd "$REPO" && git add -A tools/shell && git commit -q -m "fixture: the tool under test" )
+    mkdir -p "$REPO/tools/lib"; cp -a "$ROOT"/tools/lib/{atomic,jsonc,looks}.py "$REPO/tools/lib/"      # what the tool's Python imports
+    ( cd "$REPO" && git add -A tools/shell tools/lib && git commit -q -m "fixture: the tool under test" )
     home_hash > "$OUT/home.pristine"
     state_hash > "$OUT/state.pristine"
 }
@@ -512,10 +558,10 @@ sc_dryrun() {
     note "dryrun: deploy --dry-run says what it would snapshot and point, and changes nothing"
     mark dryrun
     T deploy --dry-run
-    check "dryrun: exit 0, 'nothing was changed'" bash -c '[ "$1" -eq 0 ] && grep -aq "nothing was changed" "$2"' _ "$RC" "$OUT/last.out"
+    check "dryrun: exit 0, 'nothing was changed'" bash -c '[ "$1" -eq 0 ] && grep -aq "nothing was changed" "$2" && ! grep -aq "^Traceback" "$2"' _ "$RC" "$OUT/last.out"
     check "dryrun: it says the snapshot, the lock's snapshot and current it WOULD make, and that no config file is touched" bash -c '
         grep -aq "^WOULD SNAPSHOT .* into " "$1" && grep -aq "^WOULD SNAPSHOT .* for the lock" "$1" && grep -aq "^WOULD POINT .*current" "$1" &&
-        grep -aq "no config file is read or written by a deploy" "$1"' _ "$OUT/last.out"
+        grep -aq "no config file is written by a deploy" "$1"' _ "$OUT/last.out"
     check "dryrun: nothing was written or started (home, snapshots, the old record, hyprctl dispatch)" bash -c '
         diff <(home_hash) "$1" > /dev/null && [ ! -e "$2" ] && [ ! -e "$3" ] && diff <(state_hash) "$4" > /dev/null && ! sed -n "/^MARK dryrun\$/,\$p" "$5" | grep -aq "HYPRCTL dispatch"' \
         _ "$OUT/home.pristine" "$DDIR" "$LDIR" "$OUT/state.pristine" "$LOGF"
@@ -545,8 +591,8 @@ sc_deploy() {
         diff <(home_hash) "$1" && diff <(state_hash) "$2"' _ "$OUT/home.pristine" "$OUT/state.pristine"
     check "deploy: nothing is started (no shell runs in this session, and it says so)" bash -c '
         ! sed -n "/^MARK deploy\$/,\$p" "$1" | grep -aq "HYPRCTL dispatch" && grep -aq "no shell runs in this session" "$2"' _ "$LOGF" "$OUT/last.out"
-    check "deploy: it ends with one line on the config (the stale panic line, the two bare lock keys, the two lock-key lines and Panorama's missing) and the note to clean up the marks" bash -c '
-        grep -aq "^config: 6 line(s) of your Hyprland config differ .*3 MISSING.*3 STALE.*lares binds" "$1" && grep -aq "lares cleanup-marks" "$1"' _ "$OUT/last.out"
+    check "deploy: it ends with one line on the config (the stale panic line and the two bare lock keys) and the note to clean up the marks" bash -c '
+        grep -aq "^config: 3 line(s) of your Hyprland config differ .*(3 STALE).*lares binds" "$1" && grep -aq "lares cleanup-marks" "$1"' _ "$OUT/last.out"
     repo checkout -q -- modules/clock/Other.qml
 }
 
@@ -623,7 +669,7 @@ sc_redeploy() {
 }
 
 sc_apply() {
-    note "apply: a mockup's Save commits, and the deployed shell follows"
+    note "apply: looks ship commits, and the deployed shell follows"
     local old; old=$(shell_pid)
     printf 'Item { property int value: 9 }\n' > "$REPO/modules/clock/ClockStyle.qml"
     T apply --commit clock modules/clock/ClockStyle.qml
@@ -631,6 +677,55 @@ sc_apply() {
         [ "$1" -eq 0 ] && grep -aq "committed" "$2" && grep -aq "is deployed on that commit" "$2" && [ "$3" = "$4" ] && [ "$(cat "$5/pid")" != "$6" ]' \
         _ "$RC" "$OUT/last.out" "$(cur_rev)" "$(repo rev-parse HEAD)" "$RUN" "$old"
     waitfor 5 new_shell_ready "$old"
+}
+
+looks_of() { printf '{ "alpha": { "values": { "popupParams": { "width0": %s }%s } } }\n' "$1" "${2:-}" > "$HOME/.config/quickshell/config/looks.json"; }
+sc_looks() {
+    note "looks: a mockup's Save, and the shell that wears it"
+    local old cur sha dev=$REPO/tools/dev tree=$ROOT/tools/dev/fixtures/mockup_promote/tree
+    # the pipeline and a module with its mockup, as in the repository
+    cp "$ROOT"/tools/dev/mockup_{promote,model,qmlscan,save_defaults}.py "$ROOT/tools/dev/mockup_promote_hints.json" "$dev/"
+    cp -R "$tree/modules/." "$REPO/modules/"; mkdir -p "$REPO/mockups"
+    sed 's#import "modules/#import "../modules/#' "$tree/test_alpha.qml" > "$REPO/mockups/alpha.qml"
+    repo add -A mockups modules tools/dev; repo commit -qm "fixture: a module and its mockup"
+    old=$(shell_pid); T deploy; waitfor 5 new_shell_ready "$old"
+    sha=$(repo rev-parse HEAD); old=$(shell_pid)
+    looks_of 131
+    T status
+    check "looks: status says that what is saved is not in the copy yet" out_has "your saved looks are not the ones in this copy: 'lares looks apply'"
+    T looks apply; waitfor 5 new_shell_ready "$old"; cur=$(cur_rev)
+    check "looks: apply lays them over a copy of the deployed commit and restarts the shell on it (exit 0, a new pid, no file of the repo changed)" bash -c '
+        [ "$1" -eq 0 ] && grep -q "property real width0: 131" "$2/current/modules/alpha/AlphaPopup.qml" && grep -q "property real width0: 100" "$3/modules/alpha/AlphaPopup.qml" &&
+        [ "$(cat "$4/pid")" != "$5" ] && [ -z "$(git -C "$3" status --porcelain)" ] && [ ! -e "$2/current/tools/dev" ]' _ "$RC" "$DDIR" "$REPO" "$RUN" "$old"
+    check "looks: that copy has a name of its own: the commit's, its last 12 characters the values' (40 in all: an older supervisor takes no other)" bash -c '
+        [[ $1 =~ ^[0-9a-f]{40}$ ]] && [ "$1" != "$2" ] && [ "${1:0:28}" = "${2:0:28}" ]' _ "$cur" "$sha"
+    check "looks: the lock's copy wears them too" bash -c '[ "$(readlink "$1/current")" = "$2" ] && grep -q "property real width0: 131" "$1/current/modules/alpha/AlphaPopup.qml"' _ "$LDIR" "$cur"
+    old=$(shell_pid); T looks apply
+    check "looks: the same ones again restart nothing" bash -c '[ "$1" -eq 0 ] && grep -aq "wears them already" "$2" && [ "$(cat "$3/pid")" = "$4" ]' _ "$RC" "$OUT/last.out" "$RUN" "$old"
+    T status
+    check "looks: status names the commit and what is laid over it" bash -c 'grep -aq "^deployed    ${1:0:9} \"fixture: a module and its mockup\"" "$2" && grep -aq "^looks       1 value of alpha" "$2" && ! grep -aq "HEAD is" "$2"' _ "$sha" "$OUT/last.out"
+    : > "$LARES_FAKE/pacman/db.lck"; looks_of 132; T looks apply
+    check "looks: refused during a package transaction (exit 4), still kept, the copy as it was" bash -c '[ "$1" -eq 4 ] && grep -aq "saved, but NOT deployed" "$2" && [ "$3" = "$4" ]' _ "$RC" "$OUT/last.out" "$(cur_rev)" "$cur"
+    rm -f "$LARES_FAKE/pacman/db.lck"
+    looks_of 133 ', "goneParams": { "gap": 4 }'; T deploy; waitfor 5 new_shell_ready "$old"
+    check "looks: a plain deploy lays them too, and names the row that finds no place" bash -c '
+        [ "$1" -eq 0 ] && grep -aq "left out: alpha goneParams.gap" "$2" && grep -q "property real width0: 133" "$3/current/modules/alpha/AlphaPopup.qml"' _ "$RC" "$OUT/last.out" "$DDIR"
+    T looks
+    check "looks: the list says which one is not in the shell, and why" bash -c 'grep -aq "popupParams.width0 *133$" "$1" && grep -aq "goneParams.gap *4 *(not in the shell: the mockup has no such row" "$1"' _ "$OUT/last.out"
+    mv "$dev/mockup_promote.py" "$dev/away.py"; looks_of 134; T deploy
+    check "looks: when they cannot be laid at all the shell is deployed without them, and it is said" bash -c '
+        [ "$1" -eq 0 ] && [ "$2" = "$3" ] && grep -aq "your looks are NOT laid over this copy" "$4"' _ "$RC" "$(cur_rev)" "$sha" "$OUT/last.out"
+    mv "$dev/away.py" "$dev/mockup_promote.py"; T looks apply
+    check "looks: ... and the next apply lays them" bash -c '[ "$1" -eq 0 ] && grep -q "property real width0: 134" "$2/current/modules/alpha/AlphaPopup.qml"' _ "$RC" "$DDIR"
+    T looks drop alpha
+    check "looks: drop is Lares's own look again: the plain copy, and no file left" bash -c '[ "$1" -eq 0 ] && [ "$2" = "$3" ] && [ ! -e "$4/.config/quickshell/config/looks.json" ]' _ "$RC" "$(cur_rev)" "$sha" "$HOME"
+    printf '{ "alpha": ' > "$HOME/.config/quickshell/config/looks.json"
+    printf 'Item { property int value: 12 }\n' > "$REPO/modules/clock/ClockStyle.qml"; repo commit -qam "fixture: a change after the looks"
+    T deploy
+    check "looks: a broken looks.json never stops a deploy: the plain copy, and it is said" bash -c '
+        [ "$1" -eq 0 ] && [ "$2" = "$(git -C "$3" rev-parse HEAD)" ] && grep -aq "looks.json is left out: it does not parse" "$4"' _ "$RC" "$(cur_rev)" "$REPO" "$OUT/last.out"
+    rm -f "$HOME/.config/quickshell/config/looks.json"
+    waitfor 5 deployed_up
 }
 
 sc_pacman() {
@@ -740,13 +835,13 @@ sc_binds() {
     check "binds: a bind running a command that is gone is STALE (the panic line runs lares fallback; the shell's line runs restart)" bash -c '
         grep -aE "^  STALE +SUPER \+ SHIFT \+ F12 " "$1" | grep -aq "lares fallback.*which is gone" && grep -aqF "hl.bind(\"SUPER + SHIFT + F12\", hl.dsp.exec_cmd(\"$2/current/tools/shell/lares restart\"))" "$1"' \
         _ "$OUT/last.out" "$DDIR"
-    check "binds: today's Caps_Lock / Num_Lock lines are STALE (a bare lock key never fires on Hyprland 0.57) and the shell's two MISSING" bash -c '
+    check "binds: today's Caps_Lock / Num_Lock lines are STALE (a bare lock key never fires on Hyprland 0.57), each with the line that does" bash -c '
         grep -aE "^  STALE +Caps_Lock " "$1" | grep -aq "never fires on Hyprland 0.57" && grep -aE "^  STALE +Num_Lock " "$1" | grep -aq "never fires" &&
-        grep -aqE "^  MISSING +CAPS \+ Caps_Lock " "$1" && grep -aqE "^  MISSING +MOD2 \+ Num_Lock " "$1"' _ "$OUT/last.out"
+        grep -aqF "hl.bind(\"CAPS + Caps_Lock\", hl.dsp.global(\"lares:osd-lockkeys\"), { non_consuming = true })" "$1" && grep -aqF "hl.bind(\"MOD2 + Num_Lock\"," "$1"' _ "$OUT/last.out"
     check "binds: everything else of today's config is ok (25 keys, 5 layer rules, the environment line, 4 autostart lines), exit 1 for the rest" bash -c '
-        [ "$1" -eq 1 ] && [ "$(grep -acE "^  ok " "$2")" -eq 36 ] && grep -aq "^3 MISSING, 0 CONFLICT, 0 DIFFERS, 3 STALE -- nothing was written" "$2"' _ "$RC" "$OUT/last.out"
-    check "binds: a config from before Panorama is MISSING its line, and the row names the one-time import" bash -c '
-        grep -aE "^  MISSING +panorama " "$1" | grep -aq "lares panorama-import"' _ "$OUT/last.out"
+        [ "$1" -eq 1 ] && [ "$(grep -acE "^  ok " "$2")" -eq 36 ] && grep -aq "^0 MISSING, 0 CONFLICT, 0 DIFFERS, 3 STALE -- nothing was written" "$2"' _ "$RC" "$OUT/last.out"
+    check "binds: a config from before Panorama is not wrong, and the row names the one-time import" bash -c '
+        grep -aE "^  - +panorama " "$1" | grep -aq "lares panorama-import"' _ "$OUT/last.out"
     check "binds: the autostart's geoclue line is a note (lares start starts the agent too)" bash -c 'grep -aE "^  note +exec_cmd " "$1" | grep -aq "geoclue agent"' _ "$OUT/last.out"
     # faults made on purpose
     sed -i '/^hl.bind("ALT + N",/d' "$f"
@@ -755,22 +850,64 @@ sc_binds() {
     sed -i 's|^hl.bind("SUPER + SHIFT + S",|hl.bind("SHIFT + SUPER + S",|' "$f"
     sed -i 's|^hl.bind("SUPER + F2", *hl.dsp.global("lares:bars"))|hl.bind("SUPER + F2",\n    hl.dsp.global("lares:bars"))|' "$f"
     printf 'hl.bind("SUPER + B", hl.dsp.global("lares:oldname"))\nhl.bind("SUPER + G", hl.dsp.exec_cmd("%s/current/tools/osd/nothere.sh"))\n' "$DDIR" >> "$f"
+    printf 'hl.bind("XF86AudioStop", hl.dsp.exec_cmd("playerctl stop"))\n' >> "$f"
     sed -i '/lares start")$/d' "$HYPR/config/autostart.lua"
     sed -i '/lares_toast_pill_noanim/d' "$HYPR/config/layerrules.lua"
     sed -i 's|^hl.env("QS_CONFIG_PATH", .*|hl.env("QS_CONFIG_PATH", "/somewhere/else/shell.qml")|' "$HYPR/config/environment.lua"
     home_hash > "$OUT/home.binds"
     T binds
-    check "binds: a key the config lacks is MISSING, with the line to add (ALT + N)" bash -c 'binds_row(){ grep -aE "^  $1 +$2( |$)" "$3"; }; binds_row MISSING "ALT \+ N" "$1" > /dev/null && grep -aqF "hl.bind(\"ALT + N\", hl.dsp.global(\"lares:notes\"))" "$1"' _ "$OUT/last.out"
-    check "binds: a key bound to something else is a CONFLICT (ALT + V)" bash -c 'grep -aE "^  CONFLICT +ALT \+ V " "$1" | grep -aq "cliphist"' _ "$OUT/last.out"
+    check "binds: a key the config lacks (ALT + N) and one that is bound to something else (ALT + V) are nobody's mistake" bash -c '! grep -aqE "ALT \+ [NV]( |$)" "$1"' _ "$OUT/last.out"
+    check "binds: a key of Lares that something else is bound to as well is a CONFLICT (XF86AudioStop)" bash -c 'grep -aE "^  CONFLICT +XF86AudioStop " "$1" | grep -aq "playerctl"' _ "$OUT/last.out"
     check "binds: a volume key without { locked = true } DIFFERS" bash -c 'grep -aE "^  DIFFERS +XF86AudioMute " "$1" | grep -aq "locked"' _ "$OUT/last.out"
     check "binds: a global the shell does not have is STALE (SUPER + B), so is a path the snapshot does not have (SUPER + G)" bash -c '
         grep -aE "^  STALE +SUPER \+ B " "$1" | grep -aq "lares:oldname, a global the shell does not have" && grep -aE "^  STALE +SUPER \+ G " "$1" | grep -aq "the deployed snapshot does not have"' _ "$OUT/last.out"
     check "binds: keys spelled in another order, a bind over two lines: ok (SUPER + SHIFT + S, SUPER + F2)" bash -c '
-        grep -aqE "^  ok +SUPER \+ SHIFT \+ S " "$1" && grep -aqE "^  ok +SUPER \+ F2 " "$1"' _ "$OUT/last.out"
+        grep -aqE "^  ok +SHIFT \+ SUPER \+ S +screenshot " "$1" && grep -aqE "^  ok +SUPER \+ F2 +bars " "$1"' _ "$OUT/last.out"
     check "binds: the autostart's lares start, a layer rule, the environment line: MISSING / MISSING / DIFFERS" bash -c '
         grep -aqE "^  MISSING +the shell " "$1" && grep -aqE "^  MISSING +lares_toast_pill_noanim " "$1" && grep -aqE "^  DIFFERS +QS_CONFIG_PATH " "$1"' _ "$OUT/last.out"
-    check "binds: the tally (6 MISSING, 1 CONFLICT, 2 DIFFERS, 5 STALE: today's two lock-key lines and Panorama's in it), exit 1, nothing written" bash -c '
-        [ "$1" -eq 1 ] && grep -aq "^6 MISSING, 1 CONFLICT, 2 DIFFERS, 5 STALE -- nothing was written" "$2" && diff <(home_hash) "$3" > /dev/null' _ "$RC" "$OUT/last.out" "$OUT/home.binds"
+    check "binds: the tally (2 MISSING, 1 CONFLICT, 2 DIFFERS, 5 STALE), exit 1, nothing written" bash -c '
+        [ "$1" -eq 1 ] && grep -aq "^2 MISSING, 1 CONFLICT, 2 DIFFERS, 5 STALE -- nothing was written" "$2" && diff <(home_hash) "$3" > /dev/null' _ "$RC" "$OUT/last.out" "$OUT/home.binds"
+    # Hyprland not started yet, with and without a config of the kind it read before 0.57: what to do first, said where the line is given
+    mkdir -p "$OUT/early/.config/hypr"
+    E1() { HOME=$OUT/early XDG_CONFIG_HOME=$OUT/early/.config "$REPO/tools/shell/lares" "$1" > "$OUT/early.$2" 2>&1; }
+    E1 binds a; E1 keys b
+    echo "bind = SUPER, Q, exec, kitty" > "$OUT/early/.config/hypr/hyprland.conf"
+    E1 binds c; E1 keys d
+    check "binds, keys: no hyprland.lua yet: Hyprland writes one first, and an old hyprland.conf is no config any more" bash -c '
+        grep -aq "there is no .*hyprland.lua yet: Hyprland writes one" "$1/early.a" && grep -aq "there is no .*hyprland.lua yet" "$1/early.b" &&
+        grep -aq "no longer reads .*hyprland.conf: start it once" "$1/early.c" && grep -aq "no longer reads .*hyprland.conf" "$1/early.d" && [ ! -e "$1/early/.config/hypr/hyprland.lua" ]' _ "$OUT"
+    # a newcomer: Hyprland's config with nothing of Lares in it, then with the one line `binds` prints, then with keys of their own
+    mkdir -p "$OUT/new/.config/hypr"; printf 'local mainMod = "SUPER"\nhl.bind(mainMod .. " + Q", hl.dsp.exec_cmd("kitty"))\n' > "$OUT/new/.config/hypr/hyprland.lua"
+    N1() { HOME=$OUT/new XDG_CONFIG_HOME=$OUT/new/.config "$REPO/tools/shell/lares" binds > "$OUT/last.out" 2>&1; RC=$?; }
+    N1
+    check "binds: a config with nothing of Lares misses ONE thing, the line that loads lares.lua" bash -c '
+        [ "$1" -eq 1 ] && grep -aq "^1 MISSING, 0 CONFLICT, 0 DIFFERS, 0 STALE" "$2" && grep -aqE "^ +pcall\(dofile, .*/current/tools/shell/lares.lua\"\)$" "$2"' _ "$RC" "$OUT/last.out"
+    grep -aE '^ +pcall\(dofile' "$OUT/last.out" | sed 's/^ *//' > "$OUT/oneline"
+    cat "$OUT/oneline" >> "$OUT/new/.config/hypr/hyprland.lua"; N1
+    check "binds: ... and with that line nothing is missing (exit 0)" bash -c '[ "$1" -eq 0 ] && grep -aqE "^  ok +the shell +lares.lua" "$2"' _ "$RC" "$OUT/last.out"
+    { printf 'local mainMod = "SUPER"\nlares_keys = {\n    -- mine, all of them\n    [mainMod .. " + D"] = "launcher",\n    ["ALT + J"] = "lauchner",\n}\n'; cat "$OUT/oneline"; } > "$OUT/new/.config/hypr/hyprland.lua"; N1
+    check "binds: a table of other keys than Lares proposes is ok; a mistyped action in it is told with its line" bash -c '
+        grep -aqE "^  ok +SUPER \+ D +launcher" "$1" && grep -aE "^  STALE +lares_keys" "$1" | grep -aq "hyprland.lua:5: Lares has no action .lauchner." && grep -aq "^0 MISSING, 0 CONFLICT, 0 DIFFERS, 1 STALE" "$1"' _ "$OUT/last.out"
+    { cat "$OUT/oneline"; printf 'lares_keys = { ["SUPER + D"] = "launcher" }\n'; } > "$OUT/new/.config/hypr/hyprland.lua"; N1
+    check "binds: a table below the line that reads it is told" bash -c 'grep -aE "^  DIFFERS +lares_keys" "$1" | grep -aq "move it above"' _ "$OUT/last.out"
+    # `lares keys`: which are free, for somebody who has nothing yet and for somebody who has their own
+    K1() { HOME=$OUT/new XDG_CONFIG_HOME=$OUT/new/.config "$REPO/tools/shell/lares" keys > "$OUT/last.out" 2>&1; RC=$?; }
+    printf 'local mainMod = "SUPER"\nhl.bind(mainMod .. " + L", hl.dsp.window.close())\nhl.bind("XF86AudioMute", hl.dsp.exec_cmd("wpctl mute"))\n' > "$OUT/new/.config/hypr/hyprland.lua"
+    printf '[{"modmask":72,"key":"w","submap":"","description":""},{"modmask":64,"key":"F2","submap":"resize","description":""}]\n' > "$LARES_FAKE/ctl/binds.json"; K1
+    check "keys: a newcomer gets the basic set as one block with the line that loads it, only keys that are free" bash -c '
+        [ "$1" -eq 0 ] && grep -aqE "^ +\[\"ALT \+ SPACE\"\] = \"launcher\"," "$2" && grep -aqE "^ +\[\"SUPER \+ ALT \+ L\"\] = \"lock\"," "$2" && grep -aqF "$(cat "$3")" "$2" &&
+        ! grep -aq "\[\"XF86AudioMute\"\]" "$2" && ! grep -aqiE "missing|wrong|conflict|differs" "$2"' _ "$RC" "$OUT/last.out" "$OUT/oneline"
+    check "keys: a key only Hyprland itself knows of is taken (SUPER + ALT + W), one inside a submap is not (SUPER + F2)" bash -c '
+        grep -aqF "[\"SUPER + CTRL + W\"] = \"weather\"" "$1" && grep -aqF "[\"SUPER + F2\"] = \"bars\"" "$1"' _ "$OUT/last.out"
+    check "keys: a volume key with a line of their own is theirs, and fine" bash -c 'sed -n "/^YOUR OWN, and fine/,\$p" "$1" | grep -aE "^  XF86AudioMute +osd-volume-mute " | grep -aq "wpctl mute"' _ "$OUT/last.out"
+    check "keys: dictation that is not set up gets none, and the list says so" bash -c '
+        ! grep -aqE "^ +\[\"[^\"]+\"\] = \"dictate" "$1" && grep -aqF "(not listed: dictate, dictate-nl, dictate-source, dictate-ask. Dictation is not set up: lares setup says how)" "$1"' _ "$OUT/last.out"
+    check "keys: no key is proposed twice" bash -c '[ -z "$(grep -aoE "^ +\[\"[^\"]+\"\]" "$1" | sort | uniq -d)" ]' _ "$OUT/last.out"
+    { printf 'lares_keys = { ["SUPER + D"] = "launcher" }\n'; cat "$OUT/oneline"; } > "$OUT/new/.config/hypr/hyprland.lua"
+    mkdir -p "$OUT/new/.config/quickshell/config"; echo '{ "modules": { "volume": false } }' > "$OUT/new/.config/quickshell/config/lares.jsonc"; rm -f "$LARES_FAKE/ctl/binds.json"; touch "$LARES_FAKE/ctl/hypr_down"; K1; rm -f "$LARES_FAKE/ctl/hypr_down"
+    check "keys: another key than the proposed one is simply theirs; no word of a module that is off; Hyprland away is said" bash -c '
+        [ "$1" -eq 0 ] && grep -aqE "^  SUPER \+ D +launcher " "$2" && ! grep -aqF "\"launcher\"," "$2" && ! grep -aqF "\"audio\"," "$2" && grep -aq "Hyprland did not answer" "$2"' _ "$RC" "$OUT/last.out"
+    rm -rf "$OUT/new/.config/quickshell"
     # all mended, the panic line the shell's
     cp -p "$OUT/kb.bak" "$f"; cp -p "$OUT/au.bak" "$HYPR/config/autostart.lua"; cp -p "$OUT/lr.bak" "$HYPR/config/layerrules.lua"; cp -p "$OUT/env.bak" "$HYPR/config/environment.lua"
     sed -i "s|^hl.bind(\"SUPER + SHIFT + F12\", .*|hl.bind(\"SUPER + SHIFT + F12\",  hl.dsp.exec_cmd(\"'$DDIR/current/tools/shell/lares' restart\"))|" "$f"
@@ -803,20 +940,23 @@ run_root_cmds() {   # run_root_cmds <file>: each line through bash -- never one 
 }
 sc_setup() {
     note "setup: every check; the root steps run AS PRINTED (sudo dropped; /etc and /usr/local moved into the fake root)"
-    T setup
+    T setup; local setup_rc=$RC
     cp "$OUT/last.out" "$OUT/setup.out"
     # on a terminal the commands you type are coloured, and nothing else changes (tools/dev/fixtures/lares/setup_colour_check.py)
     TERM=xterm-256color timeout 120 script -qec "$REPO/tools/shell/lares setup" /dev/null > "$OUT/setup.tty" 2>&1 < /dev/null
     check "setup on a terminal: the commands are coloured, nothing else, and the text is the file's" python3 -B "$FIX/setup_colour_check.py" "$OUT/setup.tty" "$OUT/setup.out"
-    check "setup: exit 1 with the root steps, and the mako D-Bus could start, to do; the snapshots, programs and hypridle ok" bash -c '
-        [ "$1" -eq 1 ] && grep -aqE "^  TO DO +R1 the boot lock" "$2" && grep -aqE "^  TO DO +R2 PAM \+ keyring" "$2" &&
+    T setup R1 R2; cp "$OUT/last.out" "$OUT/steps.out"      # the two steps' text, whatever the list says of them
+    check "setup: exit 1 with R2 (the old PAM file is here) and the mako D-Bus could start to do, R1 not set up yet; the snapshots, programs and hypridle ok" bash -c '
+        [ "$1" -eq 1 ] && grep -aqE "^  - +R1 the boot lock .*lares setup R1 prints how" "$2" && ! grep -aq "^R1  " "$2" && grep -aq "^R2  " "$2" && grep -aqE "^  TO DO +R2 PAM \+ keyring" "$2" &&
         grep -aE "^  TO DO +D-Bus activation" "$2" | grep -aq "systemctl --user mask mako.service" &&
-        grep -aqE "^  ok +the shell " "$2" && grep -aqE "^  ok +the lock " "$2" && grep -aqE "^  ok +programs " "$2" && grep -aqE "^  ok +hypridle " "$2"' _ "$RC" "$OUT/setup.out"
-    check "setup: the portal units that are installed (not the termfilechooser's) are TO DO, and the printed line writes a drop-in for each" bash -c '
-        grep -aE "^  TO DO +portals in a session" "$1" | grep -aq "xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-hyprland: " &&
-        ! grep -aE "^  TO DO +portals in a session" "$1" | grep -aq termfilechooser && grep -aq "^ *for u in xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-hyprland; do " "$1"' _ "$OUT/setup.out"
+        grep -aqE "^  ok +the shell " "$2" && grep -aqE "^  ok +the lock " "$2" && grep -aqE "^  ok +programs " "$2" && grep -aqE "^  ok +hypridle " "$2"' _ "$setup_rc" "$OUT/setup.out"
+    check "setup: it ends with how many things there are to do and their names, in order" bash -c '
+        n=$(grep -acE "^  TO DO " "$1"); grep -aqE "^$n thing\(s\) to do, in this order: the command, (the shell.s lines, )?D-Bus activation, R2 PAM . keyring$" "$1"' _ "$OUT/setup.out"
+    check "setup: the portal units that are installed (not the termfilechooser's) have a row, and the printed line writes a drop-in for each" bash -c '
+        grep -aE "^  - +portals in a session" "$1" | grep -aq "xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-hyprland: " &&
+        ! grep -aE "^  - +portals in a session" "$1" | grep -aq termfilechooser && grep -aq "^ *for u in xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-hyprland; do " "$1"' _ "$OUT/setup.out"
     grep -a "^ *for u in xdg-desktop-portal " "$OUT/setup.out" | sed 's/^ *//' > "$OUT/portal.do"
-    root_cmds make "$OUT/setup.out" > "$OUT/root.do"; root_cmds undo "$OUT/setup.out" > "$OUT/root.undo"
+    root_cmds make "$OUT/steps.out" > "$OUT/root.do"; root_cmds undo "$OUT/steps.out" > "$OUT/root.undo"
     check "setup: the printed steps hold 5 commands to make them (R1: 2, R2: the PAM copy and the keyring 3) and 4 to undo them" bash -c '[ "$(wc -l < "$1")" -eq 5 ] && [ "$(wc -l < "$2")" -eq 4 ]' _ "$OUT/root.do" "$OUT/root.undo"
     rm -f "$OUT/root.refused"
     run_root_cmds "$OUT/root.do"
@@ -834,8 +974,8 @@ sc_setup() {
         n=0; for u in xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-hyprland; do
             [ "$(cat "$1/$u.service.d/session.conf" 2> /dev/null)" = "$(printf "[Unit]\nRequisite=graphical-session.target")" ] && n=$((n + 1)); done
         [ "$n" -eq 3 ] && [ "$(find "$1" -name "*.conf" | wc -l)" -eq 3 ]' _ "$HOME/.config/systemd/user"
-    check "setup: folders open in a desktop file that is not lares-yazi.desktop: TO DO, with ONE printed line joined by && (copy from the snapshot, then xdg-mime default)" bash -c '
-        grep -aqE "^  TO DO +folders open in" "$1" && [ "$(grep -ac "xdg-mime default lares-yazi.desktop inode/directory" "$1")" -eq 1 ] &&
+    check "setup: folders open in a desktop file that is not lares-yazi.desktop: a - row, with ONE printed line joined by && (copy from the snapshot, then xdg-mime default)" bash -c '
+        grep -aqE "^  - +folders open in" "$1" && [ "$(grep -ac "xdg-mime default lares-yazi.desktop inode/directory" "$1")" -eq 1 ] &&
         grep -a "xdg-mime default lares-yazi.desktop" "$1" | grep -aqE "^ *mkdir -p [^ ]+ [^ ]+ && cp $2/current/tools/shell/applications/lares-yazi.desktop [^ ]+ && xdg-mime default lares-yazi.desktop inode/directory$"' _ "$OUT/setup.out" "$DDIR"
     grep -a "xdg-mime default lares-yazi.desktop" "$OUT/setup.out" | sed 's/^ *//' > "$OUT/opener.do"
     bash "$OUT/opener.do" > /dev/null 2>&1   # the printed line, as printed: it writes under the fake home's .local/share and .config only
@@ -844,16 +984,17 @@ sc_setup() {
         [ "$(xdg-mime query default inode/directory)" = lares-yazi.desktop ]' _ "$HOME" "$DDIR"
     bash "$OUT/opener.do" > /dev/null 2>&1   # twice: safe to run again
     T setup
-    check "setup: after the printed line the folders row is ok" bash -c 'grep -aqE "^  ok +folders open in" "$1" && ! grep -aqE "^  TO DO +folders open in" "$1"' _ "$OUT/last.out"
-    check "setup: with no lares in ~/.local/bin and no screentimed, both are TO DO, each with the line that makes it" bash -c '
-        grep -aE "^  TO DO +the command " "$1" | grep -aqF "ln -s $2/tools/shell/lares" && grep -aE "^  TO DO +screen time " "$1" | grep -aqF "cargo build --release && ./install.sh"' _ "$OUT/last.out" "$REPO"
+    check "setup: after the printed line the folders row is ok" bash -c 'grep -aqE "^  ok +folders open in" "$1" ' _ "$OUT/last.out"
+    check "setup: with no lares in ~/.local/bin and no screentimed, the first is TO DO and the second not set up yet, each with the line that makes it" bash -c '
+        grep -aE "^  TO DO +the command " "$1" | grep -aqF "ln -s $2/tools/shell/lares" && grep -aE "^  - +screen time " "$1" | grep -aqF "helpers/get.sh'"'"' screentimed && "' _ "$OUT/last.out" "$REPO"
     mkdir -p "$HOME/.local/bin"; ln -s "$REPO/tools/shell/lares" "$HOME/.local/bin/lares"; printf '#!/bin/sh\n' > "$HOME/.local/bin/screentimed"; chmod +x "$HOME/.local/bin/screentimed"
-    ltop_run make "$OUT/setup.out"   # R8 builds as you first: its own scenario (ltop) proves it; here it only has to be in place
+    T setup R8; cp "$OUT/last.out" "$OUT/setup.r8"
+    ltop_run make "$OUT/setup.r8"   # R8 gets the program first: its own scenario (ltop) proves it; here it only has to be in place
     T setup
     cp "$OUT/last.out" "$OUT/setup.done.out"
     check "setup: with the steps run, the drop-ins written and mako masked, everything is in place (exit 0)" bash -c '
-        [ "$1" -eq 0 ] && grep -aqE "^  ok +R1 the boot lock" "$2" && grep -aqE "^  ok +R2 PAM \+ keyring" "$2" && grep -aqE "^  ok +D-Bus activation" "$2" && grep -aqE "^  ok +portals in a session" "$2" && grep -aq "everything is in place" "$2"' _ "$RC" "$OUT/last.out"
-    ltop_run undo "$OUT/setup.out"; rmdir "$W/root/etc/systemd/system" "$W/root/etc/systemd" 2> /dev/null || true
+        [ "$1" -eq 0 ] && grep -aqE "^  ok +R1 the boot lock" "$2" && grep -aqE "^  ok +R2 PAM \+ keyring" "$2" && grep -aqE "^  ok +D-Bus activation" "$2" && grep -aqE "^  ok +portals in a session" "$2" && grep -aqE "^everything is in place|^Lares has everything it needs" "$2"' _ "$RC" "$OUT/last.out"
+    ltop_run undo "$OUT/setup.r8"; rmdir "$W/root/etc/systemd/system" "$W/root/etc/systemd" 2> /dev/null || true
     run_root_cmds "$OUT/root.undo"
     check "setup: the printed undo puts /etc back byte for byte and removes what was installed" bash -c '
         diff -r "$1/etc" "$2/etc" > /dev/null && [ ! -e "$2/usr/local/bin/lares-boot-lock" ] && [ ! -e "$2/usr/local/share/wayland-sessions/hyprland-lares.desktop" ]' _ "$FIXD/root" "$W/root"
@@ -862,6 +1003,197 @@ sc_setup() {
     rm -f "$HOME/.local/share/applications/lares-yazi.desktop" "$HOME/.config/mimeapps.list"   # the probe's run of the printed folder line, not setup's
     rm -f "$HOME/.local/bin/lares" "$HOME/.local/bin/screentimed"
     check "setup: nothing of the home was written by it" home_same_as "$OUT/home.pristine"
+}
+
+# ---- newcomer -----------------------------------------------------------------------------------------------------
+sc_newcomer() {
+    note "newcomer: a home with a Hyprland config of its own and nothing of Lares: what setup counts, and what is left after the four things it names"
+    local n=$OUT/nc; mkdir -p "$n/home/.config/hypr" "$n/root/etc" "$n/dbus" "$n/home/.local/state"
+    printf 'hl.bind("SUPER + Return", hl.dsp.exec_cmd("kitty"))\n' > "$n/home/.config/hypr/hyprland.lua"
+    NC() { HOME=$n/home XDG_CONFIG_HOME=$n/home/.config XDG_STATE_HOME=$n/home/.local/state XDG_DATA_HOME=$n/home/.local/share LARES_ROOT_PREFIX=$n/root LARES_DBUS_SERVICES=$n/dbus \
+        LARES_HYPRIDLE_CONF=$n/home/.config/hypr/hypridle.conf LARES_BIN_DIR=$n/home/.local/bin "$REPO/tools/shell/lares" "$@" > "$OUT/last.out" 2>&1 < /dev/null; RC=$?; }
+    NC setup; cp "$OUT/last.out" "$OUT/nc1.out"
+    check "newcomer: four things to do, named in the order they are done; the rest can wait, and nothing speaks of an old name" bash -c '
+        [ "$2" -eq 1 ] && grep -aqx "4 thing(s) to do, in this order: the command, the shell, the lock, the shell.s lines" "$1" && grep -aq "can wait, or stay as they are" "$1" && ! grep -aq "migrate-name\|^R[0-9]  " "$1"' _ "$OUT/nc1.out" "$RC"
+    grep -aoE 'mkdir -p .* && ln -s .*' "$OUT/nc1.out" | head -1 > "$OUT/nc.do"
+    bash "$OUT/nc.do"                                    # the command's line, as printed
+    ln -s "$W/home/.local/state/lares" "$n/home/.local/state/lares"      # the deploy: the world's
+    grep -ao 'pcall(dofile.*' "$OUT/nc1.out" | head -1 >> "$n/home/.config/hypr/hyprland.lua"
+    NC setup; cp "$OUT/last.out" "$OUT/nc2.out"
+    check "newcomer: with the command, the deploy and the ONE line, nothing is missing: exit 0, and what is not set up is no fault" bash -c '
+        [ "$2" -eq 0 ] && ! grep -aqE "^  TO DO " "$1" && grep -aqE "^Lares has everything it needs. [0-9]+ row" "$1" && grep -aqE "^  - +hypridle " "$1" && grep -aqE "^  - +R2 PAM" "$1"' _ "$OUT/nc2.out" "$RC"
+    printf 'general {\n    lock_cmd = hyprlock\n}\n' > "$n/home/.config/hypr/hypridle.conf"
+    NC setup
+    check "newcomer: a hypridle with a lock of their own is a choice, not a fault" bash -c '[ "$2" -eq 0 ] && grep -aqE "^  - +hypridle +yours does not run the Lares lock" "$1"' _ "$OUT/last.out" "$RC"
+    printf 'general {\n    lock_cmd = %s/x/lares-lock-session\n}\n' "$n" > "$n/home/.config/hypr/hypridle.conf"
+    NC setup
+    check "newcomer: a hypridle that half runs the Lares lock is TO DO" bash -c '[ "$2" -eq 1 ] && grep -aqE "^  TO DO +hypridle " "$1"' _ "$OUT/last.out" "$RC"
+    # a desktop of their own is up: a daemon has the notifications, and the config starts it, a bar and a password agent
+    printf 'hl.on("hyprland.start", function()\n    hl.exec_cmd("mako")\n    hl.exec_cmd("uwsm app -- waybar")\n    hl.exec_cmd("systemctl --user start hyprpolkitagent")\n    hl.exec_cmd("kitty")\nend)\n' >> "$n/home/.config/hypr/hyprland.lua"
+    cat > "$n/mako.py" <<'PY'
+import gi
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib
+open("/proc/self/comm", "w").write("mako")
+Gio.bus_own_name(Gio.BusType.SESSION, "org.freedesktop.Notifications", 0, None, lambda *a: print("owned", flush=True), None)
+GLib.MainLoop().run()
+PY
+    export -f NC; export n OUT REPO W
+    "$ROOT/tools/dev/notifications_bus.sh" bash -c 'coproc M { exec python3 -B "$n/mako.py"; }; read -r -t 5 _ <&"${M[0]}"; NC setup; echo "$M_PID" > "$OUT/mako.pid"; kill "$M_PID"'
+    check "newcomer: another daemon that has the notifications is TO DO, by its name and the command that ends it" bash -c '
+        grep -aE "^  TO DO +the notifications +mako shows them now" "$1" | grep -aqE ": kill $(cat "$2")$"' _ "$OUT/last.out" "$OUT/mako.pid"
+    check "newcomer: ... and it is the first of what the config starts and Lares replaces" bash -c 'grep -aE "^  TO DO +the shell.s lines " "$1" | grep -aq "1 CONFLICT"' _ "$OUT/last.out"
+    NC binds
+    check "newcomer: \`lares binds\` names the lines that start another notification daemon, a second bar and another password agent, and no other" bash -c '
+        grep -aE "^  CONFLICT +exec_cmd " "$1" | grep -aq "starts mako: " && grep -aE "^  note +exec_cmd " "$1" | grep -aq "starts waybar: " &&
+        grep -aE "^  note +exec_cmd " "$1" | grep -aq "starts hyprpolkitagent: " && [ "$(grep -acE " starts [a-z]+: " "$1")" -eq 3 ]' _ "$OUT/last.out"
+}
+
+# ---- setup --run --------------------------------------------------------------------------------------------------
+sc_setuprun() {   # needs `deploy` before it only for the repo's commit; it deploys into its own home
+    note "setup --run: the same newcomer, in a terminal, with an answer to each question"
+    local n=$OUT/sr b=$OUT/sr-bin; mkdir -p "$n/home/.config/hypr" "$n"/root/etc/{pam.d,udev/rules.d} "$n/dbus" "$n/home/.local" "$b"
+    mkdir -m 700 "$n/rt"      # its own, and SR's own bus: a shell that an earlier scenario left up is not this newcomer's
+    printf 'hl.bind("SUPER + Return", hl.dsp.exec_cmd("kitty"))\n' > "$n/home/.config/hypr/hyprland.lua"
+    printf 'general {\n    lock_cmd = hyprlock\n    after_sleep_cmd = x\n}\nlistener {\n    timeout = 9\n}\n' > "$n/home/.config/hypr/hypridle.conf"
+    printf '[D-BUS Service]\nName=org.freedesktop.Notifications\nSystemdService=swaync.service\n' > "$n/dbus/swaync.service"
+    # sudo: what it is asked goes into a file, and only a file from the repo to a place in the fake root is really put there
+    printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n[ "$1" = install ] || exit 0\nexec install -m 0644 "${@: -2:1}" "%s${@: -1}"\n' "$OUT/sr.sudo" "$n/root" > "$b/sudo"
+    printf '#!/usr/bin/env bash\necho "OLLAMA $*" >> "%s"\n' "$OUT/sr.ollama" > "$b/ollama"; chmod +x "$b"/*
+    SR() {   # SR <the arguments of setup, a word each> -- <pty_answers' options...>
+        local a=(); while [ "$1" != -- ]; do a+=("$1"); shift; done; shift
+        PATH="$b:$PATH" SHELL=/bin/bash TERM=dumb HOME=$n/home XDG_RUNTIME_DIR=$n/rt XDG_CONFIG_HOME=$n/home/.config XDG_STATE_HOME=$n/home/.local/state XDG_DATA_HOME=$n/home/.local/share LARES_ROOT_PREFIX=$n/root LARES_DBUS_SERVICES=$n/dbus \
+            LARES_HYPRIDLE_CONF=$n/home/.config/hypr/hypridle.conf LARES_BIN_DIR=$n/home/.local/bin \
+            "$ROOT/tools/dev/notifications_bus.sh" python3 "$ROOT/tools/dev/pty_answers.py" --timeout 90 "$@" -- "$REPO/tools/shell/lares" setup "${a[@]}" > "$OUT/last.out" 2>&1; RC=$?; }
+    [ "$(PATH="$b:$PATH" command -v sudo)" = "$b/sudo" ] || { check "setup --run: sudo is the stand-in" false; return; }
+    tree() { (cd "$n" && find . \( -type f -o -type l \) ! -path './home/.cache/*' | sort | xargs -d '\n' sha256sum 2>&1); }
+
+    "$REPO/tools/shell/lares" setup --run < /dev/null > "$OUT/last.out" 2>&1; RC=$?
+    check "setup --run: without a terminal it does nothing and says why" bash -c '[ "$2" -eq 1 ] && grep -aq "needs a terminal" "$1"' _ "$OUT/last.out" "$RC"
+    tree > "$OUT/sr.a"; SR --run -- --default ""; tree > "$OUT/sr.b"
+    check "setup --run: Enter alone is no: each thing Lares needs is asked once, nothing is written, and it says what is still to do (exit 1)" bash -c '
+        cmp "$1" "$2" && [ "$4" -eq 1 ] && [ ! -e "$5" ] && [ "$(grep -ac "^  TO DO " "$3")" -eq 5 ] && grep -aq "^Still to do: the command, the shell, the lock, the shell.s lines, D-Bus activation" "$3"' _ "$OUT/sr.a" "$OUT/sr.b" "$OUT/last.out" "$RC" "$OUT/sr.sudo"
+    SR --run -- --default y --say 'See them one by one=n'; cp "$OUT/last.out" "$OUT/sr1.out"
+    check "setup --run: yes to what is needed: Lares has everything (exit 0), the lock came with the shell and was not asked again, and it says to log in" bash -c '
+        [ "$2" -eq 0 ] && grep -aqx "Lares has everything it needs." "$1" && grep -aq "^Log out and in" "$1" && [ "$(grep -ac "^  TO DO " "$1")" -eq 4 ] && [ "$(grep -ac "\[4/4\]" "$1")" -eq 1 ]' _ "$OUT/sr1.out" "$RC"
+    check "setup --run: the one line is at the end of your Hyprland config, once, after a diff; your own line stands" bash -c '
+        [ "$(wc -l < "$1")" -eq 2 ] && head -1 "$1" | grep -q kitty && tail -1 "$1" | grep -q "^pcall(dofile, .*lares.lua" && grep -aq "^      +pcall(dofile" "$2"' _ "$n/home/.config/hypr/hyprland.lua" "$OUT/sr1.out"
+    check "setup --run: the other notification daemon is masked, and nothing needed root" bash -c '[ "$(readlink "$1/home/.config/systemd/user/swaync.service")" = /dev/null ] && [ ! -e "$2" ]' _ "$n" "$OUT/sr.sudo"
+    # what can wait: only the keys, the idle lock, R2 and a model are wanted
+    SR --run -- --ask '(\[q\]uit|for none): $' --say 'See them one by one=y' --say 'Which one\?=tiny:1b' --say '(?s)^(?!.*R\d ).*(hypridle\.conf|hyprland\.lua|bashrc)\?=y' --say '(?s)R2 .*Run it=a'; cp "$OUT/last.out" "$OUT/sr2.out"
+    check "setup --run: the basic keys stand above the line that reads them" bash -c '
+        k=$(grep -n "^lares_keys = {" "$1" | cut -d: -f1); l=$(grep -n "^pcall(dofile" "$1" | cut -d: -f1); [ -n "$k" ] && [ "$k" -lt "$l" ] && grep -q "= \"launcher\"" "$1" && [ "$(grep -c "^lares_keys" "$1")" -eq 1 ]' _ "$n/home/.config/hypr/hyprland.lua"
+    check "setup --run: \`lares\` alone is found from the next shell on" grep -qxF 'export PATH="$HOME/.local/bin:$PATH"' "$n/home/.bashrc"
+    check "setup --run: hypridle locks with Lares, and what stood there is a comment" bash -c '
+        grep -q "^    lock_cmd = .*/lares-lock-session$" "$1" && grep -q "^    before_sleep_cmd = .*/lares-lock-session$" "$1" && grep -qx "    inhibit_sleep = 3" "$1" && grep -qx "    # lock_cmd = hyprlock" "$1" && grep -qx "    after_sleep_cmd = x" "$1" && grep -qx "    timeout = 9" "$1"' _ "$n/home/.config/hypr/hypridle.conf"
+    check "setup --run: a root step runs the lines that lares setup R2 prints, never its undo" bash -c '
+        grep -q "^install .*lares-lock.pam /etc/pam.d/lares-lock$" "$1" && ! grep -q "^rm\|/d. " "$1" && [ -f "$2/root/etc/pam.d/lares-lock" ]' _ "$OUT/sr.sudo" "$n"
+    ! command -v ollama > /dev/null || check "setup --run: the model you name is the one that is pulled" grep -qx "OLLAMA pull tiny:1b" "$OUT/sr.ollama"
+    SR --run R7 -- --default y
+    check "setup --run R7: that step alone" bash -c '[ "$2" -eq 0 ] && grep -q "61-lares-displaylink-ddc.rules" "$1" && ! grep -aq "TO DO" "$3"' _ "$OUT/sr.sudo" "$RC" "$OUT/last.out"
+}
+
+# ---- uninstall ----------------------------------------------------------------------------------------------------
+un_lines_of() {   # un_lines_of <output>: the printed commands, sudo dropped, on the fake root; the system's own daemons are left out
+    grep -aE '^      (sudo |rm |systemctl --user )' "$1" | sed -E "s/^ +//; s/ +# .*//; s/ && sudo (systemctl|udevadm).*//; s/ && systemctl .*//; /^sudo systemctl/d; s/^sudo //; s# /(etc|usr)/# $2/\\1/#g"
+}
+un_world() {   # un_world <dir>: a home and a root with what Lares leaves on a machine
+    local h=$1/home r=$1/root; mkdir -p "$h"/{.config/{hypr,systemd/user/xdg-desktop-portal.service.d,quickshell/config},.local/{bin,share/applications,share/lares/session},.cache/lares,Documents/Notes} \
+        "$h"/.local/state/lares/{shell,lock,llm} "$r"/{etc/{pam.d,sddm.conf.d,udev/rules.d,dbus-1/system.d,systemd/system,polkit-1/rules.d},usr/local/{bin,libexec,share/wayland-sessions}}
+    printf 'hl.bind("SUPER + Return", hl.dsp.exec_cmd("kitty"))\n-- a word about lares\npcall(dofile, "x/lares/shell/current/tools/shell/lares.lua")\n' > "$h/.config/hypr/hyprland.lua"
+    printf 'a note about lares\n' > "$h/Documents/Notes/n.md"; printf '[Autologin]\nUser=someone\nSession=hyprland-lares\n' > "$r/etc/sddm.conf.d/autologin.conf"
+    printf '[Unit]\nRequisite=graphical-session.target\n' > "$h/.config/systemd/user/xdg-desktop-portal.service.d/session.conf"
+    ln -s /dev/null "$h/.config/systemd/user/mako.service"; ln -s "$h/.config/quickshell/tools/shell/lares" "$h/.local/bin/lares"
+    touch "$h/.local/share/applications/lares-yazi.desktop" "$h/.local/state/lares/llm/chat.json" "$h/.config/quickshell/config/lares.jsonc" "$r/etc/pam.d/"{lares-lock,login} \
+        "$r/usr/local/bin/lares-boot-lock" "$r/usr/local/share/wayland-sessions/hyprland-lares.desktop" "$r/etc/udev/rules.d/61-lares-displaylink-ddc.rules" "$r/etc/dbus-1/system.d/org.lares.cast.conf" "$r/usr/local/libexec/lares-wifi-renew" \
+        "$r/etc/systemd/system/lares-wifi-renew.service" "$r/etc/polkit-1/rules.d/50-lares-cast.rules"
+}
+sc_uninstall() {
+    note "uninstall: a home and a root with what Lares leaves: nothing is deleted by the command, and everything by the lines it prints"
+    local u=$OUT/un h=$OUT/un/home r=$OUT/un/root; un_world "$u"
+    UN() { env -u XDG_CACHE_HOME -u XDG_DATA_HOME HOME="$h" XDG_CONFIG_HOME="$h/.config" XDG_STATE_HOME="$h/.local/state" LARES_ROOT_PREFIX="$r" LARES_BIN_DIR="$h/.local/bin" LARES_HYPRIDLE_CONF="$h/.config/hypr/hypridle.conf" \
+        LARES_REPO="$h/.config/quickshell" "$REPO/tools/shell/lares" uninstall > "$OUT/last.out" 2>&1 < /dev/null; RC=$?; }
+    (cd "$u" && find . | sort | xargs -d '\n' ls -ld --time-style=full-iso) > "$OUT/un.before"
+    UN; cp "$OUT/last.out" "$OUT/un1.out"
+    (cd "$u" && find . | sort | xargs -d '\n' ls -ld --time-style=full-iso) > "$OUT/un.after"
+    check "uninstall: it deletes nothing and writes nothing (exit 0)" bash -c '[ "$3" -eq 0 ] && cmp -s "$1" "$2"' _ "$OUT/un.before" "$OUT/un.after" "$RC"
+    check "uninstall: the line of yours that names Lares, with its number; not your own bind, not a comment" bash -c '
+        grep -aqF "hyprland.lua:3:pcall(dofile" "$1" && ! grep -aq "Return\|a word about" "$1"' _ "$OUT/un1.out"
+    check "uninstall: what is not here is not named (no collector, no helper, no snapshots, no theme)" bash -c '! grep -aq "ltopd\|silicon\|snapshot/root\|themectl\|lares-boost" "$1"' _ "$OUT/un1.out"
+    check "uninstall: an autologin is said to be without a password once Lares is gone, and goes back to a session that exists before that of Lares is deleted" bash -c '
+        grep -aq "^  NOTE: /etc/sddm.conf.d/autologin.conf logs you in without a password" "$1" &&
+        [ "$(grep -an "Session=hyprland/" "$1" | cut -d: -f1)" -lt "$(grep -an "rm.*hyprland-lares.desktop" "$1" | cut -d: -f1)" ]' _ "$OUT/un1.out"
+    check "uninstall: Lares itself is the last command" bash -c '[ "$(grep -aE "^      (sudo |rm )" "$1" | tail -1 | sed "s/ *#.*//")" = "      rm -rf $2/.config/quickshell" ]' _ "$OUT/un1.out" "$h"
+    un_lines_of "$OUT/un1.out" "$r" | grep -v "/quickshell$\|/bin/lares$" > "$OUT/un.do"
+    check "uninstall: every printed line runs on the stand-ins alone" bash -c '! grep -vE "^(rm|sed|systemctl --user) " "$1" && ! grep -oE "(^| )/[^ ]+" "$1" | grep -v "^ $2/"' _ "$OUT/un.do" "$u"
+    if grep -qE "(^| )/(etc|usr|home)" <(sed "s# $u/# #g" "$OUT/un.do"); then return; fi       # never a line that names a real path
+    HOME=$h bash "$OUT/un.do" > /dev/null 2>&1; rm -f "$h/.config/systemd/user/mako.service"      # (systemctl here is a stand-in)
+    sed -i 3d "$h/.config/hypr/hyprland.lua"
+    UN
+    check "uninstall: after those lines only Lares itself is left" bash -c '[ "$2" -eq 0 ] && grep -aqx "Only Lares itself is left." "$1"' _ "$OUT/last.out" "$RC"
+    check "uninstall: nothing named lares stays outside its folder, and what is yours does" bash -c '
+        [ -z "$(find "$1" -path "*/quickshell" -prune -o -iname "*lares*" ! -path "$1/home/.local/bin/lares" -print)" ] && [ -f "$1/home/Documents/Notes/n.md" ] && [ -f "$1/root/etc/pam.d/login" ] &&
+        grep -qx "Session=hyprland" "$1/root/etc/sddm.conf.d/autologin.conf" && [ "$(wc -l < "$1/home/.config/hypr/hyprland.lua")" -eq 2 ]' _ "$u"
+    sc_uninstall_run
+}
+sc_uninstall_run() {   # the same list, walked in a terminal with typed answers; sudo and hyprctl are stand-ins that only know the fake root
+    note "uninstall --run: asks at every step, does what was answered, and stops the shell before it takes its files"
+    local u=$OUT/unr h=$OUT/unr/home r=$OUT/unr/root b=$OUT/unr-bin k=$OUT/unr/home/.config/hypr sup; un_world "$u"; mkdir -p "$b" "$u/rt/lares" "$k/config" "$k/scripts" "$h/.config/quickshell/tools"
+    printf '#!/usr/bin/env bash\necho "SUDO $*" >> "%s"\ncase $1 in systemctl|udevadm) exit 0 ;; esac\na=(); for x in "$@"; do case $x in /etc/*|/usr/*) a+=("%s$x") ;; /*) case $x in "%s"/*) a+=("$x") ;; *) exit 9 ;; esac ;; *) a+=("$x") ;; esac; done\nexec "${a[@]}"\n' "$OUT/unr.sudo" "$r" "$u" > "$b/sudo"
+    printf '#!/usr/bin/env bash\ncat "%s"\n' "$OUT/unr.mons" > "$b/hyprctl"; printf '#!/usr/bin/env bash\necho "EDIT $*" >> "%s"\n' "$OUT/unr.edit" > "$b/ed-stub"; chmod +x "$b"/*
+    echo '[{"id":0,"name":"eDP-1","description":"Panel","width":1920,"height":1200,"refreshRate":60.001,"x":0,"y":0,"scale":1.25,"transform":0,"disabled":true,"mirrorOf":"none"},
+           {"id":1,"name":"DP-3","description":"Some \"Wide\" one","width":3440,"height":1440,"refreshRate":59.97,"x":-280,"y":-1440,"scale":1.0,"transform":1,"disabled":false,"mirrorOf":"none","currentFormat":"XRGB2101010"},
+           {"id":2,"name":"HEADLESS-2","description":"","width":1,"height":1,"refreshRate":60,"x":0,"y":0,"scale":1,"disabled":false}]' > "$OUT/unr.mons"
+    printf 'hl.on("hyprland.start", function()\n    hl.exec_cmd("x/lares start --boot")\nend)\nhl.bind("SUPER + A",\n    hl.dsp.global("lares:launcher")\n)\nlocal shell = "x/lares/shell"\nhl.bind("SUPER + B", hl.dsp.global("lares:bars"))   -- mine\npcall(require, "config/panorama")   -- Lares Panorama\nhl.bind("SUPER + Return", hl.dsp.exec_cmd("kitty"))\n' > "$k/hyprland.lua"
+    printf 'general {\n    lock_cmd = x/lares-lock-session\n    after_sleep_cmd = hyprctl dispatch dpms on\n}\n' > "$k/hypridle.conf"; printf 'if lares-lock-held; then exit; fi\n' > "$k/scripts/s.sh"
+    printf 'if [ -f x ]; then\n    . x/lares/hook.bash\nfi\n[ -f y ] && . y/lares/hook.bash\nalias ll="ls -l"\n' > "$h/.bashrc"
+    printf -- '-- Generated by Lares Panorama. Do not edit.\n' > "$k/config/panorama.lua"; echo secret > "$h/.local/state/lares/llm/chat.json"; echo big > "$h/.local/state/lares/shell/big"
+    git -C "$h/.config/quickshell" init -q
+    printf '#!/usr/bin/env bash\ntrap "exit 0" TERM\nwhile :; do echo x > "%s/.local/state/lares/late"; sleep 0.05; done\n' "$h" > "$u/lares-supervise"
+    bash "$u/lares-supervise" & sup=$!; echo "$sup" > "$u/rt/lares/supervise.pid"
+    UNR() {   # UNR <the answers>: a - is Enter alone
+        tr -s ' ' '\n' <<< "$1" | sed 's/^-$//' > "$OUT/unr.in"
+        (cd "$u" && env -u XDG_CACHE_HOME -u XDG_DATA_HOME -u VISUAL PATH="$b:$PATH" EDITOR=ed-stub TERM=dumb HOME="$h" XDG_CONFIG_HOME="$h/.config" XDG_STATE_HOME="$h/.local/state" XDG_RUNTIME_DIR="$u/rt" LARES_ROOT_PREFIX="$r" LARES_BIN_DIR="$h/.local/bin" \
+            LARES_HYPRIDLE_CONF="$k/hypridle.conf" LARES_REPO="$h/.config/quickshell" timeout 60 script -qec "$REPO/tools/shell/lares uninstall --run" /dev/null < "$OUT/unr.in" | tr -d '\r' > "$OUT/last.out"; exit "${PIPESTATUS[0]}"); RC=$?; }
+    [ "$(PATH="$b:$PATH" command -v sudo)" = "$b/sudo" ] || { check "uninstall --run: sudo is the stand-in" false; kill "$sup"; return; }
+    snap() { (cd "$u" && find . ! -path './rt*' ! -name late -type f -exec sha256sum {} + | sort -k2); }
+
+    env LARES_REPO="$h/.config/quickshell" HOME="$h" LARES_ROOT_PREFIX="$r" "$REPO/tools/shell/lares" uninstall --run < /dev/null > "$OUT/last.out" 2>&1; RC=$?
+    check "uninstall --run: without a terminal it does nothing and says why" bash -c '[ "$2" -eq 1 ] && grep -aq "needs a terminal" "$1"' _ "$OUT/last.out" "$RC"
+    snap > "$OUT/unr.a"; UNR "$(printf -- '- %.0s' {1..60})"; snap > "$OUT/unr.b"
+    check "uninstall --run: Enter alone is no, all the way: nothing changed, nothing ran as root" bash -c 'cmp "$1" "$2" && [ ! -e "$3" ] && grep -aq " 0 failed" "$4"' _ "$OUT/unr.a" "$OUT/unr.b" "$OUT/unr.sudo" "$OUT/last.out"
+    UNR "n q"
+    check "uninstall --run: the boot session's file is not offered while the autologin still starts it" bash -c 'grep -aq "files stay then" "$1" && ! grep -aq "rm /usr/local/share" "$1" && grep -aqx "Stopped here." "$1"' _ "$OUT/last.out"
+
+    # everything: part 1, the files of yours, part 3, the stop, the displays, the caches, the copy, state, Lares itself
+    UNR "a a y y y y y a y y y y y y y y y y y y y"; cp "$OUT/last.out" "$OUT/unr.all"
+    check "uninstall --run: yes to all: Lares is gone (exit 0), and every root step went through sudo" bash -c '[ "$3" -eq 0 ] && grep -aq "^Lares is gone" "$1" && [ "$(grep -c "^SUDO rm\|^SUDO sed" "$2")" -ge 5 ]' _ "$OUT/unr.all" "$OUT/unr.sudo" "$RC"
+    check "uninstall --run: nothing named lares stays, but the copy; what is yours does" bash -c '
+        [ -z "$(find "$1/home" "$1/root" -iname "*lares*" ! -name "lares-kept-*" -print)" ] && [ ! -e "$1/home/.config/quickshell" ] && [ -f "$1/home/Documents/Notes/n.md" ] && [ -f "$1/root/etc/pam.d/login" ]' _ "$u"
+    check "uninstall --run: the login asks for the password again, in a session that exists" bash -c 'grep -qx "Session=hyprland" "$1" && grep -qx "#User=someone" "$1"' _ "$r/etc/sddm.conf.d/autologin.conf"
+    check "uninstall --run: whole lines became comments; an argument, a variable and the displays' line were left" bash -c '
+        diff "$1/hyprland.lua" - <<< "hl.on(\"hyprland.start\", function()
+    -- hl.exec_cmd(\"x/lares start --boot\")
+end)
+hl.bind(\"SUPER + A\",
+    hl.dsp.global(\"lares:launcher\")
+)
+local shell = \"x/lares/shell\"
+-- hl.bind(\"SUPER + B\", hl.dsp.global(\"lares:bars\"))   -- mine
+pcall(require, \"config/panorama\")   -- Lares Panorama
+hl.bind(\"SUPER + Return\", hl.dsp.exec_cmd(\"kitty\"))" && grep -qx "    # lock_cmd = x/lares-lock-session" "$1/hypridle.conf" && [ "$(grep -c "^ *#" "$1/hypridle.conf")" -eq 1 ]' _ "$k"
+    check "uninstall --run: a start file still parses: the only line of an if is left, the line by itself is not" bash -c 'bash -n "$1" && grep -qx "    . x/lares/hook.bash" "$1" && grep -qx "# \[ -f y \] && . y/lares/hook.bash" "$1"' _ "$h/.bashrc"
+    check "uninstall --run: 'all of this part' covers no editor and nothing that cannot be made again: each of those was asked" bash -c '
+        [ "$(grep -ac "there in ed-stub? \[y\]es, \[n\]o, \[q\]uit" "$1")" -eq "$(wc -l < "$2")" ] && [ "$(sed -n "/^5\. /,\$p" "$1" | grep -ac "Run it? \[y\]es, \[n\]o, \[q\]uit")" -eq 4 ]' _ "$OUT/unr.all" "$OUT/unr.edit"
+    check "uninstall --run: what only you can change is opened at its line, a script never edited" bash -c 'grep -qx "EDIT +5 $2/hyprland.lua" "$1" && grep -qx "EDIT +1 $2/scripts/s.sh" "$1" && grep -qx "if lares-lock-held; then exit; fi" "$2/scripts/s.sh"' _ "$OUT/unr.edit" "$k"
+    check "uninstall --run: the displays are plain lines: as they are now, no virtual one, and a panel that is off just now is not kept dark" bash -c '
+        grep -qF "hl.monitor({ output = \"desc:Some \\\"Wide\\\" one\", mode = \"3440x1440@59.97\", position = \"-280x-1440\", scale = 1, transform = 1, bitdepth = 10 })" "$1" &&
+        ! grep -q HEADLESS "$1" && ! grep -v "^--" "$1" | grep -q "disabled" && grep -q "output = \"\"" "$1"' _ "$k/config/panorama.lua"
+    check "uninstall --run: the shell was stopped before its files went, so it wrote none back" bash -c '! kill -0 "$1" 2> /dev/null && [ ! -e "$2/.local/state/lares" ]' _ "$sup" "$h"
+    check "uninstall --run: the copy holds your chats and settings, not the big copies, and only you can read it" bash -c '
+        f=$(ls "$1"/lares-kept-*.tar.gz) && [ "$(stat -c %a "$f")" = 600 ] && t=$(tar -tzf "$f") && grep -q "llm/chat.json$" <<< "$t" && grep -q "config/lares.jsonc$" <<< "$t" && ! grep -q "shell/big" <<< "$t"' _ "$h"
+    kill "$sup" 2> /dev/null; wait "$sup" 2> /dev/null
+    return 0
 }
 
 # ---- boost (R6) ---------------------------------------------------------------------------------------------------
@@ -887,14 +1219,22 @@ sc_boost() {
     [ -d "${sj%/*}" ] || had_dir=0
     mkdir -p "$W/root/etc/systemd/system"   # every systemd machine has it
     cp -a "$W/root/etc" "$OUT/etc.before"
+    local sys=$OUT/boost-sys; mkdir -p "$sys/devices/system/cpu/amd_pstate"; export LARES_SYSFS_ROOT=$sys
+    boost_helper new
+    T setup
+    check "boost: a processor that is not Intel's: R6 says it is not for this machine, and no step is printed" bash -c '
+        grep -aqE "^  - +R6 interaction boost +not for this machine" "$1" && ! grep -aq "^R6  " "$1"' _ "$OUT/last.out"
+    boost_helper gone
+    mkdir -p "$sys/devices/system/cpu/intel_pstate"; echo 8 > "$sys/devices/system/cpu/intel_pstate/min_perf_pct"
     T setup
     check "boost: with no silicon helper installed, R6 is no TO DO and no step is printed" bash -c '
         grep -aqE "^  - +R6 interaction boost +silicon.s helper is not installed" "$1" && ! grep -aq "^R6  " "$1"' _ "$OUT/last.out"
     boost_helper new
     T setup
     cp "$OUT/last.out" "$OUT/boost1.out"
-    check "boost: a helper with boost-serve and no unit: R6 is optional (-) while silicon.jsonc does not ask, and its step is printed" bash -c '
-        grep -aqE "^  - +R6 interaction boost +not installed" "$1" && grep -aq "^R6  THE INTERACTION BOOST" "$1" && ! sed -n "/^R6  /,/^    undo/p" "$1" | grep -aq "cargo build"' _ "$OUT/boost1.out"
+    T setup R6; cp "$OUT/last.out" "$OUT/boost1.step"
+    check "boost: a helper with boost-serve and no unit: R6 is optional (-) while silicon.jsonc does not ask, and its step is printed when asked for" bash -c '
+        grep -aqE "^  - +R6 interaction boost +not installed .*lares setup R6 prints how" "$1" && ! grep -aq "^R6  " "$1" && grep -aq "^R6  THE INTERACTION BOOST" "$2" && ! sed -n "/^R6  /,/^    undo/p" "$2" | grep -aq "helpers/get.sh"' _ "$OUT/boost1.out" "$OUT/boost1.step"
     mkdir -p "${sj%/*}"; printf '// the probe asks for the boost\n{ "interactionBoost": true }\n' > "$sj"
     T setup
     cp "$OUT/last.out" "$OUT/boost2.out"
@@ -922,9 +1262,10 @@ sc_boost() {
     check "boost: the printed undo takes the unit out: /etc is back byte for byte" bash -c '[ ! -e "$1" ] && diff -r "$2" "$3/etc" > /dev/null' _ "$unit" "$OUT/etc.before" "$W/root"
     boost_helper old
     T setup
-    check "boost: an installed helper without boost-serve: the step starts with the rebuild of the helper (TO DO: silicon.jsonc asks)" bash -c '
-        grep -aqE "^  TO DO +R6 interaction boost +the installed helper predates boost-serve" "$1" && sed -n "/^R6  /,/^    undo/p" "$1" | grep -aq "cargo build --release) && sudo .*/install.sh"' _ "$OUT/last.out"
+    check "boost: an installed helper without boost-serve: the step starts with the new helper (TO DO: silicon.jsonc asks)" bash -c '
+        grep -aqE "^  TO DO +R6 interaction boost +the installed helper predates boost-serve" "$1" && sed -n "/^R6  /,/^    undo/p" "$1" | grep -aq "helpers/get.sh. silicon_helper && sudo .*/install.sh"' _ "$OUT/last.out"
     boost_helper gone; rm -f "$sj"; [ "$had_dir" = 1 ] || rmdir "${sj%/*}" 2> /dev/null || true
+    unset LARES_SYSFS_ROOT
 }
 # ---- ltop (R8) ----------------------------------------------------------------------------------------------------
 ltop_line() {   # ltop_line make|undo <setup output>: R8's printed install.sh line, sudo dropped, run on the fake root with a stand-in binary
@@ -939,15 +1280,16 @@ ltop_run() {   # ltop_run make|undo <setup output>: R8's printed line run on the
     LTOPD_ROOT=$W/root LTOPD_USER=$(id -un) LTOPD_BIN=$bin bash -c "$(ltop_line "$1" "$2")" >> "$OUT/ltop.$1.out" 2>&1
 }
 sc_ltop() {
-    note "ltop: R8, ltop's collector: TO DO while the module is on, the printed install.sh line run on the fake root (a stand-in binary), ok, another uid TO DO, the undo, the module off"
+    note "ltop: R8, ltop's collector: not set up yet while the module is on, the printed install.sh line run on the fake root (a stand-in binary), ok, another uid TO DO, the undo, the module off"
     local lj=$HOME/.config/quickshell/config/lares.jsonc had=0 unit=$W/root/etc/systemd/system/ltopd.service
     [ -e "$lj" ] && { had=1; cp "$lj" "$OUT/lares.jsonc.before"; }
     mkdir -p "$W/root/etc/systemd/system" "$W/root/etc/pam.d"
     cp -a "$W/root/etc" "$OUT/etc.ltop.before"
     T setup
-    cp "$OUT/last.out" "$OUT/ltop1.out"
-    check "ltop: not installed and the module on: R8 is TO DO and its step builds as you, then installs with sudo" bash -c '
-        grep -aqE "^  TO DO +R8 ltop.s collector +not installed" "$1" && sed -n "/^R8  /,\$p" "$1" | grep -aqE "cargo build --release .*Cargo.toml. && sudo .*/helpers/ltopd/install.sh"' _ "$OUT/ltop1.out"
+    cp "$OUT/last.out" "$OUT/ltop0.out"
+    T setup R8; cp "$OUT/last.out" "$OUT/ltop1.out"
+    check "ltop: not installed and the module on: R8 is not set up yet (-), and its step gets the program as you, then installs with sudo" bash -c '
+        grep -aqE "^  - +R8 ltop.s collector +not installed.*lares setup R8 prints how" "$2" && sed -n "/^R8  /,\$p" "$1" | grep -aqE "helpers/get.sh. ltopd && sudo .*/helpers/ltopd/install.sh"' _ "$OUT/ltop1.out" "$OUT/ltop0.out"
     local make undo
     make=$(ltop_line make "$OUT/ltop1.out"); undo=$(ltop_line undo "$OUT/ltop1.out")
     check "ltop: the printed lines are the installer, then its --uninstall" bash -c '[[ $1 == *"/helpers/ltopd/install.sh"* && $2 == *"install.sh"*"--uninstall"* ]]' _ "$make" "$undo"
@@ -962,6 +1304,13 @@ sc_ltop() {
     T setup
     check "ltop: with the step run, R8 is ok and its step is no longer printed" bash -c '
         grep -aqE "^  ok +R8 ltop.s collector +installed" "$1" && ! grep -aq "^R8  " "$1"' _ "$OUT/last.out"
+    touch -d "+1 hour" "$REPO/helpers/ltopd/src/main.rs"      # (an update brought new sources)
+    T setup
+    cp "$OUT/last.out" "$OUT/ltop2.out"
+    T deploy
+    check "ltop: after an update that changed ltopd, setup and the deploy say that the installed one is older" bash -c '
+        grep -aqE "^  - +R8 ltop.s collector +older than this Lares.*lares setup R8 prints how" "$1" && grep -aq "^.*helpers: older than this Lares: ltopd (" "$2"' _ "$OUT/ltop2.out" "$OUT/last.out"
+    touch "$REPO/helpers/ltopd/src/main.rs"; touch "$W/root/usr/local/libexec/ltopd"
     T setup R8 r6
     check "ltop: 'lares setup R8 r6' prints those steps, done or not: R8's install line and undo, R6, and no checklist" bash -c '
         [ "$2" = 0 ] && grep -aq "^R8  " "$1" && grep -aq "^R6  " "$1" && grep -aq "ltopd/install.sh. --uninstall" "$1" &&
@@ -996,6 +1345,13 @@ sc_cast() {
     T setup
     check "cast: off in panorama.jsonc: R9 is no TO DO and no step is printed" bash -c 'grep -aqE "^  - +R9 casting +not installed" "$1" && ! grep -aq "^R9  " "$1"' _ "$OUT/last.out"
     printf '// on\n{ "cast": true }\n' > "$pj"
+    # a Wi-Fi card on MediaTek's driver, then one on Intel's: only that one has to be attached anew
+    local sys=$OUT/cast-sys; mkdir -p "$sys/class/net/wlan0/phy80211" "$sys/bus/pci/drivers/mt7921e/0000:01:00.0" "$sys/bus/pci/drivers/iwlwifi"
+    LARES_SYSFS_ROOT=$sys T setup
+    cast_lines make "$OUT/last.out" > "$OUT/cast.mt"
+    check "cast: a card that is not Intel's: R9 is TO DO for the one right, and nothing of a driver is printed" bash -c '
+        grep -aqE "^  TO DO +R9 casting +the cast tool has no right" "$1" && [ "$(wc -l < "$2")" = 1 ] && grep -q "org.lares.cast.conf" "$2" && ! sed -n "/^R9  /,/undo of R9/p" "$1" | grep -aqi "intel\|renew"' _ "$OUT/last.out" "$OUT/cast.mt"
+    mkdir -p "$sys/bus/pci/drivers/iwlwifi/0000:01:00.0"; export LARES_SYSFS_ROOT=$sys
     T setup
     cp "$OUT/last.out" "$OUT/cast1.out"
     check "cast: on and not installed: R9 is TO DO and its step is printed" bash -c 'grep -aqE "^  TO DO +R9 casting" "$1" && grep -aq "^R9  CASTING" "$1"' _ "$OUT/cast1.out"
@@ -1012,6 +1368,7 @@ sc_cast() {
     bash -e "$OUT/cast.undo" > /dev/null 2>&1
     check "cast: the printed undo takes everything out" bash -c 'diff -r "$1" "$2/etc" > /dev/null && [ ! -e "$2/usr/local/libexec/lares-wifi-renew" ]' _ "$OUT/etc.cast.before" "$W/root"
     if [ "$had" = 1 ]; then cp "$OUT/panorama.jsonc.before" "$pj"; else rm -f "$pj"; fi
+    unset LARES_SYSFS_ROOT
 }
 sc_btrfs_r5() {
     note "btrfs_r5: R5 on a btrfs root, every printed root step run AS PRINTED (sudo stripped) on the fake root"
@@ -1572,7 +1929,7 @@ sc_guard   # always first, whatever ONLY says: nothing below may run before the 
 SCENARIOS=${ONLY:-}
 if [ -z "$SCENARIOS" ]; then
     if [ -n "${ARM:-}" ]; then SCENARIOS=$(arm_scenarios "$ARM")
-    else SCENARIOS="dryrun deploy status start restart redeploy apply pacman fallback crashloop stale logcap binds setup boost ltop btrfs_r5 cleanup namemove namedeploy namebinds nameroot namecleanup"; fi
+    else SCENARIOS="dryrun deploy status start restart redeploy apply looks pacman fallback crashloop stale logcap binds setup newcomer setuprun uninstall boost ltop btrfs_r5 cleanup namemove namedeploy namebinds nameroot namecleanup"; fi
 fi
 for s in $SCENARIOS; do   # a name that is no scenario is a failure, not a pass of fewer checks
     [ "$s" = guard ] && continue

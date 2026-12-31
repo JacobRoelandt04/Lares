@@ -96,6 +96,8 @@ Item {
 
     Text {
         id: primaryLabel
+        width: pair.width
+        elide: Text.ElideRight
         text: pair.primaryText
         color: pair.primaryColor
         font.pixelSize: pair.fontPixelSize

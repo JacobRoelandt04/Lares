@@ -23,6 +23,8 @@ import "modules/panorama/secondary"
 //              resolution is a dropdown (the menu opens, a row stages the mode); the workspace toggles read the service's split; the anchor follows
 //              the selected tile's rest geometry after a rescale; a slider commits at rest (once) and follows its host when the hand is off it
 //   apply      a staged move, a click on Apply: closeRequested, the trial, the keep toast, Keep; a failing trial reverts and says so
+//   identify   a rest on a tile lights its screen's ring; a second copy of the popup that goes (the prewarm's) leaves it on; a popup that goes
+//              under the pointer takes its own ring along
 //   readonly   not imported: no apply bar, a note
 // One line per check: `PU PASS|FAIL <what>`; the end is `PU RESULT PASS|FAIL (n of m)`.
 Window {
@@ -45,6 +47,15 @@ Window {
         height: implicitHeight
         property int closes: 0
         onCloseRequested: closes += 1
+    }
+    Component {
+        id: popupCopy
+        PanoramaPopup {
+            service: svc
+            fontFamily: "Inter"
+            width: implicitWidth
+            height: implicitHeight
+        }
     }
     Loader {
         id: sideLoader
@@ -278,6 +289,36 @@ Window {
             const v = win.verdict();
             win.check(v === "", "drop " + d[0] + (v !== "" ? ": " + v : ""));
             svc.discard();
+        }
+
+        // ---- identify: the ring belongs to the canvas whose tile the pointer rests on
+        svc.load("desk");
+        win.wait(80);
+        win.settle();
+        win.wait(500);
+        {
+            const c = win.centre("DVI-I-1");
+            tc.mouseMove(win.contentItem, c.x, c.y);
+            win.wait(400);
+            win.check(svc.identify === "DVI-I-1", "identify: a rest on a tile lights its screen's ring (" + svc.identify + ")");
+            const unseen = popupCopy.createObject(win.contentItem, { parked: true, x: 540, y: 560 });
+            win.wait(100);
+            unseen.destroy();
+            win.wait(100);
+            win.check(svc.identify === "DVI-I-1", "identify: an unseen copy of the popup that goes leaves the ring on (" + svc.identify + ")");
+            tc.mouseMove(win.contentItem, 1095, 995);
+            win.wait(60);
+            win.check(svc.identify === "", "identify: leaving the tile puts the ring out (" + svc.identify + ")");
+            const other = popupCopy.createObject(win.contentItem, { x: 540, y: 560 });
+            win.wait(200);
+            const it = win.find(other, "canvas").tileItem("DVI-I-1"), o = it.mapToItem(null, it.width / 2, it.height / 2);
+            tc.mouseMove(win.contentItem, o.x, o.y);
+            win.wait(400);
+            const lit = svc.identify;
+            other.destroy();
+            win.wait(100);
+            win.check(lit === "DVI-I-1" && svc.identify === "", "identify: a popup that goes under the pointer takes its own ring along (" + lit + ", then " + svc.identify + ")");
+            tc.mouseMove(win.contentItem, 1095, 995);
         }
 
         // ---- the carry: the pointer at the laptop's foot, button held

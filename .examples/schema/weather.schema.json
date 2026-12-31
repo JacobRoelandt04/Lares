@@ -49,16 +49,9 @@
      }
     }
    },
-   "default": [
-    {
-     "name": "Brussels",
-     "lat": 50.85,
-     "lon": 4.35,
-     "elevation": 25
-    }
-   ],
+   "default": [],
    "x-wants": "a list of objects",
-   "description": "The saved places, in the popup's order. Each entry is { \"name\", \"lat\", \"lon\" } or { \"query\" }, plus optional keys:\n  name       what the popup shows; a query entry without one takes the name the geocoder answers with\n  lat, lon   decimal degrees (WGS84), lat -90 .. 90, lon -180 .. 180; needed unless \"query\" is given\n  elevation  metres above sea level (Open-Meteo corrects temperature and pressure to it); left out, it is looked\n             up once through Open-Meteo and remembered\n  query      a place name, optionally \", CC\" with an ISO country code (\"Leuven, BE\"), resolved once through\n             Open-Meteo's geocoder and remembered; change the text to resolve it anew\n  default    true: the place the current location shows while geoclue has no fix and there is no hometown (else the\n             first entry); with the current location off the popup starts on the first entry\n  home       true: the hometown, shown while geoclue has no fix; with none marked, the first accepted fix is kept\nAn entry with neither lat + lon nor a query is skipped. Default: Brussels, below. For example:\n  \"locations\": [\n    { \"name\": \"Antwerp\", \"lat\": 51.22, \"lon\": 4.40, \"elevation\": 7, \"default\": true },\n    { \"name\": \"Leuven\", \"query\": \"Leuven, BE\" }\n  ],\n\nTakes a list of objects. Default: [{\"name\":\"Brussels\",\"lat\":50.85,\"lon\":4.35,\"elevation\":25}]."
+   "description": "The saved places, in the popup's order. Each entry is { \"name\", \"lat\", \"lon\" } or { \"query\" }, plus optional keys:\n  name       what the popup shows; a query entry without one takes the name the geocoder answers with\n  lat, lon   decimal degrees (WGS84), lat -90 .. 90, lon -180 .. 180; needed unless \"query\" is given\n  elevation  metres above sea level (Open-Meteo corrects temperature and pressure to it); left out, it is looked\n             up once through Open-Meteo and remembered\n  query      a place name, optionally \", CC\" with an ISO country code (\"Porto, PT\"), resolved once through\n             Open-Meteo's geocoder and remembered; change the text to resolve it anew\n  default    true: the place the current location shows while geoclue has no fix and there is no hometown (else the\n             first entry); with the current location off the popup starts on the first entry\n  home       true: the hometown, shown while geoclue has no fix; with none marked, the first accepted fix is kept\nAn entry with neither lat + lon nor a query is skipped. Default: none; until geoclue has a fix the popup then shows the city your\nsystem's time zone is called after. For example:\n  \"locations\": [\n    { \"name\": \"Lisbon\", \"lat\": 38.72, \"lon\": -9.14, \"elevation\": 45, \"default\": true },\n    { \"name\": \"Porto\", \"query\": \"Porto, PT\" }\n  ],\n\nTakes a list of objects. Default: []."
   },
   "currentLocation": {
    "type": "object",
@@ -94,60 +87,65 @@
     "temperature": {
      "enum": [
       "c",
-      "f"
+      "f",
+      null
      ],
-     "default": "c",
-     "x-wants": "\"c\" or \"f\"",
-     "description": "\"c\" | \"f\"\n\nTakes \"c\" or \"f\". Default: \"c\"."
+     "default": null,
+     "x-wants": "\"c\" or \"f\" or null",
+     "description": "\"c\" | \"f\"\n\nTakes \"c\" or \"f\" or null. Default: null."
     },
     "wind": {
      "enum": [
       "bft",
       "speed"
      ],
-     "default": "bft",
+     "default": "speed",
      "x-wants": "\"bft\" or \"speed\"",
-     "description": "\"bft\" (Beaufort) | \"speed\" (a figure in the \"speed\" unit)\n\nTakes \"bft\" or \"speed\". Default: \"bft\"."
+     "description": "\"bft\" (Beaufort) | \"speed\" (a figure in the \"speed\" unit)\n\nTakes \"bft\" or \"speed\". Default: \"speed\"."
     },
     "speed": {
      "enum": [
       "kmh",
       "ms",
       "mph",
-      "kn"
+      "kn",
+      null
      ],
-     "default": "kmh",
-     "x-wants": "\"kmh\", \"ms\", \"mph\" or \"kn\"",
-     "description": "\"kmh\" | \"ms\" | \"mph\" | \"kn\"\n\nTakes \"kmh\", \"ms\", \"mph\" or \"kn\". Default: \"kmh\"."
+     "default": null,
+     "x-wants": "\"kmh\", \"ms\", \"mph\" or \"kn\" or null",
+     "description": "\"kmh\" | \"ms\" | \"mph\" | \"kn\"\n\nTakes \"kmh\", \"ms\", \"mph\" or \"kn\" or null. Default: null."
     },
     "pressure": {
      "enum": [
       "hpa",
       "mbar",
       "mmhg",
-      "inhg"
+      "inhg",
+      null
      ],
-     "default": "hpa",
-     "x-wants": "\"hpa\", \"mbar\", \"mmhg\" or \"inhg\"",
-     "description": "\"hpa\" | \"mbar\" | \"mmhg\" | \"inhg\"\n\nTakes \"hpa\", \"mbar\", \"mmhg\" or \"inhg\". Default: \"hpa\"."
+     "default": null,
+     "x-wants": "\"hpa\", \"mbar\", \"mmhg\" or \"inhg\" or null",
+     "description": "\"hpa\" | \"mbar\" | \"mmhg\" | \"inhg\"\n\nTakes \"hpa\", \"mbar\", \"mmhg\" or \"inhg\" or null. Default: null."
     },
     "precipitation": {
      "enum": [
       "mm",
-      "in"
+      "in",
+      null
      ],
-     "default": "mm",
-     "x-wants": "\"mm\" or \"in\"",
-     "description": "\"mm\" | \"in\"\n\nTakes \"mm\" or \"in\". Default: \"mm\"."
+     "default": null,
+     "x-wants": "\"mm\" or \"in\" or null",
+     "description": "\"mm\" | \"in\"\n\nTakes \"mm\" or \"in\" or null. Default: null."
     },
     "distance": {
      "enum": [
       "km",
-      "mi"
+      "mi",
+      null
      ],
-     "default": "km",
-     "x-wants": "\"km\" or \"mi\"",
-     "description": "\"km\" | \"mi\" (visibility)\n\nTakes \"km\" or \"mi\". Default: \"km\"."
+     "default": null,
+     "x-wants": "\"km\" or \"mi\" or null",
+     "description": "\"km\" | \"mi\" (visibility)\n\nTakes \"km\" or \"mi\" or null. Default: null."
     },
     "airQuality": {
      "enum": [
@@ -169,23 +167,26 @@
     "clock": {
      "enum": [
       "24h",
-      "12h"
+      "12h",
+      null
      ],
-     "default": "24h",
-     "x-wants": "\"24h\" or \"12h\"",
-     "description": "\"24h\" | \"12h\"\n\nTakes \"24h\" or \"12h\". Default: \"24h\"."
+     "default": null,
+     "x-wants": "\"24h\" or \"12h\" or null",
+     "description": "\"24h\" | \"12h\"; null: as locale.jsonc says\n\nTakes \"24h\" or \"12h\" or null. Default: null."
     },
     "date": {
      "enum": [
       "dd/MM",
       "MM/dd",
-      "d MMM"
+      "d MMM",
+      null
      ],
-     "default": "dd/MM",
-     "x-wants": "\"dd/MM\", \"MM/dd\" or \"d MMM\"",
-     "description": "\"dd/MM\" | \"MM/dd\" | \"d MMM\" (the week's first day is calendars.jsonc's weekStart)\n\nTakes \"dd/MM\", \"MM/dd\" or \"d MMM\". Default: \"dd/MM\"."
+     "default": null,
+     "x-wants": "\"dd/MM\", \"MM/dd\" or \"d MMM\" or null",
+     "description": "\"dd/MM\" | \"MM/dd\" | \"d MMM\"; null: as locale.jsonc says (the week's first day is calendars.jsonc's weekStart)\n\nTakes \"dd/MM\", \"MM/dd\" or \"d MMM\" or null. Default: null."
     }
-   }
+   },
+   "description": "null: as your system measures (LC_MEASUREMENT)."
   },
   "view": {
    "type": "object",
@@ -277,7 +278,20 @@
        "description": "Takes true or false. Default: true."
       }
      },
-     "description": "The KMI app API: observation, warnings, pollen note, radar nowcast, KMI's daily text. Default true."
+     "description": "The KMI app API: observation, warnings, pollen note, radar nowcast, KMI's daily text. Asked only for places in Belgium. Default true."
+    },
+    "warnings": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "enabled": {
+       "type": "boolean",
+       "default": true,
+       "x-wants": "true or false",
+       "description": "Takes true or false. Default: true."
+      }
+     },
+     "description": "The official weather warnings outside Belgium: MeteoAlarm in Europe, the US weather service, the WMO elsewhere. Default true."
     }
    }
   },
@@ -312,9 +326,16 @@
      "default": 5,
      "x-wants": "a number, 0.1 and up",
      "description": "Takes a number, 0.1 and up. Default: 5."
+    },
+    "warnings": {
+     "type": "number",
+     "minimum": 0.1,
+     "default": 15,
+     "x-wants": "a number, 0.1 and up",
+     "description": "Takes a number, 0.1 and up. Default: 15."
     }
    },
-   "description": "Minutes each source may age before it is fetched again; nowcastWhileOpen is KMI's cadence while the popup is open.\nDefaults 15, 60, 15, 5; each a number above 0."
+   "description": "Minutes each source may age before it is fetched again; nowcastWhileOpen is KMI's cadence while the popup is open.\nwarnings: MeteoAlarm is asked every 30 at most. Defaults 15, 60, 15, 5, 15; each a number above 0."
   }
  }
 }

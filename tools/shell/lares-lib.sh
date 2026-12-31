@@ -83,6 +83,14 @@ pid_alive() {
     return 1
 }
 pid_gone()  { ! pid_alive "$1"; }
+# pid_inside <pid>: it runs in a container on this machine, which has a process list of its own (the kernel then gives it a second number).
+pid_inside() {
+    local k v
+    while read -r k v; do
+        [ "$k" = NSpid: ] && { [[ $v == *[[:space:]]* ]]; return; }
+    done 2> /dev/null < "/proc/$1/status"
+    return 1
+}
 pid_comm()  { local c; read -r c 2> /dev/null < "/proc/$1/comm" && printf '%s' "$c"; }
 
 # pid_start <pid>: the process's start time (field 22 of /proc/<pid>/stat, in clock ticks since boot); nothing when it is gone.

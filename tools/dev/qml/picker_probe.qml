@@ -29,6 +29,8 @@ import "modules/picker/data"
 //   nerd       the Nerd tab: its list is fetched ONCE for the font's version (stub curl serving the saved 3.5.1 list), Enter pastes the glyph,
 //              Ctrl+Enter the name, the tray joins names with a space, a second session and a second ask fetch nothing, a failed fetch is
 //              one plain line on the page (and the other tabs work), and the next visit to the tab asks again
+//   scroll     tile glyphs use NativeRendering (avoids Qt 6's O(N^2) distance-field atlas stalls on Symbols/Nerd), a gesture fling under a
+//              resting pointer coasts without ensureVisible killing momentum or snapping backwards, and category jumps + row stepping work
 // =============================================================================
 ShellRoot {
     id: probe
@@ -764,12 +766,56 @@ ShellRoot {
                 } catch (e) {}
                 probe.check(st.tab === "nerd", "config: the last tab is in the state file (" + st.tab + ")");
                 return false;
+            },
+            // ---- scroll: NativeRendering, fling under resting pointer, O(1) row/category moves ----
+            w => {
+                svc.copyOnly = false;
+                probe.pop.tabList = ["emoji", "symbols", "nerd"];
+                probe.pop.openTab = "symbols";
+                probe.pop.nerdPick = "glyph";
+                probe.open();
+                const g = probe.find(probe.pop, "pickerGrid");
+                const glyph = probe.find(g, "pickerGlyph");
+                probe.check(glyph !== null && glyph.renderType === Text.NativeRendering, "scroll: tile glyphs use NativeRendering");
+                probe.flingFlick = probe.find(g, "pickerFlick");
+                probe.flingDressing = probe.find(g, "pickerScrollDressing");
+                const p = g.mapToItem(win.contentItem, 120, 24);
+                tc.mouseMove(win.contentItem, p.x, p.y);
+                probe.flingLastY = probe.flingFlick.contentY;
+                probe.flingBackwards = 0;
+                for (let i = 0; i < 6; i++)
+                    probe.flingDressing.wheel({ pixelDelta: Qt.point(0, -40), angleDelta: Qt.point(0, 0), phase: Qt.ScrollUpdate });
+                probe.flingLastY = probe.flingFlick.contentY;
+                probe.flingDressing.wheel({ pixelDelta: Qt.point(0, 0), angleDelta: Qt.point(0, 0), phase: Qt.ScrollEnd });
+                return false;
+            },
+            w => {
+                const y = probe.flingFlick.contentY;
+                if (y < probe.flingLastY - 0.5)
+                    probe.flingBackwards++;
+                probe.flingLastY = y;
+                if (probe.flingDressing.moving && w < 3000)
+                    return "wait";
+                probe.check(probe.flingBackwards === 0 && y >= 500, "scroll: gesture fling under resting pointer coasts without snapping back (y=" + Math.round(y) + ", back=" + probe.flingBackwards + ")");
+                probe.check(probe.pop.currentIndex > 0, "scroll: resting pointer tracks hovered tile while coasting (" + probe.pop.currentIndex + ")");
+                probe.pop.jumpToCat("greek");
+                const gi = probe.pop.currentIndex;
+                probe.check(probe.pop.currentItem !== null && probe.pop.currentItem.set === "greek", "scroll: jumpToCat lands on the first Greek symbol (" + (probe.pop.currentItem ? probe.pop.currentItem.ch : "none") + ")");
+                tc.keyClick(Qt.Key_Down);
+                probe.check(probe.pop.currentIndex > gi && probe.pop.lay.rowOf[probe.pop.currentIndex] > probe.pop.lay.rowOf[gi], "scroll: Down steps one tile row");
+                tc.keyClick(Qt.Key_Home);
+                probe.check(probe.pop.currentIndex === 0, "scroll: Home jumps back to the first tile");
+                return false;
             }
         ];
         driver.start();
     })
     property string expect: ""
     property var svcB: null
+    property real flingLastY: 0
+    property int flingBackwards: 0
+    property var flingFlick: null
+    property var flingDressing: null
     PickerService {
         id: svc4
         live: true

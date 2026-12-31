@@ -4,8 +4,10 @@ import QtQuick
 import "Markets.js" as Markets
 
 // =============================================================================
-// HicpSource.qml -- Eurostat's monthly HICP index (prc_hicp_minr, 2015 = 100)
-// for one country, one lane. cb(error, { "YYYY-MM": value }).
+// HicpSource.qml -- a country's monthly price index, one lane: Eurostat's HICP
+// (prc_hicp_minr, 2015 = 100) in the euro area, the IMF's CPI elsewhere
+// (Markets.hicpUrl). cb(error, { "YYYY-MM": value }); no error and nothing in
+// it: nobody publishes one for this country.
 // =============================================================================
 Item {
     id: root
@@ -15,9 +17,9 @@ Item {
 
     function hicp(geo, cb) {
         const url = Markets.hicpUrl(geo);
+        if (url === "") { cb("", {}); return; }
         lane.get("hicp|" + geo, url, function (e, text) {
-            const m = e ? {} : Markets.parseHicp(text);
-            cb(e || (Object.keys(m).length === 0 ? "no HICP series for " + geo : ""), m);
+            cb(e, e ? {} : Markets.parseHicp(text));
         }, false);
     }
     function cancel() { lane.cancel(); }

@@ -7,6 +7,7 @@ import "../../../common/components"
 import "../../../common/popup"
 import "../../../common/components/Bytes.js" as Bytes
 import "../../../common/components/Mix.js" as Mix
+import "GenreIcons.js" as GenreIcons
 
 // =============================================================================
 // PlayerLibrary.qml
@@ -359,14 +360,21 @@ Item {
     // keep a hue of their own.
     property color playlistsColor: Theme.catAur
 
-    // The genres this library actually holds. Every one is a Theme token, so
-    // the whole ring follows a theme switch on the theme's own clock.
+    // Musical family hues — every one is a shipped Theme token so the whole
+    // ring follows theme switches on the theme's own clock. The first six keep
+    // their property names for mockups/audio_player.qml's Genres panel.
     property color genreAmbientColor: Theme.catMultilib
     property color genreDreamPopColor: Theme.llmWrite
     property color genreElectronicColor: Theme.catAur
     property color genreRockColor: Theme.catCore
     property color genreShoegazeColor: Theme.llmCode
     property color genreSoundtrackColor: Theme.catExtra
+    property color genreMetalColor: Theme.error
+    property color genreJazzColor: Theme.spill
+    property color genreClassicalColor: Theme.llmData
+    property color genreHipHopColor: Theme.catFlatpak
+    property color genreFolkColor: Theme.llmOther
+    property color genreExperimentalColor: Theme.llmSystem
     // No genre tag at all: the neutral says exactly that, and says it without
     // claiming a hue some other genre may want later.
     property color untaggedGenreColor: Theme.textFaint
@@ -514,6 +522,8 @@ Item {
     signal returnTaken(var ret)
     // The query changed (settled for `searchDebounceMs`): the host answers with setSearchSongs().
     signal searchRequested(string query)
+    // User clicked the inline search clear control.
+    signal searchCleared()
     // The popup's overlay layer: the row menu and the sort menu float there (anything painted outside
     // an ancestor's bounds gets no input).
     property Item menuOverlay: null
@@ -536,10 +546,14 @@ Item {
     property int shelfTextSize: 13
     property real shelfTextInset: 2
     property int searchDebounceMs: 160
+    property string _selectedHitKey: ""
+    property string _searchCountText: ""
     function setQuery(q) {
         if (q === root._query)
             return;
         root._query = q;
+        root._selectedHitKey = "";
+        if (q === "") root._searchCountText = "";
         searchDebounce.restart();
         // The list is what answers a query: a page over it goes.
         if (q !== "" && root.pageOpen)
@@ -549,29 +563,120 @@ Item {
     function menuKey(e) {
         return rowMenu.handleKey(e) || sortCtl.handleKey(e);
     }
-    // Enter: what the first hit opens. A header's page, a song is played; a group with no page of its own opens in place.
+    // What kind of item a model row represents for actions/opening (read directly
+    // from model roles so keyboard Enter works even before a row's body Loader activates).
+    function _rowQueueKind(r) {
+        if (r.kind === "album") return "album";
+        if (r.kind === "song") return "song";
+        if (r.isList) return "playlist";
+        if (r.grouping === "albums" || r.grouping === "recent") return "album";
+        return root._kindOf(r.grouping);
+    }
+    function _openModelRow(r) {
+        if (!r) return false;
+        if (r.kind === "song") {
+            root.playSongRequested(r.uri);
+        } else {
+            const what = root._rowQueueKind(r);
+            const parts = String(r.dataKey).split(root.keySeparator);
+            if (what === "album")
+                pageStack.openPage("album", parts[0] || "", parts[1] || "", { where: "list", key: r.key });
+            else if (what === "artist")
+                pageStack.openPage("artist", r.dataKey, "", { where: "list", key: r.key });
+            else
+                root._toggleGroup(r.key, what, r.dataKey);
+        }
+        return true;
+    }
+    // Enter: open the first non-separator hit (kept for callers/tests).
     function openFirstHit() {
         for (let i = 0; i < rowModel.count; i++) {
             const r = rowModel.get(i);
             if (r.kind === "separator" || r.rowState === "leaving")
                 continue;
-            const w = rowRepeater.itemAt(i);
-            const b = w && w.bodyLoader ? w.bodyLoader.item : null;
-            if (r.kind === "song") {
-                root.playSongRequested(r.uri);
-            } else if (b) {
-                const what = b._queueKind();
-                const parts = String(r.dataKey).split(root.keySeparator);
-                if (what === "album")
-                    pageStack.openPage("album", parts[0] || "", parts[1] || "", { where: "list", key: r.key });
-                else if (what === "artist")
-                    pageStack.openPage("artist", r.dataKey, "", { where: "list", key: r.key });
-                else
-                    root._toggleGroup(r.key, what, r.dataKey);
-            }
-            return true;
+            return root._openModelRow(r);
         }
         return false;
+    }
+    // Enter while keyboard-navigating search hits: open the highlighted row,
+    // falling back to the first hit if none is specifically picked.
+    function openSelectedHit() {
+        if (root._selectedHitKey !== "") {
+            for (let i = 0; i < rowModel.count; i++) {
+                const r = rowModel.get(i);
+                if (r.key === root._selectedHitKey && r.kind !== "separator" && r.rowState !== "leaving")
+                    return root._openModelRow(r);
+            }
+        }
+        return root.openFirstHit();
+    }
+    // Up / Down while searching: move selection across selectable hits and
+    // keep the chosen row between the top and bottom fades.
+    function moveSearchSelection(delta) {
+        if (!root.searching || rowModel.count === 0) return false;
+        const rows = [];
+        let cur = -1;
+        for (let i = 0; i < rowModel.count; i++) {
+            const r = rowModel.get(i);
+            if (r.kind === "separator" || r.rowState === "leaving") continue;
+            if (r.key === root._selectedHitKey) cur = rows.length;
+            rows.push({ idx: i, key: r.key, row: r });
+        }
+        if (rows.length === 0) return false;
+        const next = cur < 0
+            ? (delta >= 0 ? 0 : rows.length - 1)
+            : Math.max(0, Math.min(rows.length - 1, cur + delta));
+        const pick = rows[next];
+        root._selectedHitKey = pick.key;
+        const a = root._offsets;
+        if (flick.height > 0 && a.length === rowModel.count) {
+            const top = a[pick.idx];
+            const h = root._rowH(pick.row);
+            const bot = top + h;
+            const cy = flick.contentY;
+            const pad = Math.min(root.listFadeHeight, flick.height * 0.25);
+            const last = rowModel.get(rowModel.count - 1);
+            const maxScroll = Math.max(0, a[rowModel.count - 1] + root._pitchOf(last)
+                                          - root._vSpacing - root._tailGap + root._footAir - flick.height);
+            let want = cy;
+            if (top < cy + pad) want = Math.max(0, top - pad);
+            else if (bot > cy + flick.height - pad) want = Math.min(maxScroll, bot - flick.height + pad);
+            if (Math.abs(want - cy) > 0.5) {
+                scrollEngine.stop();
+                followAnim.stop();
+                followAnim.to = want;
+                followAnim.restart();
+            }
+        }
+        return true;
+    }
+    function _refreshSearchMeta() {
+        if (!root.searching) {
+            root._selectedHitKey = "";
+            root._searchCountText = "";
+            return;
+        }
+        const hitPrefix = "hit" + root.keySeparator;
+        let shelfHits = 0;
+        let songHits = 0;
+        let firstKey = "";
+        let hasSel = false;
+        for (let i = 0; i < rowModel.count; i++) {
+            const r = rowModel.get(i);
+            if (r.kind === "separator" || r.rowState === "leaving") continue;
+            if (firstKey === "") firstKey = r.key;
+            if (r.key === root._selectedHitKey) hasSel = true;
+            if (r.key.indexOf(hitPrefix) === 0) songHits++;
+            else if (r.depth === 0) shelfHits++;
+        }
+        if (!hasSel) root._selectedHitKey = firstKey;
+        const g = root.grouping;
+        const unit = g === "albums" ? "albums" : g === "artists" ? "artists"
+                   : g === "genres" ? "genres" : g === "playlists" ? "lists" : "recent";
+        const parts = [];
+        if (shelfHits > 0) parts.push(unit === "recent" ? (shelfHits + " recent") : root._countText(shelfHits, unit));
+        if (songHits > 0) parts.push(root._countText(songHits, "songs"));
+        root._searchCountText = parts.join(" · ");
     }
     // Escape, the list's part.
     EscapeLayers {
@@ -621,8 +726,8 @@ Item {
     // rather than on a number of milliseconds it would have to keep in step
     // with the stagger.
     readonly property bool animating:
-        swapEnter.running || root._waveActive || leaveCleanup.running
-        || root._tailHeld || followAnim.running || pageStack.morph !== null
+        swapEnter.running || root._trackCount > 0
+        || followAnim.running || pageStack.morph !== null
 
     // ---- Derived ---------------------------------------------------------
     readonly property real _s: Math.max(0.2, root.listScale)
@@ -801,7 +906,10 @@ Item {
             const songs = o.songs || (o.song ? [o.song] : [o]);
             return [o.list, o.album, o.albumArtist, o.title, o.artist].concat(songs.map(x => x.title)).filter(x => !!x).join("\n");
         }
-        if (g === "albums") return [o.album, (o.albumArtists || [o.albumArtist]).join(" "), o.genre, o.year > 0 ? String(o.year) : o.date].join("\n");
+        if (g === "albums") {
+            const gs = o.genres && o.genres.length > 0 ? o.genres.join(" ") : (o.genre || "");
+            return [o.album, (o.albumArtists || [o.albumArtist]).join(" "), gs, o.year > 0 ? String(o.year) : o.date].join("\n");
+        }
         if (g === "artists") return [o.name, o.genre].join("\n");
         return String(o.name || "");
     }
@@ -863,13 +971,20 @@ Item {
     function genreColor(name) {
         const k = root.genreKey(name);
         if (k === "") return root.untaggedGenreColor;
-        switch (k) {
-        case "ambient": return root.genreAmbientColor;
-        case "dream pop": return root.genreDreamPopColor;
-        case "electronic": return root.genreElectronicColor;
-        case "rock": return root.genreRockColor;
-        case "shoegaze": return root.genreShoegazeColor;
-        case "soundtrack": return root.genreSoundtrackColor;
+        switch (GenreIcons.family(name)) {
+        case "ambient":      return root.genreAmbientColor;
+        case "dreampop":     return root.genreDreamPopColor;
+        case "electronic":   return root.genreElectronicColor;
+        case "rock":         return root.genreRockColor;
+        case "shoegaze":     return root.genreShoegazeColor;
+        case "soundtrack":   return root.genreSoundtrackColor;
+        case "metal":        return root.genreMetalColor;
+        case "jazz":         return root.genreJazzColor;
+        case "classical":    return root.genreClassicalColor;
+        case "hiphop":       return root.genreHipHopColor;
+        case "folk":         return root.genreFolkColor;
+        case "experimental": return root.genreExperimentalColor;
+        case "":             return root.untaggedGenreColor;
         }
         const ring = root.genreFallbackColors || [];
         return ring.length > 0 ? ring[root._hash(k) % ring.length]
@@ -886,20 +1001,10 @@ Item {
         return h >>> 0;
     }
 
-    // A genre has no cover to show, so it gets a mark instead. All of these are
-    // Font Awesome glyphs in the BMP and every one was checked against Symbols
-    // Nerd Font's own cmap; the tag is the fallback, which is what a genre
-    // nobody has a picture of looks like.
+    // Unified Material Design (md-*) genre glyphs via GenreIcons.js (verified
+    // against SymbolsNerdFont-Regular.ttf, with keyword fallback).
     function genreGlyph(name) {
-        switch (root.genreKey(name)) {
-        case "ambient": return "\uF0C2";
-        case "dream pop": return "\uF186";
-        case "electronic": return "\uF0E7";
-        case "rock": return "\uF130";
-        case "shoegaze": return "\uF025";
-        case "soundtrack": return "\uF008";
-        }
-        return "\uF02B";
+        return GenreIcons.glyph(name);
     }
 
     // The albums under one genre entry: attached to the entry by the service,
@@ -959,15 +1064,50 @@ Item {
     }
 
     property bool _invalidateQueued: false
+    property string _lastStructSig: ""
+    property int _lastLibRev: -1
+    function _computeStructSig() {
+        const al = root.albums || [];
+        const ar = root.artists || [];
+        const gs = root.genres || [];
+        const pl = root.playlists || [];
+        let s = al.length + ":" + ar.length + ":" + gs.length + ":" + pl.length;
+        for (let i = 0; i < al.length; i++)
+            s += "|" + (al[i].albumArtist || "") + "\u001F" + (al[i].album || "") + ":" + (al[i].songCount || 0) + ":" + (al[i].genre || "");
+        for (let j = 0; j < gs.length; j++)
+            s += "|" + (gs[j].name || "") + ":" + (gs[j].albumCount || 0) + ":" + (gs[j].songCount || 0);
+        for (let k = 0; k < pl.length; k++)
+            s += "|" + (pl[k].name || "") + ":" + (pl[k].songCount || 0);
+        return s;
+    }
     function _scheduleInvalidate() {
         if (root._invalidateQueued) return;
         root._invalidateQueued = true;
         // One invalidation per scan, not one per list: a scan republishes
-        // `albums`, `artists` and `genres` together.
+        // `albums`, `artists` and `genres` together. Cover-art reseats replace
+        // `albums` / `playlists` without changing structure or `libraryRevision`,
+        // so those must not discard cached songs/genres or re-query MPD.
         Qt.callLater(function () {
             root._invalidateQueued = false;
+            const hasRev = root.player && root.player.libraryRevision !== undefined;
+            if (hasRev) {
+                const rev = Number(root.player.libraryRevision);
+                if (root._lastLibRev >= 0 && rev === root._lastLibRev) return;
+                root._lastLibRev = rev;
+            } else {
+                const sig = root._computeStructSig();
+                if (root._lastStructSig !== "" && sig === root._lastStructSig) return;
+                root._lastStructSig = sig;
+            }
             root._invalidateFetched();
         });
+    }
+    Connections {
+        target: root.player
+        ignoreUnknownSignals: true
+        function onLibraryRevisionChanged() {
+            root._scheduleInvalidate();
+        }
     }
     function _albumsOf(g) {
         if (!g) return [];
@@ -1060,6 +1200,7 @@ Item {
     function _eights(n) { return String(Math.max(1, Math.round(n))).replace(/[0-9]/g, "8"); }
 
     readonly property real _countSlot: {
+        void fmFig.font;
         const g = root.grouping;
         let m = 0;
         if (g === "recent") {
@@ -1079,10 +1220,12 @@ Item {
             return m > 0 ? fmFig.advanceWidth(root._eights(m) + " of "
                                               + root._eights(m) + " songs") : 0;
         }
-        // The widest figure any row of this grouping can show, in the word it
-        // will show it in -- both words where both can appear, because a genre
-        // header counts albums while the albums nested under it count songs.
-        const l = root._sourceOf(g);
+        // Measured on the raw shelf (not the sorted/filtered copy) so typing a
+        // query neither triggers an extra sort nor shifts the count column.
+        const l = g === "albums"  ? (root.albums || [])
+                : g === "artists" ? (root.artists || [])
+                : g === "genres"  ? (root.genres || [])
+                                  : (root.playlists || []);
         let mA = 0;
         let mS = 0;
         for (let i = 0; i < l.length; i++) {
@@ -1101,7 +1244,7 @@ Item {
         if (mS > 0) wide = Math.max(wide, fmFig.advanceWidth(root._eights(mS) + " songs"));
         return wide;
     }
-    readonly property real _durSlot: fmFig.advanceWidth("88:88")
+    readonly property real _durSlot: { void fmFig.font; return fmFig.advanceWidth("88:88"); }
     // The number slot. Two digits wherever the number is an album's track
     // number; a list numbers its songs by the list, so a list of a hundred
     // needs a third digit -- in the lists tab and under a list's run in
@@ -1109,6 +1252,7 @@ Item {
     // not on the one that happens to be open, so no row's number moves when
     // another list is opened.
     readonly property real _trackSlot: {
+        void fmFig.font;
         let m = 0;
         if (root.grouping === "playlists") {
             const l = root.playlists || [];
@@ -1220,7 +1364,7 @@ Item {
             // A separator's own geometry, filled in by `_seatSeams` once the
             // list is built and the rows either side of it are known.
             inkAbove: 0, inkBelow: 0,
-            rowState: "rest", staggerIdx: 0
+            rowState: "rest", staggerIdx: 0, startDelayMs: 0
         };
     }
 
@@ -1363,6 +1507,20 @@ Item {
         return root._songs[root._cacheKey(kind, dataKey)] || [];
     }
 
+    // Disambiguate duplicate keys (e.g. a stored playlist containing the same
+    // song twice, or two albums with empty tags) so ListModel diffing never
+    // collides on two distinct rows.
+    function _dedupeKeys(list) {
+        const seen = ({});
+        for (let i = 0; i < list.length; i++) {
+            const k = list[i].key;
+            const n = seen[k] || 0;
+            seen[k] = n + 1;
+            if (n > 0) list[i].key = k + root.keySeparator + "#" + n;
+        }
+        return list;
+    }
+
     // The list the model should hold, as plain objects. Built whole and then
     // diffed: the target is easy to reason about, and the diff is what keeps
     // the delegates.
@@ -1370,7 +1528,7 @@ Item {
         const g = root.grouping;
         // Seated at the ONE place every list is finished, so a seam is placed
         // from the rows it ends up between whichever builder produced them.
-        if (g === "recent") return root._seatSeams(root._withHits(root._recentTarget()));
+        if (g === "recent") return root._dedupeKeys(root._seatSeams(root._withHits(root._recentTarget())));
         const out = [];
         const src = root._sourceOf(g);
         for (let i = 0; i < src.length; i++) {
@@ -1403,7 +1561,7 @@ Item {
             for (let j = 0; j < songs.length; j++)
                 out.push(root._songEntry(songs[j], entry.key, 1, 0));
         }
-        return root._seatSeams(root._withHits(out));
+        return root._dedupeKeys(root._seatSeams(root._withHits(out)));
     }
 
     // The songs the daemon found for the query, after the shelf's own matches: loose song rows, as the
@@ -1592,14 +1750,18 @@ Item {
         // No viewport, so nothing is on screen -- and therefore nothing
         // animates. This is the popup's own first fill: the library is built
         // inside a sidebar that is closed, so the panel is genuinely zero-high
-        // and stays that way until the burger is pressed. Answering "yes" here
-        // (which is what a viewport-less list is usually written to do) hands
-        // every row a stagger rank into a box nobody can see, holds the wave
-        // open for as long as the list is long, and then trickles the tail in
-        // under the user when the sidebar finally opens.
+        // and stays that way until the burger is pressed.
         if (vh <= 0) return false;
         const m = root._groupPitch;
         return (top + root._rowH(row)) > (cy - m) && top < (cy + vh + m);
+    }
+    // Collapsing uses zero top margin (docs/contracts/list_animation.md, Collapsing 4):
+    // rows wholly above the viewport are retired offscreen with scroll compensation,
+    // never flown out above the top edge while visible rows are in the air.
+    function _onScreenCollapse(top, row, cy) {
+        const vh = root._viewH;
+        if (vh <= 0) return false;
+        return (top + root._rowH(row)) > cy && top < (cy + vh + root._groupPitch);
     }
 
     // ---- What is worth DRAWING ------------------------------------------
@@ -1608,10 +1770,6 @@ Item {
     // animates, this decides what is painted at all. Both are the viewport
     // plus an overscan; this one's is two rows, because a row that appears in
     // the frame it is needed appears late.
-    // Two of the TALLEST kind of row, which is a header: a pad measured in
-    // song pitches is under one header row, and a flick could then reach a
-    // row the frame before it is drawn. `_onScreen` overscans by the same
-    // pitch for the same reason.
     readonly property real _cullPad: root._groupPitch * 2
     // Before the box has been laid out there is no viewport to be outside of,
     // and culling against a height of zero would hide the whole list.
@@ -1621,12 +1779,6 @@ Item {
         flick.contentY - content.y + root._viewH + root._cullPad
 
     // ---- Which rows may ask for their pictures ---------------------------------------------------------
-    // From the RESTING layout (`_offsets`), not from a row's live place: a row that was just built has
-    // none yet (a Column leaves it at y 0, and the folded tail has no height at all), and a live
-    // reading would call the whole list near for the frame the cover Images are made in. The first
-    // ring is the viewport and the cull pad about it; a moment later (`coverWideMs`, once the first
-    // ring has had the reader thread to itself) it widens to a viewport either side, so a scroll
-    // finds the next screen's pictures already there.
     property bool _coverWide: false
     property int coverWideMs: 400
     Timer {
@@ -1644,29 +1796,56 @@ Item {
             && top < flick.contentY + root._viewH + pad;
     }
 
-    // ---- Which rows have their content built ---------------------------------------------------------------
-    // A row near the reader (half a viewport and the cull pad either side, by the resting layout) is
-    // built the moment it exists, a row of the wave the moment it is kicked (it is flat and off to the
-    // left until then, and a dozen built together are a frame of the popup's own opening); the rest
-    // are built in list order once the entrance is over, a chunk a tick. The cursor restarts whenever
-    // the list is filled from nothing.
-    property int buildChunk: 6
-    property int _buildCursor: 0
-    function _rowNeeded(i, row) {
-        if (i < root._buildCursor) return true;
-        if (!root._culling || row.rowState !== "rest") return false;
+    // ---- Viewport-window virtualization for LibraryRow bodies -------------
+    // Only rows within an overscan band around the viewport have their heavy
+    // LibraryRow subtree (ShadowBox shader, cover Images, MouseAreas) active.
+    // Computed via O(log N) binary search over `_offsets` and updated only when
+    // the scroll crosses a bucket or the model/viewport changes, keeping active
+    // row bodies O(viewport) (~20-40) even in lists of 500+ rows and avoiding
+    // per-frame binding churn across every delegate while scrolling.
+    property int _winStart: 0
+    property int _winEnd: -1
+    property int _winBucket: -999999
+    on_ViewHChanged: root._updateWindow(true)
+    function _updateWindow(force) {
+        const n = rowModel.count;
+        const vh = root._viewH;
         const o = root._offsets;
-        if (i >= o.length) return false;
-        const pad = root._viewH / 2 + root._cullPad;
-        const top = o[i] + content.y;
-        return top + root._rowH(row) > flick.contentY - pad
-            && top < flick.contentY + root._viewH + pad;
-    }
-    Timer {
-        interval: 16
-        repeat: true
-        running: root._buildCursor < rowModel.count && !root._waveActive && root._framed
-        onTriggered: root._buildCursor += root.buildChunk
+        if (n === 0 || vh <= 0 || o.length !== n) {
+            if (root._winStart !== 0 || root._winEnd !== -1) {
+                root._winStart = 0;
+                root._winEnd = -1;
+            }
+            root._winBucket = -999999;
+            return;
+        }
+        const cy = flick.contentY;
+        const step = Math.max(16, root._groupPitch * 2);
+        const bucket = Math.floor(cy / step);
+        if (!force && bucket === root._winBucket) return;
+        root._winBucket = bucket;
+        const pad = vh * 0.5 + root._cullPad;
+        const topNeed = cy - content.y - pad;
+        const botNeed = cy - content.y + vh + pad;
+        // Binary search first index whose bottom >= topNeed
+        let lo = 0, hi = n - 1, start = n;
+        while (lo <= hi) {
+            const mid = (lo + hi) >> 1;
+            const endY = (mid + 1 < n) ? o[mid + 1] : (o[mid] + root._groupPitch);
+            if (endY >= topNeed) { start = mid; hi = mid - 1; }
+            else lo = mid + 1;
+        }
+        // Binary search last index whose top <= botNeed
+        lo = 0; hi = n - 1;
+        let end = -1;
+        while (lo <= hi) {
+            const mid = (lo + hi) >> 1;
+            if (o[mid] <= botNeed) { end = mid; lo = mid + 1; }
+            else hi = mid - 1;
+        }
+        if (start > end) { start = 0; end = -1; }
+        if (root._winStart !== start) root._winStart = start;
+        if (root._winEnd !== end) root._winEnd = end;
     }
 
     function _offsetsOf(list) {
@@ -1681,10 +1860,6 @@ Item {
 
     // ---- Which row the top edge crosses, and what the foot has to trim ----
     property var _offsets: []
-    // The kind of the LAST row, which is the whole of what the foot is read
-    // from: a header's own bottom gap is trimmed away so its box meets the
-    // container's edge, and a row that ends in bare text is given `rowFootAir`
-    // instead. Empty while there is no list, where the foot is neither.
     property string _tailKind: ""
     readonly property bool _tailIsHeader:
         root._tailKind === "group" || root._tailKind === "album"
@@ -1702,244 +1877,246 @@ Item {
         root._offsets = a;
         const n = rowModel.count;
         root._tailKind = n > 0 ? rowModel.get(n - 1).kind : "";
+        root._updateWindow(true);
     }
 
     // =====================================================================
-    //  THE WAVES
+    //  THE WAVES (per-row deadlines on StaggerClock)
     // =====================================================================
-    // THE WAVE'S CLOCK. The rows' stagger, the head's end, the wave's end and the leavers' sweep wait on
-    // what was DRAWN (StaggerClock: a frame is never more than 25 ms of it), not on the wall: a frame that
-    // stalls (the wave runs through the popup's own opening) holds the whole wave and it goes on, staggered,
-    // from where it stopped, instead of every row that came due in the stall arriving in one turn.
+    // Every animated row carries its own kickAt / doneAt / waveId / pending turn
+    // in `_tracks` (key -> record), paced by StaggerClock so a frame stall holds
+    // the wave in place and concurrent or interrupted waves never touch another
+    // wave's rows, never teleport unstarted rows, and never insert duplicates.
     StaggerClock { id: staggerClock }
     readonly property var _clock: staggerClock
 
-    property real _waveStart: 0
-    property var _wavePlaced: ({})      // key -> its rank in the wave
-    property bool _waveActive: false
+    property int _waveSeq: 0
+    property var _tracks: ({})          // key -> { dir: "in"|"out"|"tail", waveId, kickAt, doneAt, pend: ""|"in"|"out", pendAt, pendRank, waveEndCap }
+    property int _trackCount: 0
+    property bool _clockHeld: false
+    property real _lastClockWall: 0
 
-    // True when waveMaxMs is shorter than the wave's own clock, so a row the
-    // reassessment let in late may still be in the air when the cap fires --
-    // and then the cap must not write the model's rowStates, which would snap
-    // it into place.
-    property bool _waveCapped: false
+    function _syncTrackerState() {
+        const n = Object.keys(root._tracks).length;
+        root._trackCount = n;
+        if (n > 0 && !root._clockHeld) {
+            root._clockHeld = true;
+            root._lastClockWall = Date.now();
+            root._clock.hold();
+        } else if (n === 0 && root._clockHeld) {
+            root._clockHeld = false;
+            root._clock.release();
+        }
+    }
+    function _clearTracks() {
+        root._tracks = ({});
+        root._syncTrackerState();
+    }
+    Component.onDestruction: {
+        if (root._clockHeld) {
+            root._clockHeld = false;
+            root._clock.release();
+        }
+    }
 
-    // True while the wave's tail is folded away (`collapsed`) waiting for the
-    // head to land.
-    property bool _tailHeld: false
-    // The last rank that is actually staggered — the row the tail is waiting
-    // for. A reassessment can hand the wave a LATER row than the fill did
-    // (`_unfoldToFill`), and then the tail is waiting for that one instead:
-    // placing it on the old clock puts rows at full height above rows that
-    // are still flying in, which is the very defect 2a is about, reappearing
-    // in the middle of the list.
-    property int _headRank: -1
+    Connections {
+        target: root._clock
+        enabled: root._trackCount > 0
+        function onNowChanged() {
+            root._lastClockWall = Date.now();
+            root._sweep();
+        }
+    }
+    // Backstop for an unexposed/hidden window whose FrameAnimation is paused:
+    // ensures tracked waves still finish instead of holding `animating` forever.
+    Timer {
+        id: sweepBackstop
+        interval: 250
+        repeat: true
+        running: root._trackCount > 0
+        onTriggered: {
+            const gap = Date.now() - root._lastClockWall;
+            if (gap >= 220) {
+                root._lastClockWall = Date.now();
+                root._clock.now += Math.min(250, gap);
+            }
+        }
+    }
 
-    // THE WAVE IS OVER. Nothing is left in the air and nothing may be let
-    // back into it: every remaining row is at its resting height, which is
-    // what "the viewport is full, so everything else is simply there" means.
-    //
-    // `settle` puts the rows the wave animated back to "rest", which is what
-    // the model has to say once they have arrived: `rowState` is read as what
-    // a row is DOING, and leaving every row that ever entered marked
-    // "entering" is a lie the next reader trips over. It is skipped by the cap
-    // alone, where a row may still be flying and writing its state would snap
-    // it into place.
-    function _endWave(settle) {
-        waveEnd.stop();
-        root._waveActive = false;
-        root._waveCapped = false;
-        root._wavePlaced = ({});
-        if (!settle) return;
+    function _sweep() {
+        const tracks = root._tracks;
+        const keys = Object.keys(tracks);
+        if (keys.length === 0) { root._syncTrackerState(); return; }
+        const now = root._clock.now;
+
+        // Fast check: is anything due on this frame?
+        const activeInWaves = ({});
+        let due = false;
+        for (let i = 0; i < keys.length; i++) {
+            const tr = tracks[keys[i]];
+            if (tr.dir === "in" || tr.pend === "in")
+                activeInWaves[tr.waveId] = true;
+            if (tr.dir !== "tail" && now >= tr.doneAt)
+                due = true;
+            else if (tr.dir === "tail" && now >= tr.waveEndCap)
+                due = true;
+        }
+        if (!due) {
+            for (let i = 0; i < keys.length; i++) {
+                const tr = tracks[keys[i]];
+                if (tr.dir === "tail" && !activeInWaves[tr.waveId]) { due = true; break; }
+            }
+        }
+        if (!due) return;
+
+        // Build key -> index once for O(N) sweep.
+        const idxOf = ({});
         for (let i = 0; i < rowModel.count; i++)
-            if (rowModel.get(i).rowState === "entering")
-                rowModel.setProperty(i, "rowState", "rest");
-    }
+            idxOf[rowModel.get(i).key] = i;
 
-    ClockTimer {
-        id: waveEnd
-        clock: root._clock
-        // The BACKSTOP, and only that: the head timer is the earlier of the
-        // two in every wave that is not longer than waveMaxMs, and putting the
-        // tail down ends the wave itself. So getting here at all means the
-        // head outran the cap -- a reader scrolling along with a very long
-        // entrance, which keeps extending it -- and the tail is put down now
-        // rather than left folded away.
-        onTriggered: root._tailHeld ? root._placeTail(!root._waveCapped)
-                                    : root._endWave(!root._waveCapped)
-    }
-
-    // `lastIdx` is the last rank in the wave; `headIdx` the last rank that is
-    // actually staggered, or -1 when nothing is (a fill with no viewport, or
-    // one that fits entirely on screen).
-    function _armWave(lastIdx, headIdx) {
-        root._waveStart = root._clock.now;
-        root._waveActive = true;
-        const full = root.rowAnimDuration
-            + root.rowStaggerMs * Math.max(0, lastIdx) + 80;
-        root._waveCapped = full > root.waveMaxMs;
-        waveEnd.interval = Math.min(root.waveMaxMs, full);
-        waveEnd.restart();
-        // The tail waits for the head. With no head there is nothing to wait
-        // for, and the timer is one frame long instead of nothing at all
-        // because the expansion's follow hangs off the same clock.
-        root._tailHeld = headIdx >= 0;
-        root._headRank = headIdx;
-        headEnd.interval = headIdx >= 0
-            ? root.rowAnimDuration + root.rowStaggerMs * headIdx + 40
-            : 16;
-        headEnd.restart();
-    }
-
-    ClockTimer {
-        id: headEnd
-        clock: root._clock
-        // The head has landed -- every row of it, including any the
-        // reassessment let in after the fill named one -- so the rows it
-        // animated are at rest and the wave can be settled with them.
-        onTriggered: root._placeTail(true)
-    }
-
-    // The head has landed, so the fold is where it will finally be: everything
-    // past it takes its height, in this one frame. Nothing on screen moves,
-    // because a head that has landed has filled the viewport by construction —
-    // except when the reader has scrolled ABOVE the folded block, and then the
-    // height appearing over their heads would drag the list down under them,
-    // so the scroll pays back exactly what it took (the mirror of _sync's
-    // `dropAbove`).
-    function _placeTail(settle) {
-        root._tailHeld = false;
-        const cy = flick.contentY;
-        // The live foot of the last row that HAS a position, walked down the
-        // list. A folded row cannot be asked where it is: a Column does not
-        // position a child of zero size at all, so its own `y` is still 0 and
-        // every one of them would read as being above the viewport.
-        let liveY = content.y;
-        let addAbove = 0;
-        for (let i = 0; i < rowModel.count; i++) {
-            const r = rowModel.get(i);
-            if (r.rowState === "collapsed") {
-                if (liveY < cy) addAbove += root._pitchOf(r);
-                rowModel.setProperty(i, "rowState", "rest");
+        const toDrop = [];
+        let changed = false;
+        for (let i = 0; i < keys.length; i++) {
+            const k = keys[i];
+            const tr = tracks[k];
+            const idx = idxOf[k];
+            if (idx === undefined) {
+                delete tracks[k];
+                changed = true;
                 continue;
             }
-            const item = rowRepeater.itemAt(i);
-            // A row of zero height is not positioned either — an entering row
-            // whose turn has not come yet is as unpositioned as a folded one,
-            // and reading its `y` (still 0) puts the live cursor back at the
-            // top of the list and pays back height that is below the reader.
-            if (item && item.height > 0) liveY = content.y + item.y + item.height;
+            if (tr.dir === "tail") continue;
+            if (now < tr.doneAt) continue;
+            changed = true;
+            if (tr.pend === "out") {
+                const delay = Math.max(0, Math.round(tr.pendAt - now));
+                const rank = tr.pendRank;
+                rowModel.setProperty(idx, "startDelayMs", delay);
+                rowModel.setProperty(idx, "staggerIdx", rank);
+                rowModel.setProperty(idx, "rowState", "leaving");
+                const kick = now + Math.max(16, delay + rank * root.rowStaggerMs);
+                tr.dir = "out";
+                tr.kickAt = kick;
+                tr.doneAt = kick + root.rowAnimDuration + 40;
+                tr.pend = "";
+            } else if (tr.pend === "in") {
+                const delay = Math.max(0, Math.round(tr.pendAt - now));
+                const rank = tr.pendRank;
+                rowModel.setProperty(idx, "startDelayMs", delay);
+                rowModel.setProperty(idx, "staggerIdx", rank);
+                rowModel.setProperty(idx, "rowState", "entering");
+                const kick = now + Math.max(16, delay + rank * root.rowStaggerMs);
+                tr.dir = "in";
+                tr.kickAt = kick;
+                tr.doneAt = kick + root.rowAnimDuration + 40;
+                tr.pend = "";
+            } else if (tr.dir === "in") {
+                rowModel.setProperty(idx, "startDelayMs", 0);
+                rowModel.setProperty(idx, "staggerIdx", 0);
+                rowModel.setProperty(idx, "rowState", "rest");
+                delete tracks[k];
+            } else if (tr.dir === "out") {
+                toDrop.push(idx);
+                delete tracks[k];
+            }
         }
-        // BEFORE the scroll is paid back, not after: the rows have just taken
-        // their height in the MODEL, but the Column only lays them out in its
-        // polish, and until it has, the Flickable's bounds are still the
-        // folded list's. A contentY beyond those bounds is fixed up straight
-        // back by the Flickable, so the payback would survive or not according
-        // to which of the two polished first -- at listScale 1 it did, at 1.2
-        // it did not, and a semantically identical edit anywhere in the file
-        // could flip it either way.
-        if (addAbove > 0) {
-            content.ensurePolished();
-            flick.contentY = cy + addAbove;
+
+        if (toDrop.length > 0) {
+            toDrop.sort((a, b) => b - a);
+            for (let i = 0; i < toDrop.length; i++)
+                root._dropRow(toDrop[i]);
         }
-        // AND THE WAVE ENDS HERE, in the same frame. The head has landed, so
-        // the viewport is full by construction and everything past it is now
-        // at its resting height: there is nothing left that could animate, and
-        // a row already at rest must never be flown in again because a scroll
-        // brought it into view.
-        //
-        // Leaving the wave open for the ranks of the rows that were never
-        // staggered would make a scroll started the moment the list looks full
-        // pull single rows in out of order -- one here, one there, wherever a
-        // rank happens to be still ahead of the clock -- for as long as the
-        // WHOLE fill would take.
-        root._endWave(settle);
-        root._followExpansion();
+
+        // Check which waves now have all their "in" flights finished (or hit waveMaxMs)
+        // and can place their folded "tail" rows in one frame.
+        const stillIn = ({});
+        const remKeys = Object.keys(tracks);
+        const readyTailWaves = ({});
+        let anyTailReady = false;
+        for (let i = 0; i < remKeys.length; i++) {
+            const tr = tracks[remKeys[i]];
+            if (tr.dir === "in" || tr.pend === "in") stillIn[tr.waveId] = true;
+        }
+        for (let i = 0; i < remKeys.length; i++) {
+            const tr = tracks[remKeys[i]];
+            if (tr.dir === "tail" && (!stillIn[tr.waveId] || now >= tr.waveEndCap)) {
+                readyTailWaves[tr.waveId] = true;
+                anyTailReady = true;
+            }
+        }
+
+        if (anyTailReady) {
+            changed = true;
+            const cy = flick.contentY;
+            let liveY = content.y;
+            let addAbove = 0;
+            for (let i = 0; i < rowModel.count; i++) {
+                const r = rowModel.get(i);
+                const tr = tracks[r.key];
+                if (tr && tr.dir === "tail" && readyTailWaves[tr.waveId]) {
+                    if (liveY < cy) addAbove += root._pitchOf(r);
+                    rowModel.setProperty(i, "startDelayMs", 0);
+                    rowModel.setProperty(i, "staggerIdx", 0);
+                    rowModel.setProperty(i, "rowState", "rest");
+                    delete tracks[r.key];
+                    continue;
+                }
+                const item = rowRepeater.itemAt(i);
+                if (item && item.height > 0) liveY = content.y + item.y + item.height;
+            }
+            if (addAbove > 0) {
+                content.ensurePolished();
+                flick.contentY = cy + addAbove;
+            }
+        }
+
+        if (changed) {
+            root._syncTrackerState();
+            root._rebuildOffsets();
+            if (anyTailReady || root._trackCount === 0)
+                root._followExpansion();
+        }
+        root._refreshSearchMeta();
     }
 
-    // Reassessment while the head is still arriving (the doc's rule 4, read
-    // through 2a): the reader can scroll while the tail is folded away, and
-    // what the new viewport reaches must be rows rather than the seam the fold
-    // left. As many of the folded rows as that viewport needs are let into the
-    // wave, in order and each at its own turn -- the cadence is counted from
-    // the wave's start, so a reader scrolling along with an entrance sees one
-    // row arrive per stagger step exactly as the rows above them did.
-    //
-    // ASKED OF THE LIVE LAYOUT, NOT THE RESTING ONE.
-    // A folded row has NO HEIGHT, so the fold is not a hole in the list: the
-    // rows after it close up over it, and what a scroll actually brings into
-    // view is whatever follows the fold. The resting slot answers a different
-    // question ("will this row be on screen when it is all over"), and
-    // answering that one un-folds every row the finished list would have put
-    // in the viewport -- which, while the list is short by the whole of the
-    // tail, is a screenful of rows sitting far ABOVE the reader. They then
-    // arrive one by one over their own ranks, each pushing everything below
-    // them down, and the reader is dragged backwards through the album for as
-    // long as the wave lasts: a scroll of 900 px during a sixty-song entrance
-    // promotes 49 rows and walks the view from Album 06 back to track 38 over
-    // two seconds.
-    //
-    // So the layout the wave is COMMITTED to is walked instead: every row that
-    // is not folded away holds its full pitch, whether it has arrived yet or
-    // not, and only the folded ones hold nothing. That is where the fold will
-    // be once everything already in the wave has landed, and it is the only
-    // reading that is stable -- asking the LIVE heights instead makes an
-    // entering row that has not started count for nothing, so the next scroll
-    // finds the fold back at the top and un-folds another screenful, and
-    // another, until the whole tail is in the wave. A folded row is let in
-    // only if its slot there reaches the viewport; the ones behind the reader
-    // stay folded, and `_placeTail` pays their height back through the scroll
-    // in one frame instead.
+    // Reassessment while a wave's head is still arriving (list_animation.md rule 4):
+    // folded tail rows scrolled into view are promoted into the wave with compact
+    // sequential ranks (0, 1, 2...) rather than raw list offsets, so fast scrolling
+    // into a 200-row list never waits seconds for far-down ranks.
     function _unfoldToFill() {
         const cy = flick.contentY;
         const vh = root._viewH;
         if (vh <= 0) return;
-        const cursor = (root._clock.now - root._waveStart) / Math.max(1, root.rowStaggerMs);
-        const keep = {};
-        for (const k in root._wavePlaced) keep[k] = root._wavePlaced[k];
+        const tracks = root._tracks;
+        const now = root._clock.now;
         let y = 0;
+        let rank = 0;
         let touched = false;
-        let last = root._headRank;
         for (let i = 0; i < rowModel.count; i++) {
             const r = rowModel.get(i);
             const h = root._pitchOf(r);
             if (r.rowState !== "collapsed") { y += h; continue; }
-            if (y > cy + vh + root._groupPitch) break;      // past the fold
-            if (!root._onScreen(y, r, cy)) continue;   // behind the reader
-            const wi = root._wavePlaced[r.key];
-            rowModel.setProperty(i, "staggerIdx",
-                wi === undefined ? 0 : Math.max(0, Math.round(wi - cursor)));
+            if (y > cy + vh + root._groupPitch) break;
+            if (!root._onScreen(y, r, cy)) continue;
+            const tr = tracks[r.key];
+            if (!tr || tr.dir !== "tail") continue;
+            rowModel.setProperty(i, "startDelayMs", 0);
+            rowModel.setProperty(i, "staggerIdx", rank);
             rowModel.setProperty(i, "rowState", "entering");
-            delete keep[r.key];
-            if (wi !== undefined && wi > last) last = wi;
+            const kick = now + Math.max(16, rank * root.rowStaggerMs);
+            tr.dir = "in";
+            tr.kickAt = kick;
+            tr.doneAt = kick + root.rowAnimDuration + 40;
+            rank++;
             touched = true;
             y += h;
         }
-        if (!touched) return;
-        root._wavePlaced = keep;
-        // The tail now waits for the LAST row let in, not for the head the
-        // fill named: placing it on the old clock would put the rows past the
-        // fold at full height above rows still flying in.
-        if (last > root._headRank) {
-            root._headRank = last;
-            headEnd.interval = Math.max(16,
-                root._waveStart + root.rowAnimDuration
-                + root.rowStaggerMs * last + 40 - root._clock.now);
-            headEnd.restart();
-        }
+        if (touched) root._syncTrackerState();
     }
 
-    // What a scroll means, and the ONE thing it can do (the doc's rule 4).
-    // There is exactly one window in which a scroll can change who animates:
-    // while the head is still arriving and the tail is folded away. What the
-    // new viewport reaches then is the seam the fold left, so the rows it
-    // reaches are let into the wave. Once the tail is down the wave is over --
-    // every row is at its resting height, the fold has nothing behind it, and
-    // a scroll is browsing a finished list.
     function _reassess() {
-        if (!root._waveActive || !root._tailHeld) return;
-        // The follow's own scroll is the panel moving the list, not the reader
-        // scrolling into the fold.
+        root._updateWindow(false);
+        if (root._trackCount === 0) return;
         if (followAnim.running) return;
         root._unfoldToFill();
     }
@@ -1948,11 +2125,6 @@ Item {
     //  FOLLOWING WHAT OPENS AT THE FOOT   (list_animation.md, "at the very
     //  bottom")
     // =====================================================================
-    // The header a click has just opened, held until the wave it started has
-    // put the tail down — which is also when the block's resting geometry is
-    // final. It survives a wave that inserted nothing (a host that answers an
-    // expand asynchronously opens the group first and sends the songs after),
-    // and any wave at all spends it.
     property string _followKey: ""
 
     NumberAnimation {
@@ -1965,37 +2137,34 @@ Item {
 
     function _followExpansion() {
         const key = root._followKey;
-        root._followKey = "";
-        if (key === "" || !root._isExpanded(key)) return;
+        if (key === "") return;
+        if (!root._isExpanded(key)) { root._followKey = ""; return; }
         const vh = flick.height;
         const a = root._offsets;
         if (vh <= 0 || a.length !== rowModel.count || rowModel.count === 0) return;
         let idx = -1;
         for (let i = 0; i < rowModel.count; i++)
             if (rowModel.get(i).key === key) { idx = i; break; }
-        if (idx < 0) return;
+        if (idx < 0) { root._followKey = ""; return; }
         const hdr = rowModel.get(idx);
-        // What opened under it: everything nested deeper, which is one level
-        // for an album's songs and two for a genre's albums and their songs.
         let end = idx + 1;
         while (end < rowModel.count && rowModel.get(end).depth > hdr.depth) end++;
-        if (end === idx + 1) return;            // nothing arrived yet
+        // Keep `_followKey` armed while an async expand's rows have not arrived yet,
+        // so an earlier wave finishing during the fetch does not discard the follow.
+        if (end === idx + 1) return;
+        root._followKey = "";
         const cy = flick.contentY;
-        // The foot of the header's own BOX, which is where the block starts.
         const foot = a[idx] + root._rowH(hdr) - root._bottomGap;
         if ((cy + vh) - foot >= root.expandFollowMinRows * root._songPitch) return;
         const last = rowModel.get(rowModel.count - 1);
         const blockEnd = a[end - 1] + root._rowH(rowModel.get(end - 1));
-        // The resting scroll extent, from the offsets rather than from the
-        // live Column: the rows the head timer has just placed have not been
-        // through a layout pass yet, so `flick.contentHeight` is a frame stale
-        // here and this is not.
         const maxScroll = Math.max(0, a[rowModel.count - 1] + root._pitchOf(last)
                                       - root._vSpacing - root._tailGap
                                       + root._footAir - vh);
-        // Follow the block to its end, but never past the header's own top:
-        // the header staying visible is what says which thing opened.
-        const want = Math.min(a[idx], blockEnd - vh, maxScroll);
+        // Stop before the opened header would pass under the top fade
+        // (list_animation.md, "Expanding at the very bottom of the list").
+        const headerStop = Math.max(0, a[idx] - root.listFadeHeight);
+        const want = Math.min(headerStop, blockEnd - vh, maxScroll);
         if (want <= cy + 0.5) return;
         followAnim.stop();
         scrollEngine.stop();
@@ -2006,124 +2175,191 @@ Item {
     // =====================================================================
     //  FILLING, DIFFING AND SWAPPING
     // =====================================================================
-    // A whole list, from nothing. Rows that land on screen enter staggered;
-    // the rest are placed, and remember their rank in case a scroll brings
-    // them into view before the wave has passed them.
     function _fill(want, cy) {
+        root._clearTracks();
         rowModel.clear();
         const offs = root._offsetsOf(want);
-        const placed = {};
-        // Who is on screen is decided for the whole list first: a row is only
-        // folded away when there is a head for it to wait for.
         const on = [];
         let head = -1;
         for (let i = 0; i < want.length; i++) {
             on.push(root._onScreen(offs[i], want[i], cy));
             if (on[i]) head = i;
         }
+        const now = root._clock.now;
+        const wid = head >= 0 ? ++root._waveSeq : 0;
+        const cap = now + root.waveMaxMs;
+        let rank = 0;
         for (let i = 0; i < want.length; i++) {
             const e = want[i];
+            e.startDelayMs = 0;
             if (on[i]) {
                 e.rowState = "entering";
-                e.staggerIdx = i;
+                e.staggerIdx = rank;
+                const kick = now + Math.max(16, rank * root.rowStaggerMs);
+                root._tracks[e.key] = {
+                    dir: "in", waveId: wid, kickAt: kick,
+                    doneAt: kick + root.rowAnimDuration + 40,
+                    pend: "", pendAt: 0, pendRank: 0, waveEndCap: cap
+                };
+                rank++;
             } else {
                 e.rowState = head >= 0 ? "collapsed" : "rest";
                 e.staggerIdx = 0;
-                placed[e.key] = i;
+                if (head >= 0) {
+                    root._tracks[e.key] = {
+                        dir: "tail", waveId: wid, kickAt: 0, doneAt: 0,
+                        pend: "", pendAt: 0, pendRank: 0, waveEndCap: cap
+                    };
+                }
             }
             rowModel.append(e);
         }
-        root._wavePlaced = placed;
+        root._syncTrackerState();
         root._rebuildOffsets();
-        if (want.length > 0) root._armWave(want.length - 1, head);
+        root._refreshSearchMeta();
     }
 
-    function _indexOfKey(key, from) {
-        for (let i = from || 0; i < rowModel.count; i++)
-            if (rowModel.get(i).key === key && rowModel.get(i).rowState !== "leaving")
+    function _indexOfKey(key, from, includeLeaving) {
+        for (let i = from || 0; i < rowModel.count; i++) {
+            const r = rowModel.get(i);
+            if (r.key === key && (includeLeaving || r.rowState !== "leaving"))
                 return i;
+        }
         return -1;
     }
 
     function _sync() {
-        // The swap owns the model until it fills, and the fill it is about to
-        // do reads the target as it is then, so there is nothing to lose here.
         if (swapEnter.running) return;
         if (!root._viewportReady()) { layoutWait.restart(); return; }
 
         root._rebuildOffsets();
         const want = root._target();
-        // AN EMPTY SHELF WHILE THE LIBRARY IS BEING FETCHED IS NOT AN EMPTY
-        // SHELF. Changing the source hands the panel the NEW source's lists,
-        // and those are empty until the daemon answers -- so the whole list
-        // would be torn down and built again a moment later, and the covers
-        // would pop out and in: every row destroyed takes its Image with it,
-        // and every row rebuilt asks for the same picture a second time. The panel holds what it has until the answer arrives, and
-        // then diffs it; `loading` falling is what asks again (below), so an
-        // answer that really is empty still empties the list.
         if (root.loading && want.length === 0 && rowModel.count > 0) return;
+
         const offs = root._offsets;
         const cy = flick.contentY;
+        const now = root._clock.now;
+        const tracks = root._tracks;
 
-        const wanted = {};
+        const wanted = ({});
         for (let i = 0; i < want.length; i++) wanted[want[i].key] = true;
 
-        // ---- who goes, and who goes without being seen to ----------------
-        // Everything off screen is removed in this frame. Rows above the
-        // viewport would drag the list up under the user as they went, so the
-        // scroll position pays back exactly what they took with them.
+        // ---- 1. Who leaves -----------------------------------------------
+        // Rows offscreen, folded tail rows, and entering rows whose kick has not
+        // yet arrived (still offscreen-left at height 0) are dropped in this frame
+        // so they never teleport onscreen to leave. Rows already visibly flying in
+        // finish their entrance before reversing out (`pend: "out"`).
         let dropAbove = 0;
+        const midAirLeave = [];
         for (let i = rowModel.count - 1; i >= 0; i--) {
             const r = rowModel.get(i);
-            if (wanted[r.key] || r.rowState === "leaving") continue;
-            if (root._onScreen(offs[i], r, cy)) continue;
-            if (offs[i] + root._rowH(r) <= cy) dropAbove += root._pitchOf(r);
-            root._dropRow(i);
+            if (wanted[r.key]) continue;
+            const tr = tracks[r.key];
+            if (r.rowState === "leaving" || (tr && (tr.dir === "out" || tr.pend === "out")))
+                continue;
+            if (r.rowState === "collapsed" || (tr && tr.dir === "tail")) {
+                delete tracks[r.key];
+                root._dropRow(i);
+                continue;
+            }
+            if (r.rowState === "entering") {
+                if (tr && now < tr.kickAt) {
+                    delete tracks[r.key];
+                    root._dropRow(i);
+                } else {
+                    midAirLeave.push({ key: r.key, tr: tr, idx: i });
+                }
+                continue;
+            }
+            if (!root._onScreenCollapse(offs[i], r, cy)) {
+                if (offs[i] + root._rowH(r) <= cy) dropAbove += root._pitchOf(r);
+                delete tracks[r.key];
+                root._dropRow(i);
+            }
         }
-        if (dropAbove > 0) flick.contentY = Math.max(0, cy - dropAbove);
+        if (dropAbove > 0) {
+            content.ensurePolished();
+            flick.contentY = Math.max(0, cy - dropAbove);
+        }
 
-        let leaving = 0;
+        // Start staggered exit for visible resting rows that are leaving.
+        let leaveRank = 0;
         for (let i = 0; i < rowModel.count; i++) {
             const r = rowModel.get(i);
-            if (wanted[r.key] || r.rowState === "leaving") continue;
-            rowModel.setProperty(i, "staggerIdx", leaving++);
+            if (wanted[r.key]) continue;
+            const tr = tracks[r.key];
+            if (r.rowState === "leaving" || r.rowState === "entering"
+                || (tr && (tr.dir === "out" || tr.pend === "out")))
+                continue;
+            rowModel.setProperty(i, "startDelayMs", 0);
+            rowModel.setProperty(i, "staggerIdx", leaveRank);
             rowModel.setProperty(i, "rowState", "leaving");
+            const kick = now + Math.max(16, leaveRank * root.rowStaggerMs);
+            tracks[r.key] = {
+                dir: "out", waveId: 0, kickAt: kick,
+                doneAt: kick + root.rowAnimDuration + 40,
+                pend: "", pendAt: 0, pendRank: 0, waveEndCap: 0
+            };
+            leaveRank++;
         }
 
-        if (rowModel.count === 0) root._buildCursor = 0;
+        // Mid-air entering rows that were collapsed land first, then exit cleanly.
+        if (midAirLeave.length > 0) {
+            midAirLeave.reverse(); // top-to-bottom order
+            let turnAt = now;
+            for (let i = 0; i < midAirLeave.length; i++) {
+                const tr = midAirLeave[i].tr;
+                if (tr && tr.doneAt > turnAt) turnAt = tr.doneAt;
+            }
+            for (let i = 0; i < midAirLeave.length; i++) {
+                const tr = midAirLeave[i].tr;
+                if (tr) {
+                    tr.pend = "out";
+                    tr.pendAt = turnAt;
+                    tr.pendRank = i;
+                }
+            }
+        }
 
-        // ---- who arrives -------------------------------------------------
-        // `y` walks the layout as it will be, leaving rows included: they hold
-        // their height until they have gone, so they hold the fold's place too.
-        const placed = {};
-        // Where the folded rows went in, so the pass below can write their
-        // state once the whole wave is known. An index recorded here stays
-        // valid: everything that follows is inserted or moved at a cursor
-        // above it.
-        const placedIdx = [];
-        let entering = 0;
-        let lastHead = -1;
+        // ---- 2. Who arrives or revives (O(N) diff) -----------------------
+        // Include leaving rows in `haveKeys` so re-expanding a collapsing group
+        // reclaims its existing rows instead of inserting duplicates.
+        const haveKeys = ({});
+        for (let i = 0; i < rowModel.count; i++)
+            haveKeys[rowModel.get(i).key] = true;
+
+        const newHead = [];
+        const newTail = [];
+        const reviving = [];
         let cursor = 0;
         let y = 0;
+        const curCy = flick.contentY;
+
         for (let k = 0; k < want.length; k++) {
-            while (cursor < rowModel.count && rowModel.get(cursor).rowState === "leaving") {
+            // Skip rows that are genuinely leaving (not in `wanted`).
+            while (cursor < rowModel.count && !wanted[rowModel.get(cursor).key]) {
                 y += root._pitchOf(rowModel.get(cursor));
                 cursor++;
             }
             const e = want[k];
-            const at = root._indexOfKey(e.key, cursor);
+            let at = -1;
+            if (haveKeys[e.key]) {
+                if (cursor < rowModel.count && rowModel.get(cursor).key === e.key)
+                    at = cursor;
+                else
+                    at = root._indexOfKey(e.key, cursor, true);
+            }
             if (at < 0) {
-                if (root._onScreen(y, e, flick.contentY)) {
+                e.startDelayMs = 0;
+                if (root._onScreen(y, e, curCy)) {
                     e.rowState = "entering";
-                    e.staggerIdx = entering;
-                    lastHead = entering;
+                    e.staggerIdx = newHead.length;
+                    newHead.push(e.key);
                 } else {
                     e.rowState = "rest";
                     e.staggerIdx = 0;
-                    placed[e.key] = entering;
-                    placedIdx.push(cursor);
+                    newTail.push({ idx: cursor, key: e.key });
                 }
-                entering++;
                 rowModel.insert(cursor, e);
             } else {
                 if (at !== cursor) rowModel.move(at, cursor, 1);
@@ -2142,34 +2378,73 @@ Item {
                 if (cur.depth !== e.depth) rowModel.setProperty(cursor, "depth", e.depth);
                 if (cur.removable !== e.removable) rowModel.setProperty(cursor, "removable", e.removable);
                 if (cur.removeKey !== e.removeKey) rowModel.setProperty(cursor, "removeKey", e.removeKey);
-                // A seam is keyed by the row it follows, so opening the run
-                // above it keeps the same row and only moves its ink.
                 if (cur.inkAbove !== e.inkAbove) rowModel.setProperty(cursor, "inkAbove", e.inkAbove);
                 if (cur.inkBelow !== e.inkBelow) rowModel.setProperty(cursor, "inkBelow", e.inkBelow);
-                if (cur.rowState === "leaving") rowModel.setProperty(cursor, "rowState", "rest");
+
+                const tr = tracks[e.key];
+                if (tr && tr.pend === "out") {
+                    // Was entering and pending leave -> keep entering cleanly.
+                    tr.pend = "";
+                } else if (cur.rowState === "leaving" || (tr && tr.dir === "out")) {
+                    if (tr && now < tr.kickAt) {
+                        // Never even started leaving -> restore immediately in place.
+                        delete tracks[e.key];
+                        rowModel.setProperty(cursor, "startDelayMs", 0);
+                        rowModel.setProperty(cursor, "staggerIdx", 0);
+                        rowModel.setProperty(cursor, "rowState", "rest");
+                    } else if (tr) {
+                        // Already flying out -> finish departure, then rewind in reverse order.
+                        reviving.push({ key: e.key, tr: tr });
+                    } else {
+                        rowModel.setProperty(cursor, "rowState", "rest");
+                    }
+                }
             }
             y += root._pitchOf(e);
             cursor++;
         }
 
-        if (entering > 0) {
-            root._wavePlaced = placed;
-            // Folded away only if there is a head to wait for. Written after
-            // the pass rather than during it, because a head row can follow a
-            // placed one and nothing knows there is one until the end.
-            if (lastHead >= 0)
-                for (let i = 0; i < placedIdx.length; i++)
-                    rowModel.setProperty(placedIdx[i], "rowState", "collapsed");
-            root._armWave(entering - 1, lastHead);
+        // Rewind in-air leavers last-out-first-in once the air clears.
+        if (reviving.length > 0) {
+            let turnAt = now;
+            for (let i = 0; i < reviving.length; i++)
+                if (reviving[i].tr.doneAt > turnAt) turnAt = reviving[i].tr.doneAt;
+            for (let i = 0; i < reviving.length; i++) {
+                const tr = reviving[reviving.length - 1 - i].tr;
+                tr.pend = "in";
+                tr.pendAt = turnAt;
+                tr.pendRank = i;
+            }
         }
-        if (leaving > 0) {
-            // The wave the sweep has to outlast is the one just started, not
-            // a guess: a fixed interval clips the tail of a longer list.
-            leaveCleanup.interval = root.rowAnimDuration
-                + root.rowStaggerMs * Math.max(0, leaving - 1) + 60;
-            leaveCleanup.restart();
+
+        if (newHead.length > 0) {
+            const wid = ++root._waveSeq;
+            const cap = now + root.waveMaxMs;
+            for (let i = 0; i < newHead.length; i++) {
+                const kick = now + Math.max(16, i * root.rowStaggerMs);
+                tracks[newHead[i]] = {
+                    dir: "in", waveId: wid, kickAt: kick,
+                    doneAt: kick + root.rowAnimDuration + 40,
+                    pend: "", pendAt: 0, pendRank: 0, waveEndCap: cap
+                };
+            }
+            for (let i = 0; i < newTail.length; i++) {
+                const nt = newTail[i];
+                rowModel.setProperty(nt.idx, "rowState", "collapsed");
+                tracks[nt.key] = {
+                    dir: "tail", waveId: wid, kickAt: 0, doneAt: 0,
+                    pend: "", pendAt: 0, pendRank: 0, waveEndCap: cap
+                };
+            }
+        } else if (newTail.length > 0) {
+            // Every newly added row landed offscreen (e.g. expanding the last header
+            // at the bottom of the list): they are already placed at rest, so follow now.
+            Qt.callLater(root._followExpansion);
         }
+
+        root._syncTrackerState();
         root._rebuildOffsets();
+        root._refreshSearchMeta();
     }
 
     // A row taken out of the model while its content is built re-reads a model row that is gone, once per bound property
@@ -2181,51 +2456,47 @@ Item {
         rowModel.remove(i);
     }
 
-    ClockTimer {
-        id: leaveCleanup
-        clock: root._clock
-        interval: root.rowAnimDuration + root.rowStaggerMs + 60
-        // Written by _sync from the size of the wave it just started.
-        onTriggered: {
-            for (let i = rowModel.count - 1; i >= 0; i--)
-                if (rowModel.get(i).rowState === "leaving") root._dropRow(i);
-            root._rebuildOffsets();
-        }
-    }
-
     // A grouping switch: collapse, then expand. Everything off screen goes in
     // this frame (with the scroll paying back what it took, as in _sync), the
     // rest leaves staggered, and the new grouping is filled in only once the
     // last of them has landed.
     function _beginSwap() {
-        // Before the panel has been laid out there is no fold to collapse to
-        // and nothing to see leaving: the switch is a plain diff, deferred by
-        // _sync until there is a viewport.
         if (!root._viewportReady()) { root._sync(); return; }
+        followAnim.stop();
+        root._followKey = "";
+        // Rapid tab switching while an exit swap is already in flight: do not
+        // restart `swapEnter` and stack another full exit delay over empty space.
+        if (swapEnter.running) return;
         root._rebuildOffsets();
         const offs = root._offsets;
         const cy = flick.contentY;
+        const now = root._clock.now;
+        const tracks = root._tracks;
         let dropAbove = 0;
         for (let i = rowModel.count - 1; i >= 0; i--) {
             const r = rowModel.get(i);
-            if (root._onScreen(offs[i], r, cy)) continue;
+            const tr = tracks[r.key];
+            if (r.rowState === "collapsed" || (tr && tr.dir === "in" && now < tr.kickAt)) {
+                root._dropRow(i);
+                continue;
+            }
+            if (root._onScreenCollapse(offs[i], r, cy)) continue;
             if (offs[i] + root._rowH(r) <= cy) dropAbove += root._pitchOf(r);
             root._dropRow(i);
         }
-        if (dropAbove > 0) flick.contentY = Math.max(0, cy - dropAbove);
+        if (dropAbove > 0) {
+            content.ensurePolished();
+            flick.contentY = Math.max(0, cy - dropAbove);
+        }
 
         let leaving = 0;
         for (let i = 0; i < rowModel.count; i++) {
+            rowModel.setProperty(i, "startDelayMs", 0);
             rowModel.setProperty(i, "staggerIdx", leaving++);
             rowModel.setProperty(i, "rowState", "leaving");
         }
+        root._clearTracks();
         root._rebuildOffsets();
-        root._endWave(false);
-        headEnd.stop();
-        root._tailHeld = false;
-        followAnim.stop();
-        root._followKey = "";
-        leaveCleanup.stop();
         swapEnter.interval = leaving > 0
             ? root.rowAnimDuration + root.rowStaggerMs * (leaving - 1) + root.swapGapMs
             : Math.max(16, root.swapGapMs);
@@ -2342,7 +2613,7 @@ Item {
         if (what === "artist")
             return [{ id: "play", label: "Play" }, { id: "next", label: "Play next" }, { id: "queue", label: "Add to queue" },
                     { separator: true }, { id: "page", label: "Open artist" }];
-        return [{ id: "play", label: "Play" }, { id: "queue", label: "Add to queue" }];
+        return [{ id: "play", label: "Play" }, { id: "next", label: "Play next" }, { id: "queue", label: "Add to queue" }];
     }
     function _openRowMenu(lrow, mouse) {
         if (!root.menuOverlay) { lrow._queue(); return; }
@@ -2508,11 +2779,9 @@ Item {
             trackRadiusOverride: root.tabRadius
             // Its own defaults are eva-light literals, which is how a light
             // pill ends up on a dark card when a host does not pass them.
-            trackSurfaceColor: root.surfaceColor
             trackBevelColor: root.borderColor
             trackShadowColor: root.headerBoxShadowColor
             trackBackgroundColor: root.panelColor
-            pillSurfaceColor: root.panelColor
             pillBevelColor: root.accentBevelColor
             pillShadowColor: root.buttonShadowColor
             pillBackgroundColor: root.accentColor
@@ -2571,7 +2840,6 @@ Item {
             // mark this button needs to say the wider scope is on: one fact,
             // one mark, and the label stays put.
             accent: tabRow.sideRole === "scope" && root.artistsIncludeLoose
-            surfaceColor: root.surfaceColor
             plateauColor: root.buttonPlateauColor
             plateauHoverColor: root.buttonPlateauHoverColor
             bevelColor: root.buttonBevelColor
@@ -2633,22 +2901,68 @@ Item {
             Text {
                 id: queryGlyph
                 anchors.verticalCenter: parent.verticalCenter
-                text: ""
+                text: String.fromCodePoint(0xF0349) // md-magnify
                 font.family: "Symbols Nerd Font"
-                font.pixelSize: 12 * root._s
+                font.pixelSize: Math.round(14 * root._s)
                 color: root.faintColor
             }
             Text {
                 id: queryText
                 anchors.verticalCenter: parent.verticalCenter
                 // The end of what is being typed stays in view, as in the launcher's title.
-                width: Math.min(implicitWidth, controlsRow.width - queryLine.x - queryGlyph.width - queryLine.spacing)
+                width: Math.max(0, Math.min(implicitWidth,
+                    queryMeta.x - queryLine.x - queryGlyph.width - queryLine.spacing - root.rowGap * root._s))
                 elide: Text.ElideLeft
                 text: root.query
                 color: root.textColor
                 font.family: root.fontFamily
                 font.pixelSize: root.shelfTextSize * root._s
                 font.bold: true
+            }
+        }
+        // Live hit count + inline clear button while searching (sits where SortControl rests).
+        Row {
+            id: queryMeta
+            objectName: "playerLibraryQueryMeta"
+            visible: root.searching
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Math.round(6 * root._s)
+
+            Text {
+                id: queryCount
+                objectName: "playerLibraryQueryCount"
+                visible: root._searchCountText.length > 0
+                anchors.verticalCenter: parent.verticalCenter
+                text: root._searchCountText
+                color: root.mutedColor
+                font.family: root.fontFamily
+                font.pixelSize: root.figureSize * root._s
+            }
+            Item {
+                id: queryClear
+                objectName: "playerLibraryQueryClear"
+                width: Math.round(22 * root._s)
+                height: controlsRow.height
+                property real _hov: clearArea.containsMouse ? 1 : 0
+                Behavior on _hov { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                Text {
+                    anchors.centerIn: parent
+                    text: String.fromCodePoint(0xF0156) // md-close
+                    font.family: "Symbols Nerd Font"
+                    font.pixelSize: Math.round(14 * root._s)
+                    color: Mix.c(root.faintColor, root.textColor, queryClear._hov)
+                }
+                MouseArea {
+                    id: clearArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        root.setQuery("");
+                        root.searchCleared();
+                    }
+                }
             }
         }
         SortControl {
@@ -2692,7 +3006,6 @@ Item {
         anchors.topMargin: root.padding * root._s
         anchors.bottom: parent.bottom
         baseRadius: root.containerRadius
-        surfaceColor: root.surfaceColor
         bevelColor: root.bevelColor
         shadowColor: root.borderColor
         backgroundColor: root.listBoxColor
@@ -2749,28 +3062,27 @@ Item {
                         waveClock: root._clock
                         rowState: wrap.model.rowState
                         staggerIdx: wrap.model.staggerIdx
+                        startDelayMs: wrap.model.startDelayMs
                         animDuration: root.rowAnimDuration
                         staggerMs: root.rowStaggerMs
                         contentHeight: root._rowH(wrap.model)
                         virtualSpacing: root._vSpacing
-                        onKicked: rowBody._latched = true
+                        onKicked: rowBody._kicked = true
 
-                        // THE ROW'S CONTENT IS BUILT WHEN IT IS NEEDED, NOT ALL AT ONCE. The row itself is cheap and
-                        // carries the list's arithmetic (its height comes from the model); the content under it is
-                        // ~1.2 ms of QML per row, and fifty-three of them built in the one frame of the fill make an
-                        // 85 ms frame (a long library: a second). Rows near the reader are built at once, the rest
-                        // after the entrance is over, `buildChunk` a tick, in list order (`_buildCursor`). A row
-                        // once built stays built.
+                        // Viewport-window virtualization: only rows near the viewport
+                        // (or actively animating on screen) instantiate their LibraryRow
+                        // subtree (ShadowBox shader, cover Images, MouseAreas). Rows
+                        // entering in a wave wait until `onKicked` so the first frame
+                        // never builds a whole screenful synchronously.
                         Loader {
                             id: rowBody
                             anchors.left: parent.left
                             anchors.right: parent.right
                             height: rowBody.item ? rowBody.item.implicitHeight : 0
-                            readonly property bool _needed: root._rowNeeded(wrap.model.index, wrap.model)
-                            property bool _latched: false
-                            on_NeededChanged: if (rowBody._needed) rowBody._latched = true
-                            Component.onCompleted: if (rowBody._needed) rowBody._latched = true
-                            active: rowBody._latched
+                            property bool _kicked: false
+                            active: wrap.model.rowState === "collapsed" ? false
+                                  : wrap.model.rowState === "entering" ? rowBody._kicked
+                                  : (wrap.model.index >= root._winStart && wrap.model.index <= root._winEnd)
                             sourceComponent: LibraryRow {
                                 // NOTHING PAST THE VIEWPORT IS DRAWN.
                                 //
@@ -2949,7 +3261,6 @@ Item {
         scrollSpeed: root.scrollSpeed
         listBoxColor: root.listBoxColor
         headerBoxColor: root.headerBoxColor
-        surfaceColor: root.surfaceColor
         bevelColor: root.bevelColor
         borderColor: root.borderColor
         textColor: root.textColor
@@ -3117,6 +3428,9 @@ Item {
         // The song the player is on, wherever in the library it turns up.
         readonly property bool isCurrent:
             lrow.isSong && root.currentFile !== "" && lrow.uri === root.currentFile
+        // Highlighted search hit while navigating results with Up / Down.
+        readonly property bool isSearchSelected:
+            root.searching && root._selectedHitKey !== "" && lrow.rowKey === root._selectedHitKey
         // Eased 0 -> 1 as the music starts and stops: one fraction, and the
         // two themed colours mixed with it. A Behavior on the colour itself
         // would be a second clock under the theme's.
@@ -3194,11 +3508,14 @@ Item {
         // through FontMetrics rather than read back off the Text that draws
         // it. The gap between it and the duration's slot is already in
         // `_textRight`; this is the one between it and the title.
-        readonly property real _artistW: lrow.showArtist
-            ? Math.min(fmSub.advanceWidth(lrow.secondary),
-                       Math.max(0, (lrow.width - lrow._textLeft
-                                    - lrow._textRight) * 0.45))
-            : 0
+        readonly property real _artistW: {
+            void fmSub.font;
+            return lrow.showArtist
+                ? Math.min(fmSub.advanceWidth(lrow.secondary),
+                           Math.max(0, (lrow.width - lrow._textLeft
+                                        - lrow._textRight) * 0.45))
+                : 0;
+        }
         readonly property real _artistBlock:
             lrow.showArtist ? lrow._artistW + root.rowGap * root._s : 0
         // The stripe's slot, reserved on every song row exactly as the queue
@@ -3319,8 +3636,9 @@ Item {
                     // the row scale's.
                     baseRadius: root.containerRadius / root._s
                     sizeScale: root._s
-                    surfaceColor: root.listBoxColor
-                    backgroundColor: root.headerBoxColor
+                    backgroundColor: lrow.isSearchSelected
+                        ? Mix.c(root.headerBoxColor, root.accentColor, 0.10)
+                        : root.headerBoxColor
                     bevelColor: root.headerBoxBevelColor
                     shadowColor: root.headerBoxShadowColor
                     bevelWidth: root.headerBevelWidth
@@ -3466,32 +3784,41 @@ Item {
                         color: "transparent"
                         radius: root.coverRadius * root._s + coverCut._cap
                         border.width: coverCut._cap
-                        border.color: root.headerBoxColor
+                        border.color: headBox.backgroundColor
                         antialiasing: true
                     }
                     MouseArea {
                         anchors.fill: parent
                         enabled: lrow.interactive && lrow.dataKey !== ""
-                                 && lrow._queueKind() === "album"
+                                 && (lrow._queueKind() === "album" || lrow._queueKind() === "playlist")
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            const parts = lrow.dataKey.split(root.keySeparator);
-                            root.playAlbumRequested(parts[0] || "", parts[1] || "");
+                            if (lrow._queueKind() === "playlist") {
+                                root.actionRequested("play", "playlist", lrow.dataKey, "");
+                            } else {
+                                const parts = lrow.dataKey.split(root.keySeparator);
+                                root.playAlbumRequested(parts[0] || "", parts[1] || "");
+                            }
                         }
                     }
                 }
 
                 // A genre has no cover, so its slot holds a mark instead --
                 // muted ink, never the genre's own colour: that colour is
-                // already in the inset, and one fact gets one mark.
+                // already in the inset, and one fact gets one mark. Centered
+                // in the exact square slot covers occupy, on integer pixels.
                 Text {
                     id: genreMark
                     visible: lrow._icon === "glyph"
-                    x: root._boxPad + (root._coverSize - genreMark.width) / 2
-                    y: (lrow._boxH - genreMark.height) / 2
+                    x: Math.round(root._boxPad)
+                    y: Math.round((lrow._boxH - root._coverSize) / 2)
+                    width: Math.round(root._coverSize)
+                    height: Math.round(root._coverSize)
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
                     text: root.genreGlyph(lrow.genre)
                     font.family: "Symbols Nerd Font"
-                    font.pixelSize: root._coverSize * 0.55
+                    font.pixelSize: Math.round(root._coverSize * 0.58)
                     color: root.mutedColor
                 }
 
@@ -3551,6 +3878,17 @@ Item {
             }
         }
 
+        // Keyboard search-hit highlight on song rows (subtle accent plate, never
+        // competing with the playing stripe).
+        Rectangle {
+            visible: lrow.isSong && lrow.isSearchSelected
+            anchors.fill: parent
+            anchors.leftMargin: -4 * root._s
+            anchors.rightMargin: -4 * root._s
+            radius: 6 * root._s
+            color: Mix.c(root.listBoxColor, root.accentColor, 0.12)
+        }
+
         // The playing mark, and the only one: the queue's stripe, on the
         // queue's own geometry.
         Rectangle {
@@ -3591,7 +3929,7 @@ Item {
                                - lrow._artistBlock)
             elide: Text.ElideRight
             text: lrow.primary
-            color: root.textColor
+            color: lrow.isSearchSelected ? root.accentColor : root.textColor
             font.family: root.fontFamily
             font.pixelSize: root.titleSize * root._s
         }

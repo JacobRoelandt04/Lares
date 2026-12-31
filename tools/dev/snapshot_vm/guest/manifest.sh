@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # manifest.sh OUT: everything a restore must reproduce, for the trees it restores, one sorted text file. Volatile paths are left out.
 out=$1
 {

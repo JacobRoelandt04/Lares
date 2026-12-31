@@ -155,6 +155,7 @@ Window {
         only: ["usb"]
         service: svc
         persist: false
+        filesCommand: ["kitty", "-o", "background_opacity=0.75", "--title", "yazi", "yazi", "{path}"]      // (what the shell passes: lares.jsonc `files`)
         runner: w.useRunner ? recRunner : null
         stateDir: w.cfg + "/state/lares/notifications"
     }

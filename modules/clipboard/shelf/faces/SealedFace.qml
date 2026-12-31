@@ -73,7 +73,7 @@ Item {
         maximumLineCount: 3
         elide: Text.ElideRight
         color: Theme.textPrimary
-        font.family: "Consolas"
+        font.family: Fonts.mono
         font.bold: true
         font.pixelSize: 12
         lineHeight: 16
@@ -130,7 +130,6 @@ Item {
         text: "Keep"
         fontPixelSize: 11
         horizontalPadding: 8
-        surfaceColor: face.ground
         plateauColor: Theme.buttonPlateau
         plateauHoverColor: Theme.buttonPlateauHover
         bevelColor: Theme.buttonBevel

@@ -33,17 +33,17 @@ Every part of the board and what it does:
 | Part | Shows | Act |
 |---|---|---|
 | The label, WI-FI zone (lower) | the docked network's name over the full width (it shrinks, then is cut in the MIDDLE so a suffix always shows), band, channel, standard, dBm and link rate; "via NL . NL#42" with a shield while tunnelled; the hotspot's name; a dashed drop hint when nothing is docked ("airplane mode" / "Wi-Fi is off" when nothing can be) | drop a network = connect; pull it off = disconnect; click = that network's panel |
-| The label, BLUETOOTH zone (upper) | the CONNECTED devices: one large row (glyph, name, battery, earbuds' parts), two rows, a 2 x 2 grid, then three + "+n"; Intel's small print (the real MACs) while there is none | drop a device = connect / pair; pull a row off = disconnect; click = the device's panel |
-| The label as a whole | a sticker (pale paper with dark print in light mode, a dark sticker with white print in dark mode); BRUSHED CHROME while the tunnel is up (a 1.5 s wipe from the globe's side with a bright front; the print becomes a matte roughening). The chrome is a mirror lying flat: a room is reflected in it, which slides when the card tilts (airplane), shifts a little with the pointer, and carries the cloud's pulse as it leaves the label | -- |
+| The label, BLUETOOTH zone (upper) | the CONNECTED devices: one large row (glyph, name, battery, earbuds' parts), two rows, a 2 x 2 grid, then three + "+n"; the card's small print (its own name on top, from the system's lists of PCI and USB names; the real MACs) while there is none | drop a device = connect / pair; pull a row off = disconnect; click = the device's panel |
+| The label as a whole | a sticker (pale paper with dark print in light mode, a dark sticker with white print in dark mode); BRUSHED CHROME while a tunnel that carries all traffic is up (a 1.5 s wipe from the globe's side with a bright front; the print becomes a matte roughening). The chrome is a mirror lying flat: a room is reflected in it, which slides when the card tilts (airplane), shifts a little with the pointer, and carries the cloud's pulse as it leaves the label | -- |
 | Screw | seated / out (a pan head with a cross slot on a threaded shaft) | click = **airplane**: the screw unscrews (one eased turn anticlockwise as it lifts), the card springs up out of the slot, the cloud folds; again seats it and gives back every radio as it was |
 | The two latches | the Wi-Fi fan and the Bluetooth rune engraved on their faces, lit in the radio's own hue while it is on (locked under a hard block) | a click anywhere in a latch's GROOVE flips it = the Wi-Fi radio / Bluetooth power (the rest of the housing picks nothing) |
-| Memory chip (MEM) | -- | click = the saved-networks panel (search, priority, autoconnect, forget, merge doubles, add by name; a Card page) |
+| Memory chip (MEM) | -- | click = the saved-networks panel (search, priority, autoconnect, the password to read or to copy, forget, merge doubles, add by name; a Card page) |
 | SCAN button | lit while searching | click = a 30 s Bluetooth search (strangers appear in the near field); again while it runs = stop |
 | BEACON LED | blinks while visible, a shrinking ring | click = visible to others for 3 min (a device that starts the pairing from its side finds the laptop); again = invisible |
 | LAN jack | green = link, amber = activity; the plug and cable while one is in | click = the wired panel |
 | Test pads LINK ADDR GATEWAY DNS NET | an LED ON each gold pad (green / amber / red) | click = re-test + the pad's explanation and fix |
 | RATE / DATA displays | live down / up; today's data; the speed test. The unit is engraved under each and follows the figure (`RATE - Mb/s`, `DATA - GiB`, `PING - ms`) | click RATE = a speed test (asks once: `RUN? - MB` with the cap blinking on the display); click DATA = the history |
-| Globe (VPN) | the tunnel; the connected country's light | click a COUNTRY'S LIGHT = tunnel through it (Proton's own pick of server); the light clicked pulses until the tunnel answers; the light at the globe's foot = the FASTEST server, and a toggle: lit while the tunnel it raised is up, a second click takes that tunnel down; click the connected country, the sphere elsewhere or the lens = the VPN panel; drag a country onto the label = the same connect; a sideways two-finger swipe turns it, a vertical one tilts it |
+| Globe (VPN) | the tunnel; the connected country's light | click a COUNTRY'S LIGHT = tunnel through it (Proton's own pick of server); the light clicked pulses until the tunnel answers; the light at the globe's foot = the FASTEST server, and a toggle: lit while the tunnel it raised is up, a second click takes that tunnel down; click the connected country, the sphere elsewhere or the lens = the VPN panel; without Proton the light at the foot is the saved VPN used last ([Other VPNs](#other-vpns)); drag a country onto the label = the same connect; a sideways two-finger swipe turns it, a vertical one tilts it |
 | Your own hotspot in the cloud | its broadcast glyph and name, shown only while a CABLE carries the connection (the card shares what the cable brings in) | drag onto the label = start it; pull it off = stop it |
 | A network in the cloud | a node in its band's hue + its name (saved ones in the text ink, strangers muted; a lock, an open lock in the warn colour when public); far strangers are dots | rest the pointer = its facts; click = its panel; drag onto the label = connect (it hovers until NetworkManager takes the connection up, then shrinks into the label once; an attempt that fails shakes and drifts back; the label says "connecting…" until the link's figures are there); let go anywhere else = it stays there until the popup closes |
 | A device in the near field | its kind's glyph + name in Bluetooth's hue (strangers smaller, only while a search runs) | click = its panel; drag onto the label = connect / pair |
@@ -104,9 +104,13 @@ ONE `AerialService` per shell (`ShellServices.aerial`; its twin `AerialMock` in 
 - ProtonVPN's facts come from its CLI, whose sign-in is in the login keyring. While that is LOCKED (behind the boot lock, until your password
   opens it) the module asks the CLI nothing by itself -- the CLI would raise the keyring's password window -- and asks within ~2 s of it opening;
   the VPN panel says so meanwhile. A tunnel you click runs the CLI whatever the keyring;
+- the VPNs NetworkManager holds itself: the same helper ([Other VPNs](#other-vpns));
 - Bluetooth adapter and devices: Quickshell's `Bluetooth`; a device's battery parts through UPower (read only, only while a device is connected);
 - signal, rates and usage: `/proc/net/wireless` and `/proc/net/dev` on ONE beat (1 s while the popup is open or a pill shows the figures, 60 s
-  otherwise), never a fork; usage in `~/.local/state/lares/aerial/usage.json`;
+  otherwise), never a fork; usage in `~/.local/state/lares/aerial/usage.json`. When `trafficExclude` in `config/aerial.jsonc` is non-empty,
+  the service instead polls `ltopd` (`/run/lares/ltop.sock`) for atomic total + eBPF-excluded counters on the carrying interface (plus active
+  VPN tunnels) and subtracts excluded traffic from both `rates` and `usage` (`ltop` itself stays untouched; degrades cleanly to `/proc/net/dev`
+  when `ltopd` is absent);
 - trust (a new network is Public until marked Trusted) in `~/.local/state/lares/aerial/trust.json`; the server the last "fastest" pick landed on in `vpn.json` beside it (the
   globe's fastest light is a toggle across a restart); settings from `config/aerial.jsonc`.
 - THE HEALTH PADS ARE TOLERANT: a test is a fail only after it failed repeatedly (the gateway's ping 3 tries, DNS and NET 2, 0.7 s apart; the pad stays `testing` between
@@ -119,9 +123,10 @@ no popup open.
 ## Settings (`config/aerial.jsonc`, example `.examples/aerial.jsonc`)
 `autoTunnel` (raise the tunnel on joining a Public network, once the NET pad passes; on), `searchSeconds` (30), `visibleSeconds` (180),
 `speedTest.capMB` (200), `portalCheckUrl` (Arch's nm-check page: what the NET pad fetches), `usage.enabled`, `look.secondarySide` (`far` | `start` | `end`),
-`autoTunnelTo` (`"fastest"`, or a country: `"BE"`), `autoTunnelOn` (`"any"` | `"wifi"`: a cable never raises it), `newNetworks` (`"public"` |
+`autoTunnelTo` (`"fastest"`, or a country: `"BE"`; a saved VPN: `"vpn:Office"`), `autoTunnelOn` (`"any"` | `"wifi"`: a cable never raises it), `newNetworks` (`"public"` |
 `"trusted"`: a network marked Public is then kept as such), `bar.traffic` / `bar.trafficFromMbps` (the bar's figures, from 10 Mb/s, staying down
-to half of it), `btLow` ([20, 10]: a Bluetooth device's battery is told at these), `sounds`. In `lares.jsonc`: the
+to half of it), `trafficExclude` (built-in `[]`; strings or `{ process, cmd, dest, port }` rules excluded from both live rates and `usage.json`
+via `ltopd`'s eBPF probes; `.examples/aerial.jsonc` ships a ready-to-use list for TV and audio casting), `btLow` ([20, 10]: a Bluetooth device's battery is told at these), `sounds`. In `lares.jsonc`: the
 zone id `aerial` (`network` accepted), `scale.popups.aerial` (1.35), `scale.popups."aerial.detail"`. Theme tokens keep their `net*` names (user
 copies shadow them). The pill's tuning (the figures' margin and hold) is the Button tab of `mockups/aerial_traffic.qml`.
 
@@ -143,14 +148,34 @@ copies shadow them). The pill's tuning (the figures' margin and hold) is the But
 | `modules/aerial/data/` | `AerialService`, `AerialMock`, `AerialModel.js` (pure), `AerialState`, fixtures |
 | `tools/aerial/` | the helper, the fake NetworkManager + BlueZ, the capture script, the test bed |
 | `modules/shell/ShellServices.qml`, `ShellFrame.qml` | ONE service; one owner per screen in the zone slot `aerial`; the engine's prewarm entry; the notifier (`Aerial`) |
-| `mockups/aerial.qml`, `mockups/aerial_traffic.qml`, `mockups/aerial_panels.qml` | the mockups (the settings panels; Save writes the module) |
+| `mockups/aerial.qml`, `mockups/aerial_traffic.qml`, `mockups/aerial_panels.qml` | the mockups (the settings panels; Save brings it to your shell) |
+
+## Other VPNs
+Every VPN saved in NetworkManager (WireGuard, or one of its plugins': OpenVPN, vpnc, ...) is on the VPN panel's page "Saved", a switch each. Save one with
+`nmcli connection import type wireguard file office.conf` (`type openvpn` with the plugin installed) or with `nm-connection-editor`; the shell makes and edits none. With
+Proton installed and nothing saved the panel is Proton's as before; without Proton the page is the whole panel, and the light at the globe's foot is the VPN used last.
+
+- **All traffic, or its own networks only.** Only one that carries all traffic turns the label to chrome, puts the padlock on the bar and takes the open padlock off a Public
+  network. One for its own networks is named on the label ("via Lab") and changes nothing else. What a plugin's VPN carries is read from what NetworkManager did when it came
+  up; a WireGuard one's from its profile (a peer that allows `0.0.0.0/0`).
+- **One at a time.** Raising one that carries all traffic takes the other such one down first, Proton's too, and the other way round. One for its own networks stands beside any.
+- **Its password.** NetworkManager asks a secret agent for a password it does not hold. The helper is that agent, only while a VPN raised from the shell comes up, and only for
+  that one. The question opens the panel; with the popup shut a toast says it, and its click opens the popup. Where the profile says the password is the user's, it is kept in
+  the login keyring once it brought the VPN up (as `nm-applet` keeps it: each finds the other's); "ask every time" is asked every time. A kept one that failed is not tried
+  again. A keyring that is locked is neither read nor written.
+- **By itself.** `"autoTunnelTo": "vpn:<its name>"` in `aerial.jsonc` makes it the tunnel of Public networks. None is raised by itself unless it is named there: a tunnel to work
+  is not a shield.
 
 ## Limits
+- WireGuard has no login: it is "up" as soon as its device is, also when the server never answers. The NET pad tells.
+- OpenConnect signs in through a window of its own plugin's, which the shell does not have: the toast gives the command for a terminal (`nmcli --ask connection up ...`).
+- OpenVPN does not say why it was refused: after a wrong password the toast says to check it. A wrong password saved in the profile is not asked for anew; change it there.
 - The test bed (a virtual radio rig: `hostapd`, a private NetworkManager) is the user's one root step; until it is installed the service is proved
   against the fake NetworkManager and the stubs, and the desk checklist is the real join / wrong password / eduroam / Proton / hotspot / earbuds run.
 - Bluetooth codecs and the audio profile show only while the device is connected; battery parts only for a device UPower mirrors.
-- A hotspot needs `dnsmasq` (the card says so) and one channel for AP + client. A hotspot with no password is OPEN: the panels decide whether to
-  generate one (the pill and the owner do not).
+- A hotspot needs `dnsmasq` (the card says so) and one channel for AP + client. A new one always has a password: the panel offers a
+  name and a password, and the helper makes them up where nothing was typed (a hotspot dragged onto the label). One that was saved open
+  elsewhere stays open, and starts so by its own labelled button alone.
 - The hotspot's broadcasting glyph has no outline of its own in `NetParts.js`, so it plays no hover flourish; the padlock badges are still ink.
 - A saved profile bound to an interface name the machine no longer has (`connection.interface-name`; the card is wlp46s0 or wlp47s0 by the day here) loses that name when it
   is connected: the helper writes the profile (NetworkManager refuses it otherwise). A name that is a device of the machine is left alone.
@@ -193,6 +218,7 @@ The scene and the popup (round 3; every runner ends in one `RESULT` line, its AR
 | `tools/dev/aerial_globe_probe.sh` | the globe's marks and picks, the meridians ending on the polar circles |
 | `tools/dev/aerial_r3_label.sh` (`WHAT=probe`) | the label's bands, the Bluetooth rows, the chrome wipe |
 | `tools/dev/aerial_panels_probe.sh`, `aerial_qr_probe.sh`, `aerial_helper_probe.sh` | the side panels, the QR, the helper (the speed test's failure line) |
+| `tools/dev/aerial_vpn_real.sh` | the real helper on a real NetworkManager with an OpenVPN server that wants a password, in a container without a network (docker; in no tier) |
 | `tools/dev/aerial_keys_env_probe.sh` | nested Hyprland: the keys reach a side panel's field and come back (`ShellFrame.keyReclaim`) |
 
 Looks, not gates: `tools/dev/aerial_r3_board.sh` (the board alone), `tools/dev/aerial_r3_popup.sh` (the whole popup, every scenario),

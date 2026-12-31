@@ -70,7 +70,6 @@ Item {
     property color mutedColor:        Theme.textFaint
     property color fainterColor:      Mix.c(Theme.textFaint, Theme.surface, 0.5)
     property color weekNumColor:      Theme.textFaint
-    property color todaySurfaceColor: Theme.surface
     property color todayFillColor:    Theme.border
     property color todayBevelColor:   Theme.bevel
     property color todayShadowColor:  Theme.shadowDeep
@@ -84,6 +83,10 @@ Item {
     property var usageTint: null
     property real usageTintF: 0
     property color usageTintColor: Theme.accent
+    // Pomodoro history overlay (ClockPopupContent P key): maps "YYYY-MM-DD" ->
+    // { f: 0..1, sessions, breakAvg, tier }.
+    property var pomoOverlay: null
+    property real pomoOverlayF: 0
 
     signal daySelected(var dateObj)
 
@@ -154,7 +157,6 @@ Item {
         baseWidth: row.cellSize - 6
         baseHeight: row.cellSize - 6
         baseRadius: 12
-        surfaceColor: row.todaySurfaceColor
         backgroundColor: row.todayFillColor
         bevelColor: row.todayBevelColor
         shadowColor: row.todayShadowColor
@@ -182,6 +184,46 @@ Item {
             color: row.usageTintColor
             opacity: row.usageTintF * (0.10 + 0.45 * tintCell._f)
             z: 0.5
+        }
+    }
+
+    // ======================================================================
+    // POMODORO OVERLAY (z=0.5: session intensity fill + subtle top adherence bar)
+    // ======================================================================
+    Repeater {
+        model: row.pomoOverlayF > 0 && row.pomoOverlay ? 7 : 0
+        delegate: Item {
+            id: pomoCell
+            required property int index
+            readonly property date _cd: row.cellDate(pomoCell.index)
+            readonly property var _info: row.pomoOverlay[Qt.formatDate(pomoCell._cd, "yyyy-MM-dd")] ?? null
+            readonly property real _f: pomoCell._info ? pomoCell._info.f : 0
+            readonly property string _tier: pomoCell._info ? pomoCell._info.tier : "none"
+            visible: pomoCell._f > 0
+            x: row.weekColWidth + pomoCell.index * row.cellSize + 3
+            y: 3
+            width: row.cellSize - 6
+            height: row.cellSize - 6
+            z: 0.5
+
+            Rectangle {
+                anchors.fill: parent
+                radius: 12
+                color: Theme.timerFocus
+                opacity: row.pomoOverlayF * (0.12 + 0.42 * pomoCell._f)
+            }
+            // Subtle break-adherence bar tucked into the 6 px top margin above the day number.
+            Rectangle {
+                visible: pomoCell._tier !== "none"
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: 3
+                width: Math.round(parent.width * 0.42)
+                height: 2.5
+                radius: 1.25
+                color: pomoCell._tier === "ok" ? Theme.ok
+                     : pomoCell._tier === "warn" ? Theme.warn : Theme.error
+                opacity: row.pomoOverlayF * 0.9
+            }
         }
     }
 
@@ -242,7 +284,6 @@ Item {
             let cellW = row.cellSize - 6;
             return (12 - cellW * (1 - s) / 2) / s;
         }
-        surfaceColor: row.todaySurfaceColor
         bevelColor: Qt.lighter(row.selectedFillColor, 1.18)
         shadowColor: Qt.darker(row.selectedFillColor, 1.4)
         backgroundColor: row.selectedFillColor
@@ -300,7 +341,7 @@ Item {
 
         readonly property date _firstCellDate:
             new Date(row.year, row.month, 1 - row._leadingBlanks + row.weekIndex * 7)
-        readonly property int realWeek: row._isoWeek(_firstCellDate)
+        readonly property int realWeek: row._isoWeek(new Date(_firstCellDate.getFullYear(), _firstCellDate.getMonth(), _firstCellDate.getDate() + (11 - row.weekStart) % 7))      // its Thursday's: a row may start on a Sunday
         readonly property int cellYear: _firstCellDate.getFullYear()
         readonly property var display: row.weekOffsetStore
             ? row.weekOffsetStore.displayedFor(cellYear, realWeek)
@@ -450,7 +491,6 @@ Item {
                             x: marksArea.rowLeftX
                                 + (_truncated ? (marksArea.rowWidth - baseWidth) : 0)
                             y: (marksArea.rowPitch - baseHeight) / 2
-                            surfaceColor: "transparent"
                             backgroundColor: _accent
                             bevelColor: Qt.darker(_accent, 1.8)
                             shadowColor: Qt.darker(_accent, 2.8)

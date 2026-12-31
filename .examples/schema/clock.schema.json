@@ -46,24 +46,24 @@
      "properties": {
       "countdown": {
        "type": "string",
-       "default": "alarm-clock-elapsed.oga",
+       "default": "none",
        "x-wants": "a path",
-       "description": "Takes a path. Default: \"alarm-clock-elapsed.oga\"."
+       "description": "Takes a path. Default: \"none\"."
       },
       "pomodoro": {
        "type": "string",
-       "default": "complete.oga",
+       "default": "none",
        "x-wants": "a path",
-       "description": "Takes a path. Default: \"complete.oga\"."
+       "description": "Takes a path. Default: \"none\"."
       },
       "alarm": {
        "type": "string",
-       "default": "alarm-clock-elapsed.oga",
+       "default": "none",
        "x-wants": "a path",
-       "description": "Takes a path. Default: \"alarm-clock-elapsed.oga\"."
+       "description": "Takes a path. Default: \"none\"."
       }
      },
-     "description": "The sound of each: a file name of /usr/share/sounds/freedesktop/stereo, a path (~ is your home), or \"none\". A file that is not there is\nthe one written here."
+     "description": "The sound of each: a path (~ is your home), a file name of /usr/share/sounds/freedesktop/stereo, or \"none\". Lares comes without one, so\na timer only shows its card until you name a file. One that is not there stays silent, and the shell's log says so."
     },
     "volume": {
      "type": "number",

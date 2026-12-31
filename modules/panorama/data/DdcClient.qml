@@ -11,7 +11,7 @@ import "DdcParse.js" as P
 //   program             "ddcutil" (a probe's stub)
 //   outputs             [{ name, description, make, model, serial }]: the outputs Hyprland has (the service binds its own). A change of the
 //                       NAMES runs a detect by itself (ensureDetected), so a display is known before the first key, and again on a plug
-//   sysRoot             "/sys" (a probe's fake): where a block with no "DRM connector" line finds its connector by I2C bus
+//   sysRoot             SysRoot's /sys (a probe's fake): where a block with no "DRM connector" line finds its connector by I2C bus
 //   ensureDetected()    detect when this output set has not been looked at (or the last look failed and `retryMs` passed). Cheap to call
 //   detectedFor         the output signature the last detect answered for ("" none)
 //   detect()            `ddcutil detect --terse` NOW, then every capable display's brightness is read
@@ -51,7 +51,7 @@ Item {
     property string program: "ddcutil"
     property var drm: null                  // DrmWatch (optional): its driver of a connector tells an evdi output
     property var outputs: []
-    property string sysRoot: "/sys"
+    property string sysRoot: SysRoot.sys
     // EVERY CALL THAT NAMES ITS BUS SKIPS ddcutil's OWN START-UP CHECKS (3.0.2): on the laptop's NVIDIA HDMI those checks retry and sleep for
     // six seconds before a 0.1 s read or write (`--stats`: 5.7 s of sleeps, 4 of 8 attempts failed), so a key's step took ~13 s with its
     // verification or ran into the timeout, and the level read 0. The detect has proved the display speaks DDC; a write is still verified.

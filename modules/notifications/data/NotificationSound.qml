@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "../../common/components"
+import "../../common/system"
 
 // =============================================================================
 // NotificationSound.qml -- the one sound a notification may make.
@@ -20,7 +21,7 @@ import "../../common/components"
 //   `soundVolume` (0 .. 1; -1 the stream's own level).
 //
 // THE FIRST FILE THAT EXISTS WINS, and none existing is silence: the user's
-// sound files are theirs to add, and mako's own sound file never existed.
+// sound files are theirs to add, and Lares ships none.
 // Existence is asked of the filesystem once per sound (one `find` over the
 // candidates, which prints only the files that exist, in order) -- never
 // cached, so a file added while the shell runs is heard the next time.
@@ -32,7 +33,7 @@ Item {
 
     property var config: null
     property bool dnd: false
-    property string soundDir: "/usr/share/sounds/freedesktop/stereo/"
+    property string soundDir: SystemSounds.dir
     property string pwPlay: "pw-play"
 
     // What was last started ("" none) and why nothing played, for probes.

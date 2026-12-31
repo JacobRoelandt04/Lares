@@ -108,7 +108,12 @@ def judge(work, log, old):
     for j in jobs:
         if j["id"] not in saved:
             J.check("saved", False, j["id"], "no picture")
+    # which grids there are, not their pixels: all of them at once are 16 GB. A comparison loads its two again
     summary = {}
+
+    def cells_of(j):
+        a = load(j["out"])
+        return [cell(a, k, j["w"], j["h"]) for k in range(len(j["ps"]))]
     for j in jobs:
         if j["id"] not in saved or j["kind"] == "pic":
             continue
@@ -118,8 +123,7 @@ def judge(work, log, old):
         if j["id"].startswith("o_"):
             continue
         if j["kind"] == "grid":
-            a = load(j["out"])
-            cells = [cell(a, k, w, h) for k in range(len(j["ps"]))]
+            cells = cells_of(j)
             alpha = [c[:, :, 3] for c in cells]
             which = j["shader"]
             # (5) the shader drew ink: the middle of the run is part covered, part open
@@ -139,7 +143,7 @@ def judge(work, log, old):
                 for k in range(len(alpha) - 1):
                     worst = max(worst, int((alpha[k + 1] - alpha[k]).max()))
                 J.check("monotone", worst <= 1, label + " " + which, "coverage rose by %d levels" % worst)
-            summary.setdefault(st, {})[(on, w, which)] = cells
+            summary.setdefault(st, {})[(on, w, which)] = j
         elif j["kind"] == "rects":
             a = load(j["out"])
             meta = rmeta.get(j["id"], [])
@@ -164,9 +168,8 @@ def judge(work, log, old):
             on, w, which = key
             if which != "standalone" or (on, w, "live") not in summary[st]:
                 continue
-            ls = summary[st][(on, w, "live")]
             worst = 0
-            for c1, c2 in zip(cs, ls):
+            for c1, c2 in zip(cells_of(cs), cells_of(summary[st][(on, w, "live")])):
                 p1 = c1[:, :, :3] * c1[:, :, 3:4] // 255
                 p2 = c2[:, :, :3] * c2[:, :, 3:4] // 255
                 worst = max(worst, int(np.abs(p1 - p2).max()), int(np.abs(c1[:, :, 3] - c2[:, :, 3]).max()))
@@ -177,10 +180,9 @@ def judge(work, log, old):
             on, w, which = key
             if which != "variant" or (on, w, "live") not in summary[st]:
                 continue
-            ls = summary[st][(on, w, "live")]
             # premultiplied (a grab's rgb of a nearly clear pixel is noise), and one level for the arithmetic of two compiles
             worst = 0
-            for c1, c2 in zip(cs, ls):
+            for c1, c2 in zip(cells_of(cs), cells_of(summary[st][(on, w, "live")])):
                 p1 = c1[:, :, :3] * c1[:, :, 3:4] // 255
                 p2 = c2[:, :, :3] * c2[:, :, 3:4] // 255
                 worst = max(worst, int(np.abs(p1 - p2).max()), int(np.abs(c1[:, :, 3] - c2[:, :, 3]).max()))

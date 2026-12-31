@@ -19,7 +19,7 @@
 
     // The modules of each island, in order (left to right). Ids: power idle theme notes llm windowtray weather clock stocks player
     // volume aerial bridge panorama silicon update notifications (`network` is still read as aerial). Move an id to another zone to move the module; a module left out comes back in its
-    // own zone at the end; an unknown id or a second copy is ignored.
+    // own zone at the end (its icon goes with "hidden"); an unknown id or a second copy is ignored.
     "zones": {
         "left": ["power", "idle", "theme", "notes", "llm", "windowtray"],
         "centre": ["weather", "clock", "stocks"],
@@ -33,19 +33,29 @@
     //   "islands": { "eDP-1": { "left": 760, "centre": 640, "right": 480 }, "default": { "left": 800 } }
     "islands": {},
 
-    // Where notes and the LLM open: a slim bar ("left", "right" or "bottom") and where along it, 0 .. 1 from its start on the screen (0 is the top of a
-    // side bar, under the island: the popup rests flush in the corner), or "top": under its own button, as every other popup.
+    // The icons you leave out of the bar. The module stays on, and its popup opens by its key (`lares keys`) from where the icon would be, or from
+    // its place in "outlets". Any of: theme notes llm weather stocks player volume aerial bridge panorama silicon update notifications. To switch a
+    // module off altogether: "modules". Example: ["weather", "stocks"]
+    "hidden": [],
+
+    // Where a popup opens: a slim bar ("left", "right" or "bottom") and where along it, 0 .. 1 from its start on the screen (0 is the top of a
+    // side bar, under the island: the popup rests flush in the corner), or "top": under its own button. The ones not named here open under their
+    // button; any of them can be put somewhere else: clock weather stocks player audio aerial bridge panorama silicon update notifications theme.
+    // Example: "weather": { "bar": "right", "along": 0.5 }
     "outlets": {
         "notes": { "bar": "left", "along": 0 },
         "llm": { "bar": "left", "along": 0 },
-        // ltop (the system monitor, Ctrl+Shift+Escape) has no button: a slim bar only, the bottom one's start by default.
-        "ltop": { "bar": "bottom", "along": 0 }
+        // these have no button: a slim bar only
+        "ltop": { "bar": "bottom", "along": 0 },
+        "launcher": { "bar": "bottom", "along": 0.5 },
+        "clipboard": { "bar": "bottom", "along": 0.5 },
+        "picker": { "bar": "bottom", "along": 0.5 }
     },
 
-    // THE SCALE. "global" is DEVICE pixels per DESIGN pixel -- the one number to turn: 1.25 makes the whole shell 25 % bigger (the bar,
-    // the popups, the pill windows and every texture, canvas and decoded image in them) on any output, whatever scale Hyprland itself
-    // gives that output: the two are independent, the shell divides Hyprland's own out. 1.0 is the size the modules were designed at.
-    // 0.5 .. 4.
+    // THE SCALE. "global" is how big the whole shell is (the bar, the popups, the pill windows and every texture, canvas and decoded image
+    // in them). "auto": as big as Hyprland's own scale of each monitor makes everything else on it, and smaller where the bar would not fit
+    // (with every module on it needs about 1260 px at scale 1, less with some switched off). A number, 0.5 .. 4, is DEVICE pixels per DESIGN
+    // pixel on every output, whatever Hyprland's scale is: 1.0 is the size the modules were designed at, 1.25 is 25 % bigger.
     // "bar" and "popup" are RATIOS on it (0.5 .. 2) for when the proportions between the bar and the popups feel off: "bar" scales the
     // main bar -- its 40 px thickness (and the room the windows keep clear of it), the lengths of the islands and every module in them --
     // and "popup" every popup's content, with the radius, the fillets and the snaps the surface is drawn with; a popup that continues
@@ -60,14 +70,15 @@
     // cards at 1.2 while the board stays at its own. A detail is independent of its main popup: with no "<id>.detail" entry it takes the
     // plain "popup" ratio, never its main popup's (so silicon's cards are 1.0 at "popup": 1.0 although its board is 1.35). Same range, same
     // "outputs" override as "popups".
+    // On a screen that has no room for that, the popup is drawn as large as fits.
     // "pills" is the same for the floating pills -- the OSD's ("osd"), the toasts' ("toast") and the popups' that float over a fullscreen
     // window ("popup"); a pill with no entry takes "popup".
     // "outputs": an entry per output (connector names) wins over the block's own value, key by key ("popups" and "pills" too):
-    //   "outputs": { "eDP-1": { "global": 1.5 }, "DP-3": { "global": 1.0, "popup": 1.1, "popups": { "silicon": 1.2, "silicon.detail": 1.1 }, "pills": { "osd": 1.1 } } }
-    // Anything that is not a number is the default. Read when the shell starts (the shell runs with QS_DISABLE_FILE_WATCHER=1:
+    //   "outputs": { "eDP-1": { "global": 1.5 }, "DP-3": { "global": "auto", "popup": 1.1, "popups": { "silicon": 1.2, "silicon.detail": 1.1 }, "pills": { "osd": 1.1 } } }
+    // Anything else is the default. Read when the shell starts (the shell runs with QS_DISABLE_FILE_WATCHER=1:
     // `lares restart`); where the file watcher is on, a saved change applies at once.
     "scale": {
-        "global": 1.25,
+        "global": "auto",
         "bar": 1.0,
         "popup": 1.0,
         "popups": { "silicon": 1.35, "aerial": 1.35, "llm": 1.1 },
@@ -110,7 +121,7 @@
         // path (~ allowed) or a theme icon name. One that points at a missing file is ignored. It holds for the launcher, the window title
         // and screentime alike. Example: { "kitty": "~/.config/kitty/kitty.app.png" }
         "overrides": {},
-        // The one icon shown when the theme has none for an app. The window title shows the Arch logo instead for a window with no icon.
+        // The one icon shown when the theme has none for an app. The window title shows your system's mark instead for a window with no icon.
         "fallback": "application-x-executable"
     },
 
@@ -139,8 +150,13 @@
     // THE BAR GLYPHS' FLOURISHES: played by a hover, played by the key that opens a module's popup. (The OLED care's random ones are "oled" below.)
     "flourishes": { "hover": true, "key": true },
 
-    // The terminal the launcher runs a terminal app in, as a list; the app's own command is added at the end.
-    "terminal": ["kitty", "-e"],
+    // THE TERMINAL a terminal app runs in, as a list; the app's own command is added at the end: ["kitty", "-e"], ["foot"]. null: the system's own
+    // (xdg-terminal-exec, $TERMINAL, or the first one installed; `tools/shell/lares-open which` says which that is).
+    "terminal": null,
+
+    // THE FILE MANAGER a folder opens in (a USB drive, a mounted phone), as a list; {path} is the folder: ["thunar", "{path}"]. null: the one the system
+    // opens folders with (`xdg-mime query default inode/directory`). Links go to the system's own browser (`xdg-settings get default-web-browser`).
+    "files": null,
 
     // Programs that count as a screen share while they run (the toasts are held, the idle mode raised), beside the portal's shares.
     "recorders": ["wf-recorder", "wl-screenrec", "wayvnc"],
@@ -152,8 +168,8 @@
     // each client geoclue.conf has no section for, at every start; until it is answered the weather keeps its saved places. true | false.
     "geoclueAgent": true,
 
-    // DICTATION (a prototype, on unless "enabled" is false; it needs tools/stt/setup.sh once; docs/dictation.md). fn+F10 (XF86Launch5) starts and stops a take,
-    // Shift+fn+F10 one in Dutch; the binds are lines of your keybinds.lua (`lares binds` prints them). The microphone listens from the press, and the aura's smaller
+    // DICTATION, in English and Dutch (a prototype, on unless "enabled" is false; it needs tools/stt/setup.sh once; docs/dictation.md). The key you gave `dictate` starts
+    // and stops a take, the one of `dictate-nl` a take in "altLanguage" (`lares keys` proposes free ones). The microphone listens from the press, and the aura's smaller
     // half (the centre island) comes at once; the whole aura comes when the words can appear (the model loaded: ~5 s after a start or
     // a rest, at once otherwise) -- nothing said meanwhile is lost. A muted mic is unmuted for the take and muted again after. The words appear underlined in the focused text field (an app's, or the shell's LLM input and
     // notes editor) and correct themselves while you speak; a pause writes the sentence for good. With no text field focused, the
@@ -162,11 +178,12 @@
     "dictation": {
         "enabled": true,
         // "auto" is the bench's pick: Parakeet hears every take and writes English; Canary writes the Dutch sentences -- every one
-        // when the take runs on the NVIDIA card, only in a Shift+fn+F10 take on the iGPU (there it costs ~2-3 s a sentence). Or
+        // when the take runs on the NVIDIA card, only in a `dictate-nl` take anywhere else (there it costs ~2-3 s a sentence). Or
         // "parakeet-tdt-0.6b-v3" alone (fast) | "canary-1b-v2" alone | "parakeet-tdt-0.6b-v3+canary-1b-v2" (Canary for every final).
         "model": "auto",
         // Where a take runs, chosen at each take: "auto" the NVIDIA card when the GPU mode puts it on the bus (Hybrid, Smart -- there
-        // allow "lares-stt" in silicon's list), on AC and on battery, else the Arc iGPU | "cuda" the same | "gpu" the iGPU always | "cpu".
+        // allow "lares-stt" in silicon's list), on AC and on battery, else Intel's graphics in the processor, else the processor's cores |
+        // "cuda" the same | "gpu" the graphics in the processor always | "cpu".
         "device": "auto",
         // The tidy pass: each sentence's false starts, repeats and stutters removed before it is written ("I want to, I want to go"
         // -> "I want to go"; "on Thursday, sorry, Friday" -> "on Friday"). A small local model proposes, a fixed rule check decides:
@@ -194,9 +211,9 @@
         // and why it was cut, and how the take ended: the helper's own reason, its exit code and last error line, a stall, a GPU
         // that failed and the CPU that took over.
         "logTakes": true,
-        // A voice ask (Alt+fn+F10: say a question, the local model answers it) ends by itself this long, ms, after its last sentence
-        // was written and nobody speaks (8 s when nothing was said at all); 0: only the key ends it. Ctrl+fn+F10 transcribes the
-        // sound of the focused window instead (a video, a call) and puts the transcript on the clipboard when you press it again.
+        // A voice ask (`dictate-ask`: say a question, the local model answers it) ends by itself this long, ms, after its last sentence
+        // was written and nobody speaks (8 s when nothing was said at all); 0: only the key ends it. `dictate-source` transcribes the
+        // sound of the focused window instead (a video, a call) and puts the transcript on the clipboard when you press its key again.
         "askEndMs": 2500,
         // The key: "toggle" (a press starts a take, the next ends it) | "hold" (the take lasts while the key is held). The question and the window
         // take are always toggles.
@@ -209,9 +226,10 @@
         "aura": true,
         // The text is on the clipboard: "fallback" (when no field took it) | "always".
         "copy": "fallback",
-        // The language of the key ("auto": English unless the model knows better) and of Shift+key. "auto" | "en" | "nl"; "en" | "nl".
+        // The language of the key ("auto": English unless the model knows better) and of Shift+key. "auto" | "en" | "nl"; "en" | "nl", null: the
+        // system's own language when it is one of the two, else English.
         "language": "auto",
-        "altLanguage": "nl",
+        "altLanguage": null,
         // How many takes the log keeps. 1 .. 10000.
         "logKeep": 300,
         // The final text's rules (tools/stt/sttlib/textrules.py); a missing key is its default.
@@ -291,7 +309,7 @@
     "hoverCursor": false,
 
     // THE MODULES. false: the module is not loaded at all -- no service, no button on the bar, no popup, no key, no process of its own. For a
-    // machine that has no use for one (a desktop: "silicon", the battery and the laptop's CPU / GPU control). Read once, as the shell starts:
+    // machine that has no use for one (no battery: "silicon", which `lares init` writes). Read once, as the shell starts:
     // `lares restart` after a change. Only the ones you switch off need a line. "clipboard": false takes the picker along (it pastes
     // through the clipboard). The clock, the window title with the tray, the notifications and the launcher are always there.
     // true | false.
@@ -303,12 +321,12 @@
         "llm": true,            // the chat (Ollama)
         "weather": true,
         "stocks": true,
-        "player": true,         // mpd
+        "player": true,         // the music player
         "volume": true,         // the sound popup (the volume keys and their OSD work on)
         "aerial": true,         // the network popup
         "bridge": true,         // the phone
         "panorama": true,       // the displays (with it off the brightness keys reach no external display either)
-        "silicon": true,        // battery, CPU profiles, GPU modes, fans: an ASUS laptop's
+        "silicon": true,        // the battery, power profiles, GPU modes, fans, the charge limit: made for an ASUS laptop (off: the bar has the battery alone)
         "update": true,         // the system update
         "clipboard": true,
         "picker": true,         // emoji, alt codes, Nerd Fonts

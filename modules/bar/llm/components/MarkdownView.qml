@@ -200,7 +200,7 @@ Item {
 
     // ---- Typography ----
     property string bodyFontFamily: "Inter"
-    property string monoFamily: "Consolas"
+    property string monoFamily: Fonts.mono
     property int    fontPixelSize: 12
     property int    codeFontPixelSize: 12
     // The prose line pitch, as a multiple of the face's own. Qt's rich text
@@ -1298,7 +1298,6 @@ Item {
                         padding: root.codePadding
                         headerHeight: root.codeHeaderHeight
                         showHeader: root.codeShowHeader
-                        surfaceColor: root.surfaceColor
                         backgroundColor: root.codeBgColor
                         bevelColor: root.codeBevelColor
                         shadowColor: root.codeShadowColor
@@ -1349,7 +1348,6 @@ Item {
                         ShadowBox {
                             anchors.fill: parent
                             baseRadius: root.tableRadius
-                            surfaceColor: root.surfaceColor
                             backgroundColor: root.tableBgColor
                             bevelColor: root.tableBevelColor
                             shadowColor: root.tableShadowColor
@@ -1509,7 +1507,6 @@ Item {
                         ShadowBox {
                             anchors.fill: parent
                             baseRadius: root.tableRadius
-                            surfaceColor: root.surfaceColor
                             backgroundColor: root.tableBgColor
                             bevelColor: root.tableBevelColor
                             shadowColor: root.tableShadowColor

@@ -183,7 +183,7 @@ Scope {
             genericName: 0.8,
             keywords: 0.6
         })
-    property var terminalCommand: ["kitty", "-e"]
+    property var terminalCommand: [RepoRoot.opener, "terminal"]
     property int watchDelayMs: 150
     // The grid's size from the host (the panel's tune), over launcher.jsonc's
     // rows / columns while >= 1 (clamped as the file's own values are).
@@ -1103,7 +1103,7 @@ Scope {
         command: svc.answerCommand
         script: svc.answerScript
         kinds: svc._config ? svc._config.answers.kinds : []
-        homeCurrency: svc._config ? svc._config.answers.homeCurrency : "EUR"
+        homeCurrency: svc._config?.answers.homeCurrency ?? ""
         currencies: svc._config ? svc._config.answers.currencies : []
         copyCommand: svc.copyCommand
         onCopied: text => svc.answerCopied(text)

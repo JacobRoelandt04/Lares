@@ -71,7 +71,6 @@ Item {
     // own deeper shadow. That is what a platter is: a well sunk into the card,
     // deeper than an ordinary container, and it is the only triple in the
     // palette that reads as one at both modes without inventing a colour.
-    property color surfaceColor: Theme.listBox     // what the platter is carved INTO
     property color platterColor: Theme.headerBox
     property color bevelColor: Theme.headerBoxBevel
     property color shadowColor: Theme.headerBoxShadow
@@ -235,7 +234,6 @@ Item {
         // the same carved edge every container in the shell has, closed on
         // itself.
         baseRadius: root.platterSize
-        surfaceColor: root.surfaceColor
         backgroundColor: root.platterColor
         bevelColor: root.bevelColor
         shadowColor: root.shadowColor

@@ -4,7 +4,7 @@
 
 var SPEC = {
     pollIntervalMs: ["int", 900000, 60000, null],
-    weekStart: ["int", 1, 0, 6],
+    weekStart: ["int", null, 0, 6],
     calendars: ["list", [], {
         id: ["text", undefined],
         name: ["text", undefined],

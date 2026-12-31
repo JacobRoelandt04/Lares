@@ -6,13 +6,14 @@ import "../common/theme"
 import "../common/glyphs"
 import "../common/components/Mix.js" as Mix
 import "bar"
-import "data/PowerMath.js" as Pm
+import "../common/system/PowerMath.js" as Pm
 
 // =============================================================================
 // SiliconBarButton.qml -- silicon in the bar: the battery (percentage, the charge in the state's
 // colour; with the charge limit on the track is scaled to it), the CPU profile as a tiny glyph in its hue, and the GPU's mode as a glyph of the same size on the
 // figure's other side (bar/SiliconBarGpu.qml: a glyph per mode, lit in use, faded idle, BREATHING while a MUX switch is pending).
-// Click only. Battery events play one simple coloured
+// Click only. `plain` is the same pill with the charge alone, for a shell without silicon: no glyphs, and nothing to press.
+// Battery events play one simple coloured
 // pulse (`pulse(kind)`); every battery event (`burstKinds`) also throws a burst of sparks (SiliconBarSparks: slow, high
 // drag, round, shimmering as they die, each with its own phase and frequency).
 //
@@ -25,7 +26,7 @@ import "data/PowerMath.js" as Pm
 // button: implicitWidth runs along the bar.
 //
 // What the owner binds: percent, charging, plugged, limitOn, profile, tweaked,
-// gpuMode, gpuInUse, muxPending, gpuKnown, active (the popup is ours: a fact the button keeps and draws
+// gpuMode, gpuInUse, muxPending, gpuKnown, lacks, active (the popup is ours: a fact the button keeps and draws
 // nothing for), vertical, barRotation.
 //
 // EACH GLYPH PLAYS ITS OWN FLOURISH, for a pointer on THAT glyph (feedback/silicon.md "GPU mode icon redesign"): the one
@@ -57,11 +58,14 @@ Item {
     property int gpuMode: 2                // 0 Integrated, 1 Smart, 2 Hybrid, 3 dGPU-only
     property bool gpuInUse: false          // the card is working (`gpu.inUse`), not merely awake
     property bool muxPending: false
+    // what this machine can never show { battery, profiles, gpu }: its part of the pill is not there (SiliconBarFace)
+    property var lacks: ({})
     // The GPU mode is a fact (cardwire and the helper have both answered). Before that the GPU's glyph is not drawn and sits still: a guess
     // (the Hybrid fallback) shown for the first seconds of a boot is a wrong glyph, and the mode arriving would be a flourish.
     property bool gpuKnown: true
 
     // ---- the host ----
+    property bool plain: false             // silicon is switched off: a figure and its track, a readout and no button
     property bool vertical: false          // a side bar: the face stacks
     property real barRotation: 0           // the bar frame's rotation (0, 90, 180, 270): the face counters it
     property bool active: false            // the popup is open and ours (the owner's fact; nothing is drawn for it)
@@ -220,7 +224,7 @@ Item {
     Timer {
         interval: 66
         repeat: true
-        running: btn.muxPending && btn.liveMotion
+        running: btn.muxPending && btn.liveMotion && btn.visible
         onTriggered: btn.breathPhase = (btn.breathPhase + interval / btn.breathMs) % 1
     }
 
@@ -245,7 +249,7 @@ Item {
         height: faceItem.height
         rotation: faceItem.rotation
         transformOrigin: Item.Center
-        live: btn.liveMotion
+        live: btn.liveMotion && btn.visible
         color: btn.pulseColour
         look: ({ lifeMin: btn.sparkLifeMin, lifeMax: btn.sparkLifeMax })
     }
@@ -253,6 +257,7 @@ Item {
     MouseArea {
         id: area
         anchors.fill: parent
+        visible: !btn.plain
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: btn.clicked()

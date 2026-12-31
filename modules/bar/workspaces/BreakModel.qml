@@ -19,8 +19,10 @@ import QtQuick
 //   - HIDDEN ZONE: below `hiddenS` of credit nothing is drawn; the beat that first finds it above eases the fill in from the rail's
 //     start, a rewind below it eases it back to the start.
 //   - FULL: `filled()` once when the DRAWN fill lands on full; again only after the fill has gone below `refullBelow` (0.9) of the rail.
+//   - `suppressed: true` hides the fill (easing it back to the rail's start as an idle rewind does) and pauses accruing until
+//     cleared; idle, lock and suspend spans still rewind any banked credit.
 //   - `armed: false` is no fill at all.
-// Inputs the host writes: `idle`, `locked`, `sleepBegan()`, `resume()`. `clock` is { now() [, scale] }; null = the wall clock.
+// Inputs the host writes: `idle`, `locked`, `suppressed`, `sleepBegan()`, `resume()`. `clock` is { now() [, scale] }; null = the wall clock.
 // =============================================================================
 Item {
     id: root
@@ -42,10 +44,11 @@ Item {
     // Inputs.
     property bool idle: false
     property bool locked: false
+    property bool suppressed: false
 
     // Outputs.
     readonly property var fills: root._fills
-    readonly property bool full: root._full
+    readonly property bool full: root._full && !root._suppressed
     signal filled
 
     // Counting for the probe, mutated in place (a property would be a dependency): beats, publishes, lands.
@@ -106,6 +109,7 @@ Item {
             return;
         const now = root.nowMs();
         root._settle(now);
+        root._accrueFrom = now;
         root._credit = Math.max(0, Math.min(1, share)) * root.durationS;
         root._fullAt = root._credit >= root.durationS ? now : 0;
         root._publish(now);
@@ -114,16 +118,19 @@ Item {
 
     property real _credit: 0
     property real _mark: 0
+    property real _accrueFrom: 0
     property real _fullAt: 0
     property bool _sleeping: false
     property bool _inSpan: false
     property real _spanStart: 0
+    property bool _suppressed: false
+    property real _suppressedAt: 0
     property bool _full: false
     property bool _announced: false
     property bool _pendingLand: false
     property var _fact: null
     property var _fills: []
-    readonly property bool _accruing: root.armed && !root._inSpan
+    readonly property bool _accruing: root.armed && !root._inSpan && !root._suppressed
 
     // Bank the use since the last accounting (capped at full: the instant it was reached is kept).
     function _settle(now: real): void {
@@ -140,10 +147,13 @@ Item {
         }
         root._mark = now;
     }
-    // Take back the credit given in [fromMs, toMs] (none after the rail was full).
+    // Take back the credit given in [fromMs, toMs] (none after the rail was full or suppressed, nor before accruing began).
     function _takeBack(fromMs: real, toMs: real): void {
-        const hi = root._fullAt > 0 ? Math.min(toMs, root._fullAt) : toMs;
-        root._credit = Math.max(0, root._credit - Math.max(0, hi - fromMs) / 1000);
+        const lo = Math.max(fromMs, root._accrueFrom);
+        let hi = root._fullAt > 0 ? Math.min(toMs, root._fullAt) : toMs;
+        if (root._suppressed && root._suppressedAt > 0)
+            hi = Math.min(hi, root._suppressedAt);
+        root._credit = Math.max(0, root._credit - Math.max(0, hi - lo) / 1000);
         if (root._credit < root.durationS)
             root._fullAt = 0;
     }
@@ -167,6 +177,8 @@ Item {
             const spanS = (now - root._spanStart) / 1000;
             root._inSpan = false;
             root._mark = now;
+            if (!root._suppressed)
+                root._accrueFrom = now;
             root._credit = Math.max(0, root._credit - root.rewindShare(spanS) * root.durationS);
             if (root._credit < root.durationS)
                 root._fullAt = 0;
@@ -174,12 +186,43 @@ Item {
             root._arm();
         }
     }
+    // Suppressed (e.g. a pomodoro session is active): ease the fill out to the rail's start and stop accruing until it clears.
+    function _syncSuppressed(): void {
+        if (!root.armed)
+            return;
+        const now = root.nowMs();
+        if (root.suppressed) {
+            if (!root._suppressed) {
+                root._settle(now);
+                root._suppressed = true;
+                root._suppressedAt = now;
+                beat.stop();
+                root._pendingLand = false;
+                root._publish(now);
+            }
+        } else if (root._suppressed) {
+            root._suppressed = false;
+            root._suppressedAt = 0;
+            if (!root._inSpan) {
+                root._mark = now;
+                root._accrueFrom = now;
+                root._publish(now);
+                root._arm();
+            }
+        }
+    }
 
     // Set the drawn target from the credit (callers have settled) and ease the head there from where it is drawn now.
     function _publish(now: real): void {
         const c = root._credit;
-        const target = c >= root.hiddenS && c > 0 ? Math.min(1, c / root.durationS) : 0;
-        if (target < root.refullBelow) {
+        const raw = c >= root.hiddenS && c > 0 ? Math.min(1, c / root.durationS) : 0;
+        const target = root._suppressed ? 0 : raw;
+        if (root._suppressed) {
+            if (raw < root.refullBelow) {
+                root._announced = false;
+                root._full = false;
+            }
+        } else if (target < root.refullBelow) {
             root._announced = false;
             root._full = false;
         }
@@ -244,8 +287,11 @@ Item {
         root._credit = 0;
         root._fullAt = 0;
         root._mark = now;
+        root._accrueFrom = now;
         root._inSpan = false;
         root._sleeping = false;
+        root._suppressed = root.suppressed;
+        root._suppressedAt = root._suppressed ? now : 0;
         root._full = false;
         root._announced = false;
         root._pendingLand = false;
@@ -255,13 +301,14 @@ Item {
             return;
         if (root.idle || root.locked)
             root._spanSync(now);
-        else
+        else if (!root._suppressed)
             root._arm();
     }
 
     onArmedChanged: root._restart()
     onIdleChanged: root._spanSync(root.nowMs() - root.graceS * 1000)
     onLockedChanged: root._spanSync(root.nowMs())
+    onSuppressedChanged: root._syncSuppressed()
     onDurationSChanged: if (root.armed && !root._inSpan) {
         const now = root.nowMs();
         root._settle(now);

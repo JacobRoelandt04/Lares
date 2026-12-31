@@ -22,15 +22,14 @@ import "HyprRegistry.js" as Reg
 //                 captured of it
 //   screenSettled the veil is up over S0: xray off. Hyprland stops rendering the
 //                 desktop for the rest of the lock (GPU idle); blur stays off
-//   prepareUnlock xray on, blur off: the live SHARP desktop beneath the fading
-//                 lock (asked for shortly before the fade, beneath an opaque lock)
+//   prepareUnlock xray on, blur off. The outgoing veil reveals the real
+//                 desktop as soon as Hyprland confirms the switch.
 //   restore       the shipped values
 //
 // HOW. `hyprctl eval 'hl.config({ ... })'` (the Lua config, which
 // works at runtime). Calls are ordered: each one is queued and started when the
 // previous exited, because two racing evals may land in either order and the
-// last one wins. `busy` is false when the queue is empty and nothing runs;
-// `idle()` is emitted then, and `applied(name)` after each call.
+// last one wins. `applied(name, reply)` reports each completed call.
 //
 // SEVERAL SCREENS, ONE SWITCH. xray is global, so the desktop may only go dark
 // when EVERY screen has settled: a DesktopLayer registers its screen and
@@ -44,11 +43,10 @@ import "HyprRegistry.js" as Reg
 Scope {
     id: root
 
-    readonly property bool busy: root._running || root._queue.length > 0
+    // All screens wait for the same successful prepareUnlock reply.
+    property bool unlockReady: false
     // xray was switched off by a settle: the desktop beneath is no longer drawn
     readonly property bool frozen: root._tick >= 0 && Reg.isFrozen()
-    // the queue drained
-    signal idle()
     // one call finished: its name and hyprctl's reply
     signal applied(string name, string reply)
     // A probe arms a fault by turning this off: the final xray-off is skipped.
@@ -86,6 +84,7 @@ Scope {
     // BEFORE locked = true. A boot lock changes nothing: it starts from the
     // shipped values (xray off = black) and there is nothing to show.
     function prepareLock(boot: bool): void {
+        root.unlockReady = false;
         Reg.reset();
         root._tick++;
         if (boot)
@@ -140,11 +139,11 @@ Scope {
             const reply = String(out.text).trim() + String(err.text).trim();
             if (code !== 0 || (reply !== "" && reply !== "ok"))
                 console.warn("HyprSettings: " + root._current + " -> exit " + code + " '" + reply + "'");
+            else if (root._current === "prepareUnlock")
+                root.unlockReady = true;
             root._running = false;
             root.applied(root._current, reply);
             root._pump();
-            if (!root.busy)
-                root.idle();
         }
     }
 }

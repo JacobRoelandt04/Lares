@@ -12,7 +12,7 @@ import "data/BridgeModel.js" as Model
 
 // =============================================================================
 // BridgePopup.qml -- the bridge's popup, the drop-in content of the bar's popup (thePopup): a PHONE, drawn front-on, whose
-// screen is the control panel (docs/contracts/bridge.md). One size per way up (the PhoneStage's rest size: 320 x 664 upright, 664 x 342 lying), no views.
+// screen is the control panel (docs/contracts/bridge.md). One size per way up (the PhoneStage's rest size: 342 x 664 upright, 664 x 342 lying for the REDMAGIC), no views.
 //
 //     BridgePopup { service: <BridgeService>; fontFamily: "Inter" }
 //
@@ -20,7 +20,8 @@ import "data/BridgeModel.js" as Model
 // ScreenFace: the status bar, the home screen (name, one line, six tiles), its pages (Mirror, Files, Pair, and Details: the
 // device's sheet and the rare controls, behind the device menu). The BACK is the phone's own back and carries nothing: the
 // turn is a thing to play with, not a place to read (the user's review of round 2). The body's own keys act: the power key
-// and the volume rocker press those keys on the phone (`service.pressKey`), the cable opens the Files page.
+// and the volume rocker press those keys on the phone (`service.pressKey`), and clicking the cable hides it (clicking the
+// USB-C port region brings it back; replugging the physical cable brings it back too; `bridge.jsonc` `"cable": false` disables it).
 //
 // WHO DECIDES. Nothing here knows what a phone can do: every tile, key and switch is enabled by `can.<x>.ok` of the tool
 // (through the service) and says its `why` and `hint` when it is not. With no `service` it shows the "no phone" screen.
@@ -262,6 +263,10 @@ Item {
     // ---- the facts the stage wants ---------------------------------------------------------------------------------------
     readonly property var _dev: faceItem.dev
     readonly property var _canKey: Model.canOf(popup._dev, "key")
+    // the phone somebody drew for this device (by name: a line of the tool that changes nothing of it changes nothing here)
+    readonly property var _designs: popup.service ? popup.service.designs : null
+    readonly property string _designKey: popup._designs ? popup._designs.keyFor(popup._dev, popup.service.settings.devices) : ""
+    readonly property bool _cableAllowed: popup.service ? popup.service.settings.cable !== false : true
     readonly property bool _working: popup.service !== null && popup._dev !== null
         && (popup.service.job(popup._dev.key, "mirror") !== null || popup.service.job(popup._dev.key, "send") !== null)
 
@@ -283,7 +288,10 @@ Item {
         // the body lies as the phone does on the cast page, once the page has landed and while no back waits for it
         quarter: popup._bodyQuarter
         skin: popup._dev ? popup._dev.skin : "generic"
-        wired: popup._dev !== null && popup._dev.usb !== null
+        screenAspect: Model.screenAspect(popup._dev)
+        design: popup._designKey !== "" ? popup._designs.looks[popup._designKey] || null : null
+        wired: popup._dev !== null && popup._dev.usb !== null && popup._cableAllowed
+        cableHidden: popup.service !== null && popup._dev !== null ? popup.service.cableHidden(popup._dev.key) : false
         busy: popup._working
         relight: popup.service ? popup.service.settings.relight : true
         overlayItem: overlayLayer
@@ -293,13 +301,12 @@ Item {
         partTips: ({
                 power: popup._canKey.ok ? "Wake or sleep the screen" : popup._keyWhy,
                 volup: popup._canKey.ok ? "Volume up" : popup._keyWhy,
-                voldown: popup._canKey.ok ? "Volume down" : popup._keyWhy,
-                cable: "Files"
+                voldown: popup._canKey.ok ? "Volume down" : popup._keyWhy
             })
         onPartClicked: part => {
             if (part === "cable") {
-                if (faceItem.page !== "files")
-                    faceItem.openPage("files");
+                if (popup.service && popup._dev && popup._cableAllowed)
+                    popup.service.toggleCableHidden(popup._dev.key);
             } else if (popup.service && popup._dev && popup._canKey.ok) {
                 popup.service.pressKey(popup._dev.key, part);
             }

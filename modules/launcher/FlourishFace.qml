@@ -88,7 +88,6 @@ Item {
         baseWidth: well.width
         baseHeight: well.height
         baseRadius: face.tune ? face.tune.wellRadius : 10
-        surfaceColor: "transparent"
         bevelColor: Theme.bevel
         shadowColor: Theme.border
         backgroundColor: Theme.panelSunk

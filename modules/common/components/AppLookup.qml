@@ -14,7 +14,7 @@ import "SenderMatch.js" as SenderMatch
 // Name (else the class made readable: the part after the last dot, first letter
 // capitalised -- the digest's rule), `icon` the entry's Icon NAME
 // (what the entry says; AppIcons resolves it, this asks for nothing), `categories` its Categories. `~desktop` -- the daemon's
-// "no window focused" -- is {name: "Desktop"} (its mark is the Arch logo: AppIcons) and
+// "no window focused" -- is {name: "Desktop"} (its mark is the system's: AppIcons) and
 // has no entry. `resolved` is true when an entry answered.
 //
 // THE LOOKUP, in order: DesktopEntries.heuristicLookup(class); the same on the

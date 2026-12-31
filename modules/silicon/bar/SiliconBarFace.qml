@@ -11,7 +11,11 @@ import "../../common/components/Mix.js" as Mix
 // audio and network buttons are one pill. MIRRORED AROUND THE FIGURE (feedback/silicon.md "Bar dgpu indicator"): the profile glyph, the figure, the GPU's
 // glyph in a box of the same size, one gap either side, as the CPU and the GPU sit apart on the popup's board. Under them runs a thin carved
 // track, the charge lying in it (with the charge limit on the track is scaled to the limit, so it fills at 80 %). On a side bar the
-// same stack: profile glyph, figure, track, GPU glyph, in a narrow capsule.
+// same stack: profile glyph, figure, track, GPU glyph, in a narrow capsule. A PLAIN face (`host.plain`: silicon is switched off) is
+// the figure and the track alone, in the same pill at the same paddings.
+//
+// ANOTHER MACHINE (`host.lacks`). No second graphics card: no GPU glyph. No battery: no figure and no track, and the pill is the network pill's, a cell of
+// 26 px for each glyph that is left. No profiles: the processor's own glyph, which has nothing to say and so no flourish.
 //
 // THE POINTER'S ZONES. The button has ONE MouseArea; which glyph the pointer is on is arithmetic here (`zoneAt`), so each glyph's
 // flourish plays for a pointer on THAT glyph (feedback/silicon.md "GPU mode icon redesign") and the figure and the track play nothing.
@@ -93,21 +97,31 @@ Item {
     }
 
     // ---- horizontal: padX glyph gap figure % gap GPU glyph padX, the track under the row ----
+    readonly property int cell: 26
+    readonly property bool figured: !face.host.lacks.battery
+    readonly property bool gpuGlyphed: face.glyphs && !face.host.lacks.gpu
+    readonly property int glyphCells: face.cell * (face.gpuGlyphed ? 2 : 1)
+    readonly property int cellPad: (face.cell - face.glyphBox) / 2
     readonly property int hPadX: 9
     readonly property int hGap: 6
     readonly property int hPadY: 3
     readonly property int hRow: face.glyphBox                 // the row's height
-    readonly property int hW: 2 * Math.ceil((2 * face.hPadX + 2 * face.glyphBox + 2 * face.hGap + face.digitsW + face.pctW) / 2)
+    // what a glyph and its gap take beside the figure (above it on a side bar): nothing on a plain face
+    readonly property bool glyphs: !face.host.plain
+    readonly property int hSide: face.glyphs ? face.glyphBox + face.hGap : 0
+    readonly property int hW: !face.figured ? face.glyphCells
+        : 2 * Math.ceil((2 * face.hPadX + (face.gpuGlyphed ? 2 : 1) * face.hSide + face.digitsW + face.pctW) / 2)
     readonly property int hH: face.hPadY + face.hRow + 2 + face.trackH + face.hPadY
 
     // ---- vertical: a capsule, one axis: glyph, figure, track, GPU glyph ----
-    readonly property int vW: 30
+    readonly property int vW: face.figured ? 30 : face.cell
     readonly property int vPadY: 7
-    readonly property int vFigureTop: face.vPadY + face.glyphBox + 3
+    readonly property int vSide: face.glyphs ? face.glyphBox + 3 : 0
+    readonly property int vFigureTop: face.vPadY + face.vSide
     readonly property int vFigureH: Math.ceil(face.capH)
     readonly property int vTrackY: face.vFigureTop + face.vFigureH + 4
     readonly property int vGpuY: face.vTrackY + face.trackH + 3
-    readonly property int vH: 2 * Math.ceil((face.vGpuY + face.glyphBox + face.vPadY) / 2)
+    readonly property int vH: !face.figured ? face.glyphCells : 2 * Math.ceil((face.vTrackY + face.trackH + (face.gpuGlyphed ? face.vSide : 0) + face.vPadY) / 2)
 
     implicitWidth: face.v ? face.vW : face.hW
     implicitHeight: face.v ? face.vH : face.hH
@@ -118,7 +132,6 @@ Item {
         baseRadius: Math.min(face.width, face.height) / 2
         bevelWidth: 0                       // no lit rim outside the edge: nothing is highlighted at rest
         shadowWidth: 2.5
-        surfaceColor: "transparent"
         backgroundColor: face.pillFill
         bevelColor: Theme.bevel             // no bevel is drawn; bound all the same, so no component default can show
         shadowColor: face.pillEdge
@@ -127,10 +140,12 @@ Item {
     // ---- the glyph ----
     SiliconBarGlyph {
         id: glyph
-        x: face.v ? Math.round((face.width - face.glyphBox) / 2) : face.hPadX
-        y: face.v ? face.vPadY : face.hPadY
+        visible: face.glyphs
+        x: face.v ? Math.round((face.width - face.glyphBox) / 2) : face.figured ? face.hPadX : face.cellPad
+        y: !face.figured ? face.cellPad : face.v ? face.vPadY : face.hPadY
         profile: face.host.profile
-        color: face.host.profileHue
+        chip: face.host.lacks.profiles === true
+        color: glyph.chip ? BarText.ink : face.host.profileHue
         pixelSize: 14
         box: face.glyphBox
         // the flourish bends the glyph's own outline (SiliconGlyphPose.js); at rest it is the plain Text
@@ -142,7 +157,7 @@ Item {
     readonly property alias flourishItem: flourish
     SiliconBarFlourish {
         id: flourish
-        armed: face.host.flourishEnabled
+        armed: face.host.flourishEnabled && !face.host.lacks.profiles
         loadEnabled: face.host.flourishLoad
         kind: face.host.profile
         ms: face.host.flourishMs
@@ -160,7 +175,7 @@ Item {
         radius: 2.5
         antialiasing: true
         color: face.host.tweakHue
-        visible: tweakDot.tweakF > 0.001
+        visible: face.glyphs && tweakDot.tweakF > 0.001
         opacity: tweakDot.tweakF
         Behavior on tweakF {
             NumberAnimation {
@@ -177,7 +192,8 @@ Item {
     DigitCells {
         id: figure
         objectName: "siliconFigure"
-        readonly property int slotX: face.hPadX + face.glyphBox + face.hGap
+        visible: face.figured
+        readonly property int slotX: face.hPadX + face.hSide
         // where the digits end and the "%" starts: the pair stands centred in the slot for the digits this figure has
         readonly property int room: face.digitsFor[Math.max(1, Math.min(3, figure.text.length))]
         readonly property int digitsEnd: figure.slotX + Math.round((face.digitsW - figure.room) / 2) + figure.room
@@ -202,7 +218,7 @@ Item {
     }
     Text {
         id: percentSign
-        visible: !face.v
+        visible: !face.v && face.figured
         x: figure.digitsEnd
         y: figure.y
         text: "%"
@@ -214,8 +230,9 @@ Item {
     readonly property alias gpuItem: gpuGlyph
     SiliconBarGpu {
         id: gpuGlyph
-        x: face.v ? Math.round((face.width - face.glyphBox) / 2) : face.width - face.hPadX - face.glyphBox
-        y: face.v ? face.vGpuY : face.hPadY
+        visible: face.gpuGlyphed
+        x: face.v ? Math.round((face.width - face.glyphBox) / 2) : face.width - (face.figured ? face.hPadX : face.cellPad) - face.glyphBox
+        y: !face.figured ? (face.v ? face.cell : 0) + face.cellPad : face.v ? face.vGpuY : face.hPadY
         box: face.glyphBox
         pixelSize: 14
         // not drawn until the mode is a fact, and not live: the facts arriving snap in (no flourish for a first value), then it fades in
@@ -244,12 +261,13 @@ Item {
         const half = face.v ? 1.5 : face.hGap / 2;
         if (along < (face.v ? glyph.y : glyph.x) + face.glyphBox + half)
             return 0;
-        return along >= (face.v ? gpuGlyph.y : gpuGlyph.x) - half ? 1 : -1;
+        return face.gpuGlyphed && along >= (face.v ? gpuGlyph.y : gpuGlyph.x) - half ? 1 : -1;
     }
 
     // ---- the track ----
     SiliconBarCell {
         id: track
+        visible: face.figured
         x: face.v ? Math.round((face.width - length) / 2) : face.hPadX
         y: face.v ? face.vTrackY : face.hPadY + face.hRow + 2
         length: face.v ? face.width - 12 : face.width - 2 * face.hPadX

@@ -4,6 +4,7 @@ import QtQuick
 
 import "../../../common/theme"
 import "../../../common/components"
+import "../../../common/locale"
 import "../../../common/popup"
 import "SnapshotWords.js" as Words
 
@@ -106,7 +107,7 @@ Item {
         }))
     readonly property var _off: root.service && root._ready
         ? Words.offsiteLine(root.service.offsite, root.service.offsiteEnabled, root.nowMs, root.service.onBattery,
-                            root._isBtrfs ? "btrfs" : "restic", { offsiteKeySaved: root.service.offsiteKeySaved })
+                            root._isBtrfs ? "btrfs" : "restic", { offsiteKeySaved: root.service.offsiteKeySaved, style: Notation.style })
         : ({ text: "", figure: "", fraction: -1, nextMs: -1, tone: "" })
     on_OffChanged: clock.request(root._off.nextMs)
     readonly property string _error: root.service ? String(root.service.lastError) : ""
@@ -166,8 +167,10 @@ Item {
         : (root._inHomeMode
             ? homeView.implicitHeight
             : (root._rows.length > 0 ? root._targetSum : (root._empty.length > 0 ? emptyText.implicitHeight : 0)))
+    // WHETHER there is a body, never its height: the /home list's height asks for `_chrome`
+    readonly property bool _hasBody: root._sheetOpen || root._inHomeMode || root._rows.length > 0 || root._empty.length > 0
     readonly property real _chrome: 2 * root.padding + root._headH + root._bannerBlockH + root._footBlockH
-        + ((root._bodyWant > 0 || root._rollbackPending) ? root.headGap : 0)
+        + ((root._hasBody || root._rollbackPending) ? root.headGap : 0)
     readonly property real naturalHeight: Math.ceil(root._chrome + (root._sheetOpen || root._inHomeMode || root._chrome + root._bodyWant <= root.maxHeight
         ? root._bodyWant
         : root._cutAt(root.maxHeight - root._chrome, root._targetSerial)))
@@ -188,7 +191,6 @@ Item {
             width: parent.width
             height: 8
             baseRadius: 4
-            surfaceColor: Theme.surface
             backgroundColor: Theme.listBox
             bevelColor: Theme.bevel
             shadowColor: Theme.border
@@ -231,7 +233,6 @@ Item {
                 width: Math.ceil(implicitWidth)
                 text: root._creating ? "Taking one..." : "Snapshot now"
                 fontFamily: root.fontFamily
-                surfaceColor: Theme.surface
                 enabled: root._ready && !root._busy && !root.runActive && !root._sheetOpen
                 onClicked: root.service.create()
             }
@@ -376,7 +377,6 @@ Item {
         ShadowBox {
             anchors.fill: parent
             baseRadius: root.cardRadius
-            surfaceColor: Theme.surface
             backgroundColor: Theme.listBox
             bevelColor: Theme.bevel
             shadowColor: Theme.accent
@@ -420,7 +420,6 @@ Item {
                     height: 28
                     width: Math.ceil(implicitWidth)
                     fontFamily: root.fontFamily
-                    surfaceColor: Theme.listBox
                     enabled: !root._busy
                     onClicked: {
                         if (root.confirmRestart) {
@@ -437,7 +436,6 @@ Item {
                     height: 28
                     width: Math.ceil(implicitWidth)
                     fontFamily: root.fontFamily
-                    surfaceColor: Theme.listBox
                     enabled: !root._busy && !root.runActive
                     onClicked: {
                         if (root.confirmRestart)
@@ -478,7 +476,6 @@ Item {
         ShadowBox {
             anchors.fill: parent
             baseRadius: root.cardRadius
-            surfaceColor: Theme.surface
             backgroundColor: Theme.listBox
             bevelColor: Theme.bevel
             shadowColor: Theme.border
@@ -503,7 +500,7 @@ Item {
             }
             Text {
                 width: parent.width
-                text: root._confirmRow ? Words.whenText(root._confirmRow.timeMs, root.nowMs).text : ""
+                text: root._confirmRow ? Words.whenText(root._confirmRow.timeMs, root.nowMs, Notation.style).text : ""
                 color: Theme.textMuted
                 font.family: root.fontFamily
                 font.pixelSize: 11
@@ -607,7 +604,6 @@ Item {
                     height: 30
                     width: Math.ceil(implicitWidth)
                     fontFamily: root.fontFamily
-                    surfaceColor: Theme.listBox
                     enabled: !root._busy && !root.runActive && !!root._confirmPlan && root._confirmPlan.ok !== false
                     onClicked: {
                         const s = root.confirmShort;
@@ -621,7 +617,6 @@ Item {
                     height: 30
                     width: Math.ceil(implicitWidth)
                     fontFamily: root.fontFamily
-                    surfaceColor: Theme.listBox
                     onClicked: root.confirmShort = ""
                 }
             }

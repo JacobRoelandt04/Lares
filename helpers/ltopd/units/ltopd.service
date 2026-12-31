@@ -1,7 +1,6 @@
-# ltop's collector (Lares). Root: it reads every process (io, fdinfo), the Intel PMU, RAPL, NVML, loads the
-# per-process network eBPF program, and sends a signal another user's process needs (after the asker's password,
-# helpers/lares-pam). Started from ltopd.socket; @ALWAYS@ decides whether it also starts at boot (the 30 minutes
-# of history need it running).
+# ltop's collector (Lares). Root: it reads every process (io, fdinfo), the Intel PMU, RAPL, NVML, loads its eBPF
+# program (one look at every process, and each one's network), and sends a signal another user's process needs
+# (after the asker's password, helpers/lares-pam). Started at boot, for the 30 minutes of history, and by ltopd.socket.
 [Unit]
 Description=ltop collector (Lares system monitor)
 Documentation=file://@REPO@/docs/ltop.md
@@ -13,7 +12,7 @@ ExecStart=/usr/local/libexec/ltopd --allow-uid @UID@ --beat-ms 1000 --history-mi
 Restart=on-failure
 RestartSec=5
 Nice=5
-# What root may do here, and no more.
+# What root may do here, and no more (tools/dev/ltopd_root_test.sh runs with these).
 CapabilityBoundingSet=CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_KILL CAP_BPF CAP_PERFMON CAP_SYS_RESOURCE CAP_AUDIT_WRITE
 NoNewPrivileges=yes
 ProtectSystem=strict

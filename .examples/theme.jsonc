@@ -10,8 +10,9 @@
     // the shell's log, a failed run is one notification). The shell follows ~/.config/theme/state.json as ever. Before switching, run
     // `tools/theme/themectl doctor` and add the include lines it asks for to the apps' own configs.
     "apply": "themectl",
-    // THE PROGRAMS a switch by themectl touches: every one unless it is false here: vscode wallpaper yazi hyprland kitty btop starship libadwaita gtk
-    // nwg-look gnome-accent evince gtk3-ini gtk4-ini fastfetch hyprlock windows-vm. { "evince": false } leaves evince as it is.
+    // THE PROGRAMS that follow the theme: the ones that are true here, no other. `lares theme` lists them (kitty btop starship hyprland gtk vscode yazi
+    // evince fastfetch hyprlock windows-vm), `lares theme ask` asks about those on this machine, `lares theme add kitty` switches one on. "gtk" is
+    // everything of GTK and GNOME at once; one part of it can be left out by its own name (`themectl list`): { "gtk": true, "gnome-accent": false }.
     "targets": {},
     // THE PAIRS that are offered and cycled through, in this order, by file name ("eva", "catppuccin" ...). [] = all of them, by name.
     "pairs": [],
@@ -28,9 +29,10 @@
     "curtainRepaint": true,
     // The frames a window stays on show (1-60), counted on the slowest monitor: its class's entry below, else this. A step that
     // shows several windows stays as long as the one that needs most. If a window still comes back in the old colours, give its
-    // class more frames (the class as `hyprctl clients` says it, or as the debug run names it; any case, never a part of it).
+    // class more frames (the class as `hyprctl clients` says it, or as the debug run names it; any case, never a part of it):
+    // { "com.microsoft.VSCode": 18, "zen": 26 } for an editor and a browser that are slow to repaint, say.
     "curtainRepaintFrames": 2,
-    "curtainRepaintClassFrames": { "com.microsoft.VSCode": 18, "zen": 26 },
+    "curtainRepaintClassFrames": {},
     // To WATCH it: true runs a switch without the curtain and the repaint slowed to curtainRepaintDebugMs a step (200-5000),
     // each step named in a notice at the top of the screen. Set it back to false afterwards.
     "curtainRepaintDebug": false,

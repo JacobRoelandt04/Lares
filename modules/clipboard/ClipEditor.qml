@@ -35,7 +35,6 @@ Item {
     property bool active: false
     property string fontFamily: "Inter"
     property bool code: false
-    property color surfaceColor: Theme.surface
     property real radius: 14
     property real padding: 12
     property int fadeMs: 160
@@ -69,7 +68,6 @@ Item {
     ShadowBox {
         anchors.fill: parent
         baseRadius: root.radius
-        surfaceColor: root.surfaceColor
         backgroundColor: Theme.panelSunk
         bevelColor: Theme.bevel
         shadowColor: Theme.border
@@ -120,7 +118,7 @@ Item {
             color: Theme.textPrimary
             selectionColor: Theme.accent
             selectedTextColor: Theme.textOnAccent
-            font.family: root.code ? "Consolas" : root.fontFamily
+            font.family: root.code ? Fonts.mono : root.fontFamily
             font.bold: root.code
             font.pixelSize: 12
             // Ctrl+Enter pastes, Escape saves and Ctrl+Escape cancels, before the area

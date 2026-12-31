@@ -111,7 +111,6 @@ Item {
         id: plate
         anchors.fill: parent
         baseRadius: root.size / 2
-        surfaceColor: Theme.listBox
         backgroundColor: Theme.listBox
         bevelColor: Theme.bevel
         bevelWidth: root.plateBevel

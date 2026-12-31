@@ -64,9 +64,9 @@ bytes or %, the disks' I/O mode, the network interface, the columns, the graphs'
 btop's per-core mode and `top` count; off ("Per core" in the options, or `c`), a share of the whole machine (that
 process reads 9 % on 22 threads). `procPerCore` in `config/ltop.jsonc` is the default, the toggle is kept.
 
-**The interval.** The daemon beats every second for everybody. Below that (250 or 500 ms) ltop asks ltopd for faster
-beats only while it is open, and lets go when it closes: nothing runs faster in the background. The graphs' history
-stays one sample a second. Above a second ltop shows every 2nd, 3rd... beat.
+**The interval.** ltopd writes down a row of figures every second, whoever looks: that is the graphs' history. What you
+see comes at your interval, and only while ltop is open: below a second ltopd reads that much faster for it, above a
+second it answers that much more rarely, with the seconds in between.
 
 **Mouse and gestures.** Everything btop's mouse does (click to select, sort by a header, scroll the list). The list
 scrolls with the shell's one scroll feel; the wheel over a graph zooms its time window (30 s to 30 min); a process row
@@ -111,7 +111,24 @@ that never woke on battery keeps its default) and kept inside physical ranges. U
 time are learned it runs on defaults and says so; its hover text (`powerSource`) says which ("learned 2.1 h"). The
 model is `$XDG_STATE_HOME/lares/ltop/power-model.json`, kept across starts; delete it to start learning again.
 
-**The screen's light** comes from a tiny still of the internal panel (eDP) every 20 s on battery, every 5 s while ltop
+**It learns in lessons, and then stops.** Learning costs power itself (a still of the screen every 20 s, a tick every
+5), so it comes in lessons of ten steady minutes on battery, while the screen can be seen. A lesson first asks what the
+model knew: within 10 % of what the battery said, and the next one comes after twice the days (1, 2, 4 ... 32), and
+after that one never again -- seven lessons in two months. Further off, and it goes on learning at once.
+
+One more lesson comes, and asks whether the model still holds, when the machine is another than those it was taught on:
+
+| what is new | how that is known |
+|---|---|
+| a part: the processor, mainboard, memory, panel, Wi-Fi card, a built-in graphics card | the machine file (`Machine.build`) |
+| the firmware (BIOS), the kernel's series (7.3, 7.4), the kernel's options | ltopd says them as the shell connects |
+| the graphics card that has the panel (a MUX); the panel's size, refresh rate or colour mode | the backlight's device; the compositor |
+| what no list foresees: a driver, a dock, a new battery, an old one | the figure itself: the battery's comes every five minutes anyway, and the model is off by more than 15 % to the same side for three hours of battery in a row (at most once a month) |
+
+It still holds: that was all. It does not: what it knew counts for a quarter and the lessons start again. It keeps the
+last 16 machines it was taught on, so two kernels or refresh rates that take turns are two lessons, not one a change.
+
+**The screen's light** comes from a tiny still of the internal panel (eDP) every 20 s in a lesson, every 5 s while ltop
 is open on AC, never while locked or under a fullscreen window, nothing between stills (a 128 x 72 copy, 32 x 18
 samples). Measured in the nested compositor: 25 ms of the shell's CPU a still (0.5 % of a core at 5 s, ~0.13 % at
 20 s); each still is also a screencast event, on which the shell's screen-share watch asks `pidof` once. A machine
@@ -128,19 +145,18 @@ figure is the machine's own draw: what the charger puts into the battery while c
 
 ## Your steps
 
-1. `lares setup` row **R8**: build as yourself, then install with sudo (it prints both lines):
-   `cargo build --release --manifest-path helpers/ltopd/Cargo.toml && sudo helpers/ltopd/install.sh`. Undo: `sudo helpers/ltopd/install.sh --uninstall`.
+1. `lares setup` row **R8**: get the program as yourself, then install with sudo (it prints the line):
+   `helpers/get.sh ltopd && sudo helpers/ltopd/install.sh`. Undo: `sudo helpers/ltopd/install.sh --uninstall`.
    After ltopd changes, the same line again: the installer replaces the binary and restarts the daemon. Once R8 is done the
    checklist shows only `ok`; `lares setup R8` prints the step and its undo again.
-2. Your keybinds: replace kitty's btop line with `hl.bind("CTRL + SHIFT + ESCAPE", hl.dsp.global("lares:ltop"))`
-   (`lares binds` reports the old one as a CONFLICT until then), and drop btop's floating window rule.
+2. Your keybinds: replace kitty's btop line with `hl.bind("CTRL + SHIFT + ESCAPE", hl.dsp.global("lares:ltop"))`, and drop btop's floating window rule.
 3. `lares deploy`.
 
 ## The daemon
 
 ltopd runs as root so it can see every process (I/O, GPU fdinfo), the Intel GPU's counters, RAPL and NVML, and count
 network bytes per process (eBPF). It listens on `/run/lares/ltop.sock`, which only you (and root) can open. Install
-it with `lares setup`'s step, which runs `helpers/ltopd/install.sh` with sudo after `cargo build --release`.
+it with `lares setup`'s step, which runs `helpers/ltopd/install.sh` with sudo after `helpers/get.sh ltopd` (GitHub's build, else `cargo`'s).
 
 **It never wakes or holds a GPU.** A sleeping card is not touched; an awake one is read only while it drives a
 display, has runtime power management off, or a program of yours really uses it (silicon's rule: the session's
@@ -161,45 +177,58 @@ not. The three numbers are `config/ltop.jsonc` `gpuWatch`; the shell sends them 
 whole-machine or PSU hwmon chip (`acpi_power_meter`, `corsairpsu`, ...). This laptop has neither, so the daemon says
 null and the shell estimates.
 
+### What it reads, and when
+
+It runs all day, so it does all day what the graphs need and no more:
+
+- **Every second**: the figures of the graphs (the cpu's use and temperature, memory, the disks' and the network's
+  bytes, the use of a GPU that is awake), from files it keeps open, into one row of the history. With ltop closed the
+  second may come 50 ms late: it then falls in with another of the machine's wake-ups.
+- **Every ten seconds** the energy counters, so that a look has its watts at once. **Every minute** whether a card or a
+  sensor came or went.
+- **For a tick somebody asked for**, the rest: clocks, load, room on the disks, addresses, watts, the battery; every
+  sensor while the sensors' box is shown; the processes while their list is, and what they do with the GPU, the network
+  and the disks while a column, the order or the detail shows it.
+
+The shell asks for one tick in five minutes while ltop is closed (one every 5 s in a lesson, above): it brings the rows
+since the last, so ltop opens with its graphs full.
+
+**The processes** come out of the kernel in one go. A small program of ltopd's in there (eBPF, `bpf/ltop.bpf.c`) writes a
+record a process into memory that both see: one system call, where /proc is two or three files a process, written as
+text and read back. A kernel that does not take it (older than 6.7), or a build without clang, reads /proc. Their memory
+is the kernel's own running count, which on a small process can be a few hundred KB behind /proc's. Only what changed is
+sent: most processes of a desktop sleep through a second.
+
 ### What it costs
 
-Measured on the laptop (22 threads) with `tools/dev/perf/ltop_cost.sh 180`, 2026-12-15, at the 1 s beat:
+In milliseconds of one core a second (1 ms is 0.1 % of a core), 2026-12-24, the build of before and this one at the same time:
 
-| state | CPU | per beat | blocking reads | memory |
-|---|---|---|---|---|
-| nobody attached (ltop closed) | 0.16 % of one core | 1.6 ms | 3 a second | 5.2 MiB |
-| the process list on screen | 1.45 % of one core | 14.5 ms | | 5.7 MiB |
-| ltop open at 250 ms (2026-12-17, 60 s, not root) | 4.2 % of one core | 42 ms a second | | 5.9 MiB |
-
-Round 4 (2026-12-22, not root, the old and the new binary run in turn three times, a loaded machine):
-
-| state | before | after |
+| state | before | now |
 |---|---|---|
-| ltop closed, the shell attached (`--attended`: the desktop's real closed state) | 0.37 % | 0.19 % |
-| the process list on screen (`--procs`) | 1.92 % | 1.52 % |
-| ltop open at 250 ms (`--procs --rate-ms 250`) | 4.76 % | 3.22 % |
+| closed: ltopd | 1.33 | 0.17 |
+| closed: the shell, which had a tick a second to take in | 0.69 | 0.01 |
+| open on everything, a tick a second | 3.5 | 1.1 |
+| open on everything, at 250 ms | 10.0 | 3.8 |
 
-A watched beat is still one burst of ~7 ms (a 100 ms sampler such as btop shows it as ~7 % for one sample): reading
-600 processes is kernel time, ~4 us a stat. What round 4 took off: /proc is listed every 30th beat and the new
-processes are found between the last pid and the newest (`/proc/loadavg`), an idle single-threaded process (three
-quarters of them) is known by its schedstat and keeps its row, a process whose fd count did not change is not walked
-for GPU nodes (a walk at least every 60 beats), and the sources below go slow whenever ltop is CLOSED -- the shell's
-history connection never closes, so round 3's "slow while nobody is attached" never applied on the desktop.
+Closed on the laptop (22 threads, 620 processes, as you). Open as root in a virtual machine, beside 600 processes with 2700 threads: only
+root may use the eBPF program, and without it an open ltop costs 2.7 and 7.8. It takes 5 MB of memory, as before.
 
-No forks, ever. Closed, it keeps the 30-minute history (the graphs are full the moment ltop opens) and reads the
-sources that cost more than they change on a slower beat: ACPI thermal zones (an EC call each), NVMe and Wi-Fi
-temperatures (a drive or firmware command) every 10th beat, each core's temperature too (a read is an interrupt to
-that core, which wakes it), the battery every 2nd (an ACPI _BST, 3 ms here; every 10th with no client), the mounts and their free space every
-30th. Open, everything is read every beat (the firmware-backed sensors every 2nd).
+**A monitor that looks ten times a second shows spikes of 10 %, whatever a daemon costs.** The kernel tells a program's time in
+steps of 10 ms, and one step is a tenth of such a look. A cheaper daemon takes longer to fill a step: closed there was one in
+nine seconds, now there is one in fifty.
+
+Three quarters of what is left of a closed second is the kernel writing the four files it reads: `/proc/stat` (it adds up every
+interrupt of every core for it), `/proc/meminfo`, `/proc/diskstats`, `/proc/net/dev`. The one program it ever starts is itself, for NVML (above).
 
 So it starts at boot (`ltopd.service` enabled). To run it only once ltop has been opened, `sudo systemctl disable
 ltopd.service` (the socket stays and starts it on the first open; the history then starts there).
 
 ## Checks after a change
 
-- `tools/dev/ltop_shell_probe.sh` (ltop in the mock shell, the real engine and router: the corner open, the interval
-  held only while open, + / −, the options by keys, the view kept; ARMs qcloses, escclose, nosize, nohold, nocorner,
-  norelease, noview, pluslost).
+- `tools/dev/ltop_shell_probe.sh` (ltop in the mock shell, the real engine and router: a tick in five minutes while
+  closed, the corner open with one tick, the interval held only while open, + / −, rows that stood still, a daemon of the
+  first protocol, the options by keys, the view kept; ARMs qcloses, escclose, nosize, nohold, nocorner, norelease,
+  noview, pluslost, ringlen, nofirst, stale, forget, chatty, twice).
 - `tools/dev/ltop_options_drag_probe.sh` (the options' column drag on the real LtopOptions, pressed for real, every frame
   sampled: `moved(key, to)` and its index, the gap opening in steps, no row jumping, the landing where the ghost stood,
   graph under cpu, a drop at its place silent, the clicks kept; `OUT=<dir>` keeps mid-drag PNGs; ARMs nogap, wrongindex).
@@ -209,9 +238,10 @@ ltopd.service` (the socket stays and starts it on the first open; the history th
 - `node tools/dev/ltop_model_cases.js` (sort, filter, tree and its guides, apps, the keymap, the figures; ARMs qcloses,
   filterleaks, treeorphan, plusexpands).
 - `node tools/dev/ltop_power_cases.js` (total power: the decision, which GPU watts count, the fit recovering known
-  coefficients from a lagging noisy gauge, the AC estimate, the file; ARMs nosmooth, learncharge, igpucount, noridge,
-  nosensor) and `tools/dev/ltop_power_probe.sh` (LtopPower in QML with scripted ticks, PictureProbe's luminance; ARMs
-  nosensor, noload, nolearn, noluma, openblind); `tools/dev/screen_luma_env_probe.sh` (the panel still on a real
+  coefficients from a lagging noisy gauge, the AC estimate, the file, the lessons over months of made-up battery days;
+  ARMs nosmooth, learncharge, igpucount, noridge, nosensor, nogap, noplace, nowatch, nofade) and
+  `tools/dev/ltop_power_probe.sh` (LtopPower in QML with scripted ticks, its lessons, PictureProbe's luminance; ARMs
+  nosensor, noload, nolearn, noluma, openblind, blind, noplace); `tools/dev/screen_luma_env_probe.sh` (the panel still on a real
   compositor, lock_env, and its cost; ARM noluma).
 - `tools/dev/perf/ltop_resize_bench.sh` (what a drag resize costs a step, and Qt's polish / sync / render; `PROFILE=1`
   ranks the QML by self time; `BENCH_SCENE=onlycpu` etc. one box alone). 2026-12-17: 8 ms a step (p90 13) and 1 ms of
@@ -223,11 +253,16 @@ ltopd.service` (the socket stays and starts it on the first open; the history th
 - `tools/dev/lares_deploy_probe.sh` (its `ltop` scenario: R8 as printed on a fake root, with the real installer).
 
 - `cd helpers/ltopd && cargo test --offline` (fixture machines: hybrid laptop with the dGPU asleep / awake for a game /
-  awake for nobody, an AMD desktop, an Intel GPU under GuC, no GPU, signals, history, the slow beat, the watch rule's
-  let-go and resume, the total power); the guard arms `--features arm-pollasleep` and `--features arm-plumbing` must
+  awake for nobody, an AMD desktop, an Intel GPU under GuC, no GPU, signals, history, the watch rule's let-go and resume,
+  the total power, both protocols on a real socket); the guard arms `--features arm-pollasleep` and `--features arm-plumbing` must
   fail it, and `--features arm-keepnvml` (a let-go keeps NVML) must fail the two let-go tests (they count the fds left
   on the fake card's node). `tests/nvml_child.rs` runs the real NVML process and checks it is gone after a let-go
   (only where no NVIDIA card is on the bus: it would wake one).
 - `node tools/dev/ltop_gpu_guard_cases.js` (the guard's one case table, through silicon's JS; `ARM=plumbing` fails).
-- `tools/dev/perf/ltop_cost.sh 180` (PASS under 0.2 % of a core closed). `LTOPD_PROFILE=1 ltopd --beats 40` prints each
-  section's CPU per beat, `LTOPD_PROFILE=ctx` its blocking reads: ablate there before optimising.
+- `tools/dev/ltopd_root_test.sh` (what only root can run, in a virtual machine: every process as the eBPF program saw it
+  against `/proc`, the network's bytes, traffic exclusion on a real `veth` pair, the GPU's nodes, all with the rights the unit gives
+  the daemon; ARMs threads, ended, rss, fds, net, eagain, excl, excllan, nodes, rights). After any change to `bpf/ltop.bpf.c`, `bpf.rs`,
+  `exclude.rs`, `tasks.rs` or the unit, and once on a new kernel series.
+- `tools/dev/perf/ltop_cost.py 180` (PASS under 0.1 % of a core closed; `--against` the build before the change, at the
+  same time; `--profile` says which part of a beat: look there before optimising). It runs as you, so it reads /proc;
+  `COST=1 tools/dev/ltopd_root_test.sh` is the same as root, with the eBPF program.

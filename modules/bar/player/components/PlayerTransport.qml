@@ -73,6 +73,14 @@ Item {
     // Which view the host is in, so the toggle can say which way it goes.
     property bool miniView: false
     property bool showViewToggle: true
+    // The burger; without it (a player with no queue and no library) its slot stays, so the five keep their place.
+    property bool showBrowse: true
+    // What the player answers: a button it has no answer to is faint and takes no press.
+    property bool canPlay: true
+    property bool canPrev: true
+    property bool canNext: true
+    property bool canShuffle: true
+    property bool canRepeat: true
 
     // ---- What the host must perform ----
     signal playPauseRequested()
@@ -120,7 +128,6 @@ Item {
     property string glyphViewCollapse: "\u{F0615}"   // 󰘕 md-arrow_collapse
 
     // ---- Palette (Theme defaults; a host may override every one) ----
-    property color surfaceColor: Theme.surface          // the fill it stands on
     property color plateauColor: Theme.buttonPlateau
     property color plateauHoverColor: Theme.buttonPlateauHover
     property color bevelColor: Theme.buttonBevel
@@ -178,6 +185,10 @@ Item {
         if (key === "burger")  return root.browseOpen;
         return false;
     }
+    function _canFor(key) {
+        return key === "shuffle" ? root.canShuffle : key === "prev" ? root.canPrev : key === "play" ? root.canPlay
+            : key === "next" ? root.canNext : root.canRepeat;
+    }
     function _tipFor(key) {
         if (key === "shuffle") return "Shuffle";
         if (key === "prev")    return "Previous";
@@ -223,6 +234,7 @@ Item {
                 horizontalPadding: 0
                 radius: root.buttonRadius
 
+                enabled: root._canFor(mainBtn.modelData)
                 text: root._glyphFor(mainBtn.modelData)
                 fontFamily: root.glyphFontFamily
                 fontPixelSize: root.glyphSize
@@ -233,7 +245,6 @@ Item {
                 property real onF: root._onFor(mainBtn.modelData) ? 1 : 0
                 Behavior on onF { NumberAnimation { duration: root.toggleMs; easing.type: Easing.OutCubic } }
 
-                surfaceColor: root.surfaceColor
                 plateauColor: root.plateauColor
                 plateauHoverColor: root.plateauHoverColor
                 bevelColor: root.bevelColor
@@ -293,7 +304,6 @@ Item {
         fontPixelSize: root.glyphSize
         bold: false
 
-        surfaceColor: root.surfaceColor
         plateauColor: root.plateauColor
         plateauHoverColor: root.plateauHoverColor
         bevelColor: root.bevelColor
@@ -330,6 +340,7 @@ Item {
     // ---- The burger, pinned right -------------------------------------------
     RaisedButton {
         id: burgerBtn
+        visible: root.showBrowse
 
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
@@ -347,7 +358,6 @@ Item {
         property real onF: root._onFor("burger") ? 1 : 0
         Behavior on onF { NumberAnimation { duration: root.toggleMs; easing.type: Easing.OutCubic } }
 
-        surfaceColor: root.surfaceColor
         plateauColor: root.plateauColor
         plateauHoverColor: root.plateauHoverColor
         bevelColor: root.bevelColor

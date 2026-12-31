@@ -4,6 +4,7 @@ import QtQuick
 
 import "../../../common/theme"
 import "../../../common/components"
+import "../../../common/locale"
 import "../../../common/components/Markdown.js" as Md
 import "../../../common/components/Mix.js" as Mix
 import "../../../common/components/RelTime.js" as RelTime
@@ -314,7 +315,7 @@ Item {
     // The reading face: the sent question, the answer, the thinking. Nothing
     // else in this file draws with it.
     property string bodyFontFamily: "Inter"
-    property string monoFamily: "Consolas"
+    property string monoFamily: Fonts.mono
     // The one density the transcript picked. Set ONCE; never bind to a view.
     // 13, not 12: this is the face the answer is READ in, and the shell's
     // 12 px body is a figure size, not a reading size. With the pitch below it
@@ -699,7 +700,7 @@ Item {
         if (!(root.at > 0))
             return null;
         const r = RelTime.format(root.at, Math.max(root.clock ? root.clock.now : 0, Date.now()),
-                                 { justNow: "just now", suffix: " ago", weekday: false, year: false });
+                                 { justNow: "just now", suffix: " ago", weekday: false, year: false }, Notation.style);
         r.asking = root._relAsking;
         return r;
     }
@@ -1046,7 +1047,6 @@ Item {
 
         boxRadius: root.headerRadius
         boxColor: root.headerBoxColor
-        boxSurfaceColor: root.surfaceColor
         boxBevelColor: root.headerBoxBevelColor
         boxShadowColor: root.headerBoxShadowColor
         // The corner, as one continuous function of where the header is.
@@ -1257,7 +1257,6 @@ Item {
                                 // On the transcript's list fill, dressed the
                                 // way the composer dresses its chips: the
                                 // chip's own fill takes the header tone.
-                                surfaceColor: root.surfaceColor
                                 fillColor: root.headerBoxColor
                                 bevelColor: root.bevelColor
                                 shadowColor: root.borderColor
@@ -1379,7 +1378,6 @@ Item {
                     height: questionSlot._textH
                             + questionSlot._pad * 2 + questionSlot._chevH
                     baseRadius: root.questionRadius
-                    surfaceColor: root.surfaceColor
                     bevelColor: root.bevelColor
                     shadowColor: root.borderColor
                     backgroundColor: root.headerBoxColor
@@ -2033,7 +2031,6 @@ Item {
                 ShadowBox {
                     anchors.fill: parent
                     baseRadius: root.boxRadius
-                    surfaceColor: root.surfaceColor
                     bevelColor: root.bevelColor
                     shadowColor: root.borderColor
                     backgroundColor: root.errTint
@@ -2089,7 +2086,6 @@ Item {
                         minWidth: root.footerButtonMinWidth
                         horizontalPadding: 6
                         implicitHeight: root.footerButtonHeight
-                        surfaceColor: root.surfaceColor
                         plateauColor: root.buttonPlateau
                         plateauHoverColor: root.buttonPlateauHover
                         bevelColor: root.buttonBevel
@@ -2132,7 +2128,6 @@ Item {
                         minWidth: root.footerButtonMinWidth
                         horizontalPadding: 6
                         implicitHeight: root.footerButtonHeight
-                        surfaceColor: root.surfaceColor
                         plateauColor: root.buttonPlateau
                         plateauHoverColor: root.buttonPlateauHover
                         bevelColor: root.buttonBevel
@@ -2171,7 +2166,6 @@ Item {
                         minWidth: root.footerButtonMinWidth
                         horizontalPadding: 6
                         implicitHeight: root.footerButtonHeight
-                        surfaceColor: root.surfaceColor
                         plateauColor: root.buttonPlateau
                         plateauHoverColor: root.buttonPlateauHover
                         bevelColor: root.buttonBevel
@@ -2215,7 +2209,6 @@ Item {
                         minWidth: root.footerButtonMinWidth
                         horizontalPadding: 6
                         implicitHeight: root.footerButtonHeight
-                        surfaceColor: root.surfaceColor
                         plateauColor: root.buttonPlateau
                         plateauHoverColor: root.buttonPlateauHover
                         bevelColor: root.buttonBevel

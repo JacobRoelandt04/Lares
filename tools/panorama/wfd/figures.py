@@ -50,7 +50,7 @@ class Figures:
       age, reconnects         since the stream first came up, and how often it was made again
 
     A key is there once its figure has been had; a live figure not known right now is null. NOT here, because the figure would be untrue: the picture's
-    way to the glass (the TV's buffer tells nobody), the TV's own losses (RTCP reports go to a port the encoder holds and never reads), the Wi-Fi's
+    way to the glass (the TV's buffer tells nobody), the TV's own losses (we do not read RTCP receiver reports), the Wi-Fi's
     retries and losses (`tx retries` / `tx failed`: iwlwifi counts every frame of an aggregate it reclaims as delivered).
     Totals run over the whole cast (a reconnect is the same cast); `dropped` and `repeated` never go back.
     """

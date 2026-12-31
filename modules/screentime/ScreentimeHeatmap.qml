@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 
 import "../common/theme"
+import "../common/locale"
 import "../common/components/Mix.js" as Mix
 
 // =============================================================================
@@ -74,10 +75,6 @@ Item {
         return r >= 0 && r < 7 ? r : -1;
     }
 
-    function _p2(n) {
-        return (n < 10 ? "0" : "") + n;
-    }
-
     Repeater {
         model: 7
         Text {
@@ -96,7 +93,7 @@ Item {
             required property int index
             x: heat.gridX + index * 6 * (heat.cellW + heat.cellGap)
             y: 0
-            text: heat._p2((heat.startHour + index * 6) % 24)
+            text: Notation.hour((heat.startHour + index * 6) % 24)
             color: Theme.textFaint
             font.family: heat.fontFamily
             font.pixelSize: heat.labelSize

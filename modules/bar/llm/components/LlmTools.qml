@@ -267,6 +267,7 @@ Item {
             "(^|[;&|(])\\s*(kill|pkill|killall)\\b",
             "(^|[;&|(])\\s*git(\\s+-[A-Za-z-]+(=\\S+)?|\\s+-[cC]\\s+\\S+)*\\s+(push|reset|clean|rebase)\\b",
             "(^|[;&|(])\\s*(pacman|yay|paru)(\\s+\\S+)*?\\s+(-[A-Za-z]*[SRU]|--(sync|remove|upgrade|sysupgrade|refresh|noconfirm))",
+            "(^|[;&|(])\\s*(apt|apt-get|aptitude|dnf|yum|zypper|flatpak|snap|nix|nix-env|nixos-rebuild)(\\s+\\S+)*?\\s+(install|reinstall|add|remove|rm|uninstall|purge|erase|autoremove|update|up|dup|upgrade|full-upgrade|dist-upgrade|distro-sync|downgrade|refresh|in|switch|-[A-Za-z]*[ieu][A-Za-z]*|--(install|uninstall|upgrade|rollback))\\b",
             "(^|[;&|(])\\s*(sh|bash|zsh|dash|fish|ksh|python[0-9.]*|perl|node|ruby|lua|php|eval|exec|source|xargs|nohup|setsid|nice|ionice|timeout|watch|env|command|builtin|time|chrt|taskset|stdbuf|unbuffer|script|systemd-run|busybox)\\b",
             "(^|[;&|(])\\s*(curl|wget|ssh|scp|rsync|nc|ncat|socat)\\b",
             "(^|[;&|(])\\s*find\\b(?=.*\\s-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)\\b)",
@@ -382,8 +383,11 @@ Item {
             if (!root._offered(e)) continue;
             w.push(e.wire);
         }
-        root._wire = w;
+        root._wire = JSON.parse(JSON.stringify(w).split("{system}").join(root._system));
     }
+    // {system} in a description: a model that knows the system proposes the commands of its package manager
+    readonly property string _system: Machine.system || "Linux"
+    on_SystemChanged: if (root._ready) root._rebuildWire()
 
     // =========================================================================
     //  Grants, disabled, probes -- the store sibling

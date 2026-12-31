@@ -1,431 +1,320 @@
-// Processes: the /proc walk, per-process CPU, memory, disk I/O, and the detail of one. Ported from btop 1.4.8
-// src/linux/btop_collect.cpp (Proc::collect, Proc::_collect_details). Apache-2.0, see NOTICE.
-// Sorting, filtering, the tree and app grouping are the client's: the daemon hands out rows.
+// The process list: every process there is, brought up to date by a look (tasks.rs), and the detail of one. Ported from btop 1.4.8
+// src/linux/btop_collect.cpp (Proc::collect, Proc::_collect_details). Apache-2.0, see NOTICE. Sorting, filtering, the tree and app
+// grouping are the client's: the daemon hands out rows.
 //
-// The wire is delta-encoded: a process's unchanging facts (name, command, user, start) go once, in `new`; every
-// beat carries one short row per live process and the pids that went.
-use crate::gpu::ProcGpu;
+// ONLY WHAT CHANGED IS SENT. A process's facts (name, command, user, start) go once, in `new`, and again when it becomes another program;
+// its row goes when a figure in it is another than the one sent before; `gone` names the pids that ended. Most processes of a desktop
+// sleep through a beat.
+use crate::gpu::Gpus;
+use crate::gpuprocs::Clients;
 use crate::roots::Roots;
-use crate::util::{rate, read_bytes, read_trim, r1};
+use crate::tasks::{clk_tck, from_proc, Ask, Raw, NO_UID};
+use crate::util::{push_int, push_num, r1, rate, read_bytes, read_trim, APART_MS};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::time::SystemTime;
 
-#[derive(Clone, Debug)]
-struct P {
-    cpu_t: u64,
-    io: (u64, u64),
+pub struct Proc {
+    pub raw: Raw,
+    /// It ran since its GPU clients were last read.
+    pub ran: bool,
+    /// What it has of the GPUs.
+    pub gpu: Clients,
+    /// The look that last found it.
     seen: u64,
-    /// THE QUIET PROCESS: what the last full read gave (state, ppid, mem, threads, nice, io readable), its time on
-    /// the CPU by schedstat, and when that read was (ms).
-    state: char,
-    ppid: u64,
+    /// Its row's figures, and those that were sent.
+    now: Row,
+    sent: Option<Row>,
+    /// Its facts were sent.
+    told: bool,
+}
+
+/// A row's figures, as whole numbers: two that say the same are equal.
+#[derive(Clone, Copy, PartialEq, Default)]
+struct Row {
+    ppid: u32,
+    threads: u32,
+    /// Thousandths of a percent of the whole machine (ltop's per-core view multiplies it by the core count).
+    cpu: u32,
     mem: u64,
-    threads: u64,
-    nice: i64,
-    io_known: bool,
-    ran_ns: Option<u64>,
-    read_ms: u64,
+    ticks: u64,
+    /// Bytes a second read, written, received, sent; `NONE` where nobody counted.
+    rates: [i64; 4],
+    /// Tenths of a percent, bytes.
+    gpu: i64,
+    gpu_mem: i64,
+    nice: i8,
+    state: u8,
 }
 
-/// THE QUIET PROCESS (round 4, feedback/ltop.md "Ltopd optimizations"): a stat read is ~4 us of kernel time (it walks
-/// the thread group for the times and the mm for the sizes) and three quarters of a desktop's processes are
-/// single-threaded and did not run since the last beat (379 of 582 here: mostly kernel threads). Such a process's
-/// schedstat (0.8 us: one thread's time on the CPU) is read first; unchanged, nothing a row shows can have moved --
-/// its times, state, thread count and I/O change only while it runs -- and the last row stands with CPU and rates 0.
-/// What can move without it running (a nice set from outside, pages reclaimed from it) is read every `QUIET_MS`.
-/// A thread group of more than one thread is always read (schedstat names only its leader).
-const QUIET_MS: u64 = 10_000;
+const NONE: i64 = -1;
 
-fn ran_ns(f: &mut Option<std::fs::File>, path: impl FnOnce() -> std::path::PathBuf, buf: &mut Vec<u8>) -> Option<u64> {
-    if !read_kept(f, path, buf) {
-        return None;
-    }
-    let end = buf.iter().position(|&b| b == b' ')?;
-    std::str::from_utf8(&buf[..end]).ok()?.parse().ok()
-}
-
-pub struct Procs {
-    known: HashMap<u32, P>,
-    users: HashMap<u32, String>,
-    passwd_mtime: Option<SystemTime>,
-    old_cputimes: u64,
-    old_ms: u64,
-    pub clk_tck: u64,
-    page: u64,
-    buf: String,
-    /// Each process's stat and io, kept open while it lives (pread at 0: 60 % of the per-process cost, measured).
-    /// A reaped process's fd answers ESRCH, so a reused pid never reads another process: the fd is dropped and the
-    /// path opened afresh once. `None` io: not ours to read (another user's process without root): not retried.
-    files: HashMap<u32, PidFiles>,
-    /// THE NEWEST PID: the last pid the kernel handed out at the last listing (/proc/loadavg's fifth field), and the
-    /// whole beat of the last full /proc listing (`pids`).
-    last_pid: Option<u32>,
-    listed_at: u64,
-}
-
-/// A full /proc listing at least this often (whole beats), whatever the newest pid says.
-const LIST_EVERY: u64 = 30;
-/// More new pids than this since the last listing (a build forking): list /proc instead of probing each.
-const NEW_MAX: u32 = 256;
-/// The newest pids probed again at the next beat: a pid handed out a moment before the probe may not have its
-/// /proc entry yet (the kernel allocates the pid, then attaches the task).
-const REPROBE: u32 = 4;
-
-/// The newest pid the kernel handed out (/proc/loadavg: "0.88 1.47 1.19 2/1963 177127").
-fn newest_pid(r: &Roots) -> Option<u32> {
-    read_trim(&r.proc_path("loadavg"))?.split_ascii_whitespace().nth(4)?.parse().ok()
-}
-
-/// Whether `n` is a process (a thread group's leader), not a thread: /proc/<tid> answers for threads too.
-fn is_process(r: &Roots, n: u32) -> bool {
-    read_trim(&r.proc_path(&format!("{n}/status")))
-        .and_then(|t| t.lines().find(|l| l.starts_with("Tgid:"))?.split_ascii_whitespace().nth(1)?.parse::<u32>().ok())
-        == Some(n)
+/// What a look's counters are held against.
+struct Since {
+    /// Since the look before, 0 at the first.
+    ms: u64,
+    /// Too close to it for a share: those it gave stand, and the next look counts from where it did.
+    close: bool,
+    cores: f64,
+    /// The look before counted the network.
+    net: bool,
 }
 
 #[derive(Default)]
-struct PidFiles {
-    stat: Option<std::fs::File>,
-    io: Option<std::fs::File>,
-    schedstat: Option<std::fs::File>,
-    io_denied: bool,
-}
-
-/// pread the whole of `f` into `buf`, reopening the file `path()` names once if the kept fd fails or reads nothing
-/// (the path is built only then: a beat reads ~1500 of these). A process's stat, io and schedstat are built in one
-/// show, so a read that comes back short is the end.
-fn read_kept(f: &mut Option<std::fs::File>, path: impl FnOnce() -> std::path::PathBuf, buf: &mut Vec<u8>) -> bool {
-    use std::os::unix::fs::FileExt;
-    let pread = |f: &std::fs::File, buf: &mut Vec<u8>| -> bool {
-        buf.clear();
-        let mut chunk = [0u8; 4096];
-        loop {
-            match f.read_at(&mut chunk, buf.len() as u64) {
-                Ok(0) => return !buf.is_empty(),
-                Ok(n) if n < chunk.len() => {
-                    buf.extend_from_slice(&chunk[..n]);
-                    return true;
-                }
-                Ok(n) => buf.extend_from_slice(&chunk[..n]),
-                Err(_) => return false,
-            }
-        }
-    };
-    if let Some(k) = f.as_ref() {
-        if pread(k, buf) {
-            return true;
-        }
-    }
-    *f = std::fs::File::open(path()).ok();
-    match f.as_ref() {
-        Some(k) => pread(k, buf),
-        None => false,
-    }
-}
-
-/// The fields of /proc/<pid>/stat after the command (which may hold spaces and parentheses: cut at the LAST ')').
-fn stat_fields(s: &str) -> Option<(&str, Vec<&str>)> {
-    let open = s.find('(')?;
-    let close = s.rfind(')')?;
-    let comm = &s[open + 1..close];
-    Some((comm, s[close + 1..].split_ascii_whitespace().collect()))
+pub struct Procs {
+    /// In the order of the looks: a look finds each process where the one before had it.
+    pub list: Vec<Proc>,
+    gone: Vec<u32>,
+    looks: u64,
+    at_ms: u64,
+    /// What the last look brought.
+    asked: Ask,
+    users: HashMap<u32, String>,
+    passwd: Option<SystemTime>,
 }
 
 impl Procs {
-    pub fn new() -> Self {
-        Procs {
-            known: HashMap::new(),
-            users: HashMap::new(),
-            passwd_mtime: None,
-            old_cputimes: 0,
-            old_ms: 0,
-            clk_tck: (unsafe { libc::sysconf(libc::_SC_CLK_TCK) }).max(1) as u64,
-            page: (unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).max(1) as u64,
-            buf: String::with_capacity(4096),
-            files: HashMap::new(),
-            last_pid: None,
-            listed_at: 0,
-        }
+    /// Forget every process: the next look finds all of them new.
+    pub fn reset(&mut self) {
+        self.list = Vec::new();
+        self.gone.clear();
+        self.at_ms = 0;
     }
 
-    fn refresh_users(&mut self, r: &Roots) {
+    /// Bring the list up to a look. `cores`: the machine's.
+    pub fn take(&mut self, raws: &[Raw], ask: &Ask, now_ms: u64, cores: usize) {
+        let first = self.at_ms == 0;
+        let ms = if first { 0 } else { now_ms.saturating_sub(self.at_ms).max(1) };
+        let since = Since { ms, close: !first && ms < APART_MS, cores: cores.max(1) as f64, net: self.asked.net };
+        if !since.close {
+            (self.asked, self.at_ms) = (*ask, now_ms);
+        }
+        self.looks += 1;
+        let mut at = 0;
+        for raw in raws {
+            let known = match self.list.get(at) {
+                Some(p) if p.raw.pid == raw.pid => true,
+                _ if first => false,
+                _ => match self.list.iter().position(|p| p.raw.pid == raw.pid) {
+                    Some(i) => {
+                        at = i;
+                        true
+                    }
+                    None => false,
+                },
+            };
+            if !known {
+                self.list.insert(at, Proc::new(raw));
+            } else if self.list[at].raw.start_ns != raw.start_ns {
+                // another process with the pid of one that ended
+                self.list[at] = Proc::new(raw);
+            }
+            self.list[at].take(raw, &since, self.looks);
+            at += 1;
+        }
+        let (looks, gone) = (self.looks, &mut self.gone);
+        self.list.retain(|p| {
+            if p.seen != looks && p.told {
+                gone.push(p.raw.pid);
+            }
+            p.seen == looks
+        });
+    }
+
+    /// The tick's `procs`: {new, gone, rows}. `total`: the machine's memory. `all`: every row, whether it changed or not.
+    pub fn json(&mut self, r: &Roots, gpus: &Gpus, total: u64, all: bool, out: &mut Vec<u8>) {
+        if self.list.iter().any(|p| !p.told) {
+            self.read_users(r);
+        }
+        let page = (unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).max(1) as u64;
+        let tick = 1_000_000_000 / clk_tck();
+        out.extend_from_slice(b"{\"new\":[");
+        let mut sep: &[u8] = b"";
+        for p in self.list.iter_mut().filter(|p| !p.told) {
+            p.told = true;
+            p.sent = None;
+            out.extend_from_slice(std::mem::replace(&mut sep, b","));
+            let _ = serde_json::to_writer(&mut *out, &facts(r, &p.raw, &self.users));
+        }
+        out.extend_from_slice(b"],\"gone\":[");
+        sep = b"";
+        for pid in self.gone.drain(..) {
+            out.extend_from_slice(std::mem::replace(&mut sep, b","));
+            push_int(out, pid as i64);
+        }
+        out.extend_from_slice(b"],\"rows\":[");
+        sep = b"";
+        for p in &mut self.list {
+            let row = &mut p.now;
+            row.mem = (p.raw.rss * page).min(total);
+            row.ticks = p.raw.ran_ns / tick;
+            let g = p.gpu.share(gpus);
+            row.gpu = g.pct.map_or(NONE, |v| (v * 10.0).round() as i64);
+            row.gpu_mem = g.mem.map_or(NONE, |v| v as i64);
+            if all || p.sent != Some(*row) {
+                p.sent = Some(*row);
+                out.extend_from_slice(std::mem::replace(&mut sep, b","));
+                row.write(p.raw.pid, out);
+            }
+        }
+        out.extend_from_slice(b"]}");
+    }
+
+    fn read_users(&mut self, r: &Roots) {
         let p = r.etc.join("passwd");
-        let m = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
-        if m == self.passwd_mtime && !self.users.is_empty() {
+        let changed = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
+        if changed == self.passwd && !self.users.is_empty() {
             return;
         }
-        self.passwd_mtime = m;
+        self.passwd = changed;
         self.users.clear();
         for l in read_trim(&p).unwrap_or_default().lines() {
-            let f: Vec<&str> = l.split(':').collect();
-            if f.len() > 2 {
-                if let Ok(uid) = f[2].parse() {
-                    self.users.entry(uid).or_insert_with(|| f[0].to_string());
-                }
+            let mut f = l.split(':');
+            if let (Some(name), Some(uid)) = (f.next(), f.nth(1).and_then(|u| u.parse().ok())) {
+                self.users.entry(uid).or_insert_with(|| name.into());
             }
         }
     }
+}
 
-    pub fn user_of(&self, uid: u32) -> String {
-        self.users.get(&uid).cloned().unwrap_or_else(|| uid.to_string())
-    }
-
-    /// Forget every process (nobody listens: the next listener gets every one as new).
-    pub fn reset(&mut self) {
-        self.known.clear();
-        self.files.clear();
-        self.old_ms = 0;
-        self.last_pid = None;
-    }
-
-    /// The live processes (the known ones; a pid gone answers its stat read with an error and leaves in `collect`).
-    /// THE NEWEST PID (round 4, feedback/ltop.md "Ltopd optimizations"): listing /proc was a tenth of a watched
-    /// beat (1.4 ms for 510 processes: the kernel makes a dentry per pid). Pids are handed out in order, so the
-    /// processes born since the last beat are among the pids above the newest one then: those few are probed and the
-    /// rest is the known list. /proc is listed in full at the first beat, every `LIST_EVERY` whole beats, after more
-    /// than `NEW_MAX` new pids and when the counter wrapped. A fixture tree is always listed.
-    pub fn pids(&mut self, r: &Roots, whole: u64) -> Vec<u32> {
-        let newest = if r.is_live() { newest_pid(r) } else { None };
-        if let (Some(now), Some(was)) = (newest, self.last_pid) {
-            if !self.known.is_empty() && now >= was && now - was <= NEW_MAX && whole < self.listed_at + LIST_EVERY {
-                let mut out: Vec<u32> = self.known.keys().copied().collect();
-                for n in was.saturating_sub(REPROBE) + 1..=now {
-                    if !self.known.contains_key(&n) && is_process(r, n) {
-                        out.push(n);
-                    }
-                }
-                out.sort_unstable();
-                self.last_pid = Some(now);
-                return out;
-            }
-        }
-        self.listed_at = whole;
-        self.last_pid = newest;
-        match std::fs::read_dir(&r.proc_) {
-            Ok(rd) => rd.flatten().filter_map(|e| e.file_name().to_str()?.parse().ok()).collect(),
-            Err(_) => Vec::new(),
+impl Proc {
+    fn new(raw: &Raw) -> Proc {
+        // born since the look before: all it did, it did since then (the first look's shares are 0: `Since::ms`)
+        let at_birth = Raw { ran_ns: 0, read: 0, written: 0, ..*raw };
+        Proc {
+            raw: at_birth,
+            ran: true,
+            gpu: Clients::default(),
+            seen: 0,
+            now: Row { rates: [NONE; 4], ..Row::default() },
+            sent: None,
+            told: false,
         }
     }
 
-    /// One beat. `cputimes` is the CPU collector's sum (btop's clock for process CPU); `mem_total` caps a bogus
-    /// RSS. `net` is pid -> (down B/s, up B/s), `gpu` pid -> share. Returns {new, gone, rows}.
-    #[allow(clippy::too_many_arguments)]
-    pub fn collect(
-        &mut self,
-        r: &Roots,
-        tick: u64,
-        now_ms: u64,
-        pids: &[u32],
-        cputimes: u64,
-        mem_total: u64,
-        net: &HashMap<u32, (u64, u64)>,
-        gpu: &HashMap<u32, ProcGpu>,
-    ) -> Value {
-        self.refresh_users(r);
-        let dt_cpu = cputimes.saturating_sub(self.old_cputimes).max(1);
-        let dt_ms = now_ms.saturating_sub(self.old_ms);
-        let first = self.old_ms == 0;
-        let mut new = Vec::new();
-        let mut rows = Vec::with_capacity(pids.len());
-        let mut bytes: Vec<u8> = Vec::with_capacity(4096);
-        for &pid in pids {
-            let base = || r.proc_path(&pid.to_string());
-            let files = self.files.entry(pid).or_default();
-            // THE QUIET PROCESS: a known single thread that has not run since its last read keeps its row.
-            let ran = match self.known.get(&pid) {
-                Some(p) if p.threads == 1 && !first => ran_ns(&mut files.schedstat, || base().join("schedstat"), &mut bytes),
-                _ => None,
-            };
-            if let (Some(ran), Some(p)) = (ran, self.known.get_mut(&pid)) {
-                if p.ran_ns == Some(ran) && now_ms < p.read_ms + QUIET_MS {
-                    let (nd, nu) = match net.get(&pid) {
-                        Some((d, u)) => (json!(d), json!(u)),
-                        None => (Value::Null, Value::Null),
-                    };
-                    let gp = gpu.get(&pid).cloned().unwrap_or_default();
-                    let (rd, wr) = if p.io_known { (json!(0), json!(0)) } else { (Value::Null, Value::Null) };
-                    rows.push(json!([pid, p.ppid, p.state.to_string(), 0.0, p.mem, p.threads, p.nice, rd, wr,
-                                     gp.pct.map(r1), gp.mem, nd, nu, p.cpu_t]));
-                    p.seen = tick;
-                    continue;
-                }
-            }
-            if !read_kept(&mut files.stat, || base().join("stat"), &mut bytes) {
-                self.files.remove(&pid);
-                continue;
-            }
-            self.buf.clear();
-            match std::str::from_utf8(&bytes) {
-                Ok(t) => self.buf.push_str(t),
-                Err(_) => self.buf.push_str(&String::from_utf8_lossy(&bytes)),
-            }
-            let Some((comm, f)) = stat_fields(&self.buf) else { continue };
-            // f[0] = state (field 3), f[1] = ppid (4), f[11] utime (14), f[12] stime (15), f[16] nice (19),
-            // f[17] threads (20), f[19] starttime (22), f[21] rss pages (24)
-            if f.len() < 22 {
-                continue;
-            }
-            let g = |i: usize| f[i].parse::<u64>().unwrap_or(0);
-            let state = f[0].chars().next().unwrap_or('?');
-            let ppid = g(1);
-            let cpu_t = g(11) + g(12);
-            let nice: i64 = f[16].parse().unwrap_or(0);
-            let threads = g(17);
-            let start = g(19);
-            let mut mem = g(21) * self.page;
-            let comm = comm.to_string();
-            if mem >= mem_total && mem_total > 0 {
-                // btop: stat's RSS can be wrong; statm's second field.
-                if let Some(s) = read_trim(&base().join("statm")) {
-                    mem = s.split_ascii_whitespace().nth(1).and_then(|x| x.parse::<u64>().ok()).unwrap_or(0) * self.page;
-                }
-            }
-            let io = if files.io_denied {
-                None
-            } else if read_kept(&mut files.io, || base().join("io"), &mut bytes) {
-                std::str::from_utf8(&bytes).ok().and_then(io_of)
-            } else {
-                files.io_denied = files.io.is_none();
-                None
-            };
-            let fresh = !self.known.contains_key(&pid);
-            if fresh {
-                let cmd = read_bytes(&base().join("cmdline"), 1000)
-                    .map(|b| {
-                        let mut s = String::from_utf8_lossy(&b).replace('\0', " ");
-                        while s.ends_with(' ') {
-                            s.pop();
-                        }
-                        s
-                    })
-                    .unwrap_or_default();
-                let uid = read_trim(&base().join("status"))
-                    .and_then(|t| t.lines().find(|l| l.starts_with("Uid:"))?.split_ascii_whitespace().nth(1)?.parse::<u32>().ok());
-                let user = uid.map(|u| self.user_of(u)).unwrap_or_default();
-                new.push(json!([pid, comm, cmd, user, uid, r1(start as f64 / self.clk_tck as f64),
-                                ppid == 2 || pid == 2]));
-            }
-            let prev = self.known.get(&pid).cloned();
-            let cpu = match &prev {
-                // a share of the whole machine to 0.001 % (round 4: ltop's per-core view multiplies it by the core
-                // count, and 0.1 % of 22 cores was 2.2 % steps)
-                Some(p) if !first => (100_000.0 * cpu_t.saturating_sub(p.cpu_t) as f64 / dt_cpu as f64).round() / 1000.0,
-                _ => 0.0,
-            };
-            let (rd, wr) = match (&prev, io) {
-                (Some(p), Some(io)) if dt_ms > 0 => (json!(rate(io.0, p.io.0, dt_ms)), json!(rate(io.1, p.io.1, dt_ms))),
-                (_, None) => (Value::Null, Value::Null),
-                _ => (json!(0), json!(0)),
-            };
-            let (nd, nu) = match net.get(&pid) {
-                Some((d, u)) => (json!(d), json!(u)),
-                None => (Value::Null, Value::Null),
-            };
-            let gp = gpu.get(&pid).cloned().unwrap_or_default();
-            rows.push(json!([pid, ppid, state.to_string(), cpu.min(100.0), mem, threads, nice, rd, wr,
-                             gp.pct.map(r1), gp.mem, nd, nu, cpu_t]));
-            self.known.insert(pid, P {
-                cpu_t,
-                io: io.unwrap_or((0, 0)),
-                seen: tick,
-                state,
-                ppid,
-                mem,
-                threads,
-                nice,
-                io_known: io.is_some(),
-                ran_ns: ran,
-                read_ms: now_ms,
-            });
+    fn take(&mut self, raw: &Raw, since: &Since, look: u64) {
+        let was = std::mem::replace(&mut self.raw, *raw);
+        if was.comm != raw.comm && !raw.kernel {
+            self.told = false;
         }
-        let gone: Vec<u32> = self.known.iter().filter(|(_, p)| p.seen != tick).map(|(k, _)| *k).collect();
-        for g in &gone {
-            self.known.remove(g);
+        self.ran |= raw.ran_ns != was.ran_ns;
+        self.seen = look;
+        self.now = Row { ppid: raw.ppid, threads: raw.threads, nice: raw.nice, state: raw.state, ..self.now };
+        if since.close {
+            self.raw = Raw {
+                ran_ns: was.ran_ns,
+                read: was.read,
+                written: was.written,
+                rx: was.rx,
+                tx: was.tx,
+                net: was.net,
+                io: was.io,
+                ..*raw
+            };
+            return;
         }
-        self.files.retain(|p, _| self.known.contains_key(p));
-        self.old_cputimes = cputimes;
-        self.old_ms = now_ms;
-        json!({ "new": new, "gone": gone, "rows": rows })
-    }
-
-    /// The detail of one process (btop's _collect_details): what is too costly for every row.
-    pub fn detail(&self, r: &Roots, pid: u32, uptime: f64) -> Value {
-        let base = r.proc_path(&pid.to_string());
-        let Some(stat) = read_trim(&base.join("stat")) else { return json!({ "pid": pid, "gone": true }) };
-        let (comm, f) = stat_fields(&stat).unwrap_or(("", Vec::new()));
-        let start = f.get(19).and_then(|x| x.parse::<u64>().ok()).unwrap_or(0) as f64 / self.clk_tck as f64;
-        let mut rollup = HashMap::new();
-        for l in read_trim(&base.join("smaps_rollup")).unwrap_or_default().lines() {
-            if let Some((k, v)) = l.split_once(':') {
-                if let Some(kb) = v.split_ascii_whitespace().next().and_then(|x| x.parse::<u64>().ok()) {
-                    rollup.insert(k.to_string(), kb << 10);
-                }
-            }
-        }
-        let io = read_trim(&base.join("io")).and_then(|t| io_of(&t));
-        let link = |n: &str| std::fs::read_link(base.join(n)).ok().map(|p| p.to_string_lossy().into_owned());
-        let state = f.first().copied().unwrap_or("?");
-        let state_word = match state {
-            "R" => "Running",
-            "S" => "Sleeping",
-            "D" => "Waiting",
-            "Z" => "Zombie",
-            "T" => "Stopped",
-            "t" => "Tracing stop",
-            "X" => "Dead",
-            "I" => "Idle",
-            "P" => "Parked",
-            _ => "Unknown",
+        let a_second = |counted: bool, a: u64, b: u64| if counted { rate(b, a, since.ms).round() as i64 } else { NONE };
+        // counted for the first time: from nothing where the look before was counting, else from where it stands
+        let (rx, tx) = if was.net {
+            (was.rx, was.tx)
+        } else if since.net {
+            (0, 0)
+        } else {
+            (raw.rx, raw.tx)
         };
-        let status = read_trim(&base.join("status")).unwrap_or_default();
-        let sf = |k: &str| status.lines().find(|l| l.starts_with(k)).and_then(|l| l.split(':').nth(1)).map(|s| s.trim().to_string());
-        json!({
-            "pid": pid, "comm": comm, "state": state, "status": state_word,
-            "elapsed": (uptime - start).max(0.0).round(),
-            "rss": rollup.get("Rss"), "pss": rollup.get("Pss"), "swap": rollup.get("Swap"),
-            "readTotal": io.map(|x| x.0), "writeTotal": io.map(|x| x.1),
-            "exe": link("exe"), "cwd": link("cwd"),
-            "ctxVoluntary": sf("voluntary_ctxt_switches"), "ctxInvoluntary": sf("nonvoluntary_ctxt_switches"),
-            "oomScore": read_trim(&base.join("oom_score")),
-            "cgroup": read_trim(&base.join("cgroup")).and_then(|c| c.lines().last().map(|l| l.splitn(3, ':').nth(2).unwrap_or("").to_string())),
-        })
+        let ran = raw.ran_ns.saturating_sub(was.ran_ns) as f64;
+        self.now.cpu = if since.ms == 0 { 0 } else { (ran / (since.ms as f64 * 10.0 * since.cores)).round() as u32 };
+        self.now.rates = [
+            a_second(raw.io && was.io, was.read, raw.read),
+            a_second(raw.io && was.io, was.written, raw.written),
+            a_second(raw.net, rx, raw.rx),
+            a_second(raw.net, tx, raw.tx),
+        ];
     }
 }
 
-impl Default for Procs {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// /proc/<pid>/io read_bytes and write_bytes (the storage layer's, as btop shows); None without the right to read.
-fn io_of(t: &str) -> Option<(u64, u64)> {
-    let mut rd = None;
-    let mut wr = None;
-    for l in t.lines() {
-        if let Some(v) = l.strip_prefix("read_bytes:") {
-            rd = v.trim().parse().ok();
-        } else if let Some(v) = l.strip_prefix("write_bytes:") {
-            wr = v.trim().parse().ok();
+impl Row {
+    /// [pid, ppid, state, cpu, mem, threads, nice, read, written, gpu, gpu memory, received, sent, clock ticks on a CPU]
+    fn write(&self, pid: u32, out: &mut Vec<u8>) {
+        let some = |out: &mut Vec<u8>, v: i64, scale: f64| {
+            out.push(b',');
+            push_num(out, if v == NONE { f64::NAN } else { v as f64 / scale }, 1);
+        };
+        out.push(b'[');
+        push_int(out, pid as i64);
+        out.push(b',');
+        push_int(out, self.ppid as i64);
+        out.extend_from_slice(&[b',', b'"', self.state, b'"', b',']);
+        push_num(out, self.cpu.min(100_000) as f64 / 1000.0, 3);
+        for v in [self.mem as i64, self.threads as i64, self.nice as i64] {
+            out.push(b',');
+            push_int(out, v);
         }
+        some(out, self.rates[0], 1.0);
+        some(out, self.rates[1], 1.0);
+        some(out, self.gpu, 10.0);
+        some(out, self.gpu_mem, 1.0);
+        some(out, self.rates[2], 1.0);
+        some(out, self.rates[3], 1.0);
+        out.push(b',');
+        push_int(out, self.ticks as i64);
+        out.push(b']');
     }
-    Some((rd?, wr?))
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn stat_with_spaces_and_parens() {
-        let s = "1234 (my (odd) prog) S 1 1234 1234 0 -1 4194304 100 0 0 0 7 3 0 0 20 0 4 0 555 1000 250 18446744073709551615";
-        let (comm, f) = super::stat_fields(s).unwrap();
-        assert_eq!(comm, "my (odd) prog");
-        assert_eq!(f[0], "S");
-        assert_eq!(f[1], "1");
-        assert_eq!(f[11], "7");
-        assert_eq!(f[12], "3");
-        assert_eq!(f[17], "4");
-        assert_eq!(f[19], "555");
-        assert_eq!(f[21], "250");
-    }
+/// [pid, name, command, user, uid, seconds since the boot at its start, a kernel thread]
+fn facts(r: &Roots, raw: &Raw, users: &HashMap<u32, String>) -> Value {
+    let dir = r.proc_path(&raw.pid.to_string());
+    // a kernel thread has no command, and more of a name than its 15 letters
+    let (name, cmd) = if raw.kernel {
+        (read_trim(&dir.join("comm")).unwrap_or_else(|| raw.comm()), String::new())
+    } else {
+        let cmd = read_bytes(&dir.join("cmdline"), 1000).unwrap_or_default();
+        (raw.comm(), String::from_utf8_lossy(&cmd).replace('\0', " ").trim_end_matches(' ').to_string())
+    };
+    let uid = Some(raw.uid).filter(|u| *u != NO_UID).or_else(|| {
+        let status = read_trim(&dir.join("status"))?;
+        status.lines().find(|l| l.starts_with("Uid:"))?.split_ascii_whitespace().nth(1)?.parse().ok()
+    });
+    let user = uid.map(|u| users.get(&u).cloned().unwrap_or_else(|| u.to_string())).unwrap_or_default();
+    json!([raw.pid, name, cmd, user, uid, r1(raw.start_ns as f64 / 1e9), raw.kernel])
+}
+
+/// The detail of one process (btop's _collect_details): what is too costly for every row.
+pub fn detail(r: &Roots, pid: u32, uptime: f64) -> Value {
+    let base = r.proc_path(&pid.to_string());
+    let Some(raw) = from_proc(r, pid, true) else { return json!({ "pid": pid, "gone": true }) };
+    let rollup = read_trim(&base.join("smaps_rollup")).unwrap_or_default();
+    let kb = |k: &str| {
+        rollup
+            .lines()
+            .find_map(|l| l.strip_prefix(k)?.strip_prefix(':')?.split_ascii_whitespace().next()?.parse::<u64>().ok())
+    };
+    let link = |n: &str| std::fs::read_link(base.join(n)).ok().map(|p| p.to_string_lossy().into_owned());
+    let state_word = match raw.state {
+        b'R' => "Running",
+        b'S' => "Sleeping",
+        b'D' => "Waiting",
+        b'Z' => "Zombie",
+        b'T' => "Stopped",
+        b't' => "Tracing stop",
+        b'X' => "Dead",
+        b'I' => "Idle",
+        b'P' => "Parked",
+        _ => "Unknown",
+    };
+    let status = read_trim(&base.join("status")).unwrap_or_default();
+    let of = |k: &str| {
+        status.lines().find(|l| l.starts_with(k)).and_then(|l| l.split(':').nth(1)).map(|s| s.trim().to_string())
+    };
+    json!({
+        "pid": pid, "comm": raw.comm(), "state": (raw.state as char).to_string(), "status": state_word,
+        "elapsed": (uptime - raw.start_ns as f64 / 1e9).max(0.0).round(),
+        "rss": kb("Rss").map(|v| v << 10), "pss": kb("Pss").map(|v| v << 10), "swap": kb("Swap").map(|v| v << 10),
+        "readTotal": raw.io.then_some(raw.read), "writeTotal": raw.io.then_some(raw.written),
+        "exe": link("exe"), "cwd": link("cwd"),
+        "ctxVoluntary": of("voluntary_ctxt_switches"), "ctxInvoluntary": of("nonvoluntary_ctxt_switches"),
+        "oomScore": read_trim(&base.join("oom_score")),
+        "cgroup": read_trim(&base.join("cgroup")).and_then(|c| c.lines().last().map(|l| l.splitn(3, ':').nth(2).unwrap_or("").to_string())),
+    })
 }

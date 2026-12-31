@@ -16,12 +16,16 @@
 #       orphan                  a lone half-width fact goes to the right column
 #       singlebar               a fact with one option is still drawn as a selector
 #       nobinding               a slider's ball never follows its host (a plain assignment kills the binding)
+#       blindclear              a canvas that goes puts out any ring, also one it did not light
+#       keepring                a canvas that goes leaves its own ring on
 #   The cast chip, the TV's tile and its detail (tools/dev/qml/panorama_cast_ui_probe.qml) run as a second harness after the first, in the clean
 #   run (its own result line PANORAMA_UI_CAST); these ARMs run that harness alone:
 #       castanim        the parked row's height eases (an item that feeds implicitHeight animates)
-#       unreserved      the parked row holds no room for the confirm step (the chip would have to push things)
-#       nohonest        the confirm step does not say that pairing can fail and drop Wi-Fi
-#       leavekeeps      leaving the chip does not cancel its confirm step
+#       noscan          the manual scan button does nothing
+#       nocast          the always-visible cast button does nothing
+#       nocover         swapping receivers exposes the controls while their values change
+#       nohoststop      the only stop control for Moonlight disappears while streaming
+#       rebuildhost     a scan destroys the selected receiver
 #       nomark          a casting tile carries no cast mark
 #       applyearly      a changed quality restarts the stream at once (no "Apply to stream")
 #       earlytile       the TV is a tile while it still connects
@@ -42,8 +46,8 @@ if [ "${ARM:-}" = all ]; then
     bad=0
     out=$(ARM= "$0" 2>&1); echo "$out" | tail -1
     echo "$out" | tail -1 | grep -q "RESULT PASS" || bad=1
-    for a in overlap noconnect topleft nofollow noz nocalm nogap applyanim hintanim sideanim noanchor eager nobinding orphan singlebar \
-             castanim unreserved nohonest leavekeeps nomark applyearly earlytile castoffleak castdisplayrows \
+    for a in overlap noconnect topleft nofollow noz nocalm nogap applyanim hintanim sideanim noanchor eager nobinding orphan singlebar blindclear keepring \
+             castanim noscan nocast nocover nohoststop rebuildhost nomark applyearly earlytile castoffleak castdisplayrows \
              fignohold figkeep figrebuild fighole figease figstale figtight figbeat; do
         r=$(ARM=$a "$0" 2>&1)
         if rl_isnoresult "$r"; then echo "ARM $a: the armed copy did not load -- it proves nothing"; bad=1
@@ -83,17 +87,18 @@ case "${ARM:-}" in
     orphan)    patch='modules/panorama/secondary/FactGrid.qml@@items.push({ item: c, x: 0, y: y, w: hw });@@items.push({ item: c, x: W - hw, y: y, w: hw });' ;;
     singlebar) patch='modules/panorama/secondary/ChoiceField.qml@@        visible: field.options.length > 1@@        visible: true' ;;
     nobinding) patch='modules/panorama/secondary/SideSlider.qml@@        when: !s.held@@        when: false' ;;
-    castanim)   HARNESS=panorama_cast_ui_probe.qml; patch='modules/panorama/popup/ArrangeCanvas.qml@@    readonly property real _rowH: root._castIds.length@@    Behavior on _rowH { NumberAnimation { duration: 260 } }
-    property real _rowH: root._castIds.length' ;;
-    unreserved) HARNESS=panorama_cast_ui_probe.qml; patch='modules/panorama/popup/ArrangeCanvas.qml@@Math.max(root.style.parkedHeight, root.style.castRowHeight)@@root.style.parkedHeight' ;;
-    nohonest)   HARNESS=panorama_cast_ui_probe.qml; patch='modules/panorama/popup/CastChip.qml@@    readonly property string honest: "Wi-Fi can drop for a few seconds."@@    readonly property string honest: ""' ;;
+    blindclear) NEED='identify: an unseen copy'; patch="$C@@if (root._hoverName !== \"\" && root.service && root.service.identify === root._hoverName)@@if (root.service && root.service.identify !== \"\")" ;;
+    keepring)   NEED='identify: a popup that goes'; patch="$C@@Component.onDestruction: if (root._hoverName !== \"\" &&@@Component.onDestruction: if (false &&" ;;
+    castanim)   HARNESS=panorama_cast_ui_probe.qml; patch='modules/panorama/popup/ArrangeCanvas.qml@@    readonly property real _rowH: root._offHeight@@    Behavior on _rowH { NumberAnimation { duration: 260 } }
+    property real _rowH: root._offHeight' ;;
+    noscan)     HARNESS=panorama_cast_ui_probe.qml; NEED="scan: manual"; patch="$C@@onClicked: root.service.castKeeper.rescan()@@onClicked: {}" ;;
+    rebuildhost) HARNESS=panorama_cast_ui_probe.qml; NEED="moonlight: scan"; patch="$C@@ScriptModel { values: root._castIds }@@root._castIds" ;;
+    nocast)     HARNESS=panorama_cast_ui_probe.qml; NEED="connect: one click"; patch='modules/panorama/popup/CastChip.qml@@chip.service.castStart(chip.deviceId);@@void 0;' ;;
+    nocover)    HARNESS=panorama_cast_ui_probe.qml; NEED="detail: one curtain"; patch='modules/panorama/secondary/DisplaySettings.qml@@opacity: 1 - curtain.shown@@opacity: 0' ;;
+    nohoststop) HARNESS=panorama_cast_ui_probe.qml; NEED="moonlight: stop"; patch="$C@@visible: root._castUp || (root._castHold && !root._castIds.includes(root.service.castActiveDevice))@@visible: false" ;;
     castdisplayrows) HARNESS=panorama_cast_ui_probe.qml; patch='modules/panorama/secondary/DisplaySettings.qml@@    readonly property bool displayRows: root.ok && !root.mirrored && !root.isCast@@    readonly property bool displayRows: root.ok && !root.mirrored' ;;
-    leavekeeps) HARNESS=panorama_cast_ui_probe.qml; patch='modules/panorama/popup/CastChip.qml@@        onHoveredChanged: if (!leave.hovered) chip.confirming = false@@' ;;
-    nomark)     HARNESS=panorama_cast_ui_probe.qml; patch='modules/panorama/popup/DisplayTile.qml@@                        visible: tile.cast && !tile.chip@@                        visible: false' ;;
-    applyearly) HARNESS=panorama_cast_ui_probe.qml; patch='modules/panorama/secondary/DisplaySettings.qml@@        q[k] = v;
-        root.qDraft = q;@@        q[k] = v;
-        root.qDraft = q;
-        if (root.service) root.service.castApplyQuality(q);' ;;
+    nomark)     HARNESS=panorama_cast_ui_probe.qml; patch='modules/panorama/popup/DisplayTile.qml@@visible: tile.cast && !tile.chip@@visible: false' ;;
+    applyearly) HARNESS=panorama_cast_ui_probe.qml; patch='modules/panorama/secondary/DisplaySettings.qml@@            root.qDraft = q;@@            { root.qDraft = q; root.service.castApplyQuality(q); }' ;;
     earlytile)  HARNESS=panorama_cast_ui_probe.qml; patch='modules/panorama/popup/ArrangeCanvas.qml@@            if (o.cast && root._castHold)
                 continue;@@            if (false)
                 continue;' ;;
@@ -123,6 +128,7 @@ tools/dev/sandbox.sh bash -c "$run" > "$LOG" 2>&1
 rl_clean "$LOG" | grep -a -E "PU (PASS|FAIL)" | sed "s/^.*PU /PU /"
 # the cast harness writes the popup's picture with and without a cast service (the config says false): the same pixels
 cast_pictures() {
+    if [ -n "${SHOTS:-}" ]; then mkdir -p "$SHOTS"; cp "$IMG"/*.png "$SHOTS/"; fi
     if [ -s "$IMG/off_a.png" ] && cmp -s "$IMG/off_a.png" "$IMG/off_b.png"; then echo "PU PASS cast off: the popup's picture is the same with and without a cast service"
     else echo "PU FAIL cast off: the popup's picture differs with a cast service (or the pictures are missing)"; fi
 }

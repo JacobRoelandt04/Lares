@@ -1,4 +1,4 @@
-#!/usr/bin/python3 -IS
+#!/usr/bin/env -S python3 -IS
 # sudo's askpass for the shell's own askers: the LLM module's tool jobs (round
 # 20) and the system update's yay (auth stage 3). It lives in llm_tools/ because
 # the LLM was first and every copy of that directory keeps it working. sudo runs

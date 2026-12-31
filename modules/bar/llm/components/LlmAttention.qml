@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell.Io
+import "../../../common/components"
 import "../../../common/notify"
 import "LlmVoicePolicy.js" as Voice
 
@@ -214,7 +215,6 @@ Item {
         root._voiceDone = rest;
     }
 
-    property var _copyQueue: []
     function _voiceAnswered(convId, title, text, copyText, incognito, problem) {
         const held = Object.assign({}, root._voiceDone);
         held[convId] = true;
@@ -227,32 +227,14 @@ Item {
             return;
         }
         if (String(copyText || "").length > 0) {
-            root._copyQueue = root._copyQueue.concat([{ convId: convId, title: title, text: text, copyText: String(copyText), incognito: !!incognito }]);
-            root._pumpCopy();
+            // "Copied" and the value when the clipboard holds it; else the answer as an answer.
+            _copier.copy(String(copyText), !!incognito, ok => {
+                if (ok) root._toastVoice(convId, "Copied", Voice.toastBody(copyText).body);
+                else root._toastVoice(convId, title || "Answer", Voice.toastBody(text).body);
+            });
             return;
         }
         root._toastVoice(convId, title || "Answer", Voice.toastBody(text).body);
-    }
-    function _pumpCopy() {
-        if (_copier.running || root._copyQueue.length === 0) return;
-        const c = root._copyQueue[0];
-        root._copyQueue = root._copyQueue.slice(1);
-        _copier.job = c;
-        _copier.pending = c.copyText;
-        _copier.command = root.copyCommand.concat(c.incognito ? ["--sensitive"] : []);
-        _copier.stdinEnabled = true;
-        _copier.running = true;
-    }
-    function _copied(ok) {
-        const c = _copier.job;
-        _copier.job = null;
-        _copier.pending = "";
-        if (c) {
-            // "Copied" and the value when the clipboard holds it; else the answer as an answer.
-            if (ok) root._toastVoice(c.convId, "Copied", Voice.toastBody(c.copyText).body);
-            else root._toastVoice(c.convId, c.title || "Answer", Voice.toastBody(c.text).body);
-        }
-        root._pumpCopy();
     }
     function _toastVoice(convId, title, body) {
         const text = body.length > 0 ? body : "No text came back.";
@@ -268,17 +250,9 @@ Item {
         _toaster.command = [root.notifySend, "-a", "LLM", "-u", "normal", "--", title, text];
         _toaster.running = true;
     }
-    Process {
+    TextCopier {
         id: _copier
-        property var job: null
-        property string pending: ""
-        running: false
-        onStarted: {
-            _copier.write(_copier.pending);
-            // Closing the write channel is wl-copy's EOF.
-            _copier.stdinEnabled = false;
-        }
-        onExited: (code, status) => root._copied(code === 0 && status === 0)
+        command: root.copyCommand
     }
     Process {
         id: _toaster

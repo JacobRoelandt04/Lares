@@ -144,7 +144,7 @@ Item {
     }
 
     function _collectMeta() {
-        _meta.command = ["bash", "-lc",
+        _meta.command = ["bash", "-c", rec.service && rec.service.archReady === false ? "echo kernel=$(uname -r)" :
             "echo kernel=$(uname -r); echo pacman=$(pacman -V 2>/dev/null | "
             + "grep -oE 'v[0-9.]+' | head -1); echo yay=$(yay --version 2>/dev/null | "
             + "head -1); echo mirrors=$(grep -c '^Server' /etc/pacman.d/mirrorlist "
@@ -256,6 +256,7 @@ Item {
                      op: rec._v(u, "_currentOperation", ""), prog: rec._v(u, "_progressLabel", "")},
             prompt: rec._v(p, "currentPromptKind", ""),
             promptKind: rec._v(u, "_promptKind", ""),
+            waits: rec._v(rec.backend, "waitsFor", ""),
             promptCats: rec._v(u, "_promptCategories", []),
             mode: rec._v(u, "verbosityMode", ""),
             dl: dl,

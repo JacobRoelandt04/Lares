@@ -3,15 +3,18 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Services.Mpris
 
 import "../common/components"
 import "../common/glyphs"
 import "../common/system"
+import "../common/theme"
 import "../common/scroll"
 import "../common/icons"
 import "../common/config"
 import "../common/flourish"
 import "../common/config/ConfigSpecs.js" as Specs
+import "../common/system/PowerMath.js" as Pm
 import "ShellLayout.js" as Layout
 import "../auth/data"
 import "../auth"
@@ -42,13 +45,13 @@ import "../audio/airplay"
 import "../bar/llm"
 import "../bar/system_update"
 import "../bar/system_update/snapshots"
-import "../common/locale"
 import "../idle"
 import "../lockscreen"
 import "../dictation"
 import "../session"
 import "../presets/data"
 import "../panorama/data"
+import "../panorama/data/PanoramaModel.js" as PanoramaModel
 import "../bar/workspaces"
 import "scale"
 import "cursor"
@@ -70,7 +73,7 @@ import "cursor"
 //          renders and mockups/shell.qml run on. Set by `SHELL_SERVICES=mock`.
 //
 // The ids are the contract's: notifications, notifyClock, auth, howdy, polkit, osd,
-// osdStyle, pipewire, audio, airplay, mpd, aerial, silicon, siliconBattery, calendar,
+// osdStyle, pipewire, audio, airplay, mpd, aerial, silicon, battery, calendar,
 // timers, wiki, screentime, weather, stocks, launcher, appLookup,
 // clipboard, notes, llm, updates, tray, windowtrayConfig, focus, idle, dictation, bridge, panorama, drm, boost (null unless on) -- plus
 // `commands` (the CommandRunner) and `power` (the reel's table, below).
@@ -92,14 +95,15 @@ import "cursor"
 // default follows the services' mode; SHELL_LOCK=live with MOCK services is the real path in a nested compositor of its own (a test of
 // the whole lock chain).
 //
-// WHAT IS NEVER HERE: a BatteryData. Its 1 Hz uevent read is an ACPI call into the
-// embedded controller (the EC law); the shell has ONE battery reader, silicon's,
-// and what would read a BatteryData's members (the OSD's battery card, the lock) reads the adapter.
+// THE BATTERY HAS ONE READER, `battery` (BatteryData), whether silicon is on or not: reading one is an ACPI call into the
+// embedded controller, so whoever wants to know (silicon, the bar, the warnings, the OSD's card, the lock, the idle rules) is
+// handed this, and nothing here builds a second.
 // `census` is for the probes: the type of every service this built.
 //
 // THE MODULES (lares.jsonc `modules`, ShellLayout.MODULES). A module that is switched off has no service: its Loader makes nothing (null, which every
 // reader takes as "the feature is absent", CONTRACT section 4), and one that is no Loader's is not live. `moduleOn(id)` is the one question,
-// answered from what the file said as the shell started (ShellConfig.modulesOff), so it never changes under a running shell.
+// answered from what the file said as the shell started (ShellConfig.modulesOff), so it never changes under a running shell. The one exception is
+// what the MACHINE cannot do: native Arch updates need pacman and yay. Portable sources are discovered live (`can`; `lares doctor` says why).
 // =============================================================================
 Scope {
     id: services
@@ -154,8 +158,25 @@ Scope {
 
     // ---- the modules (THE MODULES, above) --------------------------------------------------------------
     function moduleOn(id: string): bool {
-        return shellConfigItem.modulesOff[id] !== true;
+        return shellConfigItem.modulesOff[id] !== true && (id !== "update" || updatesService.available);
     }
+    // Can this machine do it, ever ("<module>.<ability>": Machine.can)? A mock shell's stand-ins can do everything, unless it is given a machine to play
+    // (LARES_MACHINE_FILE): then its services are that machine's too.
+    readonly property bool playsMachine: services.mock && !!Quickshell.env("LARES_MACHINE_FILE")
+    function can(ability: string): bool {
+        return services.mock && !services.playsMachine || Machine.can(ability);
+    }
+    readonly property bool _updatesEnabled: shellConfigItem.modulesOff.update !== true
+    // The power reel's items (power.jsonc `items`) that do something here: Sleep where the machine can, Hibernate from the day it has a command
+    // (`commands`: it is wired once it was tried by hand). A command of the user's own stands, whatever the system says.
+    readonly property var powerItems: {
+        const s = powerConfigItem.settings;
+        return services.mock && !services.playsMachine ? s.items
+            : s.items.filter(id => !!s.commands[id] || (id === "sleep" ? services.can("power.suspend") : id !== "hibernate"));
+    }
+
+    // Silicon is switched off and the machine has a battery: silicon's place in the bar holds the battery alone.
+    readonly property bool plainBattery: !services.moduleOn("silicon") && batteryReader.present
 
     // ---- ready ----------------------------------------------------------------------------------------
     // `servicesUp`: every service an owner is handed exists (each Loader has loaded its twin). `ready` is what THE FRAMES WAIT
@@ -208,7 +229,7 @@ Scope {
             if (!services._settleCheck())
                 return;
             services.settled = true;
-            console.log("LARES settled screens=" + Object.keys(services.frames).length);
+            console.info("LARES settled screens=" + Object.keys(services.frames).length);
         }
     }
 
@@ -262,6 +283,8 @@ Scope {
         const f = services.frames[services.focusedScreen];
         return !!f && f.presented === true;
     }
+    // The user can see the shell: not under the lock, and on the glass.
+    readonly property bool inSight: !lockOwner.locked && services.focusedPresented
     // The screen the focused owner belongs to ("" none).
     readonly property string focusedScreen: {
         void services.serial;
@@ -288,6 +311,7 @@ Scope {
         { id: "panoramaPopupOpen", owner: "panorama", flag: "popupOpen" },
         { id: "weatherPopupOpen", owner: "weather", flag: "popupOpen" },
         { id: "playerPopupOpen", owner: "player", flag: "popupOpen" },
+        { id: "playerLibraryOut", owner: "player", flag: "libraryOut" },
         { id: "audioPopupOpen", owner: "audio", flag: "popupOpen" },
         { id: "updatesPopupOpen", owner: "update", flag: "popupOpen" },
         { id: "llmAttended", owner: "llm", flag: "popupOpen" }
@@ -349,10 +373,11 @@ Scope {
             historyPath: services.stateDir + "/notifications/history.json"
         }
     }
-    // -- the screen share: ONE watcher (a portal cast session or a recorder's process), read by the toasts' holds and the idle auto layer --
+    // -- one watcher for portal sessions, external recorders and our own TV cast --
     readonly property alias shareWatch: shareWatchItem
     ScreenShareWatch {
         id: shareWatchItem
+        shellCast: (!!services.panorama && services.panorama.castActive === true) || (!!services.cast && services.cast.joining === true)
         liveSignals: services.live
         livePipewire: services.live
         recorders: shellConfigItem.recordersText.split(" ").filter(n => n !== "")
@@ -395,13 +420,16 @@ Scope {
         persist: services.live
         service: services.notifications
         updates: services.moduleOn("update") ? updatesService : null
-        battery: batteryAdapter
+        battery: batteryReader
+        hibernateCommand: reelActionsItem.commandOf("hibernate") ?? (services.powerItems.indexOf("hibernate") >= 0 ? ["systemctl", "hibernate"] : [])
+        batteryPopupOpen: services.flags.siliconPopupOpen === true
         stocks: services.stocks
         calendar: services.calendar
         osd: osdService
         runner: services.commands
-        ownerOf: key => services.focusedOwner(key)
+        ownerOf: key => services.moduleOn(key) ? services.focusedOwner(key) : null
         stateDir: services.stateDir + "/notifications"
+        filesCommand: shellConfigItem.files
     }
     // ONE clock for every relative time the notification surfaces show; it runs while one is on screen.
     readonly property alias notifyClock: notifyClockItem
@@ -450,16 +478,18 @@ Scope {
         service: services.notifications
         // `fullscreen` and the pill's screen are read from the shell's ONE FocusedScreen
         focusSource: focusItem
-        sharing: !!services.notifications && services.notifications.holdReason === "screencast"
+        sharing: shareWatchItem.active || (!!services.notifications && services.notifications.holds.screencast)
         // A host with no layer-shell window shows the pill nowhere.
         pillSource: services.windowless ? "" : Qt.resolvedUrl("../auth/AuthPillWindow.qml")
     }
-    // polkitd allows ONE agent per session; if ours is not registered 5 s after the start (polkit-gnome
-    // still holds it, or the bus refused), the desktop would have NO agent: start polkit-gnome as
-    // Hyprland's child, as the autostart did. Live only; a mock records the call and runs nothing.
+    // polkitd allows ONE agent per session; if ours is not registered 5 s after the start (another one
+    // still holds it, or the bus refused), the desktop could have NO agent: start the first of the known ones this
+    // system has, as Hyprland's child (a second beside one that holds it only ends). Live only; a mock records the call and runs nothing.
     // `LARES polkit registered=<bool>` is said ONCE, when it settles: at the registration, or after the
     // fallback's wait when there never was one (nothing outside the shell can see the agent).
-    readonly property string polkitFallbackPath: "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1"
+    readonly property string polkitFallback: "for a in " + ["/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1", "/usr/lib/hyprpolkitagent/hyprpolkitagent"]
+        .concat(...["/usr/libexec/", "/run/current-system/sw/libexec/"].map(d => ["hyprpolkitagent", "polkit-gnome-authentication-agent-1", "polkit-mate-authentication-agent-1"].map(n => d + n)))
+        .join(" ") + "; do [ -x $a ] && exec $a; done"
     property bool polkitFallbackStarted: false
     property bool polkitSettled: false
     property int polkitFallbackMs: 5000
@@ -489,7 +519,7 @@ Scope {
             }
             if ((services.live || services.polkitFallbackProbe) && !services.polkitFallbackStarted) {
                 services.polkitFallbackStarted = true;
-                cmdRunner.run(["hyprctl", "dispatch", "hl.dsp.exec_cmd(\"" + services.polkitFallbackPath + "\")"]);
+                cmdRunner.run(["hyprctl", "dispatch", "hl.dsp.exec_cmd(\"" + services.polkitFallback + "\")"]);
             }
             services._polkitSettle(false);
         }
@@ -518,16 +548,18 @@ Scope {
         lockKeys: osdService._c.lockkeys.keys
     }
     readonly property alias osd: osdService
-    // ONE, hosted: the five sources read the shell's own services (never an `ownBackend`: a second Pipewire / mpd / aerial /
-    // battery reader per source); the battery is the SiliconBatteryAdapter, never a BatteryData.
+    // ONE, hosted: the five sources read the shell's own services (never one of their own: a second Pipewire / mpd / aerial /
+    // battery reader per source).
     OsdService {
         id: osdService
         live: services.live
         shellHosted: true
         audioBackend: services.pipewire
-        mpdBackend: services.mpd
+        // media.keys "mpd": the keys and the track card stay mpd's, whoever is on the record
+        mpdBackend: osdService._c.media.keys === "auto" ? services.player : services.mpd
+        otherPlayer: () => playerChoice.keyTarget()
         aerialBackend: services.aerial
-        batteryBackend: batteryAdapter
+        batteryBackend: batteryReader
         absent: (services.moduleOn("player") ? [] : ["mpd"]).concat(services.moduleOn("aerial") ? [] : ["aerial"])
         // the brightness keys act on the display under the pointer (hyprctl cursorpos over these rects, the focused screen when it does not
         // answer): an external display's own brightness over DDC, the laptop's backlight for the panel (Panorama)
@@ -613,7 +645,8 @@ Scope {
     Binding {
         target: AirplayDelay
         property: "delayMs"
-        value: services.airplay ? services.airplay.delayMs : 0
+        // the watcher looks at mpd's stream: another player's sound is not known to lag
+        value: services.airplay && services.player === services.mpd ? services.airplay.delayMs : 0
     }
     readonly property var mpd: mpdLoader.item
     Loader {
@@ -664,6 +697,40 @@ Scope {
         }
     }
 
+    // -- the player that is on the record: mpd or another program's (MPRIS). ONE choice for the whole shell: whatever shows music, or takes a key
+    //    for it, binds to `player`; `mpd` is for what only mpd has.
+    readonly property alias players: playerChoice
+    readonly property var player: playerChoice.player
+    PlayerChoice {
+        id: playerChoice
+        readonly property var others: playerConfigItem.settings.others
+        mpd: services.mpd
+        // a mock shell reads no bus: it has the players in `mockPlayers`
+        source: !services.moduleOn("player") || !playerChoice.others.show ? null : services.mock ? mockPlayerModel : Mpris.players
+        apps: appLookupItem
+        covers: webCovers
+        browsers: playerChoice.others.browsers
+        ignore: playerChoice.others.ignore
+        hold: services.flags.playerLibraryOut
+    }
+    WebCovers {
+        id: webCovers
+        allowed: services.live && playerConfigItem.settings.others.webCovers
+    }
+    // OtherPlayerMocks: a probe's, or the one SHELL_PLAYER=other starts playing
+    property var mockPlayers: []
+    ScriptModel {
+        id: mockPlayerModel
+        values: services.mockPlayers.concat(mockOther.item ? [mockOther.item] : [])
+    }
+    Loader {
+        id: mockOther
+        active: services.mock && Quickshell.env("SHELL_PLAYER") === "other"
+        sourceComponent: OtherPlayerMock {
+            playbackState: MprisPlaybackState.Playing
+        }
+    }
+
     // -- aerial: the network (Wi-Fi, cable, hotspot, Bluetooth, the tunnel, the tests). ONE service: the helper, the machine's reads and the
     //    intents; a mock shell builds the mock twin (the same members), which touches nothing. --
     // Every failure is ONE toast through the shell's own notification service (never in the popup): the service holds the notifier, a repeat
@@ -689,8 +756,33 @@ Scope {
     Component {
         id: aerialMock
         AerialMock {
+            lacks: services.playsMachine ? Machine.lacks("aerial") : ({})
+            scenario: lacks.wifi ? "nowifi" : "home"
             notifier: aerialNotifier
         }
+    }
+
+    // -- the battery: ONE reader, for silicon and for a shell without it. With silicon on its beat asks for the readings (`paced`); the
+    //    charge that counts as low is silicon.jsonc's in both cases. A mock's readings are silicon's mock's; without that one, an example pack
+    //    (SHELL_BATTERY="<percent> <status>", or "none": a machine without a battery). --
+    readonly property alias battery: batteryReader
+    BatteryData {
+        id: batteryReader
+        live: services.live
+        paced: services.moduleOn("silicon")
+        lowAt: services.silicon ? services.silicon.config.battery.lowAt : lowLineConfig.item ? lowLineConfig.item.config.battery.lowAt : 15
+        Component.onCompleted: {
+            const example = (Quickshell.env("SHELL_BATTERY") || "72 Discharging").split(/ (.*)/);
+            if (services.mock && !services.moduleOn("silicon") && example[0] !== "none")
+                batteryReader.take(Pm.parseUevent("POWER_SUPPLY_CAPACITY=" + example[0] + "\nPOWER_SUPPLY_STATUS=" + (example[1] || "Discharging")
+                                                  + "\nPOWER_SUPPLY_ENERGY_FULL=50000000\nPOWER_SUPPLY_ENERGY_NOW=" + example[0] * 500000 + "\nPOWER_SUPPLY_POWER_NOW=9000000"),
+                                   example[1] !== undefined && example[1] !== "Discharging", null);
+        }
+    }
+    Loader {
+        id: lowLineConfig
+        active: services.live && !services.moduleOn("silicon")
+        sourceComponent: SiliconConfig { configPath: services.configFilesDir + "/silicon.jsonc" }
     }
 
     // -- silicon: the machine (NEVER the real service outside a live shell: it calls pkexec) --
@@ -706,11 +798,16 @@ Scope {
         SiliconService {
             rebootArgv: reelActionsItem.ownCommandOf("reboot")
             drm: drmWatch
+            batteryReader: services.battery
         }
     }
     Component {
         id: siliconMock
-        SiliconMock {}
+        SiliconMock {
+            batteryReader: services.battery
+            lacks: services.playsMachine ? Machine.lacks("silicon") : ({})
+            graphics: services.playsMachine ? Machine.graphics : ""
+        }
     }
 
     // -- the interaction boost: ONE client of lares-boost.service (a root service, `lares setup` R6) that holds the Intel GPU's
@@ -759,8 +856,8 @@ Scope {
             notifier: panoramaNotifier
             configPath: services.configFilesDir + "/panorama.jsonc"
             engineSource: RepoRoot.dir + "/tools/panorama/engine.lua"
-            // the keep toast waits for the user to see it: not under the lock, not before the focused screen's frame is on the glass
-            ready: !lockOwner.locked && services.focusedPresented
+            // the keep toast waits for the user to see it
+            ready: services.inSight
         }
     }
     Component {
@@ -782,12 +879,13 @@ Scope {
     readonly property var cast: castLoader.item
     Loader {
         id: castLoader
-        sourceComponent: !services.moduleOn("panorama") ? null : services.mock ? castMockC : castLiveC
+        sourceComponent: !services.moduleOn("panorama") || !services.can("panorama.cast") ? null : services.mock ? castMockC : castLiveC
     }
     Component {
         id: castLiveC
         CastService {
             live: true
+            handover: true
         }
     }
     Component {
@@ -821,13 +919,6 @@ Scope {
         // runs here, else the wiki's (wiki.jsonc ollamaUrl), the other one who asks for the card; the chat's own server stays its own
         ollamaUrl: services.moduleOn("llm") && !llmBundle.remote ? llmBundle.serverUrl
             : services.wiki && services.wiki.config ? services.wiki.config.ollamaUrl : "http://localhost:11434"
-    }
-    // The shell's one battery reader is silicon's. What reads a BatteryData's members (the OSD's battery card, the lock's
-    // info band) is handed this instead: no sysfs read of its own.
-    readonly property alias siliconBattery: batteryAdapter
-    SiliconBatteryAdapter {
-        id: batteryAdapter
-        silicon: services.silicon
     }
     // The MUX's moments that come without the popup (the keep prompt at login is one toast); Smart's blocked apps are
     // told once.
@@ -1057,9 +1148,9 @@ Scope {
             live: services.live
             mock: !services.live
             statePath: services.stateDir + "/ltop/size.json"
-            powerConfig: ltopConfigItem.settings.power
+            config: ltopConfigItem.settings
+            outputs: focusItem.outputs
             windowReader: services.live ? ltopWindows : null
-            gpuWatch: ltopConfigItem.settings.gpuWatch
         }
     }
     LtopWindows {
@@ -1084,12 +1175,25 @@ Scope {
     Component {
         id: bridgeService
         BridgeService {
+            id: theBridge
             live: services.live
             scenario: services.live ? "" : (Quickshell.env("SHELL_BRIDGE") || "wired")
             configPath: services.configFilesDir + "/bridge.jsonc"
+            filesCommand: shellConfigItem.files
             notifier: bridgeNotifier
             runner: cmdRunner
             clipboard: services.clipboard
+            designs: drawnPhones
+            PhoneDesigns {
+                id: drawnPhones
+                live: services.live
+                configPath: services.configFilesDir + "/phones.json"
+            }
+            PhoneTip {
+                live: services.live
+                service: theBridge
+                notifier: bridgeNotifier
+            }
         }
     }
 
@@ -1125,8 +1229,9 @@ Scope {
     readonly property alias updates: updatesService
     SystemUpdateService {
         id: updatesService
-        live: services.live && services.moduleOn("update")
-        autoStart: services.moduleOn("update")
+        live: services.live && services._updatesEnabled
+        autoStart: services._updatesEnabled
+        archAllowed: services.can("update.update")
         // A mock keeps every path it reads once at creation under its own home, and never serves the
         // desktop's askpass socket.
         stateDir: services.mock ? services.mockHome + "/state/system-update" : services.stateHome + "/lares/system-update"
@@ -1134,7 +1239,7 @@ Scope {
         logDir: services.mock ? services.mockHome + "/state/system-update-logs" : ""
         askpassRequireSudoParent: true
         mockSpec: ({ core: 9, extra: 180, multilib: 14, aur: 6, flatpak: 5 })
-        snapshots: snapshotsItem
+        snapshots: services.can("snapshots.update") ? snapshotsItem : null
         configPath: services.configFilesDir + "/system_update.jsonc"
         favoritesLegacyPath: services.mock ? "" : services.configDir + "/system_update_favorites.json"
     }
@@ -1143,9 +1248,9 @@ Scope {
     readonly property alias snapshots: snapshotsItem
     SnapshotService {
         id: snapshotsItem
-        live: services.live && services.moduleOn("update")
+        live: services.live && services._updatesEnabled && services.can("snapshots.update")
         runActive: updatesService.running
-        onBattery: batteryAdapter.isDischarging === true
+        onBattery: batteryReader.isDischarging === true
         offsitePath: services.stateHome + "/lares/snapshots/offsite.json"
         configPath: services.configFilesDir + "/snapshots.jsonc"
     }
@@ -1193,18 +1298,20 @@ Scope {
     // ESCAPE: while some screen has a popup open (`ShellFrame.escapeWanted`: ANY open popup, keyless ones and ones whose keys were let go
     // to a window too) the shell holds a runtime Hyprland bind on a bare Escape (EscapeBind)
     // that closes it; ShortcutRouter's "popup-escape" answers it with `escapePressed()`, which goes to the focused screen's popup first,
-    // then to any other open one. A mock shell records the bind's Lua and runs nothing (SHELL_ESC=live runs it:
+    // then to any other open one. WHILE A FULLSCREEN WINDOW HAS THE FOCUS ESCAPE IS ITS OWN: only a popup over it answers, not one that is open
+    // on another screen (the user's decision); that one has the key as soon as its screen has the focus. A mock shell records the bind's Lua and runs nothing (SHELL_ESC=live runs it:
     // the nested-compositor probe). Not while the session is locked: the lock's popup is the lock's.
     readonly property bool escapeWanted: {
         void services.serial;
         if (lockOwner.locked)
             return false;
-        for (const name in services.frames) {
-            const f = services.frames[name];
-            if (f && f.escapeWanted === true)
-                return true;
-        }
-        return services.panoramaKeepWaiting;
+        return services._escapeOrder().length > 0 || services.panoramaKeepWaiting;
+    }
+    // The screens whose popup answers Escape now, the first to be asked first.
+    function _escapeOrder(): var {
+        const first = services.focusedScreen;
+        const names = focusItem.fullscreen ? [first] : [first].concat(Object.keys(services.frames).filter(n => n !== first));
+        return names.filter(n => services.frames[n] && services.frames[n].escapeWanted === true);
     }
     // Panorama's keep toast is asking (Keep / Revert after an Apply): Escape reverts, once no popup took it (decision 7).
     readonly property bool panoramaKeepWaiting: !!services.panorama && !!services.panorama.keepPrompt && services.panorama.keepPrompt.waiting === true
@@ -1218,16 +1325,9 @@ Scope {
     function escapePressed(): bool {
         void services.serial;
         services.escapePresses += 1;
-        const names = Object.keys(services.frames);
-        const first = services.focusedScreen;
-        if (first !== "" && names.indexOf(first) >= 0)
-            names.splice(names.indexOf(first), 1);
-        const order = first !== "" ? [first].concat(names) : names;
-        for (const name of order) {
-            const f = services.frames[name];
-            if (f && f.escapeWanted === true && f.pressEscape())
+        for (const name of services._escapeOrder())
+            if (services.frames[name].pressEscape())
                 return true;
-        }
         if (services.panoramaKeepWaiting) {
             services.panorama.keepPrompt.revert();
             return true;
@@ -1323,15 +1423,14 @@ Scope {
     Binding {
         target: idleService.auto
         property: "music"
-        value: !!services.mpd && services.mpd.playing === true
+        value: !!services.player && services.player.playing === true
     }
     // the screen is shared or recorded: others see it, so no dimming (normal); a wiki batch runs (also the GPU-automatic ones, and the wait for
     // the GPU before one); a file is being downloaded into the download folder (soft)
     Binding {
         target: idleService.auto
         property: "share"
-        // a running cast is the screen being shared too (from the click to its end)
-        value: shareWatchItem.active || (!!services.panorama && services.panorama.castActive === true)
+        value: shareWatchItem.active
     }
     Binding {
         target: idleService.auto
@@ -1382,10 +1481,6 @@ Scope {
         const e = Quickshell.env("SHELL_LOCK");
         return e === "live" || e === "mock" ? e : services.mode;
     }
-    readonly property alias locale: localeConfig
-    LocaleConfig {
-        id: localeConfig
-    }
     readonly property alias lock: lockOwner
     // A probe's stand-in for the session being locked, for the frames that follow it alone (the eye over the workspaces' clock): the shell.qml hook
     // `eye 1|0` sets it, in a MOCK shell only. Nothing real reads it but ShellFrame.eyeT.
@@ -1394,15 +1489,15 @@ Scope {
     property real eyeSet: -1
     LockOwner {
         id: lockOwner
-        // the popup's inputs: the shell's own services (the battery is silicon's adapter, never a BatteryData); each may be null
-        battery: batteryAdapter
+        // the popup's inputs: the shell's own services; each may be null
+        battery: batteryReader
         weather: services.weather
         updates: services.moduleOn("update") ? updatesService.avail : null
         screentime: services.screentime
-        mpd: services.mpd
+        // whoever is on the record, but no browser: a page's name is not for a locked screen
+        mpd: playerChoice.browser ? services.mpd : services.player
         // wiki.jsonc show.lock
         wikiService: services.wiki && (!services.wiki.config || services.wiki.config.show.lock) ? services.wiki : null
-        locale: localeConfig
         // a mock names nobody (no `getent` for the account's name)
         greetingName: services.mock ? "Mock" : lockscreenConfigItem.settings.greetingName
         bandOrder: lockscreenConfigItem.settings.popupBand
@@ -1418,6 +1513,7 @@ Scope {
     ShellConfig {
         id: shellConfigItem
         live: true
+        plainBattery: services.plainBattery
         configPath: services.configFilesDir + "/lares.jsonc"
     }
     // idle.jsonc (soft idle, the lid, the sleep fade: IdleService) and llm.jsonc (LlmConfig), read hot like lares.jsonc.
@@ -1464,18 +1560,56 @@ Scope {
         notifier: configNotifier
         extra: ["screentime"]
     }
+    // The machine file is brought up to date as the shell starts, and other hardware than last time is said, once.
+    DesktopNotifier {
+        id: machineNotifier
+        appName: "Shell"
+        keys: ["machine"]
+    }
+    MachineCheck {
+        live: services.live
+        inSight: services.inSight
+        notifier: machineNotifier
+    }
     // The file's `icons` block (overrides, fallback), to the shell's one AppIcons.
     Binding {
         target: AppIcons
         property: "config"
         value: shellConfigItem.raw
     }
-    // The file's `scale` block, to the shell's one ShellScale (hot, like the rest of the file: see ScaleConfig.js).
+    // The file's `scale` block, to the shell's one ShellScale (hot, like the rest of the file: see ScaleConfig.js), with what an automatic
+    // scale is worked out from: the monitors, and the room the bar needs.
+    Binding { target: ShellScale; property: "source"; value: shellConfigItem.raw }
+    StateFile {
+        id: scales
+        persist: services.live
+        statePath: stateHome + "/panorama/scale.json"
+        function toState(): var { return { displays: ShellScale.choices }; }
+        function fromState(o: var): var {
+            if (!o || !o.displays || typeof o.displays !== "object" || Array.isArray(o.displays))
+                return false;
+            ShellScale.choices = o.displays;
+            return true;
+        }
+        Connections {
+            target: ShellScale
+            function onChoicesChanged() { scales.save(); }
+        }
+    }
     Binding {
         target: ShellScale
-        property: "source"
-        value: shellConfigItem.raw
+        property: "outputs"
+        value: {
+            const ids = services.panorama?.plan?.ids || {};
+            return focusItem.outputs.map(o => ({
+                name: o.name, width: o.transform % 2 ? o.height : o.width, height: o.transform % 2 ? o.width : o.height,
+                scale: o.scale, need: Layout.needed(shellConfigItem.config, o.name), cast: PanoramaModel.isCast(o.name),
+                quick: ShellScale.choice(ids[o.name] || "")
+            }));
+        }
     }
+    // The file's `shadow` and `border`, to the shell's one ShellEdge: the bars', the popups' and every floating plate's.
+    Binding { target: ShellEdge; property: "config"; value: shellConfigItem.config }
     // The file's `flourishes` (played by a hover, by a key), to the shell's one FlourishRegistry.
     Binding {
         target: FlourishRegistry
@@ -1587,7 +1721,7 @@ Scope {
         pipewire: services.pipewire
         playAura: (palette, group, lifeMs) => services.playAura(palette, group, lifeMs)
         releaseAura: () => services.releaseAura()
-        onBattery: batteryAdapter.isDischarging === true
+        onBattery: batteryReader.isDischarging === true
         stateDir: services.stateDir
         // round 5's two takes: the caption card's host (the OSD's kind "caption") and where a voice ask goes
         osd: services.osd
@@ -1760,8 +1894,11 @@ Scope {
     // A locked session holds the toasts (and the clipboard drops its sealed copies: it follows the same holds). The hypridle hook's IPC
     // (`notifications hold locked <bool>`) may still write the property; this one owns it from the lock's own word.
     Binding { target: services.notifications ? services.notifications.holds : null; property: "locked"; value: lockOwner.locked; when: !!services.notifications }
-    // the break nudge (BreakClock, one per shell): a lock is a break at once, not after the idle pause
+    // the break nudge (BreakClock, one per shell): a lock is a break at once, not after the idle pause; an active pomodoro hides it (breaks.jsonc)
     Binding { target: BreakClock; property: "locked"; value: lockOwner.locked }
+    Binding { target: BreakClock; property: "pomodoroActive"; value: !!timersService.pomodoro && timersService.pomodoro.state !== "idle" }
+    // Pomodoro break adherence: a lock past a break's end marks the user away so it never penalizes.
+    Binding { target: timersService; property: "locked"; value: lockOwner.locked }
 
     // ---- what a probe reads --------------------------------------------------------------------------------
     // The observable state of the whole shell as one plain object (the platform probe asks for it over IPC,
@@ -1814,7 +1951,8 @@ Scope {
                 // the frame's Item scale and the device px per design px (ShellScale): the probes' K
                 // (and the bar's / the popups' ratios on it: lares.jsonc `scale.bar` / `scale.popup`)
                 scale: { frame: f.frameScale, render: f.renderScale, bar: f.barRatio, popup: f.popupRatio },
-                // the window is on the Overlay layer for a popup that floats over a fullscreen window (ShellScreen.overlayWanted)
+                // this screen shows a fullscreen window; the shell's own is on the Overlay layer for it (ShellScreen.overlayWanted), or does not draw
+                fullscreenHere: f.fullscreenHere,
                 overlay: !!f.window && f.window.overlayWanted === true,
                 frozen: !!f.window && f.window._frozen === true,
                 // `ratio`: the body's frame px per content px; `content`: the content's own implicit size (its units)
@@ -1847,7 +1985,9 @@ Scope {
                 bars: bars,
                 mask: masks,
                 lengths: f.lengths,
-                placed: f.placed
+                placed: f.placed,
+                // the special workspace's mark: whose, whether it is lit, its middle in the frame's px
+                special: { name: f.specialMark.name, lit: f.specialMark.lit, at: f.specialMark.middleIn(f) }
             };
         }
         const firstFrame = Object.keys(services.frames).length > 0 ? services.frames[Object.keys(services.frames)[0]] : null;
@@ -1864,7 +2004,7 @@ Scope {
                        repaintRuns: themeControlItem.repaintRuns, repaintLast: themeControlItem.repaintLast, repaintHeld: themeControlItem.repaintHeld },
             focusPublished: focusItem.stats.published,
             themeMode: themeControlItem.modeNow,
-            // the focused screen's focused window is fullscreen (FocusedScreen: what the overlay switch reads)
+            // the focused screen shows a fullscreen window (FocusedScreen)
             fullscreen: focusItem.fullscreen,
             barsShown: services.barsShown,
             // the bars the frames show: the asked state, or up for the lock
@@ -1916,7 +2056,7 @@ Scope {
             osdActive: !!firstFrame && "active" in firstFrame.owners.osd,
             idle: { mode: idleService.mode, selected: idleService.selectedMode, auto: idleService.autoActive, reason: idleService.autoReason, held: idleService.held, log: idleService.log },
             // the player's frame clock: playing with nobody holding it must not tick (PlayerTickHold)
-            player: services.mpd ? { playing: services.mpd.playing === true, ticking: services.mpd.ticking === true, tickHolds: services.mpd.tickHolds || 0 } : null,
+            player: services.player ? { playing: services.player.playing === true, ticking: services.player.ticking === true, tickHolds: services.player.tickHolds || 0 } : null,
             calls: cmdRunner.calls,
             screens: screens
         };
@@ -1924,19 +2064,19 @@ Scope {
 
     // ---- the census ---------------------------------------------------------------------------------------
     // The QML type of everything above (the name before the "(" of its string form, without the
-    // generated suffix), for the probes: exactly one of each, and never a BatteryData.
+    // generated suffix), for the probes: exactly one of each.
     readonly property var census: {
         const objs = {
             notifications: services.notifications, notifyClock: notifyClockItem, auth: authBroker, howdy: howdyConfig,
             polkit: polkitSource, authOwner: authOwnerItem, osd: osdService, osdStyle: osdStyleItem,
-            pipewire: services.pipewire, audio: services.audio, mpd: services.mpd, aerial: services.aerial,
-            silicon: services.silicon, siliconBattery: batteryAdapter, calendar: services.calendar,
+            pipewire: services.pipewire, audio: services.audio, mpd: services.mpd, players: playerChoice, aerial: services.aerial,
+            silicon: services.silicon, battery: batteryReader, calendar: services.calendar,
             timers: timersService, wiki: services.wiki, screentime: services.screentime, weather: services.weather,
             stocks: services.stocks, launcher: launcherService, appLookup: appLookupItem,
             clipboard: services.clipboard, picker: services.picker, bridge: services.bridge, panorama: services.panorama, drm: drmWatch, notes: notesStore, llm: services.llm, updates: updatesService,
             tray: services.tray, windowtrayConfig: windowtrayConfigItem, focus: focusItem, idle: idleService,
             commands: cmdRunner, shellConfig: shellConfigItem, reelActions: reelActionsItem, oled: oledItem,
-            lock: lockOwner, locale: localeConfig, dictation: dictationItem, session: sessionItem
+            lock: lockOwner, dictation: dictationItem, session: sessionItem
         };
         const byId = {}, counts = {};
         for (const k in objs) {

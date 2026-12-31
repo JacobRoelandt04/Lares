@@ -24,7 +24,7 @@ import "LauncherModel.js" as M
 // the scope -- an attached Process does not.
 // `--expand-environment=no`: without it systemd-run rewrites `${x}` and `$$`
 // in the argv (systemd 261).
-// A Terminal=true app runs as `kitty -e <command...>` the same way.
+// A Terminal=true app runs in the terminal (`terminalCommand`: lares.jsonc `terminal`) the same way.
 //
 // A SCRIPT of the scripts root runs as a transient user SERVICE:
 //
@@ -68,7 +68,7 @@ Scope {
     // find what it finds in a terminal. Per launch, so nothing system-wide is
     // changed (no import-environment).
     property string scriptPath: Quickshell.env("PATH") || ""
-    property var terminalCommand: ["kitty", "-e"]
+    required property var terminalCommand
 
     readonly property string lastCommand: runner._last
     readonly property int running: runner._running

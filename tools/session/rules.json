@@ -2,7 +2,7 @@
   "version": 1,
   "about": "Seed rules of session restore (docs/session.md). A terminal's running program is RUN again by itself only when its real argv passes a `run` rule; everything else, known or not, is only TYPED at the prompt. `type` holds the reason shown for the known risky ones. The user's config/session.jsonc adds to both (`run`, `type`) and wins.",
 
-  "terminals": ["kitty"],
+  "terminals": ["kitty", "foot", "ghostty", "alacritty", "wezterm", "konsole"],
   "skipClasses": ["org.quickshell", "xdg-desktop-portal-gtk", "xdg-desktop-portal-hyprland", "hyprland-share-picker", "polkit-gnome-authentication-agent-1"],
 
   "run": {

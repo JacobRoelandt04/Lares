@@ -5,6 +5,7 @@ import QtQuick
 import "../../common/components"
 import "../../common/components/RelTime.js" as RelTime
 import "../../common/theme"
+import "../../common/locale"
 
 // =============================================================================
 // LockClockBlock.qml -- the hero: the time, and under it one line that says
@@ -14,8 +15,8 @@ import "../../common/theme"
 //             colon) so a minute turning never shifts a digit and "16:06"
 //             still reads as one group (Audiowide has no tabular figures); the
 //             whole group is centred by its INK, eased when a minute changes
-//             it. The format is the locale file's (`timeFormat`, 24 h by
-//             default); the digits are the cells' own
+//             it. The format is the locale file's `timeFormat`, else the
+//             system's less am / pm (Notation.face); the digits are the cells' own
 //   line 1    first unlock of the session (`boot`): "Good morning, Sam" --
 //             the greeting follows the hour, the name is `greetingName` (left
 //             out, with its comma, when the host has none). Any other lock:
@@ -38,8 +39,6 @@ import "../../common/theme"
 Item {
     id: root
 
-    property string timeFormat: "HH:mm"
-    property string dateFormat: "dddd d MMMM"
     property bool boot: false
     // ms since epoch when the lock was confirmed; 0 = unknown
     property real lockedAt: 0
@@ -106,8 +105,8 @@ Item {
         font.pixelSize: root.subSize
     }
 
-    readonly property string timeText: Qt.formatDateTime(new Date(root._now), root.timeFormat)
-    readonly property string dateText: Qt.formatDateTime(new Date(root._now), root.dateFormat)
+    readonly property string timeText: Notation.face(root._now)
+    readonly property string dateText: Qt.formatDateTime(new Date(root._now), Notation.dateFormat)
 
     readonly property string greeting: {
         const h = new Date(root._now).getHours();

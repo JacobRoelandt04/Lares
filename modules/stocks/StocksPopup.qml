@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
-import "../common/theme"
 import "../common/components"
 import "../common/popup"
 
@@ -365,7 +364,6 @@ Item {
             placeholder: "Search stocks"
             fontFamily: root.fontFamily
             pixelSize: root.bodySize
-            surfaceColor: Theme.surface
             onEdited: t => {
                 if (root.service)
                     root.service.setSearchQuery(t);

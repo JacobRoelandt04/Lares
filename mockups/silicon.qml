@@ -54,7 +54,7 @@ import "modules/silicon/scene/IsoCamera.js" as Cam
 //
 // Env: BAR=top|right  SCENARIO=<desk|compile|game|unplug|charge>  TIME=<ms into the loop>
 //      PLAY=0 (hold the timeline)  FAMILY=material|blueprint (eva still reads as material)  DRESS=audiowide  OPEN=0 (start closed)
-//      MACHINE=charge=35,ac=off,dgpu=busy,helper=off,hide=mux (the Machine group's rows, for a render:
+//      MACHINE=charge=35,ac=off,graphics=processor,dgpu=busy,helper=off,hide=mux (the Machine group's rows, for a render:
 //      charge -1..100, ac follow|on|off, dgpu follow|asleep|awake|busy, helper ok|off, hide none|<feature>)
 //      SECONDARY=tuning|gpu (that secondary opened once the popup is out)
 //      SIDE=far|start|end (where the secondaries open: the Look tab's "secondary side")
@@ -909,6 +909,7 @@ MockupWindow {
         id: mach
         property int pct: -1
         property int ac: 0
+        property int graphics: 0
         property int dgpu: 0
         property bool hdmi: false
         property bool helperOk: true
@@ -926,6 +927,22 @@ MockupWindow {
         target: mock
         property: "machineAc"
         value: ["", "on", "off"][mach.ac] ?? ""
+    }
+    Binding {
+        target: mock
+        property: "graphics"
+        value: ["", "processor", "card"][mach.graphics] ?? ""
+    }
+    Binding {
+        target: mock
+        property: "partNames"
+        value: ({ cpu: "Core i7-1260P", gpu: "Iris Xe", board: "BOARD-1" })
+        when: mach.graphics === 1
+    }
+    Binding {
+        target: mock
+        property: "lacks"
+        value: mach.graphics > 0 ? ({ gpu: true }) : ({})
     }
     Binding {
         target: mock
@@ -1344,6 +1361,8 @@ MockupWindow {
             mach.ac = Math.max(0, ["follow", "on", "off"].indexOf(mc.ac));
         if (mc.dgpu !== undefined)
             mach.dgpu = Math.max(0, ["follow", "asleep", "awake", "busy"].indexOf(mc.dgpu));
+        if (mc.graphics !== undefined)
+            mach.graphics = Math.max(0, ["two", "processor", "card"].indexOf(mc.graphics));
         if (mc.helper === "off")
             mach.helperOk = false;
         if (mc.hide !== undefined)
@@ -2431,6 +2450,14 @@ MockupWindow {
             choices: ["follow the timeline", "plugged in", "unplugged"]
         },
         {
+            label: "graphics chips",
+            prop: "graphics",
+            group: "Machine",
+            tip: "The machine it plays. Two: a laptop with a graphics card beside the chip in its processor. One, in the processor: the smaller board, with no card and a display for the graphics' load. One, a card: a desktop, whose card is always lit, with its figures and nothing to choose.",
+            val: 0,
+            choices: ["two", "one, in the processor", "one, a card"]
+        },
+        {
             label: "dGPU",
             prop: "dgpu",
             group: "Machine",
@@ -2558,6 +2585,13 @@ MockupWindow {
             blurb: "What the popup shows when a part of the machine is missing.",
             tip: "Off: the silicon helper is not installed. The CPU zone and the charge limit grey out with their reason and every intent for them is refused in words.",
             val: true
+        },
+        {
+            label: "power-profiles-daemon",
+            prop: "daemonPresent",
+            group: "Absent parts",
+            tip: "On, with the helper not installed: the system's own daemon switches the three profiles, so the CPU zone lights up again. It has nothing to tune, and the tuning card says so. With the helper there it changes nothing: the helper has the profiles.",
+            val: false
         },
         {
             label: "cardwire running",

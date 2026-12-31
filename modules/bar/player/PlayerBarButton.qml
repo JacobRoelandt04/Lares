@@ -40,7 +40,7 @@ import "../../audio/airplay"
 // holds still while the theme crossfades (a still picture of the old palette must not have a second copy of the lines moving
 // under it).
 //
-// `player` is MpdService | PlayerMockRun (null = a still disc at rest).
+// `player` is MpdService | OtherPlayer | PlayerMockRun (null = a still disc at rest).
 // =============================================================================
 BarGlyphButton {
     id: btn

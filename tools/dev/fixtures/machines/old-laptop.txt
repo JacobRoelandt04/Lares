@@ -1,0 +1,20 @@
+```text
+Lares 1a2b3c4d5 in the folder, 1a2b3c4d5 deployed
+
+does the shell start
+  starts       yes, in 2.9 s. Loaded unseen: the deployed 1a2b3c4d5
+
+this machine
+  model        Dell Latitude 5490, a laptop
+  system       Ubuntu, Linux 7.1.0-14-generic, Hyprland 0.57.2, Quickshell 0.3.2, Qt 6.11.1
+  processor    Intel Core i5-8250U CPU @ 1.60GHz, 8 threads, 8 GB of memory
+  graphics     Intel UHD Graphics 620, in the processor
+  screens      eDP-1 1366 x 768 at 1, the shell at 1
+  battery      BAT0
+  profiles     none
+  network      Wi-Fi, a cable, Bluetooth
+  lights       the panel's
+  sleep        suspend
+  login        asks for the password
+  kept in      ~/.local/state/lares/machine.json
+```

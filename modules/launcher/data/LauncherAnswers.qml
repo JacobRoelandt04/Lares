@@ -37,7 +37,7 @@ QtObject {
     property string script: RepoRoot.dir + "/tools/launcher/answers.py"
     // launcher.jsonc "answers", the child's options (a change of one restarts it).
     property var kinds: ["colour", "resolution", "percent", "currency", "base", "zone", "date", "timearith", "unit", "math"]
-    property string homeCurrency: "EUR"
+    property string homeCurrency: ""         // "": the child asks the system
     property var currencies: ["USD", "EUR", "GBP", "JPY", "CHF"]
     property var copyCommand: ["wl-copy", "--"]
 

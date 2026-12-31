@@ -5,24 +5,21 @@ import Quickshell
 import Quickshell.Io
 
 import "UpdateGroups.js" as Groups
+import "SystemUpdateWork.js" as Work
 import "../../../common/components"
+import "../../../common/system"
 
 // Favorites JSON shape ($XDG_STATE_HOME/lares/system-update/favorites.json: shell state, never the repo; it was
 // $XDG_CONFIG_HOME/quickshell/system_update_favorites.json until 2026-11-23, moved from there once -- favoritesLegacyPath):
 //   { "favorites": ["hyprland-git", "linux-zen", "firefox", ...] }
-// Names match exactly. The file, its watcher and its writes are
+// Names match exactly, with the old Flatpak ID fallback below. The file, its watcher and its writes are
 // FavoritesStore's (the launcher keeps its own file through the same one).
 
 // =============================================================================
 // AvailableUpdatesService.qml
 //
-// Headless poller for outstanding system updates. Wraps three commands:
-//   - `checkupdates`              → official-repo updates (pacman-contrib)
-//   - `yay -Qua --aur`            → AUR updates
-//   - `flatpak remote-ls --updates --columns=application,branch`
-//                                 → flatpak updates (skipped if not installed)
-//
-// All three run in parallel on `refresh()`. Output is normalised into a single
+// Live sources are discovered at each check (tools/lib/update_sources.py).
+// Parallel results arrive together. A failed source keeps its last good rows.
 // ListModel of `{name, oldVer, newVer, source, isAur, isFlatpak}`
 // rows so a popup can render them grouped or filtered.
 //
@@ -30,10 +27,6 @@ import "../../../common/components"
 // / `totalCount` / `refreshing` / `lastRefreshAtMs`. Host modules drive the cadence:
 // `pollIntervalMs` > 0 polls one interval after each check ENDS (whoever started it), and a
 // check already out is joined by refresh(), never doubled.
-//
-// "Interesting" tagging is a hardcoded patternlist (kernels, Hyprland stack,
-// graphics, Qt/KDE, browsers, system core). It's a hint for the UI to surface
-// noteworthy upgrades, not a security classification — adjust freely.
 // =============================================================================
 Item {
     id: root
@@ -57,22 +50,22 @@ Item {
     // one "Official" list, because that is how pacman and yay present them and
     // it is the distinction the user actually reasons about.
     //
-    // `official` drives the official vs non-official headline breakdown, so
-    // adding a future source (snap, pip, cargo, …) is a one-line change here
-    // plus a colour in the UI — no other logic needs to know about it.
-    //
     // Repos not listed here (a user's custom repo, testing, a kde-unstable
     // pin, …) are still handled: they get a category of their own, keyed by
     // the repo name, ranked after the known official repos, and counted as
     // official.
-    readonly property var categoryOrder: ["core", "extra", "multilib", "aur", "flatpak"]
-    readonly property var categoryMeta: ({
-        core:     {label: "Core",     official: true},
-        extra:    {label: "Extra",    official: true},
-        multilib: {label: "Multilib", official: true},
-        aur:      {label: "AUR",      official: false},
-        flatpak:  {label: "Flatpak",  official: false}
-    })
+    readonly property var categoryOrder: ["core", "extra", "multilib", "aur"].concat(Object.keys(Work.apps))
+    readonly property var categoryMeta: {
+        const meta = {
+            core:     {label: "Core",     official: true},
+            extra:    {label: "Extra",    official: true},
+            multilib: {label: "Multilib", official: true},
+            aur:      {label: "AUR",      official: false}
+        };
+        for (const key of Object.keys(Work.apps))
+            meta[key] = {label: Work.apps[key], official: false};
+        return meta;
+    }
 
     // Live, ordered category list for the UI to bind to. Each entry is
     // `{key, label, official, count}`. Recomputed whenever the model
@@ -109,7 +102,7 @@ Item {
     }
     property bool refreshing: false
     property string lastError: ""
-    // The sources ("official", "aur", "flatpak") whose probe failed in the last check, in the order
+    // The sources whose probe failed in the last check, in the order
     // they reported. A fresh array each time (a plain `_failedSources` object notifies nobody).
     property var failedSourceList: []
     property double lastRefreshAtMs: 0
@@ -217,10 +210,28 @@ Item {
     // poll's, a popup's, a run's, the notifier's -- re-arms the one single-shot, and none runs
     // while a check is out (refresh() joins one in flight).
     property int pollIntervalMs: 0
-    // system_update.jsonc check.official / aur / flatpak: a source that is off is never asked and lists nothing.
+    // system_update.jsonc check: a source that is off is never asked and lists nothing.
     property bool officialEnabled: true
     property bool aurEnabled: true
     property bool flatpakEnabled: true
+    property bool snapEnabled: true
+    property bool npmEnabled: false
+    property bool archAllowed: true
+    property var sources: []
+    readonly property bool archReady: root.mockMode ? root.archAllowed
+        : root.archAllowed && (root.sources.includes("official") || root.sources.includes("aur"))
+    readonly property bool hasSource: root.mockMode ? root.archAllowed : root.sources.length > 0
+    // Checked work only. Mock rows, failed checks and the cache cannot authorise an app update.
+    readonly property var pendingApps: root.mockMode || !root.checkedSettings ? [] : Object.keys(Work.apps).filter(k =>
+        root.sources.includes(k) && !root.failedSourceList.includes(k)
+        && !root.failedSourceList.includes("updates") && root.categories.some(c => c.key === k))
+    readonly property string sourceTool: RepoRoot.dir + "/tools/lib/update_sources.py"
+    readonly property string request: JSON.stringify({official: root.officialEnabled, aur: root.aurEnabled,
+        flatpak: root.flatpakEnabled, snap: root.snapEnabled, npm: root.npmEnabled, arch: root.archAllowed})
+    // A changed setting or machine file while a check runs invalidates its answer.
+    property string _checking: ""
+    readonly property bool checkedSettings: !root.refreshing && root._checking === root.request
+    ProcLane { id: lane; timeoutMs: 135000 }
     // list.groupMin: this many packages of one category with a common prefix are one group (the icon's count counts it once); 0 = none.
     property int groupMin: 3
     // The shortest poll. A probe lowers it; a host never needs to.
@@ -256,7 +267,7 @@ Item {
         if (!txt || txt.length === 0) return;
         try {
             const obj = JSON.parse(txt);
-            if (!Array.isArray(obj.rows)) return;
+            if (obj.request !== root.request || !Array.isArray(obj.rows)) return;
             for (const r of obj.rows) {
                 if (!r || !r.name) continue;
                 _appendRow(r.name, r.oldVer || "", r.newVer || "",
@@ -288,7 +299,7 @@ Item {
             rows.push({name: r.name, oldVer: r.oldVer, newVer: r.newVer,
                        category: r.category || r.source});
         }
-        const json = JSON.stringify({savedAtMs: Date.now(), rows: rows}) + "\n";
+        const json = JSON.stringify({request: root.request, savedAtMs: Date.now(), rows: rows}) + "\n";
         _cacheProc.stdinEnabled = true;
         _cacheProc.command = ["sh", "-c",
             "mkdir -p \"$(dirname \"$1\")\" && cat > \"$1.tmp\" && mv -f \"$1.tmp\" \"$1\"",
@@ -314,13 +325,45 @@ Item {
         id: _fav
         path: root.favoritesPath
         legacyPath: root.favoritesLegacyPath
-        onFavoriteChanged: (key, favorite) => root._markAndReposition(key, favorite)
+        onFavoriteChanged: key => {
+            root._markAndReposition(key, root.isFavorite(key));
+            for (const name of root._flatpakCopies(key))
+                root._markAndReposition(name, root.isFavorite(name));
+        }
     }
 
-    function isFavorite(name) { return _fav.isFavorite(name); }
+    // Older stars were just an ID. Honour one for all its installations
+    // until the user unpins a copy, then keep the other listed copies pinned.
+    function _flatpakId(name) {
+        return name.startsWith("app/") || name.startsWith("runtime/") ? name.split("/")[1] : "";
+    }
+    function _flatpakCopies(id) {
+        const names = [];
+        if (!id.includes(".") || id.includes("/")) return names;
+        for (let i = 0; i < _updates.count; i++) {
+            const r = _updates.get(i);
+            if (r.isFlatpak && root._flatpakId(r.name) === id) names.push(r.name);
+        }
+        return names;
+    }
+    function isFavorite(name) {
+        const id = root._flatpakId(name);
+        return _fav.isFavorite(name) || (id !== "" && _fav.isFavorite(id));
+    }
     function addFavorite(name) { _fav.add(name); }
-    function removeFavorite(name) { _fav.remove(name); }
-    function toggleFavorite(name) { _fav.toggle(name); }
+    function removeFavorite(name) {
+        const id = root._flatpakId(name);
+        if (id && _fav.isFavorite(id)) {
+            for (const other of root._flatpakCopies(id))
+                if (other !== name) _fav.add(other);
+            _fav.remove(id);
+        }
+        _fav.remove(name);
+    }
+    function toggleFavorite(name) {
+        if (root.isFavorite(name)) root.removeFavorite(name);
+        else root.addFavorite(name);
+    }
 
     // Incremental update: flip isFavorite on the row, recompute its sorted
     // position, and move() the row there. Avoids the clear+append churn of
@@ -330,7 +373,7 @@ Item {
         for (let i = 0; i < _updates.count; i++) {
             if (_updates.get(i).name === name) { srcIdx = i; break; }
         }
-        if (srcIdx < 0) return;
+        if (srcIdx < 0 || _updates.get(srcIdx).isFavorite === isFav) return;
         _updates.setProperty(srcIdx, "isFavorite", isFav);
         const dest = _sortedDestFor(srcIdx);
         if (dest !== srcIdx) _updates.move(srcIdx, dest, 1);
@@ -341,27 +384,24 @@ Item {
     // source → favorite → alphabetical order, ignoring its current slot.
     function _sortedDestFor(srcIdx) {
         const target = _updates.get(srcIdx);
-        const tRank = root.categoryRank(target.category || target.source);
         // Walk the others in their current order and count how many would
         // sort before `target`. That count IS the destination index.
         let dest = 0;
         for (let i = 0; i < _updates.count; i++) {
             if (i === srcIdx) continue;
-            const o = _updates.get(i);
-            const oRank = root.categoryRank(o.category || o.source);
-            if (oRank < tRank) { dest += 1; continue; }
-            if (oRank > tRank) break;
-            // Same source: favorites first, then alphabetical
-            if (o.isFavorite && !target.isFavorite) { dest += 1; continue; }
-            if (!o.isFavorite && target.isFavorite) break;
-            if (o.name.localeCompare(target.name) < 0) { dest += 1; continue; }
-            break;
+            if (root._rowLess(_updates.get(i), target) >= 0) break;
+            dest++;
         }
         return dest;
     }
 
     onMockModeChanged: {
-        // Swap the dataset immediately so the toggle feels instant.
+        // A late answer from the previous mode must not replace the new list.
+        lane.cancel();
+        _mockTimer.stop();
+        root.refreshing = false;
+        root._checking = "";
+        root.sources = [];
         _updates.clear();
         root.refresh();
     }
@@ -376,7 +416,7 @@ Item {
         // NOTE: the model is deliberately NOT cleared here. Whatever is on
         // screen (cached or from the previous check) stays until the new
         // results are ready, so opening the popup never shows an empty list
-        // while a check runs. _ingestDone swaps the contents atomically.
+        // while a check runs. _commitStaged swaps the contents atomically.
         root._pendingRows = [];
         root._staging = true;
         root._pendingSources = 0;
@@ -386,113 +426,46 @@ Item {
             root._runMock();
             return;
         }
-        if (root.officialEnabled)
-            root._runOfficial();
-        if (root.aurEnabled)
-            root._runAur();
-        if (root.flatpakEnabled)
-            root._runFlatpak();
-        // every source switched off (system_update.jsonc check): a check that finds nothing, at once
-        if (root._pendingSources === 0) {
-            root._pendingSources = 1;
-            Qt.callLater(() => root._finishSource("", 0, ""));
-        }
+        root._checking = root.request;
+        root._ask(["discover", root.archAllowed ? "arch" : "other", root.request], sources => {
+            root.sources = sources;
+            if (sources.length === 0) {
+                root._pendingSources = 1;
+                root._finishSource("", 0, "");
+                return;
+            }
+            root._ask(["check"].concat(sources), results => {
+                root._pendingSources = results.length;
+                for (const result of results) {
+                    for (const row of result.rows)
+                        root._appendRow(row[1], row[2], row[3], row[0]);
+                    root._finishSource(result.source, result.rows.length, result.error || "");
+                }
+            });
+        });
     }
 
-    // ---- Internals ----
     property int _pendingSources: 0
-
-    // Sources whose probe FAILED, as opposed to reporting nothing to update.
-    //
-    // Telling those two apart is the whole point. A failed probe produces the
-    // same empty stdout as a clean "no updates", and treating it as the latter
-    // would silently drop the AUR category — then write that empty result
-    // to the cache, so it would stay missing until a later refresh happened to
-    // succeed.
     property var _failedSources: ({})
 
-    // Empty output ALONE is not failure: it is the correct answer when there
-    // is nothing to update. Both checkupdates and yay exit non-zero in that
-    // case too, so an exit code alone is not enough either. Failure is the
-    // combination — nothing on stdout, a non-zero exit, AND something on
-    // stderr to say why.
-    function _probeFailed(stdoutText, stderrText, code) {
-        if ((stdoutText || "").trim().length > 0) return false;
-        if (code === 0) return false;
-        return (stderrText || "").trim().length > 0;
-    }
-
-    function _runOfficial() {
-        root._pendingSources += 1;
-        // `checkupdates` reports "name old -> new" with no repo, but the UI
-        // groups by repo. Join it against `pacman -Sl` (repo name version)
-        // in one awk pass so we still spend exactly one process on this and
-        // emit "repo name old new" directly. Packages whose repo cannot be
-        // resolved (dropped from the repos since the last sync) fall back to
-        // the "extra" bucket's neighbour: an explicit "unknown" category, so
-        // they stay visible instead of silently vanishing.
-        _officialProc.command = ["bash", "-lc",
-            "set -o pipefail; checkupdates | awk 'NR==FNR{repo[$2]=$1; next}"
-            + " {print (($1 in repo)?repo[$1]:\"unknown\"), $1, $2, $4}'"
-            + " <(pacman -Sl 2>/dev/null) -"];
-        _officialProc.running = true;
-    }
-    function _runAur() {
-        root._pendingSources += 1;
-        // stderr is NOT discarded: it is the only thing that distinguishes a
-        // failed probe from a clean "nothing to update".
-        _aurProc.command = ["bash", "-lc", "yay -Qua --aur"];
-        _aurProc.running = true;
-    }
-    function _runFlatpak() {
-        root._pendingSources += 1;
-        _flatpakProc.command = ["bash", "-lc",
-            "command -v flatpak >/dev/null && "
-            + "flatpak remote-ls --updates --columns=application,branch 2>/dev/null"];
-        _flatpakProc.running = true;
-    }
-
-    function _ingest(text, source) {
-        const lines = (text || "").split("\n");
-        let n = 0;
-        for (const ln of lines) {
-            const t = ln.trim();
-            if (t.length === 0) continue;
-
-            // Official form (produced by the awk join in _runOfficial):
-            //   "repo name oldver newver"
-            if (source === "official") {
-                const om = t.match(/^(\S+)\s+(\S+)\s+(\S+)\s+(\S+)$/);
-                if (om) {
-                    _appendRow(om[2], om[3], om[4], om[1]);
-                    n += 1;
-                }
-                continue;
+    function _ask(args, receive) {
+        lane.run(["python3", "-B", root.sourceTool].concat(args), result => {
+            if (root._checking !== root.request) {
+                root.refreshing = false;
+                root.refresh();
+                return;
             }
-
-            // yay form: "name oldver -> newver [3d12h]"
-            //
-            // The trailing bracketed "out of date since" age is OPTIONAL: a
-            // pattern anchored with `$` immediately after the new version would
-            // make yay 13's age suffix fail every line, and the whole
-            // AUR category would silently disappear from the UI. Anything after
-            // the new version is tolerated and ignored.
-            const m = t.match(/^(\S+)\s+(\S+)\s+->\s+(\S+)(?:\s+.*)?$/);
-            if (m) {
-                _appendRow(m[1], m[2], m[3], source);
-                n += 1;
-                continue;
+            let answer = null;
+            if (result.code === 0) {
+                try { answer = JSON.parse(result.out); } catch (e) {}
             }
-            // flatpak form: "<app-id>\t<branch>"
-            if (source === "flatpak") {
-                const fm = t.match(/^(\S+)\s+(\S+)$/);
-                if (fm) {
-                    _appendRow(fm[1], "", fm[2], "flatpak");
-                    n += 1;
-                }
+            if (Array.isArray(answer)) {
+                receive(answer);
+                return;
             }
-        }
-        return n;
+            root._pendingSources = 1;
+            root._finishSource("updates", 0, result.err || "The update check did not finish");
+        });
     }
 
     // Single construction point for a model row, so every ingest path agrees
@@ -526,13 +499,16 @@ Item {
     function _rowLess(a, b) {
         const ca = root.categoryRank(a.category), cb = root.categoryRank(b.category);
         if (ca !== cb) return ca - cb;
+        if (a.category !== b.category) return a.category.localeCompare(b.category);
         if (a.isFavorite !== b.isFavorite) return a.isFavorite ? -1 : 1;
         return a.name.localeCompare(b.name);
     }
 
     // Swap staged results in as one atomic replacement.
     function _commitStaged() {
-        const all = root._pendingRows.slice();
+        const all = root._pendingRows;
+        // Favourites may have loaded or changed since a row was staged.
+        for (const row of all) row.isFavorite = root.isFavorite(row.name);
 
         // A source that FAILED contributes nothing to the staged rows, and
         // swapping that in would delete everything it had reported last time.
@@ -541,7 +517,7 @@ Item {
         let carried = 0;
         for (let i = 0; i < _updates.count; i++) {
             const r = _updates.get(i);
-            if (!root._failedSources[r.source]) continue;
+            if (!root._failedSources[r.official ? "official" : r.source] && !root._failedSources.updates) continue;
             all.push({
                 name: r.name, oldVer: r.oldVer, newVer: r.newVer,
                 category: r.category || r.source, source: r.source,
@@ -551,7 +527,7 @@ Item {
             carried += 1;
         }
         if (carried > 0)
-            console.warn("AvailableUpdatesService: carried " + carried
+            console.info("AvailableUpdatesService: carried " + carried
                 + " row(s) from failed source(s); list left as it was");
 
         all.sort(root._rowLess);
@@ -616,8 +592,7 @@ Item {
         root.statusCount = status;
     }
 
-    // Reorder _updates: favorites first (alphabetical), then non-favorites
-    // grouped by source (official → aur → flatpak), each group alphabetical.
+    // A cached list can have been saved with different favourites.
     function _reorder() {
         if (_updates.count === 0) return;
         const all = [];
@@ -649,23 +624,12 @@ Item {
             const said = lines.filter(l => !/^->\s*\d+\s+errors?\s+occur+ed:?$/i.test(l));
             root.lastError = source + ": " + ((said.length > 0 ? said : lines)[0] || "failed");
             root.failedSourceList = root.failedSourceList.concat([source]);
-            console.warn("AvailableUpdates: " + source + " check failed: " + lines.slice(0, 4).join(" | "));
+            console.info("AvailableUpdates: " + source + " check failed: " + lines.slice(0, 4).join(" | "));
             root.refreshFailed(source, errText);
         }
         root._pendingSources -= 1;
         if (root._pendingSources <= 0) {
             root._commitStaged();
-            // Re-apply favourites to the rows that just landed.
-            //
-            // The favourites file loads asynchronously, and `_reorder` no-ops
-            // on an empty model — so whichever of the two arrives first, the
-            // other misses it. Rows built before the file loaded would keep
-            // isFavorite false while `isFavorite()` reports true, and the two
-            // disagreeing breaks every toggle: `removeFavorite` finds
-            // nothing to remove and returns without touching the model, so
-            // the first click on a persisted favourite does nothing at all and
-            // the flight measures a row that has not moved.
-            root._reorder();
             root._recomputeCategories();
             root.refreshing = false;
             root.lastRefreshAtMs = Date.now();
@@ -679,44 +643,4 @@ Item {
         }
     }
 
-    // checkupdates exits non-zero (2) when there are zero updates. yay too.
-    // Treat any exit code as success — content is determined by stdout.
-    Process {
-        id: _officialProc
-        running: false
-        stdout: StdioCollector { id: _officialOut }
-        stderr: StdioCollector { id: _officialErr }
-        onExited: (code) => {
-            const c = root._ingest(_officialOut.text, "official");
-            // The failure text goes on only when `_probeFailed` says the probe failed: a failed
-            // `checkupdates` must not look like an empty official list. checkupdates
-            // exits 2 with nothing on stderr when there is nothing to do; that
-            // is not a failure.
-            root._finishSource("official", c,
-                root._probeFailed(_officialOut.text, _officialErr.text, code) ? _officialErr.text : "");
-        }
-    }
-    Process {
-        id: _aurProc
-        running: false
-        stdout: StdioCollector { id: _aurOut }
-        stderr: StdioCollector { id: _aurErr }
-        onExited: (code) => {
-            const c = root._ingest(_aurOut.text, "aur");
-            root._finishSource("aur", c,
-                root._probeFailed(_aurOut.text, _aurErr.text, code) ? _aurErr.text : "");
-        }
-    }
-    Process {
-        id: _flatpakProc
-        running: false
-        stdout: StdioCollector { id: _flatpakOut }
-        stderr: StdioCollector { id: _flatpakErr }
-        onExited: (code) => {
-            const c = root._ingest(_flatpakOut.text, "flatpak");
-            root._finishSource("flatpak", c,
-                root._probeFailed(_flatpakOut.text, _flatpakErr.text, code)
-                    ? _flatpakErr.text : "");
-        }
-    }
 }

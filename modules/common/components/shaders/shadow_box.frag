@@ -16,7 +16,7 @@
 // Bands, by depth (px inward from the box edge; negative is outside):
 //
 //   depth < -bevelWidth            transparent
-//   -bevelWidth <= depth < 0       surface -> bevel     (outward rim)
+//   -bevelWidth <= depth < 0       clear   -> bevel     (outward rim)
 //   0 <= depth < shadowWidth       shadow  -> background (inset), tinted
 //   depth >= shadowWidth           background
 //
@@ -72,7 +72,6 @@ layout(std140, binding = 0) uniform buf {
     float edgeAlpha;
     float falloff;
 
-    vec4  surfaceColor;
     vec4  bevelColor;
     vec4  shadowColor;
     vec4  backgroundColor;
@@ -99,15 +98,6 @@ layout(std140, binding = 0) uniform buf {
     // the edge, easing into the plateau colour). Same colours, same
     // easings, spreads tuned separately by the host.
     float raised;
-
-    // Raised only. 1 = the drop shadow is COVERAGE, not paint: shadowColor
-    // at `strength` alpha, blended to transparent, instead of an opaque mix
-    // toward surfaceColor. Over a ground that IS surfaceColor the two are
-    // the same arithmetic -- src*s + surface*(1-s) either way -- so a
-    // resting box is pixel-identical; the difference is that anything else
-    // sliding beneath the box shows through the falloff instead of meeting
-    // a surface-coloured apron.
-    float shadowToAlpha;
 };
 
 // CSS cubic-bezier easing: solve x for t by Newton, then read y. Same
@@ -182,9 +172,7 @@ void main() {
         float strength = edgeAlpha * pow(max(0.0, 1.0 - fs), falloff);
         // Premultiplied throughout (Qt hands color uniforms over that way),
         // so "shadowColor at strength alpha" is one multiply.
-        vec4 outer = shadowToAlpha > 0.5
-            ? shadowColor * strength
-            : mix(surfaceColor, shadowColor, strength);
+        vec4 outer = shadowColor * strength;
         // Highlight inside: the bevel colour at the edge, easing into the
         // plateau over bevelWidth.
         float fb = ease(clamp(depth / max(bevelWidth, 1e-3), 0.0, 1.0), bevelEasing);
@@ -195,9 +183,10 @@ void main() {
         return;
     }
 
-    // Bevel band.
+    // The outside bands contribute only their own premultiplied colour.
+    // The framebuffer supplies the rest, even over a gradient or a moving card.
     float fb = ease(clamp((depth + bevelWidth) / max(bevelWidth, 1e-3), 0.0, 1.0), bevelEasing);
-    vec4 bevel = mix(surfaceColor, bevelColor, fb);
+    vec4 bevel = bevelColor * fb;
 
     // Shadow band.
     float fs = ease(clamp(depth / max(shadowWidth, 1e-3), 0.0, 1.0), shadowEasing);

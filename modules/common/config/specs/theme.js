@@ -8,13 +8,13 @@ var PATHS = ["either", undefined, ["path", undefined], ["list", undefined, ["pat
 
 var SPEC = {
     apply: ["word", "themectl", ["shell", "themectl"]],
-    targets: ["map", {}, ["bool", undefined], { keys: ["vscode", "wallpaper", "yazi", "hyprland", "kitty", "btop", "starship", "libadwaita", "gtk", "nwg-look",
-        "gnome-accent", "evince", "gtk3-ini", "gtk4-ini", "fastfetch", "hyprlock", "windows-vm"] }],
+    targets: ["map", {}, ["bool", undefined], { known: ["kitty", "btop", "starship", "hyprland", "gtk", "vscode", "yazi", "evince", "fastfetch", "hyprlock", "windows-vm"],
+        unset: false }],
     pairs: ["list", [], ["text", undefined]],
     curtain: ["bool", true],
     curtainRepaint: ["bool", true],
     curtainRepaintFrames: ["int", 2, 1, 60],
-    curtainRepaintClassFrames: ["map", {}, ["int", undefined, 1, 60], { sample: true }],
+    curtainRepaintClassFrames: ["map", {}, ["int", undefined, 1, 60]],
     curtainRepaintDebug: ["bool", false],
     curtainRepaintDebugMs: ["int", 900, 200, 5000],
     curtainStyle: ["word", "cycle", ["radial", "peel", "louvres", "herringbone", "hexes", "argyle", "chevron", "truchet", "cycle"]],

@@ -2,7 +2,7 @@
   "entries": [
     { "name": "run_command", "kind": "act", "shell": true,
       "label": "run a command",
-      "description": "Run one bash command line on this Linux machine as the user and return its output. The user sees the exact command and must approve it before it runs. Everything the command starts ends with it: a backgrounded process does not outlive the call. Use search_files, read_file, system_facts or hyprctl instead when one of them fits.",
+      "description": "Run one bash command line on this machine ({system}) as the user and return its output. The user sees the exact command and must approve it before it runs. Everything the command starts ends with it: a backgrounded process does not outlive the call. Use search_files, read_file, system_facts or hyprctl instead when one of them fits.",
       "parameters": { "type": "object", "required": ["command"],
         "properties": { "command": { "type": "string", "maxLength": 4000, "description": "the exact command line, bash syntax, as typed at a prompt" } } },
       "argv": ["bash", "-c", "{command}"], "cwd": "~",

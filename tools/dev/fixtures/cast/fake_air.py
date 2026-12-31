@@ -148,7 +148,9 @@ class Air:
         if path == WPAP:
             return V("ao", [self.ifc])
         if path == self.ifc:
-            return {"Ifname": V("s", "wlan0"), "CurrentNetwork": V("o", self.netp if rd("sta") else "/"),
+            network = self.ifc + "/Networks/1" if rd("other-network") else self.netp
+            return {"Ifname": V("s", "wlan0"), "CurrentNetwork": V("o", network if rd("sta") else "/"),
+                    "State": V("s", getattr(self, "state", "completed")),
                     "P2PDeviceConfig": V("a{sv}", {"GOIntent": V("u", self.config["GOIntent"]), "DeviceName": V("s", self.config["DeviceName"])})}.get(name)
         if path == self.netp:
             return V("a{sv}", {k: V("s", v) for k, v in self.net.items()})
@@ -201,7 +203,13 @@ class Air:
         wr("sta", "%s %f" % (AP, time.time()))
 
     def asked(self):
-        """The stub systemctl's start of the root step."""
+        """A simulated Wi-Fi transition or the stub systemctl's start of the root step."""
+        state = rd("wifi-event")
+        if state:
+            self.state = state
+            self.bus.emit_signal(None, self.ifc, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                                 V("(sa{sv}as)", (WPA + ".Interface", {"State": V("s", state)}, [])))
+            os.unlink(W + "/wifi-event")
         if os.path.exists(W + "/renew"):
             os.unlink(W + "/renew")
             log("renew")

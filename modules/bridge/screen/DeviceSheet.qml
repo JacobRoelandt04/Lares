@@ -40,8 +40,6 @@ Item {
     property string fontFamily: "Inter"
     property BridgeStyle style: BridgeStyle {}
     property Item overlayItem: null
-    // the ground the controls stand on (the display's)
-    property color ground: Theme.listBox
 
     // ---- the inks: the theme's, by role (no colour is animated: a fraction is, where one moves) ----------------------------
     readonly property color inkPrimary: Theme.textPrimary
@@ -241,7 +239,6 @@ Item {
                 x: keep.width - width
                 anchors.verticalCenter: parent.verticalCenter
                 checked: keep.on
-                surfaceColor: sheet.ground
                 // a wish, any time: it acts at the next plug-in, and at once when the cable is in now
                 onToggled: c => {
                     wish.set("keepWireless", c);
@@ -455,7 +452,6 @@ Item {
                 baseWidth: width
                 baseHeight: height
                 baseRadius: sheet.style.boxRadius
-                surfaceColor: sheet.ground
                 backgroundColor: Theme.panelSunk
                 bevelColor: Theme.bevel
                 shadowColor: Theme.border

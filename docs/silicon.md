@@ -20,7 +20,7 @@ the GPU mode and the charge limit.
   downward and out through the lower tip while a new charge strikes in from above and lands with a swell and a bob, each stream's
   end a point on the bolt's zigzag spine
   (`bar/SiliconGlyphPose.js`; the numbers are `SCALES` and `BOLT` there).
-- Popup: one layout, 760 design px wide and as tall as the board, no views. It opens from a click on the button and is drawn at the ratio
+- Popup: one layout, as wide as its board (760 design px, 694 with "One graphics chip" below) and as tall as it needs, no views. It opens from a click on the button and is drawn at the ratio
   `scale.popups.silicon` of `lares.jsonc` (1.35 by default). Its extra cards (tuning, GPU settings and three questions) open beside it as the
   engine's secondary, on the side `look.secondarySide` names, and are drawn at their own ratio: `scale.popups."silicon.detail"`, by default
   the plain `popup` ratio (1.0), never the board's 1.35 (round 7; `tools/dev/detail_scale_probe.sh`).
@@ -32,7 +32,8 @@ the GPU mode and the charge limit.
   for Balanced, a shock for Performance).
 - CPU tuning card: click the package or its hologram. It holds the energy preference (four steps; fixed while the governor is `performance`),
   turbo boost, the governor, the highest speed as a share of the maximum, and the sustained and burst power limits (PL1, PL2, only lower
-  than the firmware's, PL1 never above PL2). "Reset to profile" shows only while the values differ from the profile's.
+  than the firmware's, PL1 never above PL2). "Reset to profile" shows only while the values differ from the profile's. What the CPU
+  or the laptop does not have is left out ("An AMD CPU" below).
 - GPU mode: the same arrows or swipe over the GPU half step Integrated - Smart - Hybrid - dGPU-only. In Integrated the card slides out and
   dissolves and the CPU's graphics tile shows a ghost of it. Apps that already use the NVIDIA card keep running when the mode blocks it;
   the popup first asks which apps they are.
@@ -84,15 +85,19 @@ the GPU mode and the charge limit.
 ## What it shows and where the data comes from
 | Part | Source |
 |---|---|
-| CPU profile, tuning, power limits, charge limit | the root helper `/usr/local/libexec/silicon-helper` (status read without a prompt, writes through pkexec) and the kernel's sysfs files it names; a path it does not report is a hidden feature |
-| Battery percent, watts, time, condition, cycles | the battery's sysfs files (read at the popup's rhythm, and once per udev `power_supply` event) |
+| CPU profile | the root helper; where that is not installed, or its machine has no profiles for it, power-profiles-daemon ("Without the helper" below) |
+| Tuning, power limits, charge limit | the root helper `/usr/local/libexec/silicon-helper` (status read without a prompt, writes through pkexec) and the kernel's sysfs files it names; a path it does not report is a hidden feature |
+| Battery percent, watts, time, condition, cycles | the battery's sysfs files, through the shell's one battery reader (`modules/common/system/BatteryData.qml`: any name, one pack or several; read at the popup's rhythm, and once per udev `power_supply` event) |
 | Hours since the pack was last full | UPower's charge history (one read-only `gdbus` call) and what the service saw itself |
 | GPU mode, Smart apps, who uses the card, card power state | the cardwire daemon on the system bus (`busctl`, one `gdbus monitor`) and `nvidia-smi` only while the card is awake with a real user |
 | External display on the NVIDIA card's HDMI | `/sys/class/drm` read at start, on a udev `drm` event and after a mode change |
+| The names on the board (processor, graphics card, mainboard) | the machine file (`modules/common/system/Machine.qml`; `tools/lib/machine.py` reads `/proc/cpuinfo`, the mainboard's name and the system's list of PCI names, and asks cardwire for a card that is off the bus). A name that is not known is not printed |
 | RAM | `/proc/meminfo` |
-| The fan guard's temperature and load | the coretemp's `temp1_input`, `/proc/stat` and the cores' `scaling_cur_freq` (cached kernel files, read on the beat, no fork, no firmware); what is learned is `~/.local/state/lares/silicon/thermal-baseline.json` (`{profile: {loadBucket: {n, p90}}}`, a quantile tracker; delete it to start over) |
+| The fan guard's temperature and load | the `temp1_input` of coretemp (Intel) or k10temp (AMD), `/proc/stat` and the cores' `scaling_cur_freq` (cached kernel files, read on the beat, no fork, no firmware); what is learned is `~/.local/state/lares/silicon/thermal-baseline.json` (`{profile: {loadBucket: {n, p90}}}`, a quantile tracker; delete it to start over) |
 | The popup's own draw | the shell's CPU and GPU time times two watt coefficients, subtracted from the battery's flow |
-Without the helper the CPU half reads "Profile unknown" with the reason and the tuning card says "Power control is unavailable"; without
+The figures of a machine's one graphics chip come from its driver's own files (`data/GraphicsFiles.qml`: amdgpu tells them all, xe and i915 only the load)
+or, for an NVIDIA card, from `nvidia-smi`, and only while the popup is open.
+With neither the helper nor power-profiles-daemon the CPU half reads "Profile unknown" with the reason, and so does the tuning card; without
 cardwire the GPU half reads "Mode unknown" and the settings card says it needs cardwire. A zone without its daemon stays dark. The popup
 state lives in `~/.local/state/lares/silicon/state.json`. The bar's GPU glyph is drawn only once cardwire and the helper have each answered
 (`gpu.known`): the Hybrid it would otherwise show is a fallback, not a fact; cardwire is asked again after 1 s, 2 s, 4 s ... (a busy boot).
@@ -105,8 +110,12 @@ one warning, a file that does not parse keeps the last good one.
 - `defaultProfile`: `"quiet"`, `"balanced"`, `"performance"` or `null` (default). The profile the laptop comes up in, from early boot. The
   shell stores that profile's row of `profiles` as the helper's boot set; `silicon-boot.service` applies it at every boot. The shell never
   switches the profile when it starts.
+- The three names are Lares's own. The kernel's differ per laptop (`quiet`, `low-power`, `cool`); the shell takes the one there is. A profile
+  the machine does not offer is stepped over.
 - `profiles.<quiet|balanced|performance>`: what a profile applies besides the firmware's platform profile: `epp`, `turbo`, `governor`,
-  `maxPerfPct`, `pl1W`, `pl2W`; `null` keeps the firmware's value (`epp`, `turbo` and `governor` null are not written at all).
+  `maxPerfPct`, `pl1W`, `pl2W`; `null` keeps the firmware's value (`epp`, `turbo` and `governor` null are not written at all). `powersave`
+  means "follow the load": where the kernel has only its generic governors, whose `powersave` holds the lowest speed, the shell takes
+  `schedutil`, `ondemand` or `conservative` instead, the first there is.
 - `overhead.wPerCpuSec` / `wPerGpuSec` (2.0 / 5.0, 0..50): watts per second of the shell's CPU and GPU time; 0 turns the correction off.
 - `gpu.ignoredHolders`: process names that never count as an app on the NVIDIA card (cardwired, nvidia-persistenced, the session, quickshell,
   btop, nvidia-smi by default). The list is the whole truth.
@@ -114,25 +123,37 @@ one warning, a file that does not parse keeps the last good one.
   seconds waits for them to pass); during a hold the plug changes what comes back after it.
 - `holds.systemUpdate` (`"performance"`; `"balanced"`, or null: an update holds nothing).
 - `battery.lowAt` (15, 5..50): the charge that counts as low, of what the limit leaves: the bar's red, the OSD's card, the lock's band.
-- `fans.guard`, `fans.resumeKick` (true): the fan guard, and the fans' wake-up after a resume.
+- `fans.guard`, `fans.resumeKick` (false): the fan guard, and the fans' wake-up after a resume, for a laptop whose firmware forgets its fans.
 - `gpu.askWhenBusy` (true; false switches to Integrated or Smart without the question), `gpu.blockedNotice` (true).
 - `sounds` (true): the popup's sounds (how loud is the mockup's).
 - `interactionBoost` (false): ask `lares-boost.service` for a GPU / CPU floor while a shell motion runs ("The interaction boost", below).
   Does nothing without the root step R6. The floors themselves are the unit's arguments, not this file's.
 - `look.family` (`"material"` carved, `"blueprint"`; the old spelling `"eva"` is still read as `"material"`) and `look.secondarySide` (`"far"`, `"start"`, `"end"`).
 The size is `lares.jsonc` `scale.popups.silicon`. The look and motion (the idle ladder's times, the sounds' volumes, the entrance, the
-colours) are constants tuned in `mockups/silicon.qml` (`quickshell -p ~/.config/quickshell/mockups/silicon.qml`); Save writes the module.
+colours) are constants tuned in `mockups/silicon.qml` (`quickshell -p ~/.config/quickshell/mockups/silicon.qml`); Save brings it to your shell.
+
+## One graphics chip
+The board is drawn after the machine: `Machine.graphics` says where its one chip is, from the machine file (`separate` of a card in it).
+
+| The machine | The board |
+|---|---|
+| two chips, or not known yet; a card that cardwire knows; a MUX | the whole board, with everything above |
+| one, in the processor (most laptops) | a smaller one without the card, its slot and its hologram. A fourth display beside the processor's three has the graphics' load, in the colour of its tile on the die, and its name is printed there. The memory's lines run to the memory, and an M.2 drive stands at the end of the line round the board |
+| one, a card of its own (most desktops) | the whole board with the card lit, its figures above it, and nothing to choose: no mode in words, no arrows, no click |
+
+A name says nothing of the kind (`tools/lib/machine.py`, `separate`): NVIDIA's is always a card, Intel's and AMD's is in the processor when it is on
+bus 00 or, for AMD, when its device has a part of the processor maker's (vendor 1022) too. The mockup plays all three: Run tab, Machine, "graphics chips".
 
 ## How it is built
 | Path | Role |
 |---|---|
 | `modules/silicon/SiliconBarOwner.qml`, `SiliconBarButton.qml`, `bar/` | the bar side: owner (wiring, family, secondary side, size), the pill, the profile glyph and the GPU mode's glyph (`SiliconBarGpu`, posed by `SiliconGpuPose.js` from the font's outlines `tools/dev/flourish_parts.py` writes), each with its flourish (its events, and a pointer on that glyph), and the charge sparks |
 | `modules/silicon/SiliconPopup.qml` | the popup content, laid out at its design size and scaled by the stage (`PopupStage`, the toolkit's) |
-| `modules/silicon/scene/` | the board: `SiliconScene`, `IsoCamera.js` (picking), `SceneGeometry.js`, `MotionDirector` + `MotionScripts.js` (the films), `SiliconClock` (the idle ladder's clock), board, glow and hologram layers, particles |
+| `modules/silicon/scene/` | the board: `SiliconScene`, `IsoCamera.js` (picking), `SceneGeometry.js`, `SoloGeometry.js` (the smaller board, made from the first), `MotionDirector` + `MotionScripts.js` (the films), `SiliconClock` (the idle ladder's clock), board, glow and hologram layers, particles |
 | `modules/silicon/popup/` | input by arithmetic (`SceneInput`), the plates (`ZoneBlock`), `MuxFlow.js` (the words and the clock's arithmetic), `MuxCountdown` (the guard's clock), `ErrorTag`, `SiliconSounds` |
 | `modules/silicon/secondary/` | the engine's secondary: tuning, GPU settings, restart and question panels |
-| `modules/silicon/data/` | `SiliconService` (real) and `SiliconMock` (same members) over `SiliconViewModel` and `SiliconModel.js`; `HelperClient`, `CardwireClient`, `SysfsPoller`, `UpowerHistory`, `PowerEventWatcher`, `OverheadMeter`, `IdleLadder`, `HoldFollower`, `FanGuard` (+ `FanGuardMath.js`), `SystemUpdateHold`, `SiliconConfig`, `SiliconBatteryAdapter`, `BoostClient` (the interaction boost's client: ONE, in ShellServices, `services.boost`) |
-| `modules/silicon/shaders/`, `assets/` | the board, glow and hologram shaders (generated by `tools/dev/silicon_shader_gen.js` = `tools/dev/board_gen/gen.js silicon`) and the silkscreen printing |
+| `modules/silicon/data/` | `SiliconService` (real) and `SiliconMock` (same members) over `SiliconViewModel` and `SiliconModel.js`; `HelperClient`, `CardwireClient`, `SysfsPoller`, `GraphicsFiles`, `UpowerHistory`, `OverheadMeter`, `IdleLadder`, `HoldFollower`, `FanGuard` (+ `FanGuardMath.js`), `SystemUpdateHold`, `SiliconConfig`, `BoostClient` (the interaction boost's client: ONE, in ShellServices, `services.boost`) |
+| `modules/silicon/shaders/`, `assets/` | the board, glow and hologram shaders (generated by `tools/dev/silicon_shader_gen.js` = `tools/dev/board_gen/gen.js silicon`) and the silkscreen printing, on which `scene/SilkPrint.qml` prints this machine's names (`tools/dev/silicon_silk_probe.sh`) |
 | `modules/common/board/`, `tools/dev/board_gen/` | the board toolkit silicon shares with aerial (the camera core, figures, layout helpers, `BoardClock`, `BoardInput`, `BoardIsland`, the layer / glow / holo bases, `ReadingBeat`, `IdleLadder`, `PopupStage`, `ErrorTag`, the shared GLSL, the shader generator): `modules/common/board/README.md`. Silicon's `IsoCamera.js`, `Figures.js`, `PopupLayout.js`, `SiliconClock`, `SceneInput`, `SiliconIsland`, `BoardLayer`, `GlowLayer`, `HoloLayer` derive from it and keep what is silicon's. `ReadingBeat.qml` and `IdleLadder.qml` are there: the idle ladder's four times are still silicon's tuned constants (the silicon mockup's Save writes them in that file) |
 | `modules/silicon/SiliconMuxWatcher.qml`, `MuxKeepPrompt.qml`, `MuxKeepBody.qml`, `BlockedAppNotifier.qml` | once-per-shell helpers: the watcher (when the keep prompt may be shown, the MUX outcome notice), the keep prompt's toast and its one-line body, the blocked-app notice, a first draw |
 | `helpers/silicon_helper/` | the Rust root helper, its polkit rule and three units (`silicon-boot`, `silicon-mux`, `silicon-mux-guard`); `install.sh` is run by you with sudo. Its `boost-serve` / `boost-restore` (`src/boost.rs`) are the interaction boost's server, run by `tools/shell/root/lares-boost.service.in` (installed by `lares setup` R6) |
@@ -141,18 +162,23 @@ Shared parts used (all in `modules/common/components` unless said): `ShadowBox` 
 (the tuning sliders and switches), `RaisedButton`, `TabSelector`, `ScrollDressing` (the app list), `HoverTip`, `WheelStepper` (one detent per
 swipe), `ScaleRoot`/`DeviceScale` (the design-px stage), `ThemeIsland` (the board keeps moving through a light/dark switch), `SoundPlayer`,
 `DesktopNotifier`, `BoundaryClock`, `SleepWatcher`, `ConfigFile`, and `modules/common/power` (`PowerBus`: a module asks for a profile to
-be held, silicon does the switching). The shell runs ONE service; every screen's owner is handed it, and the battery reader the OSD and
-the lock use is silicon's (`SiliconBatteryAdapter`), because reading the battery is an embedded-controller call.
+be held, silicon does the switching). The shell runs ONE service; every screen's owner is handed it. The battery itself has one reader for the whole shell (`BatteryData`), because
+reading it is an embedded-controller call: silicon, the warnings, the on-screen card and the lock are all handed that one.
+
+**Without silicon** (`lares.jsonc` `"modules": { "silicon": false }`, any machine that is not an ASUS laptop) its place in the bar holds the
+battery alone: the figure and the bar under it, a readout and no button. The warnings, the lock's battery and the idle rules work as before,
+and `silicon.jsonc` `battery.lowAt` still says what is low. A machine without a battery shows nothing there.
 
 ## Limits
 - `silicon-helper wifi-powersave <iface> on|off` (added for the AirPlay watcher, `docs/audio.md` "Airplay"): runs `/usr/bin/iw dev <iface> set power_save on|off` after checking
   the name is a plain interface name, that it exists under `/sys/class/net` and is wireless (`wireless/` or `phy80211`), and answers what `iw ... get power_save`
   reads back (`{"ok":true,"proto":1,"wifi":{"iface":"wlp47s0","powerSave":"off"}}`). Nothing is persisted: NetworkManager puts power save back at its next
   activation of the connection. Test mode simulates it (nothing runs). `silicon-helper capabilities` (any user, nothing read) lists the verbs of the INSTALLED
-  build, which is how `lares setup` (R4) tells a helper that predates the verb: the polkit rule already covers it (same program), so the one step is a
-  rebuild and `sudo ./install.sh`.
+  build, which is how `lares setup` (R4) tells a helper that predates the verb: the polkit rule already covers it (same program), so the one step is
+  `helpers/get.sh silicon_helper` and `sudo helpers/silicon_helper/install.sh`.
 - The firmware offers the charge limit at 80 and 100 only; sysfs is a cache of the request, not a readback.
-- The helper only lowers the power limits (floor 8 W, ceiling the firmware's own) and only writes values the running kernel lists.
+- The helper only lowers the power limits (floor 8 W, or the laptop's own where that is higher; ceiling the firmware's own) and only writes
+  values the running kernel lists.
 - On kernel 7.2 asus-armoury answers a `gpu_mux_mode` write with the OLD value until the restart and says so in `pending_reboot`; the helper
   accepts that read-back (an older helper recorded the switch as `failed`, so no keep prompt ran and the shell told a failure that was not one).
 - dGPU-only takes effect at the next boot: its windows (5 minutes after the boot for a click on Keep, 2 minutes once the prompt is up) belong
@@ -173,6 +199,39 @@ the lock use is silicon's (`SiliconBatteryAdapter`), because reading the battery
   and never lowers a profile. A manual profile change drops every hold and nothing is restored.
 - Never create a `SiliconService` outside the shell or its own probe: it calls pkexec and the real helper. Mockups use the mock; the
   footer's Live switch in `mockups/silicon.qml` needs two clicks.
+
+## Without the helper: power-profiles-daemon
+Quiet, Balanced and Performance need no root step of Lares: power-profiles-daemon, the system's own keeper of the profiles, switches them for
+whoever sits at the machine, without a password. GNOME and KDE use it too, Fedora has `tuned-ppd` in its place and TLP has `tlp-pd`; all three
+answer under one name on the system bus, so the shell does not care which it is. It uses the firmware's profiles, and where there are none the
+processor's energy preference, so most desktops have profiles too.
+
+| | With silicon's helper | With power-profiles-daemon |
+|---|---|---|
+| the profile, by hand, by power (`onPower`), during an update | yes | yes |
+| `profiles.<name>`, the tuning card, the power limits, the charge limit, the fan guard | yes | no, and the tuning card says so |
+| the profile after a restart | `defaultProfile`, before the login | the daemon brings the last one back |
+
+- The helper goes first. While it has profiles to give, the daemon is not even asked: a call starts it, and two keepers of one profile undo each other.
+- The first reading comes once the helper is known to be missing; a daemon installed later is found within five minutes, or a minute with the popup open.
+- Where a machine has nothing to set, the daemon still offers two profiles that do nothing, by a driver it calls `placeholder`. The shell shows none then.
+- `data/PowerProfiles.js` has its words, `data/PowerProfilesClient.qml` does the talking. Tried with the real power-profiles-daemon 0.30 on made-up
+  machines; `tuned-ppd` and `tlp-pd` were only read.
+
+## An AMD CPU
+The profiles, the energy preference, the governor and turbo work as on Intel. Two things differ:
+- There is no highest speed as a share of the maximum: that is intel_pstate's own.
+- The power limits are the laptop maker's, not the CPU's: AMD's kernel driver has none that can be set. Lares uses the ones of the ASUS
+  models whose limits the kernel knows (its asus-armoury driver, `ppt_pl1_spl` and `ppt_pl2_sppt`); anywhere else the two sliders are not there.
+  Some of those models take a limit only while a custom fan curve is on, and the card then says so.
+
+The firmware drops such limits by itself, and the kernel does not notice: at a profile switch, when the charger goes in or out (the battery has a
+range of its own) and possibly over a sleep. So the shell asks the helper again at each and writes what is asked for once more: after
+a sleep the limits that were set, after a plug the profile's own numbers, brought into the range that holds there. A limit set by hand
+ends with a plug. `current_value` only repeats the last number written; it proves nothing about the firmware.
+
+All of this was built from the kernel's sources and proven on made-up machines (`helpers/silicon_helper/tests/amd.rs`, phase `amd` of
+`tools/dev/silicon_service_probe.sh`), never on a real AMD laptop.
 
 ## The interaction boost
 WHY. On Quiet the cores rest at 400 MHz (no turbo, EPP power) and the Arc iGPU (i915) sits in RC6 and wakes at its efficient 800 MHz
@@ -230,11 +289,15 @@ ARM boostuid).
 - The boot profile: `defaultProfile` in `silicon.jsonc`; applies at the next boot.
 - The popup's size: `scale.popups.silicon` in `lares.jsonc`; its colours and sounds: the board's tokens in `modules/silicon/scene/SiliconStyle.qml`
   and the sound takes in `popup/SiliconSounds.qml`, best tuned in the mockup and saved there. Gate: `tools/dev/smoke.sh mockups/silicon.qml`.
-- The boards' shaders: change `modules/silicon/shaders/*.frag`, rebuild with `tools/dev/bake_shaders.sh`, check `node tools/dev/silicon_shader_gen.js --check`.
+- The boards' shaders: change `modules/silicon/shaders/src/`, write both boards' shaders with `node tools/dev/silicon_shader_gen.js` (`--check` compares), bake them
+  with `tools/dev/bake_shaders.sh`.
+- A part's place: `SceneGeometry.js`, or `SoloGeometry.js` for what only the smaller board has; then the shaders as above, and
+  `tools/silicon/make_silkscreen.py` when a label or the board's edge moved. The smaller board takes every other part from the first.
   The board has a vertex shader of its own (`silicon_board.vert`, generated with the fragment): on NVIDIA's OpenGL ES context the pair links
   at GLSL ES 3.00 and the pack has no 100 es variant (round 8: the 100 es variant had drawn with every uniform at 0). After a change to
   either run `tools/dev/silicon_board_probe.sh` and `SHIM=1 tools/dev/silicon_board_probe.sh` (Mesa as NVIDIA's ES context, in lock_env).
 - The data layer or the helper's protocol: `tools/dev/silicon_service_probe.sh` (fake machine; `HELPER=real` builds the helper in test mode).
+  power-profiles-daemon: `PHASES="daemon daemonhelper"` of it, against a stand-in (`tools/dev/stubs/silicon/ppd_stub.py`); ARMs `ppd...`.
   The keep prompt toast (the gate, told to the helper on the glass, the deadline, Keep, Go back now): `tools/dev/silicon_mux_watcher_probe.sh`; the glyph never drawing a guess:
   `tools/dev/silicon_glyph_probe.sh`.
   The bar's two glyphs: each one's flourish for a pointer on it and only it (top and side bar), the GPU mode's events, its four poses and the

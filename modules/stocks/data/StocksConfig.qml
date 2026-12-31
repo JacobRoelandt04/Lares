@@ -16,7 +16,7 @@ import "../../common/components/JsonComments.js" as JsonComments
 // (`blockWrites`).
 //
 // `config` is the file normalised, every key defaulted:
-//   { currency: "EUR", inflation: { geo: "BE" }, dividendWithholding: 0.30,
+//   { currency: "", inflation: { geo: "" }, dividendWithholding: 0,             ("" for either: the service asks the system)
 //     indices: [{ symbol, alias, label }], alertHysteresis: 0.005,
 //     detailMemoryMin: 10, refreshSec: { open: 60, closed: 300 }, extendedHours: true,
 //     quoteUrl: "https://finance.yahoo.com/quote/{symbol}", look: { secondarySide: "end" },
@@ -45,9 +45,9 @@ Item {
         + "/quickshell/config/stocks.jsonc"
 
     readonly property var defaultIndices: [
-        { symbol: "^BFX", alias: "BEL 20" }, { symbol: "^AEX", alias: "AEX" },
         { symbol: "^STOXX50E", alias: "Euro Stoxx 50" }, { symbol: "^GSPC", alias: "S&P 500" },
-        { symbol: "^IXIC", alias: "Nasdaq" }, { symbol: "EURUSD=X", alias: "EUR/USD" }]
+        { symbol: "^IXIC", alias: "Nasdaq" }, { symbol: "^FTSE", alias: "FTSE 100" },
+        { symbol: "^N225", alias: "Nikkei 225" }, { symbol: "EURUSD=X", alias: "EUR/USD" }]
 
     property var config: root.parseText("").config
     property string lastError: ""
@@ -120,19 +120,19 @@ Item {
         const o = obj || {};
         const cfg = {};
 
-        cfg.currency = "EUR";
-        if (o.currency !== undefined && o.currency !== "EUR")
-            errors.push("currency: only \"EUR\" is supported, using EUR");
+        cfg.currency = "";
+        if (typeof o.currency === "string" && /^[A-Z]{3}$/.test(o.currency)) cfg.currency = o.currency;
+        else if (o.currency !== undefined && o.currency !== null) errors.push("currency: not a three-letter code such as \"USD\", using the system's");
 
-        let geo = "BE";
+        let geo = "";
         if (o.inflation !== undefined) {
             const g = o.inflation && typeof o.inflation === "object" ? o.inflation.geo : undefined;
             if (typeof g === "string" && /^[A-Z]{2}$/.test(g)) geo = g;
-            else errors.push("inflation.geo: not a two-letter country code, using BE");
+            else if (g !== null) errors.push("inflation.geo: not a two-letter country code, using the system's");
         }
         cfg.inflation = { geo: geo };
 
-        cfg.dividendWithholding = root._fraction("dividendWithholding", o.dividendWithholding, 0.30, errors);
+        cfg.dividendWithholding = root._fraction("dividendWithholding", o.dividendWithholding, 0, errors);
         cfg.alertHysteresis = root._fraction("alertHysteresis", o.alertHysteresis, 0.005, errors);
         cfg.detailMemoryMin = root._range("detailMemoryMin", o.detailMemoryMin, 10, 0, 1440, errors);
         const rs = o.refreshSec && typeof o.refreshSec === "object" ? o.refreshSec : {};

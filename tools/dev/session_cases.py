@@ -9,6 +9,7 @@ Groups:
   classify   tools/dev/session_classify_cases.tsv: run or type, the command handed to the shell
   proc       a fake /proc tree: a shell at its prompt, a job, a pipeline, a root job, a kitty with no shell, the mark
   kitty      kitty's argv split into options and program
+  terminals  the other terminals' argv: split, and put together again
   policy     policy.decide: what a session's start does
   begin      `lares-session begin` against a fake Hyprland directory and state: the rotation, the restart, safe mode
   plan       plan.build on a fixture: token / multi, what is skipped, what is already open
@@ -97,6 +98,8 @@ ARMS = {
                 '                v = {n: x for n, x in v.items() if n != "launch"}', '                pass'),
     "presetcrash": ("begin", "lares-session",
                     '            if restoring and restoring.get("preset"):', '            if False:'),
+    "latinslug": ("preset", "sessionlib/presets.py",
+                  '    return "-".join(names.words(name))', '    return "-".join("".join(c if c.isascii() and c.isalnum() else " " for c in name.lower()).split())'),
     "facenolock": ("preset", "sessionlib/presets.py",
                    '                      "locked": bool(g.get("locked"))} if g else None,', '                      } if g else None,'),
     "nostopping": ("end", "lares-session",
@@ -145,6 +148,7 @@ if os.environ.get("ARM"):
     open(path, "w").write(src.replace(a, b))
 sys.path.insert(0, os.path.join(TOOLS, "session"))
 from sessionlib import capture, classify, plan, policy, procs, restore, state  # noqa: E402
+import programs  # noqa: E402  (state puts tools/lib on the path)
 
 QS = os.path.join(TOOLS, "session", "lares-session")
 fails = []
@@ -304,6 +308,27 @@ def g_proc():
     return fp, root, rt, home
 
 
+def g_terminals():
+    """The other terminals: what is an option, what is the command, and the argv that starts each one again."""
+    run = lambda a, cwd="/w": programs.join(a[0], cwd, *programs.split(a))
+    for argv, again in (
+        (["foot"], ["foot", "--working-directory=/w"]),
+        (["foot", "-D", "/x", "-T", "a b", "--hold", "htop", "-d", "5"], ["foot", "--working-directory=/w", "-T", "a b", "--hold", "htop", "-d", "5"]),
+        (["/usr/bin/alacritty", "--working-directory", "/x", "--class", "c", "-e", "nvim", "-R"],
+         ["/usr/bin/alacritty", "--working-directory", "/w", "--class", "c", "-e", "nvim", "-R"]),
+        (["ghostty", "--title=t", "--working-directory=/x", "-e", "btop"], ["ghostty", "--working-directory=/w", "--gtk-single-instance=false", "--title=t", "-e", "btop"]),
+        (["/usr/bin/wezterm-gui", "start", "--cwd", "/x", "--class", "c", "--", "less", "f"],
+         ["/usr/bin/wezterm-gui", "start", "--cwd", "/w", "--always-new-process", "--class", "c", "--", "less", "f"]),
+        (["wezterm-gui"], ["wezterm-gui", "start", "--cwd", "/w", "--always-new-process"]),
+        (["konsole", "--workdir", "/x", "--profile", "p", "-e", "top"], ["konsole", "--workdir", "/w", "--separate", "--profile", "p", "-e", "top"]),
+        (["kitty", "--class", "c", "--", "-odd"], ["kitty", "--directory", "/w", "--class", "c", "--", "-odd"])):
+        got = run(argv)
+        check("terminals", " ".join(argv), got == again, got)
+        check("terminals", " ".join(argv) + ", twice", run(got) == got, run(got))
+    check("terminals", "an app and a terminal that cannot be started again are no terminals", [programs.terminal_name(x) for x in (["zen"], ["xterm"], [])] == ["", "", ""])
+    check("terminals", "the rules name exactly these", sorted(state.load_rules()["terminals"]) == sorted(n for n, t in programs.TERMINALS.items() if "dir" in t))
+
+
 def g_kitty():
     for argv, opts, prog in [
         (["kitty"], [], []),
@@ -314,7 +339,7 @@ def g_kitty():
         (["kitty", "-d", "/x", "--title=a b", "-e", "btop"], ["--title=a b", "-e"], ["btop"]),
         (["kitty", "--directory=/x", "--class", "c", "--", "-odd"], ["--class", "c"], ["-odd"]),
     ]:
-        check("kitty", " ".join(argv), capture.split_kitty(argv) == (opts, prog), capture.split_kitty(argv))
+        check("kitty", " ".join(argv), programs.split(argv) == (opts, prog), programs.split(argv))
 
 
 # ---- policy ------------------------------------------------------------------------------------------------------------
@@ -361,7 +386,9 @@ def g_policy():
         check("policy", name, d["decision"] == want and (want == "none" or d["clean"] == clean), d)
     d = policy.decide({"ended": None, "bootId": "b1"}, dict(now, crashReport=t - 30), snap, cfg)
     check("policy", "the report is named", d["cause"].startswith("Hyprland crashed at "), d["cause"])
-    # The cause names the day when the end was not today (local calendar days, `now` pinned: Sat 2026-11-21 09:00).
+    # The cause names the day when the end was not today (local calendar days, `now` pinned: Sat 2026-11-21 09:00), here in one notation whatever
+    # this machine's is.
+    policy.notation.style = lambda: {"h12": False, "lead": True, "sep": ":", "month_first": False}
     def L(d, h, m):
         return time.mktime((2026, 11, d, h, m, 0, 0, 0, -1))
     pn = dict(now, time=L(21, 9, 0))
@@ -836,6 +863,9 @@ def g_preset():
     check("preset", "bad names: empty, only symbols, 41 characters", reason(lambda: presets.save(paths, "   ", snap)) == "name"
           and reason(lambda: presets.save(paths, "!!!", snap)) == "name" and reason(lambda: presets.save(paths, "x" * 41, snap)) == "name"
           and reason(lambda: presets.save(paths, "x" * 40, snap)) is None, "")
+    check("preset", "a name in any script; two of them are two presets",
+          [reason(lambda: presets.save(paths, n, snap)) for n in ("Работа 2", "Дом 2", "我的 桌面", "Café")] == [None] * 4
+          and presets.load(paths, "работа 2")["preset"]["name"] == "Работа 2" and [presets.delete(paths, n) for n in ("Работа 2", "Дом 2", "我的 桌面", "Café")][2] == "我的-桌面", "")
     presets.save(paths, "alpha", snap, now=300.0)
     ls = presets.listing(paths)
     check("preset", "the list is by name, case-insensitive", [p["name"] for p in ls] == ["alpha", "DEV setup", "x" * 40], [p["name"] for p in ls])
@@ -985,6 +1015,7 @@ try:
     g_classify()
     fp, proc_root, rt, home = g_proc()
     g_kitty()
+    g_terminals()
     g_policy()
     g_begin(fp, proc_root)
     g_plan()

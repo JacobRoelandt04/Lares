@@ -15,6 +15,7 @@ import "modules/aerial/popup"
 //          carry     a network carried a little way toward the label
 //          pulse     PHASE=<0..1>: the pulse's front held at that phase (the clock halted), for a strip of stills; SWEEP=1 the front is a scan's (wider, brighter) too
 //          float     R3CLOUD float PASS|FAIL: every tag sways, on the scene's beat      still   R3CLOUD still PASS|FAIL: halted, 0 frames in 1.5 s
+//          savedvpn  (SCEN savedvpn) a VPN of NetworkManager's is up and the pointer rests on its light at the globe's foot
 //   SCALE  the popup's sizeScale (1 or 1.35)
 //   For the label's chrome (any STATE): TILT=<0..1> holds the card that far out of its slot (the airplane's clock, held), PTR=<x>,<y> rests the pointer there (design px:
 //   the room in the chrome is led by it), PHASE with STATE=pulse puts the cloud's mirrored front on the plate.
@@ -66,6 +67,15 @@ Window {
                     tc.mouseMove(win.contentItem, (t.x - 4) * k, t.y * k);
                     tc.mouseMove(win.contentItem, t.x * k, t.y * k);
                     tc.wait(400);
+                }
+            } else if (win.st === "savedvpn") {
+                mock.vpnRaise("u-house");
+                tc.wait(2600);
+                for (let i = 0; i < 2; i++) {        // (the globe grows under the pointer, and the light with it)
+                    const p = popup.globe.lightPos("fastest");
+                    tc.mouseMove(win.contentItem, (p.x - 3) * k, p.y * k);
+                    tc.mouseMove(win.contentItem, p.x * k, p.y * k);
+                    tc.wait(600);
                 }
             } else if (win.st === "carry") {
                 const t = win.tagWhere(x => x.kind === "net" && x.entry.form !== "dot" && x.entry.arc === 1) || win.tagWhere(x => x.kind === "net");

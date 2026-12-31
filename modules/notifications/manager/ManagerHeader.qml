@@ -74,7 +74,6 @@ Item {
     property real buttonGap: 12
     property bool animatePresence: true
     property string fontFamily: "Inter"
-    property color surfaceColor: Theme.surface
     // Type and the row's gaps (NotificationStyle; each default is the value drawn
     // when no style is given). The label's gap is to the toggle's box, which
     // is its groove (GrooveToggle has no slack): 10 keeps the label's ink 6 px
@@ -349,7 +348,6 @@ Item {
         id: toggle
         x: Math.round(head.width - head._room - width)
         anchors.verticalCenter: parent.verticalCenter
-        surfaceColor: head.surfaceColor
         checked: head.dnd
         onToggled: on => head.dndToggled(on)
     }
@@ -366,7 +364,6 @@ Item {
         text: head.present ? "Clear all" : head._leaveWords
         undoText: head.undoText
         drainMs: head.undoMs
-        surfaceColor: head.surfaceColor
         fontFamily: head.fontFamily
         fontPixelSize: head.buttonTextSize
         onClicked: {

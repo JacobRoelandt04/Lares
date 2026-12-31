@@ -4,6 +4,7 @@ import QtQuick
 
 import "../common/theme"
 import "../common/components"
+import "../common/locale"
 import "data/StocksFormat.js" as F
 import "data/StockSeries.js" as SS
 import "../common/scroll"
@@ -279,7 +280,8 @@ Item {
             return null;
         return SS.detailSpec(c, v.holding, {
             range: v.range,
-            plotPx: Math.max(120, chartView.width - 2 * chartView.padding - 48)
+            plotPx: Math.max(120, chartView.width - 2 * chartView.padding - 48),
+            style: Notation.style
         });
     }
 
@@ -373,7 +375,6 @@ Item {
                 ShadowBox {
                     anchors.fill: parent
                     baseRadius: root.radius
-                    surfaceColor: Theme.surface
                     bevelColor: Theme.bevel
                     shadowColor: Theme.border
                     backgroundColor: Theme.listBox

@@ -7,164 +7,114 @@ import "../../common/components"
 import "../../common/components/Mix.js" as Mix
 import ".."
 
-// =============================================================================
-// CastChip.qml -- a TV the scan found, parked beside the canvas (docs/contracts/panorama.md section 10). ONE chip per capable device not being cast.
-//
-//   at rest      the cast glyph and the TV's name; a click turns it into the confirm step IN PLACE
-//   confirm      the chip takes the whole parked row (its height is RESERVED by the canvas: nothing under it moves): the TV's name, the honest line
-//                about the pairing, and "Cast". Leaving the chip with the pointer (or Escape through the popup) puts it back
-//   connecting   what the cast is doing in words (CastParse.stepText, "Stopping…"): instant swaps; a click
-//                asks the cast to stop
-//   failed       for 6 s the reason (CastParse.failureText: "The TV did not answer"), then the chip is back
-//
-// The canvas gives the geometry: `slot` (the chip at rest) and `row` (the whole parked row, the confirm step's room). Nothing here animates a
-// size: the chip's rect steps, the words swap, only the hover tint eases.
-// =============================================================================
+// The receiver's name opens its settings. The cast icon always starts it in one click.
 Item {
     id: chip
     objectName: "castChip"
 
+    property alias clock: card.clock
+    property alias order: card.order
+    property alias seed: card.seed
     property var service: null
     property PanoramaStyle style: PanoramaStyle {}
     property string fontFamily: "Inter"
-    property color ground: Theme.listBox
     property string deviceId: ""
     property string deviceName: ""
+    property bool selected: false
     property rect slot: Qt.rect(0, 0, 0, 0)
-    property rect row: Qt.rect(0, 0, 0, 0)
-
-    property bool confirming: false
+    signal configure()
 
     readonly property string status: chip.service ? chip.service.castStatusText(chip.deviceId) : ""
     readonly property string notice: chip.service ? chip.service.castNoticeFor(chip.deviceId) : ""
     readonly property bool busy: chip.status !== ""
-    readonly property bool _open: chip.confirming && !chip.busy && chip.notice === ""
-
-    // the honest line, said before a first cast (the laptop's own Wi-Fi goes for 5 - 8 s: CAST.md, "The law of the card")
-    readonly property string honest: "Wi-Fi can drop for a few seconds."
-
-    x: chip._open ? chip.row.x : chip.slot.x
-    y: chip._open ? chip.row.y : chip.slot.y
-    width: chip._open ? chip.row.width : chip.slot.width
-    height: chip._open ? chip.row.height : chip.slot.height
-
-    onBusyChanged: if (chip.busy) chip.confirming = false
-    function cancel(): void {
-        chip.confirming = false;
+    readonly property bool moonlight: chip.deviceId === "moonlight"
+    readonly property var prefs: chip.service && chip.deviceId ? chip.service.castKeeper.preferences(chip.deviceId) : null
+    readonly property string summary: {
+        if (chip.notice || chip.status)
+            return chip.notice || chip.status;
+        if (!chip.prefs)
+            return "";
+        const q = chip.prefs.quality;
+        return (chip.moonlight ? (chip.prefs.mirror ? "Mirror" : "Extend") : "Miracast") + " · " + q.res.split("x")[1] + "p" + q.fps;
     }
 
-    property real _hover: area.containsMouse && !chip._open ? 1 : 0
-    Behavior on _hover {
-        NumberAnimation {
-            duration: 120
-            easing.type: Easing.OutCubic
+    x: chip.slot.x
+    y: chip.slot.y
+    width: chip.slot.width
+    height: chip.slot.height
+
+    TileFace {
+        id: card
+        objectName: "receiverFace"
+        metrics: chip.style
+        ShadowBox {
+            anchors.fill: parent
+            baseRadius: chip.style.tileRadius
+            bevelWidth: chip.style.tileBevel
+            shadowWidth: chip.style.tileShadow
+            backgroundColor: chip.selected ? Mix.c(Theme.panelSunk, Theme.accent, 0.13) : Theme.panelSunk
+            bevelColor: Theme.bevel
+            shadowColor: Theme.border
         }
-    }
-
-    ShadowBox {
-        anchors.fill: parent
-        baseRadius: chip.style.tileRadius
-        bevelWidth: chip.style.tileBevel
-        shadowWidth: chip.style.tileShadow
-        surfaceColor: chip.ground
-        backgroundColor: Mix.c(Theme.panelSunk, Theme.surface, chip._hover * 0.5 + (chip._open ? 0.5 : 0))
-        bevelColor: Theme.bevel
-        shadowColor: Theme.border
-    }
-
-    // the glyph (md-cast)
-    Text {
-        id: glyph
-        x: chip.style.castChipPad
-        y: chip._open ? chip.style.castChipPad : Math.round((chip.height - height) / 2)
-        text: String.fromCodePoint(0xF0118)
-        color: chip.notice !== "" ? Theme.error : (chip.busy ? Theme.accent : Theme.textMuted)
-        font.family: "Symbols Nerd Font"
-        font.pixelSize: chip.style.castMarkSize
-    }
-
-    // at rest, connecting and failed: one line
-    Text {
-        id: line
-        visible: !chip._open
-        x: glyph.x + glyph.width + 6
-        y: Math.round((chip.height - height) / 2)
-        width: chip.width - x - chip.style.castChipPad
-        elide: Text.ElideRight
-        text: chip.notice !== "" ? chip.notice : (chip.busy ? chip.status : chip.deviceName)
-        color: chip.notice !== "" ? Theme.error : (chip.busy ? Theme.textPrimary : Theme.textPrimary)
-        font.family: chip.fontFamily
-        font.pixelSize: chip.style.tileLabelSize
-        font.bold: !chip.busy && chip.notice === ""
-    }
-
-    // the confirm step
-    Text {
-        id: nameText
-        visible: chip._open
-        x: glyph.x + glyph.width + 6
-        y: chip.style.castChipPad
-        width: chip.width - x - chip.style.castChipPad
-        elide: Text.ElideRight
-        text: chip.deviceName
-        color: Theme.textPrimary
-        font.family: chip.fontFamily
-        font.pixelSize: chip.style.tileLabelSize
-        font.bold: true
-    }
-    Text {
-        id: honestText
-        visible: chip._open
-        x: chip.style.castChipPad
-        y: nameText.y + nameText.height + 4
-        width: chip.width - 2 * chip.style.castChipPad - castButton.width - chip.style.castConfirmGap
-        wrapMode: Text.WordWrap
-        text: chip.honest
-        color: Theme.textMuted
-        font.family: chip.fontFamily
-        font.pixelSize: chip.style.figureSize
-    }
-    PanoButton {
-        id: castButton
-        objectName: "castButton"
-        visible: chip._open
-        x: chip.width - chip.style.castChipPad - width
-        y: chip.height - chip.style.castChipPad - height
-        text: "Cast"
-        accent: true
-        ground: Theme.surface
-        fontFamily: chip.fontFamily
-        height: chip.style.buttonHeight
-        onClicked: {
-            chip.confirming = false;
-            if (chip.service)
-                chip.service.castStart(chip.deviceId);
-        }
-    }
-
-    // a click: the confirm step; while it is connecting a click asks it to stop. The confirm step is left by leaving it.
-    MouseArea {
-        id: area
-        anchors.fill: parent
-        hoverEnabled: true
-        enabled: !chip._open
-        cursorShape: Qt.PointingHandCursor
-        onClicked: {
-            if (!chip.service)
-                return;
-            if (chip.busy) {
-                chip.service.castStop();
-            } else {
-                // a click on a notice is a click: the notice goes and the confirm step opens (it was ignored for the notice's 6 s)
-                if (chip.notice !== "")
-                    chip.service.castDismissNotice();
-                chip.confirming = true;
+        Column {
+            x: chip.style.castChipPad
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.max(0, castButton.x - x - 5)
+            spacing: 1
+            Text {
+                width: parent.width
+                elide: Text.ElideRight
+                text: chip.deviceName
+                color: Theme.textPrimary
+                font.family: chip.fontFamily
+                font.pixelSize: chip.style.tileLabelSize
+                font.bold: true
+            }
+            Text {
+                width: parent.width
+                elide: Text.ElideRight
+                text: chip.summary
+                color: chip.notice ? Theme.error : Theme.textMuted
+                font.family: chip.fontFamily
+                font.pixelSize: chip.style.figureSize
             }
         }
-    }
-    HoverHandler {
-        id: leave
-        enabled: chip._open
-        onHoveredChanged: if (!leave.hovered) chip.confirming = false
+        MouseArea {
+            objectName: "castSettings"
+            height: parent.height
+            width: castButton.x
+            enabled: !!chip.service && !chip.service.castActive
+            Accessible.name: chip.deviceName + " settings"
+            Accessible.role: Accessible.Button
+            onClicked: {
+                if (chip.notice)
+                    chip.service.castDismissNotice();
+                chip.configure();
+            }
+        }
+        PanoButton {
+            id: castButton
+            objectName: "castButton"
+            width: 32
+            height: chip.style.buttonHeight
+            x: chip.width - width - 7
+            anchors.verticalCenter: parent.verticalCenter
+            enabled: !!chip.service && (!chip.service.castActive || chip.busy)
+            opacity: enabled ? 1 : 0.45
+            text: String.fromCodePoint(chip.busy ? 0xF04DB : 0xF0118)
+            Accessible.name: (chip.busy ? "Stop " : "Cast to ") + chip.deviceName
+            fontFamily: "Symbols Nerd Font"
+            fontPixelSize: chip.style.castMarkSize
+            bold: false
+            horizontalPadding: 0
+            minWidth: 0
+            accent: chip.moonlight && !chip.busy
+            onClicked: {
+                if (chip.busy)
+                    chip.service.castStop();
+                else
+                    chip.service.castStart(chip.deviceId);
+            }
+        }
     }
 }

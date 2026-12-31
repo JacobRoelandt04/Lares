@@ -45,7 +45,7 @@ import "../common/components/Mix.js" as Mix
 // WHILE THE SESSION IS LOCKED the title would still display the last window that was active. The focused
 // window is nobody's business behind a lock, so the face says who is away instead: `lockedName` is
 // the lock's own greeting name (first word of the account's name, lares.jsonc / lockscreen.jsonc), the title reads
-// "<name> is away" ("Away" with no name) and the mark is the Arch Linux logo -- not a lock, the power reel already has
+// "<name> is away" ("Away" with no name) and the mark is the system's own -- not a lock, the power reel already has
 // one. It rides the ordinary class machinery: the class is `~locked`, so the app change drifts the mark and the title
 // swaps by the same morph as any other, and when the lock lets go the focused window's own facts are all still there.
 // The tray is not reachable while locked (the bars take no input), so the button is inert as well.
@@ -60,9 +60,9 @@ import "../common/components/Mix.js" as Mix
 //
 // THE SAME LOGO IS THE FALLBACK: some windows provide no icon (the steam update window), and wear the same logo as
 // when locked. A class that no icon resolves for -- no override of the user's (lares.jsonc
-// icons.overrides), and no desktop entry whose Icon the theme has -- wears the Arch logo (AppIcon.archFallback). No guessing: the
+// icons.overrides), and no desktop entry whose Icon the theme has -- wears the system's mark (AppIcon.markFallback). No guessing: the
 // answer is only given once the desktop entries have been scanned (before that every class is unresolved). `~desktop` -- no window --
-// is the Arch logo too (wherever "desktop" is named).
+// is the system's mark too (wherever "desktop" is named).
 // THE MARK is the icon the active icon theme gives the app (AppIcon), drawn as it is; nothing is baked.
 //
 // ORIENTATION. The bar's frame is rotated with its edge, so the face is laid
@@ -116,9 +116,9 @@ Item {
         : btn.owner && btn.owner.hoverName !== "" ? btn.owner.hoverName
         : !btn.ready ? "" : btn.empty ? (btn.style ? btn.style.desktopText : "Desktop") : btn.window.shownTitle
     readonly property string titleKey: btn.locked ? btn.cls : btn.owner && btn.owner.hoverName !== "" ? "tray:" + btn.owner.hoverName : btn.cls
-    // Whether a class that nothing resolves for may wear the Arch logo: only once the desktop entries have been scanned (before
+    // Whether a class that nothing resolves for may wear the system's mark: only once the desktop entries have been scanned (before
     // that every class is unresolved). `~desktop` and `~locked` are the logo outright (IconResolve).
-    readonly property bool archFallback: !!btn.appLookup && btn.appLookup.scanned && !btn.locked
+    readonly property bool markFallback: !!btn.appLookup && btn.appLookup.scanned && !btn.locked
 
     // The mark drifts with exactly the morph that replaced the title because the
     // APP changed (the morph's key is the class; a tray name in the bar is not).
@@ -190,7 +190,7 @@ Item {
                 appId: btn.info ? btn.info.desktopId : ""
                 icon: btn.info ? btn.info.icon : ""
                 kind: "app"
-                archFallback: btn.archFallback
+                markFallback: btn.markFallback
                 x: Math.round((cell.width - width) / 2)
                 y: Math.round((cell.height - height) / 2 + (btn._driftMark ? cell.drift * (1 - title.inF) : 0))
                 width: size
@@ -208,7 +208,7 @@ Item {
                 appId: markOld.prevInfo ? markOld.prevInfo.desktopId : ""
                 icon: markOld.prevInfo ? markOld.prevInfo.icon : ""
                 kind: "app"
-                archFallback: btn.archFallback
+                markFallback: btn.markFallback
                 x: Math.round((cell.width - width) / 2)
                 y: Math.round((cell.height - height) / 2 - cell.drift * title.outF)
                 width: size

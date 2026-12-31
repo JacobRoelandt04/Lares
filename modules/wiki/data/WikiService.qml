@@ -101,6 +101,8 @@ Item {
         (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/lares/wiki"
     // The tool: an ARRAY, ["python3", <shellDir>/tools/wiki/wiki.py] by default.
     property alias command: runner.command
+    // Exits 0 when there is a model to process with: ollama is installed here, or wiki.jsonc names another machine's.
+    property var modelCommand: ["sh", "-c", "case $1 in *//localhost*|*//127.0.0.1*) command -v ollama > /dev/null ;; esac", "sh", cfg.config.ollamaUrl]
     property bool dryRun: false
     property var notifier: null
     // The shell's silicon service (SiliconService | SiliconMock): the GPU mode is asked of it. Null = not driven. Read by the
@@ -451,7 +453,14 @@ Item {
     Timer {
         id: startup
         interval: 0
-        onTriggered: {
+        onTriggered: modelCheck.running = true
+    }
+    // Without a model nothing can be processed, so nothing is asked: a machine that has just got Lares has none.
+    Process {
+        id: modelCheck
+        command: root.modelCommand
+        onExited: code => {
+            if (code !== 0) return;
             root._asksArmed = true;
             root._evalRefill();
             root._repostAsks();

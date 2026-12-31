@@ -4,12 +4,12 @@
 
 var SPEC = {
     dayStartHour: ["int", 4, 0, 23],
-    weekStart: ["int", 1, 1, 7],
+    weekStart: ["int", null, 1, 7],
     sessionBreakMin: ["int", 5, 0, 1440],
     maxBackdateS: ["int", 900, 0, 86400],
     flushS: ["int", 300, 1, 86400],
     checkS: ["int", 60, 1, 86400],
-    digest: ["bool", true],
+    digest: ["bool", false],
     ignore: ["list", [], ["text", undefined]],
     aliases: ["map", {}, ["text", undefined]],
     names: ["map", {}, ["text", undefined]],

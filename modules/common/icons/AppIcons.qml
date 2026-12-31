@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "../system"
 import "IconResolve.js" as R
 
 // =============================================================================
@@ -34,7 +35,6 @@ QtObject {
     property var overrides: ({})
     // The one icon shown when nothing else resolves (the theme's; the shell's own asset when the theme lacks it too).
     property string fallbackName: "application-x-executable"
-    readonly property string archLogo: "/usr/share/pixmaps/archlinux-logo.svg"
     readonly property string fallbackAsset: Qt.resolvedUrl("fallback.svg")
 
     // Bumps when overrides or the fallback change. Read it first in a binding.
@@ -85,13 +85,13 @@ QtObject {
             file: p => root.checkedPath(p) !== "" ? "file://" + encodeURI(p) : "",
             overrides: root.overrides,
             fallbackName: root.fallbackName,
-            archLogo: root.archLogo,
+            marks: Machine.marks,
             fallbackAsset: root.fallbackAsset,
             home: root._home
         };
     }
 
-    // -> { url, how }: the image source and the rule that answered ("arch" | "override" | "path" | "name" | "script" | "fallback" |
+    // -> { url, how }: the image source and the rule that answered ("mark" | "override" | "path" | "name" | "script" | "fallback" |
     // "asset"; probes and tips read the second). Cheap (a few string compares and a theme lookup Qt caches).
     function resolve(q: var): var {
         void root._serial;

@@ -51,7 +51,7 @@ ShellRoot {
                 id: qr
                 objectName: "qr"
                 anchors.centerIn: parent
-                maxSize: 330
+                side: 330
             }
         }
 

@@ -36,7 +36,7 @@ const ARMS = {
     nodedup: ['    if (out.x !== spec.position[0] || out.y !== spec.position[1]) return "position";',
               '    if (true) return "position";'],
     castident: ["    if (out.castId)\n        return out.castId;\n", ""],
-    castdefault: ["            if (isCast(o.name)) {\n                spec.mode = CAST_MODE;", "            if (false) {\n                spec.mode = CAST_MODE;"],
+    castdefault: ["            if (isCast(o.name)) {\n                spec.mode =", "            if (false) {\n                spec.mode ="],
     castmirror: ['    if (isCast(name) && name !== CAST_STANDIN) return "";', ''],
     castoff: ["    return !!spec.enabled || isCast(name);", "    return !!spec.enabled;"],
     grownoff: ["if (byId[c] && !isInternal(byId[c].name)) specById[c].enabled = true;", ""],

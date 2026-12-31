@@ -14,17 +14,20 @@
 #     forgetstays   a Forget arm never falls back                                -> saved.forget.fallback + bt.forget.fallback FAIL
 #     wrongwatch    the pad card's Start ignores the length chosen               -> pad.watch.start FAILS
 #     noband        the strips draw no band (an empty path)                      -> watch.band.ink FAILS
+#     qrwrapped     the join code stands in an Item shown only while the code is  -> net.share.qr FAILS
+#     vpndeaf       a VPN's question for its password does not open its page       -> vpn.ask.takes.the.page FAILS
+#     copyplain     the password is copied without the secret mark                -> net.share.copy.sent FAILS
 #
 # Nothing here touches the machine: the mock has no process, file or bus; private XDG dirs; `echo` / `true` stand in for the file picker and
 # nm-connection-editor.
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 NAME=AERIAL_PANELS
-declare -A NEEDLE=([nofocus]='net.pw.focus' [keepsecret]='net.share.close.keeps.nothing' [wrongintent]='net.disconnect' [nosearchesc]='saved.search.esc.clears' [forgetnow]='saved.forget.arm bt.forget.arm' [forgetstays]='saved.forget.fallback bt.forget.fallback' [wrongwatch]='pad.watch.start' [noband]='watch.band.ink')
+declare -A NEEDLE=([nofocus]='net.pw.focus' [keepsecret]='net.share.close.keeps.nothing' [wrongintent]='net.disconnect' [nosearchesc]='saved.search.esc.clears' [forgetnow]='saved.forget.arm bt.forget.arm' [forgetstays]='saved.forget.fallback bt.forget.fallback' [wrongwatch]='pad.watch.start' [noband]='watch.band.ink' [qrwrapped]='net.share.qr' [copyplain]='net.share.copy.sent' [vpndeaf]='vpn.ask.takes.the.page')
 if [ "${ARM:-}" = all ] && [ -z "${AP_INNER:-}" ]; then
     . tools/dev/result_lib.sh
     bad=0
-    for a in ${ONLY_ARMS:-nofocus keepsecret wrongintent nosearchesc forgetnow forgetstays wrongwatch noband}; do
+    for a in ${ONLY_ARMS:-nofocus keepsecret wrongintent nosearchesc forgetnow forgetstays wrongwatch noband qrwrapped copyplain vpndeaf}; do
         sb="/tmp/lares-sbx-aerial-p-arm-$a"
         # each arm in a FRESH copy of the tree this stands in -- also inside a gate's box copy, which has no .git, so the runner would
         # not re-exec and every arm would patch the same copy (an ARM=all loop in one copy carries every earlier arm's patch)
@@ -83,6 +86,24 @@ PY
         forgetnow) arm modules/aerial/secondary/ForgetButton.qml '        if (!btn.armed) {' '        if (false) {' ;;
         wrongwatch) arm modules/aerial/secondary/PadPanel.qml 'onClicked: if (panel.vm) panel.vm.startWatch(parseInt(panel.watchFor))' 'onClicked: if (panel.vm) panel.vm.startWatch(3600)' ;;
         noband) arm modules/aerial/secondary/WatchStrip.qml '        const b = Fold.bands(' '        const b = ({ ok: "", slow: "", fail: "" }) || Fold.bands(' ;;
+        qrwrapped) arm $N '        QrView {
+            objectName: "joinQr"
+            text: panel.joinText
+            side: parent.width
+            radius: panel.look.radius
+        }' '        Item {
+            width: parent.width
+            height: qrA.visible ? qrA.implicitHeight : 0
+            visible: qrA.visible
+            QrView {
+                id: qrA
+                objectName: "joinQr"
+                text: panel.joinText
+                side: 188
+            }
+        }' ;;
+        vpndeaf) arm modules/aerial/secondary/VpnPanel.qml '            panel.page = "saved";' '            void 0;' ;;
+        copyplain) arm modules/aerial/secondary/CopyButton.qml 'copier.copy(btn.secret, true,' 'copier.copy(btn.secret, false,' ;;
         forgetstays) arm modules/aerial/secondary/ForgetButton.qml '        onTriggered: btn.armed = false' '        onTriggered: void 0' ;;
         *) echo "unknown ARM $ARM"; exit 2 ;;
     esac

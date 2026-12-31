@@ -18,18 +18,25 @@ def h(*_):
 signal.signal(signal.SIGTERM, h)
 signal.signal(signal.SIGINT, h)
 
+if a[:1] == ["hosts"]:
+    out({"devices": [{"id": "moonlight", "name": "Moonlight", "protocol": "moonlight", "capable": True}]})
+    sys.exit(0)
+
 if a[:1] == ["scan"]:
     secs = arg("--seconds", "8")
     if secs == "7":
         out({"event": "error", "reason": "scan", "detail": "NetworkManager has no Wi-Fi Direct device"}); sys.exit(1)
     if secs == "6":
-        time.sleep(1.5)
+        try:
+            time.sleep(1.5)
+        except Stop:
+            sys.exit(0)
     out({"devices": [{"id": "wfd:02:AE:00:00:0A:01", "index": 0, "mac": "02:AE:00:00:0A:01", "name": "[TV] Living Room OLED 65", "protocol": "wfd", "capable": True, "note": ""},
                      {"id": "wfd:6E:11:22:33:44:55", "index": 1, "mac": "6E:11:22:33:44:55", "name": "Pixel 9", "protocol": "wfd", "capable": False, "note": "not advertising Wi-Fi Display"}],
         })
     sys.exit(0)
 
-sc = int(arg("--device").split(":")[-1], 16)
+sc = 0 if arg("--device") == "moonlight" else int(arg("--device").split(":")[-1], 16)
 def st(s): out({"event": "state", "state": s})
 def stats(n):              # the tool's own form (lares-cast, class Figures)
     out({"event": "stats", "age": n, "reconnects": 0, "fps": 30.0, "dropped": n, "repeated": 2 * n, "behindMs": 12, "kbps": 8312, "rttMs": 4.1, "signalDbm": -52, "linkMbps": 866.7})
@@ -50,7 +57,17 @@ def stream(count=None):
 
 try:
     st("scanning"); st("connecting")
-    if sc == 1:
+    if sc == 0:
+        assert arg("--monitor") in ("eDP-1", "LARES-CAST-1")
+        assert ("--audio" if arg("--bitrate") == "14M" else "--no-audio") in a
+        assert arg("--res") in ("1280x720", "1920x1080") and arg("--fps") in ("30", "60")
+        if arg("--monitor") == "LARES-CAST-1":
+            size = arg("--res").split("x")
+            out({"event": "mode", "width": int(size[0]), "height": int(size[1]), "fps": int(arg("--fps")),
+                 "choices": {"1280x720": {"30": 40, "60": 40}, "1920x1080": {"30": 40, "60": 40}}})
+        st("streaming")
+        time.sleep(300)
+    elif sc == 1:
         stream()
     elif sc == 2:
         st("negotiating"); raw('{"event":"mode","width":1920,'); time.sleep(0.4); raw('"height":1080,"fps":30}\n'); wanted(); st("streaming")
@@ -72,7 +89,7 @@ try:
         out({"event": "retry", "n": 1}); st("scanning"); st("connecting"); stream()
     elif sc == 8:
         stream(2)
-        out({"event": "failed", "reason": "capture", "detail": "wf-recorder exited immediately during WFD streaming."})
+        out({"event": "failed", "reason": "capture", "detail": "cast-capture exited immediately during WFD streaming."})
         out({"event": "ended", "code": 1}); out({"event": "ended", "code": 1}); sys.exit(1)
 except Stop:
     st("stopping"); st("ended"); out({"event": "ended", "code": 0}); sys.exit(0)

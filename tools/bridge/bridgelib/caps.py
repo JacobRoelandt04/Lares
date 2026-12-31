@@ -9,6 +9,7 @@ press tries again (the user's review 2026-11-19: one failed Wi-Fi shot left the 
 ACTIONS = ("mirror", "mountUsb", "mountWifi", "send", "shot", "ring", "clip", "key", "pair", "unpair", "arm", "facts", "unlock")
 TRYABLE = ("mirror", "mountUsb", "mountWifi", "send", "shot", "key", "arm", "facts", "unlock")
 
+HINT_SETUP = "lares setup names the package"          # one list of what is called what on which distribution (tools/shell/needs.tsv)
 HINT_PLUG = "Plug it in once, or pair it for Wireless debugging (Details)"
 
 
@@ -24,7 +25,7 @@ def _kdc_gate(dev, env, need_plugin=None, need_reach=True):
     """None when KDE Connect can serve this device, else the refusal."""
     state = env.get("kdeconnect", "missing")
     if state == "missing":
-        return no("KDE Connect is missing", "sudo pacman -S kdeconnect")
+        return no("KDE Connect is missing", HINT_SETUP)
     if state != "running":
         return no("KDE Connect is not running")
     k = dev.get("kdc")
@@ -44,7 +45,7 @@ def adb_path(dev, env):
     """(via, None) or (None, refusal): how adb can reach the phone, usb | tcp."""
     have = env["have"]
     if not have.get("adb"):
-        return None, no("adb is missing", "sudo pacman -S android-tools")
+        return None, no("adb is missing", HINT_SETUP)
     a, u, k = dev.get("adb"), dev.get("usb"), dev.get("kdc")
     if a and a["transport"] == "usb" and a["state"] == "device":
         return "usb", None
@@ -73,16 +74,16 @@ def can_table(dev, env, cfg, tries=None):
     if refusal:
         out["mirror"] = refusal
     elif not have.get("scrcpy"):
-        out["mirror"] = no("scrcpy is missing", "sudo pacman -S scrcpy")
+        out["mirror"] = no("scrcpy is missing", HINT_SETUP)
     else:
         out["mirror"] = ok(via)
 
     # the cable's files
     m = dev.get("mounts", {}).get("usb", {})
     if not have.get("aft"):
-        out["mountUsb"] = no("aft-mtp-mount is missing", "sudo pacman -S android-file-transfer")
+        out["mountUsb"] = no("aft-mtp-mount is missing", HINT_SETUP)
     elif not have.get("fusermount"):
-        out["mountUsb"] = no("fusermount3 is missing", "sudo pacman -S fuse3")
+        out["mountUsb"] = no("fusermount3 is missing", HINT_SETUP)
     elif m.get("state") in ("mounted", "stale", "mounting"):
         out["mountUsb"] = ok()
     elif not u:
@@ -99,7 +100,7 @@ def can_table(dev, env, cfg, tries=None):
     # the Wi-Fi files (KDE Connect's sftp)
     m = dev.get("mounts", {}).get("wifi", {})
     if not have.get("sshfs"):
-        out["mountWifi"] = no("sshfs is missing", "sudo pacman -S sshfs")
+        out["mountWifi"] = no("sshfs is missing", HINT_SETUP)
     elif m.get("state") in ("mounted", "stale", "mounting"):
         out["mountWifi"] = ok()
     else:

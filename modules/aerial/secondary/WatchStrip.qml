@@ -94,7 +94,6 @@ Item {
         width: parent.width
         height: strip._boxH
         baseRadius: 4
-        surfaceColor: Theme.listBox
         backgroundColor: Theme.headerBox
         bevelColor: Theme.bevel
         shadowColor: Theme.border

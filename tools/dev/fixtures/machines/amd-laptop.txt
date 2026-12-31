@@ -1,0 +1,20 @@
+```text
+Lares 1a2b3c4d5 in the folder, 1a2b3c4d5 deployed
+
+does the shell start
+  starts       yes, in 2.9 s. Loaded unseen: the deployed 1a2b3c4d5
+
+this machine
+  model        Framework Laptop 13 (AMD Ryzen 7040Series), a laptop
+  system       Fedora Linux, Linux 7.2.9-200.fc44.x86_64, Hyprland 0.57.2, Quickshell 0.3.2, Qt 6.11.1
+  processor    AMD Ryzen 7 7840U w/ Radeon 780M Graphics, 16 threads, 31 GB of memory
+  graphics     AMD Radeon 740M / 760M / 780M Graphics, in the processor
+  screens      eDP-1 2256 x 1504 at 1.5, the shell at 1.5
+  battery      BAT1, with a charge limit
+  profiles     low-power, balanced, performance
+  network      Wi-Fi (MEDIATEK MT7922 802.11ax PCI Express Wireless Network Adapter), Bluetooth
+  lights       the panel's, the keyboard's
+  sleep        suspend
+  login        asks for the password
+  kept in      ~/.local/state/lares/machine.json
+```

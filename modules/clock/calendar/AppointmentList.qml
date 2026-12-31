@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../../common/components/Mix.js" as Mix
 import "../../common/theme"
+import "../../common/locale"
 import QtQml.Models
 import "../../common/components" as Common
 
@@ -59,7 +60,6 @@ Item {
     property color mutedColor:    Theme.textFaint
     property color fainterColor:  Mix.c(Theme.textFaint, Theme.surface, 0.5)
 
-    property color surfaceColor:    Theme.surface
     property color backgroundColor: Theme.panelSunk
     property color bevelColor:      Theme.bevel
     property color shadowColor:     Theme.shadowDeep
@@ -74,6 +74,15 @@ Item {
     // area, its fades and the visibility overlay all end above it. 0 reserves
     // nothing.
     property real footReserve: 0
+    // Host-driven body overlay (e.g. Pomodoro calendar summary): 0 = appointments,
+    // 1 = overlay body shown below the ONE shared panel/header/separator so the
+    // weekday, date and carved box never double-blend or dip in opacity.
+    property real overlayExtent: 0
+    property string overlayTag: ""
+    property color overlayTagColor: Theme.timerFocus
+    readonly property real _bodyPresence: Math.max(0, 1 - 2 * root.overlayExtent)
+    readonly property real _overlayPresence: Math.max(0, 2 * root.overlayExtent - 1)
+    readonly property real bodyTop: separator.y + separator.height + 6
 
     property int animDuration: 240
     property int animStaggerMs: 55
@@ -84,15 +93,6 @@ Item {
     implicitWidth: 260
     implicitHeight: 420
 
-    function _weekday(d) {
-        return ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"][d.getDay()];
-    }
-    function _monthDay(d) {
-        return ["January","February","March","April","May","June",
-                "July","August","September","October","November","December"][d.getMonth()]
-            + " " + d.getDate();
-    }
-
     // ------------------------------------------------------------------
     // Panel ShadowBox
     // ------------------------------------------------------------------
@@ -102,7 +102,6 @@ Item {
         baseWidth: width
         baseHeight: height
         baseRadius: 16
-        surfaceColor: root.surfaceColor
         backgroundColor: root.backgroundColor
         bevelColor: root.bevelColor
         shadowColor: root.shadowColor
@@ -124,7 +123,7 @@ Item {
         spacing: -2
 
         Text {
-            text: root._weekday(root.day)
+            text: Notation.text(root.day, "dddd")
             color: root.textColor
             font.pixelSize: 22
             font.family: root.fontFamily
@@ -133,7 +132,8 @@ Item {
             elide: Text.ElideRight
         }
         Text {
-            text: root._monthDay(root.day)
+            id: monthDayLabel
+            text: Notation.text(root.day, "d MMMM")
             color: root.mutedColor
             font.pixelSize: 13
             font.family: root.fontFamily
@@ -147,6 +147,22 @@ Item {
         y: Math.round(headerBlock.y + (headerBlock.height - height) / 2)
         color: root.mutedColor
         rotation: root._headerExtent * 180
+        opacity: root._bodyPresence
+        visible: root._bodyPresence > 0.001
+    }
+
+    Text {
+        id: overlayTagText
+        objectName: "appointmentOverlayTag"
+        x: Math.round(root.width - 14 - implicitWidth)
+        y: Math.round(headerBlock.y + monthDayLabel.y + (monthDayLabel.implicitHeight - implicitHeight) / 2)
+        text: root.overlayTag
+        color: root.overlayTagColor
+        font.pixelSize: 11
+        font.family: root.fontFamily
+        font.bold: true
+        opacity: root._overlayPresence
+        visible: root._overlayPresence > 0.001 && root.overlayTag !== ""
     }
 
     MouseArea {
@@ -155,7 +171,8 @@ Item {
         y: headerBlock.y - 4
         width: parent.width - 28
         height: headerBlock.height + 8
-        cursorShape: Qt.PointingHandCursor
+        enabled: root.overlayExtent < 0.01
+        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
         onClicked: root._headerExpanded = !root._headerExpanded
         z: 5    // above the headerBlock children but below the overlay
     }
@@ -172,12 +189,23 @@ Item {
     }
 
     // ------------------------------------------------------------------
-    // Scrollable body
+    // Scrollable body (wrapped so a host body overlay fades the appointments
+    // out over the first half without touching the shared panel or header).
     // ------------------------------------------------------------------
+    Item {
+        id: apptBody
+        x: 0
+        y: separator.y + separator.height
+        width: parent.width
+        height: Math.max(0, parent.height - y)
+        opacity: root._bodyPresence
+        visible: root._bodyPresence > 0.001
+        enabled: root.overlayExtent < 0.5
+
     Flickable {
         id: scrollArea
         x: root.sideInset
-        anchors.top: separator.bottom
+        anchors.top: parent.top
         anchors.topMargin: 6
         anchors.bottom: parent.bottom
         anchors.bottomMargin: root.bodyFoot + root.footReserve
@@ -460,6 +488,7 @@ Item {
             fadeHeight: root.seamFadeHeight
         }
     }
+    } // apptBody
 
     // ==================================================================
     // THE EVENTS' TIME LEFT. The rows' stripes are gauges (AppointmentRow): this

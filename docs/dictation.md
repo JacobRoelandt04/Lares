@@ -4,7 +4,7 @@
 
 Speech to text, on this laptop, into whatever text field has the keyboard. Press fn+F10 (the microphone key) and speak: the words of the
 sentence you are saying appear underlined in the field and correct themselves as you go; a pause writes the sentence for good. Press
-again to stop. English or Dutch, one language per take, detected from your first words (Shift+fn+F10 forces Dutch). Fillers ("uh",
+again to stop. English or Dutch, one language per take, detected from your first words (Shift+fn+F10 forces one of the two: `altLanguage`). Fillers ("uh",
 "um") are never written, and a pause right after one is thinking, not the end of the sentence. With the NVIDIA card on the bus (Hybrid
 or Smart mode) a take runs there; otherwise on the Arc iGPU. The tidy pass (on by default) removes false starts, repeats and stutters. Two more
 keys (round 5): Ctrl+fn+F10 transcribes the sound of the focused window (a video, a call) onto the clipboard, and Alt+fn+F10 asks the
@@ -31,9 +31,9 @@ local model a spoken question. A PROTOTYPE, ON by default since December 2026 (`
 - `tools/stt/setup.sh` -- the one-time setup (venv, packages, the picked model, lares-ime). `tools/stt/fetch.py` -- downloads; `fetch.py remove`
   deletes a model. `tools/stt/bench.py` + `tools/dev/stt_bench.sh` -- the bench (`--dgpu` for the NVIDIA card); `tools/stt/tidy_cases.tsv`
   -- the tidy pass's test sentences.
-- The keys: `tools/shell/lares` BINDS_TABLE (`XF86Launch5` -> `lares:dictate`, `SHIFT + XF86Launch5` -> `lares:dictate-nl`,
-  `CTRL + XF86Launch5` -> `lares:dictate-source`, `ALT + XF86Launch5` -> `lares:dictate-ask`); `lares deploy` writes them
-  into keybinds.lua's keys block.
+- The keys: the `dictate` actions of `tools/shell/lares.lua`; `lares keys` proposes free ones. The words below name the keys of the laptop it was
+  made on, whose microphone key is fn+F10 (`XF86Launch5` -> `lares:dictate`, `SHIFT + XF86Launch5` -> `lares:dictate-nl`,
+  `CTRL + XF86Launch5` -> `lares:dictate-source`, `ALT + XF86Launch5` -> `lares:dictate-ask`).
 
 ## What you can do
 
@@ -54,7 +54,7 @@ local model a spoken question. A PROTOTYPE, ON by default since December 2026 (`
   and answers it hands-free (`docs/llm.md`, "Spoken asks"), with the window you were in as context and, when that window is a
   terminal, the directory of its shell (commands run there). Nothing is typed and nothing is copied by the dictation; a take with no
   words asks nothing (a toast says so), and so does one that ends any other way than cleanly.
-- **Shift+fn+F10**: the same in Dutch, no detection. Without it the language is detected from the first ~1.5 s of speech; until then the
+- **Shift+fn+F10**: the same in one language, no detection: `altLanguage`, else your system's when it is one of the two, else English. Without it the language is detected from the first ~1.5 s of speech; until then the
   words come in the language of the last take, and a take that turns out to be the other language is heard again in the right one
   (a correction like any other).
 - Where the words go: the shell's own fields first -- the notes editor and the LLM prompt, when the popup they are in has the caret
@@ -114,13 +114,13 @@ text rules" below), `askEndMs` (2500: a voice ask ends this long after its last 
 | `unmute` | a muted mic (or one at 0 %) is unmuted for the take; false: the take does not start and says so | true |
 | `aura` | the aura comes with a take | true |
 | `copy` | `"fallback"` (what no field took) or `"always"` (the whole text; never of a take a secret field saw) | `"fallback"` |
-| `language`, `altLanguage` | the plain key's (`"auto"`, `"en"`, `"nl"`) and the Shift key's | `"auto"`, `"nl"` |
+| `language`, `altLanguage` | the plain key's (`"auto"`, `"en"`, `"nl"`) and the Shift key's (null: the system's own language when dictation writes it, else English) | `"auto"`, null |
 
 ## Setting it up (the user's steps)
 
-1. `tools/stt/setup.sh` (about 10 GB with the iGPU's compiled model: a private Python with onnxruntime's CUDA build and cuDNN, the
-   models for the iGPU and the NVIDIA card, the tidy model, lares-ime; no root, nothing system-wide; CUDA's own libraries are Arch's
-   `cuda` package, already installed).
+1. `tools/stt/setup.sh` (about 10 GB with the iGPU's compiled model: a private Python, the models, the tidy
+   model, lares-ime; no root, nothing system-wide). Where there is an NVIDIA card it also fetches onnxruntime's CUDA build and cuDNN
+   (~800 MB); CUDA's own libraries are the system's (Arch: the package `cuda`).
 2. `lares deploy` (the keys).
 3. Nothing: dictation is on by default (`"dictation": { "enabled": false }` in `~/.config/quickshell/config/lares.jsonc` turns it off).
 4. Check on the desktop (only the desktop can prove these): VS Code shows the underlined words (if not: `--enable-wayland-ime` in

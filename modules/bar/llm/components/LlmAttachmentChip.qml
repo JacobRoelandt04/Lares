@@ -124,7 +124,7 @@ Item {
     property Item   overlayItem: null
 
     property string fontFamily: "Inter"
-    property string monoFamily: "Consolas"
+    property string monoFamily: Fonts.mono
     property real   chipSize: 64
     property real   radius: 10
     // ---- Tunables ----
@@ -141,7 +141,6 @@ Item {
     property real   textPreviewMaxHeight: 260
 
     // ---- Palette ----
-    property color surfaceColor: Theme.panelSunk     // ground the chip sits on
     property color fillColor: Theme.headerBox        // the chip's own fill
     property color bevelColor: Theme.bevel
     property color shadowColor: Theme.border
@@ -509,7 +508,6 @@ Item {
     ShadowBox {
         anchors.fill: parent
         baseRadius: root.radius
-        surfaceColor: root.surfaceColor
         backgroundColor: root.fillColor
         bevelColor: root.bevelColor
         shadowColor: root.shadowColor

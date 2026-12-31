@@ -15,8 +15,7 @@
 // `text` is never empty: the last rules always hold.
 //
 // WHAT THE CARD ALREADY SAYS, and this line therefore never repeats: the
-// temperature and condition NOW, today's high and low, feels-like now. A rule whose whole content is a warning's type is
-// skipped while that warning is up (SUPPRESSED_BY below). The line is about
+// temperature and condition NOW, today's high and low, feels-like now. The line is about
 // what comes NEXT: when something starts or stops, how far a value goes.
 //
 // THE RULES, first that holds wins. Hours are `model.hourly` (hourly[0] is the
@@ -88,11 +87,7 @@
 //   precip-now/soon  the condition word as an adjective ("Heavy"): the card
 //                    has it and the bars show the amount -- radar lines use
 //                    the plain word
-//   gusts            a wind warning (suppressed)
-//   frost            a cold / ice / snow warning (suppressed)
 //   heat             the peak (the line gives the hours, the card the high)
-//   fog              a fog warning (suppressed)
-//   precip-later     a rain / thunder warning (suppressed)
 //   tomorrow/sun     nothing on the card is about tomorrow or the sun
 //
 // DAY WORDS. Within the next 3 hours a clock time needs no day ("Rain
@@ -143,21 +138,6 @@ var THRESHOLDS = {
     frostH: 18,
     fogLaterH: 12,
     heatH: 12
-};
-
-// Warning types (WM.KMI_WARNING_TYPES slugs) -> the rule each one
-// already covers.
-var SUPPRESSED_BY = {
-    wind: ["gusts"],
-    thunderstorm_strong_gusts: ["gusts", "precip-later"],
-    thunder_wind_rain: ["gusts", "precip-later"],
-    thunder: ["precip-later"],
-    thunderstorm_large_rainfall: ["precip-later"],
-    rain: ["precip-later"],
-    fog: ["fog"],
-    ice_or_snow: ["frost"],
-    cold: ["frost"],
-    coldspell: ["frost"]
 };
 
 var PRECIP_RANK = { thunder: 5, hail: 4, snow: 3, sleet: 2, rain: 1 };
@@ -218,7 +198,7 @@ function _rank(h) {
 function dayWord(F, nowMs, ms) {
     if (ms - nowMs < 3 * HOUR_MS)
         return "";
-    const a = WM.localParts(nowMs), b = WM.localParts(ms);
+    const a = F.parts(nowMs), b = F.parts(ms);
     const dayA = Date.UTC(a.year, a.month - 1, a.day), dayB = Date.UTC(b.year, b.month - 1, b.day);
     const d = Math.round((dayB - dayA) / 86400000);
     if (d === 0)
@@ -254,20 +234,9 @@ function _first(hours, from, to, pred) {
     return -1;
 }
 
-function _suppressed(model) {
-    const out = {};
-    const ws = model.warnings || [];
-    for (let i = 0; i < ws.length; i++) {
-        const ids = SUPPRESSED_BY[ws[i].type];
-        if (ids)
-            for (let j = 0; j < ids.length; j++)
-                out[ids[j]] = true;
-    }
-    return out;
-}
-
-function _sameDate(a, b) {
-    return WM.dateKey(a) === WM.dateKey(b);
+function _sameDate(F, a, b) {
+    const p = F.parts(a), q = F.parts(b);
+    return p.day === q.day && p.month === q.month && p.year === q.year;
 }
 
 // The temperatures the card prints (WeatherHero): now, feels-like now, today's
@@ -411,7 +380,7 @@ function ruleHeat(c) {
     // Hot hours still ahead today, not now.
     const nowT = _num(c.cur.temp);
     if (hs.length > 0 && !hot(hs[0]) && !(nowT !== null && nowT >= T.hotC)) {
-        const i0 = _first(hs, 1, T.heatH, function (h) { return hot(h) && _sameDate(h.timeMs, c.now); });
+        const i0 = _first(hs, 1, T.heatH, function (h) { return hot(h) && _sameDate(c.F, h.timeMs, c.now); });
         if (i0 >= 0) {
             const i1 = _first(hs, i0 + 1, T.horizonH, function (h) { return !hot(h); });
             const span = function (word) { return _window(c.F, c.now, word, hs[i0].timeMs, i1 >= 0 ? hs[i1].timeMs : null); };
@@ -475,7 +444,7 @@ function rulePrecipLater(c) {
 function ruleUv(c) {
     const T = c.T;
     const hs = c.hours;
-    const high = function (h) { const u = _num(h.uv); return u !== null && u >= T.uvHigh && _sameDate(h.timeMs, c.now); };
+    const high = function (h) { const u = _num(h.uv); return u !== null && u >= T.uvHigh && _sameDate(c.F, h.timeMs, c.now); };
     const i0 = _first(hs, 0, T.horizonH, high);
     if (i0 < 0)
         return null;
@@ -592,12 +561,7 @@ function evaluate(model, F, nowMs, thresholds) {
         nowcast: model.nowcast || [],
         shown: cardFigures(model, F)
     };
-    const off = _suppressed(model);
-    return RULES.map(function (r) {
-        if (off[r.id])
-            return null;
-        return r.fn(c);
-    });
+    return RULES.map(function (r) { return r.fn(c); });
 }
 
 function line(model, F, nowMs, thresholds) {

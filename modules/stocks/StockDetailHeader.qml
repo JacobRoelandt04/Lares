@@ -4,6 +4,7 @@ import QtQuick
 
 import "../common/theme"
 import "../common/components"
+import "../common/locale"
 import "../common/components/Mix.js" as Mix
 import "data/StocksFormat.js" as F
 import "data/Markets.js" as Markets
@@ -214,9 +215,9 @@ Item {
         const w = t => Math.ceil(dateFM.advanceWidth(t));
         const days = [], months = [];
         for (let k = 0; k < 7; k++)
-            days.push(Qt.formatDateTime(new Date(2026, 0, 5 + k, 18, 58), "ddd"));
+            days.push(Notation.text(new Date(2026, 0, 5 + k), "ddd"));
         for (let k = 0; k < 12; k++)
-            months.push(Qt.formatDateTime(new Date(2026, k, 28, 18, 58), "MMM"));
+            months.push(Notation.text(new Date(2026, k, 28), "MMM"));
         let best = 0;
         if (range === "1D") {
             // a time, and the exchange's offset when its clock is not this machine's (scrubText): the offset's own shape, two
@@ -313,13 +314,13 @@ Item {
     // the facts line names the exchange. The offset is the quote's moved by the zone's DST rule (Markets.offsetAt), so a
     // bar from before the exchange's change reads right (`readMs`: when the quote was read, now unless a test says). tools/dev/dst_audit_cases.js K4.
     function scrubText(t, readMs) {
-        const fmt = head.range === "1D" ? "hh:mm" : head.range === "5D" || head.range === "1M" ? "ddd d MMM hh:mm" : "d MMM yyyy";
+        const fmt = head.range === "1D" ? "HH:mm" : head.range === "5D" || head.range === "1M" ? "ddd d MMM HH:mm" : "d MMM yyyy";
         const q = head.q;
         if (!q || !head._num(q.gmtoffset) || (q.gmtoffset === 0 && !q.tz))
-            return Qt.formatDateTime(new Date(t), fmt);
+            return Notation.text(t, fmt);
         const off = Markets.offsetAt(q, t, readMs > 0 ? readMs : Date.now());
         const w = new Date(t + off * 1000);
-        const text = Qt.formatDateTime(new Date(w.getUTCFullYear(), w.getUTCMonth(), w.getUTCDate(), w.getUTCHours(), w.getUTCMinutes()), fmt);
+        const text = Notation.text(new Date(w.getUTCFullYear(), w.getUTCMonth(), w.getUTCDate(), w.getUTCHours(), w.getUTCMinutes()), fmt);
         if (head.range !== "1D" || off === -new Date(t).getTimezoneOffset() * 60)
             return text;
         const a = Math.abs(off), hh = Math.floor(a / 3600), mm = Math.round((a % 3600) / 60);

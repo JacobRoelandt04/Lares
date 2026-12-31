@@ -7,7 +7,7 @@ import "HelperProto.js" as Proto
 import "SiliconModel.js" as Model
 import "MockTimeline.js" as TL
 import "CardwireParse.js" as CW
-import "PowerMath.js" as Pm
+import "../../common/system/PowerMath.js" as Pm
 
 // =============================================================================
 // SiliconMock.qml -- silicon's service with no machine behind it: the SAME members as SiliconService
@@ -25,7 +25,8 @@ import "PowerMath.js" as Pm
 // THE DEVICE (the status the helper would report, cardwire's mode, the charge limit, the MUX record) is
 // the mock's own state, changed by the intents with a simulated settle + write (`settleMs`, `writeMs`);
 // `refuseNext` ("cpu" | "gpu" | "battery" | "mux") makes the next write of that zone fail, which
-// exercises the animate-back-and-explain path; `helperPresent` / `cardwirePresent` false greys a zone.
+// exercises the animate-back-and-explain path; `helperPresent` / `cardwirePresent` false greys a zone, and `daemonPresent` true gives
+// the CPU's back without the helper (power-profiles-daemon: the profile and nothing else); `lacks` is another machine.
 //
 // THE MACHINE AT WILL (a reviewer's knobs over the timeline; each takes effect at once and plays what
 // the machine's own change would -- an AC change pulses and plugs): `machinePct` (0..100, -1 follows
@@ -70,7 +71,12 @@ Item {
     property int writeMs: 150
     property string refuseNext: ""
     property bool helperPresent: true
+    property bool daemonPresent: false
     property bool cardwirePresent: true
+    // what the machine it plays has not got (the service's own `lacks`): { battery, limit, profiles, gpu }, each true or not there
+    property var lacks: ({})
+    // where the one graphics chip of a machine with one is ("processor" | "card"; "" is a machine with two)
+    property string graphics: ""
     property int machinePct: -1
     property string machineAc: ""
     property string machineDgpu: ""
@@ -86,10 +92,14 @@ Item {
     property var memoryOverride: null
     // MOCK ONLY (the mockup's Display group): an external display is connected to the NVIDIA card's HDMI connector (the fact `display.hdmi`;
     // the service reads it from /sys/class/drm). A DisplayLink dock or a USB-C display is not this fact, so there is no knob for them.
+    property var partNames: ({ cpu: "Ultra 9 185H", gpu: "RTX 4060", board: "N6506MV" })
     property bool hdmiConnected: false
 
     // ---- the service's members -------------------------------------------------------------------
     property bool popupOpen: false
+    // The host's battery reader (a BatteryData that is not live): every reading of the timeline is published there too, so what the
+    // shell hangs on its one reader follows the mock.
+    property var batteryReader: null
     readonly property string idleState: ladder.level
     property var config: Model.defaultConfig()
     property var configWarnings: []
@@ -104,6 +114,7 @@ Item {
     readonly property var igpu: vm.igpu
     readonly property var gpu: vm.gpu
     readonly property var memory: vm.memory
+    readonly property var names: vm.names
     readonly property var display: vm.display
     readonly property var battery: vm.battery
     readonly property var helper: vm.helper
@@ -146,7 +157,7 @@ Item {
         if (!root._cpuReady())
             return root._refuse("cpu", root._cpuWhy());
         const merged = Object.assign({}, root._cpuPatch, patch);
-        const v = Proto.validatePatch(merged, root._shown());
+        const v = Proto.validatePatch(merged, root._cpuShown());
         if (!v.ok)
             return root._refuse("cpu", v.why);
         root._cpuPatch = merged;
@@ -312,7 +323,7 @@ Item {
         if (Model.PROFILES.indexOf(name) < 0)
             return;
         PowerBus.dropAll("external");
-        const lp = Model.linkedPatch(root.config, name, root._shown());
+        const lp = Model.linkedPatch(root.config, name, root._cpuShown());
         root._status = root._applied(root._status, lp.patch);
         root.osd(Model.osdProfile(name));
         root._compute();
@@ -351,6 +362,7 @@ Item {
     property real _lastFullMs: 0
     property real _outcomeSeenAt: 0
     property var _pm: Pm.newState()
+    property var _told: []          // the battery's events since the facts were last built
     property var _sample: null
     property var _prev: null
     property int _readings: 0       // the timeline's steps so far: the mock's reading serial (a tick is one; the service's is its beat's)
@@ -378,18 +390,25 @@ Item {
     HoldFollower {
         id: holds
         current: Model.PROFILES[vm.profileTarget]
-        ready: root.helperPresent && root.helperOk
+        ready: root._cpuReady()
         onSwitchRequested: name => root._switchProfile(name)
     }
 
     function _cpuReady() {
-        return root._helperUp() && root._shown().features.profile;
+        return root._cpuShown().features.profile;
     }
 
+    readonly property string _cpuAway: root.helperPresent && !root.helperOk ? root._helperWhy : "power-profiles-daemon is not running"
     function _cpuWhy() {
-        return root.helperPresent
-            ? "Power control is unavailable: " + root._helperWhy
-            : "Power profiles need the silicon helper, which is not installed";
+        return "Power control is unavailable: " + root._cpuAway;
+    }
+
+    // What sets the profile, as the service's `_cpu`: the helper's status, or the daemon's, which has the profile and nothing else.
+    function _cpuShown() {
+        const st = root._helperUp() ? root._shown() : null;
+        if (st && st.features.profile || !root.daemonPresent)
+            return st || Proto.normaliseStatus(null);
+        return Proto.normaliseStatus({ features: { profile: true }, values: { profile: root._status.values.profile }, lists: { profiles: root._status.lists.profiles } });
     }
 
     // The helper as the shell sees it: installed and answering, and the status it would report (a
@@ -401,7 +420,7 @@ Item {
     }
     readonly property string _helperWhy: "the helper speaks protocol 2, this shell speaks 1 (mock)"
     function _shown() {
-        const hide = root.hiddenFeatures || [];
+        const hide = (root.hiddenFeatures || []).concat(root.lacks.profiles ? ["profile"] : [], root.lacks.limit ? ["chargeLimit"] : []);
         if (hide.length === 0 && root.muxUnitActive)
             return root._status;
         const st = JSON.parse(JSON.stringify(root._status));
@@ -432,7 +451,7 @@ Item {
     }
 
     function _switchProfile(name) {
-        const shown = root._shown();
+        const shown = root._cpuShown();
         const lp = Model.linkedPatch(root.config, name, shown);
         const v = Proto.validatePatch(lp.patch, shown);
         if (!v.ok)
@@ -650,9 +669,13 @@ Item {
 
     // The timeline's dGPU with the machine knob over it.
     function _gpuOf(s) {
-        if (root.machineDgpu === "")
-            return s;
         const g = Object.assign({}, s);
+        if (root.machineDgpu === "") {
+            // (a card that is alone draws the desktop too: it has readings with nobody on it)
+            if (root.graphics === "card" && !g.smi)
+                g.smi = { util: 6, tempC: 41, watts: 21.5, vramUsedMB: 1130, vramTotalMB: 8176 };
+            return g;
+        }
         const busy = root.machineDgpu === "busy";
         // "stale": the card went to sleep and the list of its users has not been read since (the service reads it on a beat)
         const stale = root.machineDgpu === "stale";
@@ -679,6 +702,7 @@ Item {
             r.events.forEach(function (kind) {
                 if (kind === "full")
                     root._lastFullMs = Date.now();
+                root._told.push(kind);
                 root.batteryEvent(kind);
             });
             if (r.acChanged !== null)
@@ -712,9 +736,10 @@ Item {
         if (s === null)
             return;
         const b = root._batteryOf(s.battery);
-        const sample = { present: true, status: b.status, pct: b.pct, cycles: 197, energyNowWh: b.energyNowWh, energyFullWh: root._fullWh, energyFullDesignWh: 75, powerNowW: b.powerW, voltageNowV: 16.8 };
+        const sample = root.lacks.battery ? null : { present: true, status: b.status, pct: b.pct, cycles: 197, energyNowWh: b.energyNowWh, energyFullWh: root._fullWh, energyFullDesignWh: 75, powerNowW: b.powerW, voltageNowV: 16.8 };
         const limit = root._status.values.chargeLimit;
         const opts = { limitPct: typeof limit === "number" ? limit : 100, lowChargeThreshold: root.config.battery.lowAt };
+        const figures = sample ? Pm.figures(root._pm, sample, opts) : null;
         // a FLOOR that raised nothing (the machine was at or above it) is no hold to caption
         const winner = PowerBus.heldProfile !== "" && (!PowerBus.heldIsFloor || holds.raised) ? PowerBus.holds[PowerBus.heldBy] : null;
         const hasHelper = root.helperPresent;
@@ -726,26 +751,34 @@ Item {
                 : hasHelper ? { installed: true, ok: false, why: root._helperWhy }
                 : { installed: false, ok: false, why: "the silicon helper is not installed (mock)" },
             status: shown,
+            cpu: { ok: root._cpuReady(), why: root._cpuAway, status: root._cpuShown() },
             sensors: { clockMHz: s.clockMHz, loadPct: s.loadPct, tempC: s.tempC, cores: s.cores, igpuBusy: s.igpuBusy },
             cardwire: {
-                present: root.cardwirePresent, why: "cardwire is not running (mock)", mode: root._mode, modes: root._modes,
+                present: root.cardwirePresent && !root.lacks.gpu, why: "cardwire is not running (mock)", mode: root._mode, modes: root._modes,
                 dState: s.dState, holders: s.holders, blocked: root._blocked,
                 policies: CW.filterPolicies(root._allPolicies, root._blocked), config: root._cwConfig
             },
             smi: s.smi,
-            battery: { sample: sample, figures: Pm.figures(root._pm, sample, opts), ac: b.ac, limitPct: limit },
+            battery: { sample: sample, figures: figures, ac: b.ac, limitPct: limit },
             overheadW: 0.4, lastFullMs: root._lastFullMs,
             hold: winner ? { source: PowerBus.heldBy, profile: PowerBus.heldProfile, reason: winner.reason } : null,
             muxOutcomeSeenAt: root._outcomeSeenAt,
             ignoredApps: root._ignored,
             muxWindows: { bootS: root.bootWindowS, promptS: root.promptWindowS },
             afterMuxMode: root._afterMuxMode,
+            names: root.partNames,
+            lacks: root.lacks,
+            graphics: root.graphics,
             memory: root._memoryFacts(s.memory),
             display: { hdmi: root.hdmiConnected }
         });
+        if (root.batteryReader)
+            root.batteryReader.publish(sample, figures, b.ac, typeof limit === "number" ? limit : null, root._told);
+        root._told = [];
         root._afterMux();
         root._bootCheck();
     }
+    onBatteryReaderChanged: root._compute()
 
     // The service's rule (Model.afterMuxPlan, SiliconService._afterMux): the mode asked for with a way back from dGPU-only,
     // once the restart is over, is set through cardwire as a normal step is, ONCE, and forgotten.
@@ -785,6 +818,10 @@ Item {
     onMachineAcChanged: root._step()
     onMachineDgpuChanged: root._step()
     onMachineHoldersChanged: root._step()
+    // (which machine it is is bound where the mock is made, and may first be read in the middle of a reader's own binding)
+    onGraphicsChanged: Qt.callLater(root._step)
+    onLacksChanged: Qt.callLater(root._compute)
+    onPartNamesChanged: Qt.callLater(root._compute)
     onConfigChanged: root._compute()
 
     Component.onCompleted: root._step()

@@ -67,10 +67,11 @@ import "RemapRule.js" as RemapRule
 // ~100 ms (below), so the content is held out of sight until the bar is whole and then shown in ONE frame.
 //
 // OVER A FULLSCREEN WINDOW. Top is drawn UNDER a fullscreen window, so a popup opened by a KEY -- the clipboard,
-// the launcher, any popup a key opens tomorrow -- over one would take the keyboard blind. EVERY popup opened while this screen's focused
-// window is fullscreen FLOATS (GooeyEngine: THE FLOATING POPUP: a free pill off its face, the bars drawn away) and this window goes to the
+// the launcher, any popup a key opens tomorrow -- over one would take the keyboard blind. EVERY popup opened while this screen shows a
+// fullscreen window FLOATS (GooeyEngine: THE FLOATING POPUP: a free pill off its face, the bars drawn away) and this window goes to the
 // Overlay layer in the frame that shows the popup's start: no second surface and no step, see "over a fullscreen window" below. The rule
-// keys on the fullscreen window at the moment of opening, not on a module.
+// keys on the fullscreen window at the moment of opening, not on a module. A popup that was open BEFORE it is under it, unseen, and with
+// everything else of this window out of the reach of the pointer and the keys until the fullscreen ends (`inert`).
 // =============================================================================
 PanelWindow {
     id: win
@@ -186,9 +187,8 @@ PanelWindow {
 
     WlrLayershell.layer: win.overlayWanted ? WlrLayer.Overlay : WlrLayer.Top
     WlrLayershell.namespace: "lares-bar"
-    WlrLayershell.keyboardFocus: win.locked ? WlrKeyboardFocus.None
-        : screenFrame.engine.keyboardFocus === "exclusive" ? WlrKeyboardFocus.Exclusive
-        : screenFrame.engine.keyboardFocus === "onDemand" ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: win._keysWanted === "exclusive" ? WlrKeyboardFocus.Exclusive
+        : win._keysWanted === "onDemand" ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
     exclusionMode: ExclusionMode.Ignore
     anchors {
         left: true
@@ -198,14 +198,14 @@ PanelWindow {
     }
     color: "transparent"
     surfaceFormat.opaque: false
-    mask: !win.presented ? heldMask : win.locked ? lockedMask : sideSwipe.grabbing ? wholeMask : gooeyMask
+    mask: !win.presented || win.inert ? heldMask : win.locked ? lockedMask : sideSwipe.grabbing ? wholeMask : gooeyMask
     // A side-button swipe's hidden pointer may be anywhere in the window: the button comes up over THIS surface (the compositor gives the
     // focus to what is under it), so the whole of it takes input until the pointer is back.
     Region {
         id: wholeMask
         item: body
     }
-    // THE FIRST FRAME: nothing takes input before it is shown
+    // Nothing takes input before THE FIRST FRAME is shown, nor under a fullscreen window (NOTHING TO SEE, NOTHING TO TOUCH)
     Region {
         id: heldMask
     }
@@ -275,88 +275,75 @@ PanelWindow {
 
     // ---- over a fullscreen window ---------------------------------------------------------------------
     // Top is drawn UNDER a fullscreen window, so a popup that floats over one (GooeyEngine: THE FLOATING POPUP -- every popup opened while
-    // this screen's focused window is fullscreen) needs this window on the Overlay layer, and the bars are drawn away for it, so it is the
+    // this screen shows a fullscreen window) needs this window on the Overlay layer, and the bars are drawn away for it, so it is the
     // popup alone that is over the video, not the whole shell. On Hyprland 0.57 a Top surface under a fullscreen window has alpha 0 and gets NO
     // frame callbacks, and one Qt frame swapped there is never answered: 100 ms later Qt calls the window unexposed and runs no polish and no
     // frame again, and `set_layer` goes out in a polish and only takes effect on a commit, which is a swap. So the window must not
     // draw while it is covered: FROZEN (`updatesEnabled`), it has no frame waiting for an answer and stays exposed, and the rise is an ordinary
     // frame: thaw, polish (`set_layer`), the popup's first frame, one commit, on the next vsync of a normal open. (A remap of the
     // window would cost 200-300 ms behind every key: on a layer surface Quickshell DELETES the QQuickWindow, and a new context, scene graph and
-    // first frame follow.) After the popup's close the window stays up (ShellFrame.floatParked), since going down is a frame nobody answers.
-    readonly property bool overlayWanted: screenFrame.floatRaised
-    // Frames keep coming for `floatSettleMs` after a close, for its last frame and the input region that follows it: both are only sent in a frame.
+    // first frame follow.) After the popup's close the window stays up (ShellFrame.windowUp), since going down is a frame nobody answers.
+    readonly property bool overlayWanted: screenFrame.windowUp
+    // This screen shows a fullscreen window: whatever of this window is not on the Overlay layer is under it.
+    readonly property bool _covered: screenFrame.fullscreenHere
+    // NOTHING TO SEE, NOTHING TO TOUCH: under a fullscreen window and with no popup floating over it, this window takes no pointer (`mask`), no
+    // key (GooeyEngine.keyboardFocus, ShellFrame.escapeWanted) and, up on Overlay, shows nothing (`visibleMask`). Over the lock it is on show.
+    readonly property bool inert: screenFrame.covered && !screenFrame.engine.floatOverlay
+    // Up on Overlay it has to SAY that it is empty -- after a popup's close, after an unlock -- and says it in a frame: frames keep coming for
+    // `floatSettleMs`.
+    readonly property bool _upEmpty: win.inert && win.overlayWanted
     property int floatSettleMs: 120
     property bool _floatSettling: false
-    readonly property bool _frozen: win._covered && !win.locked && win._drawn && !screenFrame.engine.floatOverlay && !win._floatSettling && !(win.overlayWanted && riseWatch.running) && !win.remapping
-    updatesEnabled: !win._frozen
-    // COVERED IS FROZEN IN THE TURN IT IS HEARD, AND THEN ASKED: the shell's own reaction to the fullscreen is a frame in the air, so the freeze cannot wait for an answer. But
-    // `fullscreenHere` is "the workspace has a fullscreen window", which a MAXIMIZED window is too, and over that the bars stay on screen: frozen, they would stand
-    // still. So one read: anything but a real fullscreen thaws again. (A stale window only costs the remap below.)
-    property bool _covered: false
-    property int _coverSeq: 0
-    property int _coverReadSeq: 0
-    property bool _coverPending: false
-    readonly property bool _fullscreenHere: screenFrame.fullscreenHere
-    on_FullscreenHereChanged: {
-        win._coverSeq++;
-        if (win._fullscreenHere) {
-            win._covered = true;
-            if (!coverRead.running) {
-                win._coverPending = false;
-                win._coverReadSeq = win._coverSeq;
-                coverRead.running = true;
-            } else {
-                win._coverPending = true;
-            }
-        } else {
-            win._coverPending = false;
-            win._leaveCovered();
-        }
+    function _settle(): void {
+        win._floatSettling = true;
+        floatSettle.restart();
     }
-    // Hold osd-pill mapped BEFORE _covered drops so QUnifiedTimer stays off single-window vsync until a thawed frame runs.
+    on_UpEmptyChanged: {
+        if (win._upEmpty)
+            win._settle();
+    }
+    readonly property bool _frozen: win.inert && win._drawn && !win._floatSettling && !(win.overlayWanted && riseWatch.running) && !win.remapping
+    updatesEnabled: !win._frozen
+    on_CoveredChanged: {
+        if (!win._covered)
+            win._leaveCovered();
+    }
+    // UP AND EMPTY. What a frozen window last told the compositor is what counts for as long as it is covered, and under most fullscreen
+    // windows that does no harm: Hyprland gives a Top surface it hides neither the pointer nor a click. Two do harm, and only a frame can take
+    // them back; a frame on Top is never answered (above), so for the rest of this fullscreen the window goes up to Overlay, where it is, and says
+    // there that it shows nothing, takes no pointer and wants no key:
+    //   - THE KEYBOARD: a surface that held it keeps it, seen or not, and the fullscreen window gets no key at all (a game that starts while the
+    //     LLM's composer has the keys);
+    //   - A SURFACE THAT IS NEW ON TOP -- one that maps, or comes down from Overlay -- under a fullscreen window counts as ABOVE it until the next
+    //     fullscreen or change of workspace (Hyprland's layers:allow_new_top_layers_over_existing_fullscreen, on by default): every click on the
+    //     place of an unseen popup is then the popup's. So a cover heard within `newOnTopMs` of such a moment is taken to have come before it.
+    // Not for every cover: an Overlay surface, empty or not, costs a game its direct way to the screen (scanout, tearing).
+    // It waits for the read (ShellFrame.fullscreenSure): over a maximized window the bars are on show, and they would blink.
+    property int newOnTopMs: 500
+    property real _newOnTopAt: -1e12
+    // the keyboard the compositor was last asked for: what the frame that was made last took with it
+    property string _keysTold: "none"
+    readonly property string _keysWanted: win.locked ? "none" : screenFrame.engine.keyboardFocus
+    readonly property bool _coverSure: screenFrame.fullscreenSure
+    on_CoverSureChanged: {
+        if (win._coverSure && !screenFrame.windowUp
+                && (win._keysTold !== "none" || !win._drawn || win.remapping || Date.now() - win._newOnTopAt < win.newOnTopMs))
+            screenFrame.holdUp();
+    }
+    // The osd-pill is held mapped past the cover, so QUnifiedTimer stays off single-window vsync until a thawed frame runs.
     function _leaveCovered() {
-        if (win._covered && win._drawn)
+        if (win._drawn)
             win._thawHold = true;
-        win._covered = false;
         floatSettle.stop();
         win._floatSettling = false;
         if (!win._frozen && win._thawHold && !win.remapping && !win.overlayWanted && !riseWatch.running)
             win._armWatch(true);
     }
-    function _notCovered() {
-        win._leaveCovered();
-        screenFrame.parkFloat(false);
-    }
-    Process {
-        id: coverRead
-        command: ["hyprctl", "-j", "activewindow"]
-        onExited: {
-            if (win._coverPending && win._fullscreenHere) {
-                win._coverPending = false;
-                win._coverReadSeq = win._coverSeq;
-                coverRead.running = true;
-            } else {
-                win._coverPending = false;
-            }
-        }
-        stdout: StdioCollector {
-            onStreamFinished: {
-                if (win._coverReadSeq !== win._coverSeq || win._coverPending || !win._fullscreenHere)
-                    return;
-                try {
-                    if (JSON.parse(text).fullscreen !== 2)
-                        win._notCovered();
-                } catch (e) {
-                    win._notCovered();
-                }
-            }
-        }
-    }
-    // Parked it shows nothing, and the compositor is told so: a surface on Overlay is otherwise blended over every frame of the film.
+    // Up and empty it shows nothing, and the compositor is told so: a surface on Overlay is otherwise blended over every frame of the film.
     Region {
         id: nothingVisible
     }
-    HyprlandWindow.visibleMask: screenFrame.floatParked && !screenFrame.engine.floatOverlay ? nothingVisible
+    HyprlandWindow.visibleMask: win._upEmpty ? nothingVisible
         : inkRegion.ready && !win._inkWhole ? inkRegion : null
     // THE INK (lares.jsonc `workarounds.visibleInk`, off by default; GooeyInk): Hyprland blends this surface under every frame of
     // the shell, all of the output; told where the ink can be -- the bands of the edges with bars, the popups, toasts and OSD that are
@@ -369,7 +356,7 @@ PanelWindow {
         engine: screenFrame.engine
         on: win.services.shellConfig.visibleInk
     }
-    readonly property string _inkMode: screenFrame.floatParked && !screenFrame.engine.floatOverlay ? "empty"
+    readonly property string _inkMode: win._upEmpty ? "empty"
         : inkRegion.ready && !win._inkWhole ? "rects" : "whole"
     readonly property bool _inkWhole: !win.presented || win.locked || screenFrame.engine.floatOverlay || Theme.crossfading
         || Theme.fadeProgress > 0 || wipeLoader.item !== null || identifyHost.visible || InkWhole.whole
@@ -378,29 +365,31 @@ PanelWindow {
         interval: win.floatSettleMs
         onTriggered: win._floatSettling = false
     }
-    // A FROZEN WINDOW CAN STILL BE STALE: a frame swapped between the cover and the shell hearing of it (or a screen that was covered while
-    // another had the focus, or a start under a fullscreen window) leaves it unexposed. Then no frame starts, and only a new surface will do.
+    // A FROZEN WINDOW CAN STILL BE STALE: a frame swapped between the cover and the shell hearing of it (a window that goes fullscreen on a
+    // screen without the focus is known only from the read, some 50 ms later) leaves it unexposed. Then no frame starts, and only a new surface will do.
     // `riseStallMs` from the rise with no frame begun: remap. All this window shows is under the film at that moment, so it costs only the time.
     // A MISSING `afterAnimating` ALONE NEVER REMAPS (the 2026-11-17 freeze: six remaps in a row right after a resume, then a shell whose GUI thread
     // never came back). An idle shell can rise without producing a frame ("an update() of an item with no contents schedules no frame"), so the
-    // first expiry only ASKS for one (`window.update()`) and waits another period; the remap needs that second silence too, and happens at
-    // most once per `remapCooldownMs` per window -- a skipped one is logged once, and the window stays as it is (a stale window costs a
-    // slow open; a remap storm costs the render thread). The rule: RemapRule.js (tools/dev/shell_remap_cases.js).
+    // first expiry only ASKS for one (`window.update()`) and waits another period; the remap needs that second silence too, and one that brought
+    // no frame is not repeated within `remapCooldownMs`, nor are there ever more than `remapsAtMost` in that time -- a skipped one is logged once
+    // and made when the pause is over. The rule: RemapRule.js (tools/dev/shell_remap_cases.js).
     property int riseStallMs: 64
     property int remapCooldownMs: 10000
+    property int remapsAtMost: 3
     property bool remapping: false
     property bool _frameAsked: false
     property bool _skipLogged: false
     property bool _watchingThaw: false
     property bool _thawHold: false
-    property real _lastRemapMs: -1e12
+    property var _remaps: []            // the last ones, oldest first: { at, drew } (RemapRule.js)
+    property bool _remapUnseen: false   // no frame has begun since the last one
     visible: !win.remapping
     Timer {
         id: riseWatch
         interval: win.riseStallMs
         onTriggered: {
-            const elapsed = Date.now() - win._lastRemapMs;
-            const what = RemapRule.decide(win._frameAsked, elapsed, win.remapCooldownMs);
+            const pause = RemapRule.pauseMs(win._remaps, Date.now(), win.remapCooldownMs, win.remapsAtMost);
+            const what = RemapRule.decide(win._frameAsked, pause);
             if (what === "ask") {
                 win._frameAsked = true;
                 const w = body.Window.window;
@@ -410,22 +399,22 @@ PanelWindow {
                 riseWatch.restart();
             } else if (what === "skip") {
                 if (!win._skipLogged)
-                    console.log("LARES remap " + win.outputName + " skipped (no frame, but one remap already in the last " + win.remapCooldownMs + " ms)");
+                    console.log("LARES remap " + win.outputName + " skipped (no frame, but none for " + Math.ceil(pause) + " ms more: RemapRule.js)");
                 win._skipLogged = true;
                 if (win._watchingThaw || win.overlayWanted) {
                     win._frameAsked = false;
-                    riseWatch.interval = Math.max(win.riseStallMs, Math.ceil(win.remapCooldownMs - elapsed) + 16);
+                    riseWatch.interval = Math.max(win.riseStallMs, Math.ceil(pause) + 16);
                     riseWatch.restart();
                 }
             } else {
                 console.log("LARES remap " + win.outputName + " (no frame " + win.riseStallMs + " ms after the rise, none " + win.riseStallMs + " ms after asking)");
-                win._lastRemapMs = Date.now();
+                win._remaps = win._remaps.slice(1 - win.remapsAtMost).concat([{ at: Date.now(), drew: false }]);
+                win._remapUnseen = true;
+                win._newOnTopAt = Date.now();
                 win._frameAsked = false;
                 win._watchingThaw = false;
-                if (win._covered) {
-                    win._floatSettling = true;
-                    floatSettle.restart();
-                }
+                if (win._covered)
+                    win._settle();
                 win.remapping = true;
                 Qt.callLater(() => {
                     win.remapping = false;
@@ -447,9 +436,12 @@ PanelWindow {
         win._watchingThaw = false;
     }
     onOverlayWantedChanged: {
-        if (win.overlayWanted)
+        if (win.overlayWanted) {
             win._armWatch(false);
-        else if (!win._watchingThaw) {
+            return;
+        }
+        win._newOnTopAt = Date.now();
+        if (!win._watchingThaw) {
             if (win._thawHold)
                 win._armWatch(true);
             else
@@ -466,23 +458,26 @@ PanelWindow {
         }
     }
     Connections {
-        target: screenFrame.engine
-        function onFloatOverlayChanged() {
-            if (screenFrame.engine.floatOverlay) {
-                floatSettle.stop();
-                win._floatSettling = false;
-            } else if (screenFrame.fullscreenHere) {
-                win._floatSettling = true;
-                floatSettle.restart();
-            }
-        }
-    }
-    Connections {
         target: body.Window.window
         enabled: riseWatch.running
         function onAfterAnimating() {
             win._stopWatch();
             win._skipLogged = false;
+        }
+    }
+    Connections {
+        target: body.Window.window
+        enabled: win._remapUnseen && !win.remapping
+        function onAfterAnimating() {
+            win._remaps[win._remaps.length - 1].drew = true;
+            win._remapUnseen = false;
+        }
+    }
+    Connections {
+        target: body.Window.window
+        enabled: win._keysTold !== win._keysWanted
+        function onAfterAnimating() {
+            win._keysTold = win._keysWanted;
         }
     }
     Connections {

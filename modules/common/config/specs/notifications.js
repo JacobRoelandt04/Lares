@@ -44,8 +44,8 @@ var SPEC = {
     idleMs: ["int", 60000, 1, null],
     sounds: {
         low: SOUNDS([]),
-        normal: SOUNDS(["~/.local/share/sounds/notification.mp3", "/usr/share/sounds/notification.mp3"]),
-        critical: SOUNDS(["~/.local/share/sounds/notification-critical.mp3", "~/.local/share/sounds/notification.mp3", "/usr/share/sounds/notification.mp3"])
+        normal: SOUNDS(["~/.local/share/sounds/notification.mp3"]),
+        critical: SOUNDS(["~/.local/share/sounds/notification-critical.mp3", "~/.local/share/sounds/notification.mp3"])
     },
     soundVolume: ["num", -1, -1, 1],
     dnd: {
@@ -58,7 +58,6 @@ var SPEC = {
         holdScreencast: ["bool", true]
     },
     apps: ["map", {
-        "kitty": { focusSuppress: false },
         "org.freedesktop.network-manager-applet": { drop: true },
         "NetworkManager Applet": { drop: true },
         "nm-applet": { drop: true },
@@ -94,7 +93,7 @@ var SPEC = {
                 timeoutMs: ["int", undefined, -1, null],
                 title: ["text", undefined]
             }],
-            hibernate: ["word", "dud", ["dud", "systemctl"]],
+            hibernate: ["word", "power", ["power", "systemctl"]],
             limitReached: ["bool", false],
             fastDrain: {
                 enabled: ["bool", true], factor: ["num", 2, 1.2, 20], minW: ["num", 15, 1, 300], minutes: ["num", 5, 1, 120], tauMin: ["num", 30, 1, 600],
@@ -106,7 +105,7 @@ var SPEC = {
         usb: SOURCE({
             mount: ["bool", true],
             openAfterMount: ["bool", true],
-            openCommand: ["argv", ["kitty", "-o", "background_opacity=0.75", "--title", "yazi", "yazi", "{path}"]],
+            openCommand: ["argv", null],
             unsafeWarn: ["bool", true],
             safeSec: ["num", 10, 0, 3600],
             debounceMs: ["num", 600, 100, 10000]

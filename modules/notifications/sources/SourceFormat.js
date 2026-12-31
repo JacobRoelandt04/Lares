@@ -78,12 +78,6 @@ function dayKey(ms) {
     return d.getFullYear() + "-" + _two(d.getMonth() + 1) + "-" + _two(d.getDate());
 }
 
-// ms -> "14:30" local.
-function hm(ms) {
-    var d = new Date(ms);
-    return _two(d.getHours()) + ":" + _two(d.getMinutes());
-}
-
 // A name made safe to sit inside a notification key (keys are compared whole; no separator
 // characters of ours may appear in a piece).
 function keyPart(s) {

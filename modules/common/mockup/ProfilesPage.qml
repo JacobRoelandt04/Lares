@@ -3,14 +3,15 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "../theme"
 
 // =============================================================================
 // ProfilesPage -- the framework's own tab, appended after the mockup's.
 //
 // Profiles: every tweakable value as one JSON file, saved, loaded,
 // overwritten and deleted here, above the derived `default` profile that
-// mirrors the mockup's val: entries. File defaults: "Save to mockup" and
-// "Reset everything", with the save script's report underneath.
+// mirrors the mockup's val: entries. Saved values: Save and "Reset
+// everything", with the save script's report underneath.
 // =============================================================================
 MockupPage {
     id: profilesPage
@@ -23,7 +24,7 @@ MockupPage {
 
     Label {
         Layout.fillWidth: true
-        text: "A profile is every tweakable value as one JSON file under " + (profilesPage.store ? profilesPage.store.profileDir : "") + ". Load applies it in one go; the * marks then show what differs from the mockup's defaults."
+        text: "A profile is every tweakable value as one JSON file under " + (profilesPage.store ? profilesPage.store.profileDir : "") + ". Load applies it in one go; the * marks then show what differs from the saved values."
         color: "#8A8A8C"
         font.family: "Audiowide"
         font.pixelSize: 13
@@ -150,14 +151,14 @@ MockupPage {
     }
 
     TipGroup {
-        title: "File defaults"
-        blurb: "The val: entries in " + (profilesPage.store ? profilesPage.store.mockupFile.replace(/^.*\//, "") : "the mockup") + ", which Reset and the * marks compare against."
+        title: "Saved values"
+        blurb: "What you kept, in " + (profilesPage.store ? profilesPage.store.looksFile : "") + "; for the rest the val: entries in " + (profilesPage.store ? profilesPage.store.mockupFile.replace(/^.*\//, "") : "the mockup") + ". Reset and the * marks compare against them. Load `default` and Save to go back to Lares's own."
     }
 
     TipRow {
-        tip: "Same as the button in the strip above: writes every * value of the mockup's own lists (not a themed or a file-backed one) into the module that ships it and into the mockup's val: entries, and reports each one below."
+        tip: "Same as the button in the strip above: keeps every * value of the mockup's own lists (not a themed or a file-backed one) beside your settings, the shell follows, and each one is reported below."
         Button {
-            text: profilesPage.store && profilesPage.store.saving ? "Saving…" : "Save to mockup"
+            text: profilesPage.store && profilesPage.store.saving ? "Saving…" : "Save"
             enabled: profilesPage.store && !profilesPage.store.saving && profilesPage.saveableTotal > 0
             onClicked: profilesPage.store.saveToMockup()
         }
@@ -179,7 +180,7 @@ MockupPage {
         Layout.fillWidth: true
         text: profilesPage.store ? profilesPage.store.saveStatus : ""
         color: "#5D5D5F"
-        font.family: "Consolas"
+        font.family: Fonts.mono
         font.pixelSize: 12
         wrapMode: Text.Wrap
     }

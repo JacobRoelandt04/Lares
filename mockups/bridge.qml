@@ -13,7 +13,7 @@ import "modules/bridge/data/BridgeScenarios.js" as Scenarios
 
 // =============================================================================
 // mockups/bridge.qml -- the bridge's popup on the mockup framework: the PHONE whose screen is the control panel
-// (modules/bridge/BridgePopup.qml), alone on the stage at its own implicit size (320 x 664), over a BridgeService that is NOT
+// (modules/bridge/BridgePopup.qml), alone on the stage at its own implicit size (342 x 664), over a BridgeService that is NOT
 // live: it starts nothing and reads the scenarios of BridgeScenarios (docs/contracts/bridge.md). There is no live switch here:
 // the real tool is the user's, behind SHELL_SERVICES, and this mockup never reaches the machine.
 //
@@ -23,7 +23,7 @@ import "modules/bridge/data/BridgeScenarios.js" as Scenarios
 // screen's durations. Colours is the device sheet's inks (the plate is the phone's own paint, so they are fixed colours).
 //
 // Env (this file's own; the framework's GRAB / GRAB_MS apply), applied once, 400 ms after load, for renders:
-//   BRIDGE_SCENARIO=none|pairing|asleep|wifi|wired|mirroring|mounted|transfer|error   (default wired)
+//   BRIDGE_SCENARIO=none|pairing|asleep|wifi|wired|other|mirroring|mounted|transfer|error   (default wired)
 //   BRIDGE_PAGE=mirror|files|pair|device   open that page
 //   BRIDGE_FACE=back                       turn to the back
 //   BRIDGE_POSE=<turns>                    hold the body at that many turns (0 the front, 0.5 the back)
@@ -178,7 +178,7 @@ MockupWindow {
                 blurb: "One click puts the mock service in a state; the screen follows what the lines say."
             }
             TipRow {
-                tip: "Which of the mock's named states the service is in: no device, a phone asking to pair, asleep, on Wi-Fi, on the cable, mirroring, mounted, sending, or a failed call with the tool's own reasons. Each plays through the real parser; nothing touches a phone."
+                tip: "Which of the mock's named states the service is in: no device, a phone asking to pair, asleep, on Wi-Fi, on the cable, a phone Bridge does not know, mirroring, mounted, sending, or a failed call with the tool's own reasons. Each plays through the real parser; nothing touches a phone."
                 Layout.fillWidth: true
                 Flow {
                     Layout.fillWidth: true
@@ -407,7 +407,7 @@ MockupWindow {
             prop: "pxPerMm",
             group: "Size",
             blurb: "How big the phone is and where it stands in the popup.",
-            tip: "How big the phone is drawn: stage px per millimetre of the real body. 3.7 puts the 76 mm wide body into the 320 px popup with a little air round it.",
+            tip: "How big the phone is drawn: stage px per millimetre of the real body. 3.7 draws the 76 mm wide body with equal margins on all four sides (342 x 664 wireless).",
             val: 3.7,
             from: 2.5,
             to: 5,
@@ -417,7 +417,7 @@ MockupWindow {
             label: "top margin px",
             prop: "topMargin",
             group: "Size",
-            tip: "Space between the popup's top edge and the phone's top edge, px; the foot has the same. 30 keeps a turn inside the popup: mid-turn the phone's near edge is nearer the camera and taller (tools/dev/bridge_body_probe.sh, `aligned`).",
+            tip: "Space between the popup's edges and the phone on every side. 30 keeps turns, free look and the 90-degree USB-C cable comfortably inside the popup (tools/dev/bridge_body_probe.sh, `aligned`).",
             val: 30,
             from: 0,
             to: 60,

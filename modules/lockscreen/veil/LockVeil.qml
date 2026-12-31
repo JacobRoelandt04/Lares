@@ -8,10 +8,8 @@ import "../../common/theme"
 // LockVeil.qml -- the lock's veil: the host of the proposals and their ONE
 // clock (contract section 7).
 //
-// The veil is what lies over the desktop while the session is locked: over the
-// held, blurred still of the desktop on a normal lock, and alone (opaque, from
-// its first frame) at boot, when nothing is behind. It is the first thing the
-// user sees every morning, and the shell's whole "visual interest".
+// The veil carries a blurred still of the desktop, or of the wallpaper at
+// boot. The same material and clearing animation apply to both.
 //
 // THE CLOCK. A proposal is a pure function of what this host hands it: `time`
 // (veil seconds), `speed`, `presence`, `pulses`, `pointer`, `still`, `dark`.
@@ -51,12 +49,24 @@ Item {
     // in the first 50 ms. One place for the inverse: a veil reads this, never
     // re-derives it; a mockup that animates presence eases it OutCubic too.
     readonly property real riseClock: 1 - Math.cbrt(1 - Math.max(0, Math.min(1, root.presence)))
-    // Boot: nothing behind the lock. The proposal draws a full ground.
-    property bool opaque: false
-    // The held desktop frame, a texture provider (Image, ShaderEffectSource,
-    // ScreencopyView), or null. A proposal may sample it (refraction); the
-    // lock draws it beneath the veil either way.
+    // The shaders' opaque boot mode is the fallback for a missing
+    // backdrop. Even a lock with no wallpaper normally has a theme floor.
+    property bool boot: false
+    property bool opaque: root.boot && !root.still
+    // The blurred still, or null after an empty capture. The
+    // material and its floor carry this texture together (veil_backdrop.glsl)
+    // so the desktop ahead of the front stays sharp in both directions.
     property Item still: null
+    // Qt warns when a bound sampler loses its texture. A transparent texel
+    // contributes nothing when there is no still.
+    readonly property Item backdrop: root.still || empty
+    Item {
+        id: empty
+        width: 1
+        height: 1
+        visible: false
+        layer.enabled: true
+    }
     // Pointer over the lock surface, item px, or null.
     property var pointer: null
     // Where the shell's popup and the bar it hangs from sit over the veil,

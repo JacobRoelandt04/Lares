@@ -6,7 +6,7 @@ var MIRROR = (size, rate, fps) => ({ maxSize: ["int", size, 0, 16384], bitRate: 
 var SPEC = {
     files: {
         usbMount: ["path", "/mnt/android"],
-        open: ["argv", ["kitty", "-o", "background_opacity=0.75", "--title", "yazi", "yazi", "{path}"]],
+        open: ["argv", null],
         sendDir: ["path", "/sdcard/Download"],
         pickDir: ["path", "~"]
     },
@@ -36,6 +36,7 @@ var SPEC = {
         landscapePort: ["word", "right", ["right", "left"]]
     },
     relight: ["bool", true],
+    cable: ["bool", true],
     lookKey: ["word", "alt", ["alt", "ctrl", "shift", "off"]],
     devices: ["map", {}, { skin: ["text", undefined], hidden: ["bool", undefined] }]
 };

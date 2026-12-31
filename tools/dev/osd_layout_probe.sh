@@ -7,6 +7,7 @@
 #                                                 keyboard added mid-run (Hyprland makes it `main`, as it does a headset's keys)
 #   ARM=followmain tools/dev/osd_layout_probe.sh the old rule (the primary follows the seat's `main`): "plug: no card" goes red
 #                                                 (with LIVE=1 the live half shows a card too)
+#   ARM=guess tools/dev/osd_layout_probe.sh       the code is guessed from the layout's name: "the code is the keyboard's own" goes red
 #   ARM=noseed tools/dev/osd_layout_probe.sh      the layout in force is not read at the first list: "start: ..." goes red
 #
 # Verdict: OSDLAYOUT RESULT PASS | FAIL (tools/dev/result_lib.sh). Offscreen; the live half is nested in lock_env, never on the desktop.
@@ -20,6 +21,7 @@ ARMCMD="" NEEDLE=""
 case "${ARM:-}" in
     "") ;;
     followmain) ARMCMD="sed -i 's|if (root._main === \"\" \|\| known\[root._main\] !== true)|if (true)|' $F"; NEEDLE='OLP FAIL (plug|a real switch|a second plug)' ;;
+    guess)      ARMCMD="sed -i 's|if (learned \&\& learned\[n\])|if (false)|' modules/osd/data/OsdKinds.js; sed -i '1a // armed' $F"; NEEDLE='OLP FAIL the code is' ;;
     noseed)     ARMCMD="sed -i 's|if (root._layout === \"\" \&\& now|if (false \&\& now|' $F"; NEEDLE='OLP FAIL start' ;;
     *) echo "unknown ARM=$ARM"; exit 2 ;;
 esac

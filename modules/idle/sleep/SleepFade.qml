@@ -37,7 +37,8 @@ import "../../osd/data/OsdKinds.js" as Osd
 //   the guard               sleep_guard.py, started at the fall (BEFORE the release: the entry window starts nothing), told "go" at the
 //                           release, killed at every resume: `stuckS` s of monotonic time after "go" it gives the level back if the panel
 //                           still reads 0 -- the hang while ENTERING suspend (no sleep happened: "stuck") or a resume nobody heard ("slept",
-//                           and the veil then wakes).
+//                           and the veil then wakes). During hibernation it can run before logind is ready. A failed restore leaves the
+//                           saved level to the normal resume, with a delayed retry if that signal never comes.
 //   the lid (hard idle)     IdleService hands LidDim's climb in: lidWake(ms) plays the same wake on the panel's output only (LidDim writes
 //                           the light; the fade only draws).
 //
@@ -124,7 +125,7 @@ Item {
         return Math.round(s * 1000);
     }
     readonly property string brightnessctl: root.settings.brightnessctl || "brightnessctl"
-    readonly property string panelPrefix: root.settings.panel || "eDP"
+    readonly property string panelPrefix: root.settings.panel || ""
 
     // "rest" | "waiting" (the sleep is coming, the veil not done) | "falling" | "asleep" (released) | "waking" (resumed: the panel to 0,
     // the captures) | "rising" | "stuck" (the guard gave the light back over a machine that never slept) | "lidhold" | "lidwake" | "lidrise"
@@ -643,29 +644,40 @@ Item {
     function _guardSaid(l: string): void {
         root._note({ event: "guard", result: l });
         const w = l.split(" ");
-        if (w[0] === "slept" && root._phase === "asleep") {
-            // the machine slept and woke and nobody said so (the monitor was down): wake now -- the light is back already
-            root._resume("guard");
-            root._gaveBack();
-        } else if (w[0] === "stuck" && root._phase === "asleep") {
+        if (root._phase !== "asleep" || (w[0] !== "slept" && w[0] !== "stuck"))
+            return;
+        const lit = w[1] === "restored" || w[1] === "kept";
+        if (w[0] === "stuck") {
             root._phase = "stuck";
-            root._gaveBack();
+        } else if (lit) {
+            root._ours = false;
+            root._resume("guard");
+        } else {
+            // A thaw can wake the watchdog before brightness writes work again.
+            guardRetry.start();
         }
+        if (lit)
+            root._gaveBack();
+    }
+    Timer {
+        id: guardRetry
+        interval: root.wakeWaitMs
+        onTriggered: if (root._phase === "asleep") root._resume("retry")
     }
 
     // ---- the wake ---------------------------------------------------------------------------------------------------------------
     function _resume(why: string): void {
-        if (root._phase === "rest" || root._phase === "lidwake" || root._phase === "lidrise" || root._phase === "lidhold")
+        // A late signal after the watchdog has already started the wake belongs to the same sleep.
+        if (!["waiting", "falling", "asleep", "stuck"].includes(root._phase))
             return;
+        const retry = guardRetry.running || why === "retry";
+        guardRetry.stop();
         const from = root._phase;
         root._released = false;
         if (guard.running && why !== "guard")
             guard.running = false;
         root._capturing = false;
         root._skipPending = false;
-        // the guard gave the level back itself: nothing to climb
-        if (why === "guard")
-            root._ours = false;
         root._note({ event: "resume", result: why, value: from });
         root._mode = "all";
         root._phase = "waking";
@@ -686,13 +698,14 @@ Item {
         root._setP(1);
         if (root.live && root._ours && root._saved > 0) {
             // the campaign is the lab's; else the panel goes to 0 BEFORE anything is captured (the kernel may have lit it at resume:
-            // a capture with the veil clear would flash the live screen at that light)
+            // a capture with the veil clear would flash the live screen at that light). On a retry, keep any light the user put back.
             wakeStep.command = ["bash", "-c",
                 "if [ -n \"$4\" ] && [ -r \"$4\" ] && python3 -I -c 'import json, sys\ntry:\n    sys.exit(0 if json.load(open(sys.argv[1])).get(\"status\") == \"running\" else 1)\nexcept Exception:\n    sys.exit(1)' \"$4\"; then rm -f \"$3\"; echo campaign; exit 0; fi\n"
                 + "cur=$(\"$1\" -c backlight -d \"$2\" g 2>/dev/null) || { echo fail; exit 0; }\n"
+                + "if [ \"$5\" = true ] && [ \"$cur\" -gt 0 ]; then rm -f \"$3\"; echo \"kept $cur\"; exit 0; fi\n"
                 + "[ \"$cur\" = 0 ] || \"$1\" -c backlight -d \"$2\" set 0 >/dev/null 2>&1 || { echo fail; exit 0; }\n"
                 + "echo \"dark $cur\"",
-                "sleep-wake", root.brightnessctl, root.device, root.recordFile, root.campaignFile];
+                "sleep-wake", root.brightnessctl, root.device, root.recordFile, root.campaignFile, String(retry)];
             wakeStep.running = true;
         } else {
             if (!root.live)
@@ -717,8 +730,10 @@ Item {
                     root._toRest();
                     return;
                 }
-                if (r === "fail")
+                if (r === "fail" || r.startsWith("kept "))
                     root._ours = false;
+                if (r.startsWith("kept "))
+                    root._gaveBack();
                 if (root._skipPending) {
                     root._skip();
                     return;

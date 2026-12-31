@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtTest
 import Quickshell
+import Quickshell.Io
 
 import "modules/common/theme"
 import "modules/aerial/data"
@@ -139,7 +140,7 @@ ShellRoot {
     }
     readonly property var calls: tap.log.slice(probe.mark)
     property int mark: 0
-    function called(n: string, argsJson: string): bool {
+    function called(n: string, argsJson: var): bool {
         const l = tap.log.slice(probe.mark);
         for (let i = 0; i < l.length; i++)
             if (l[i].n === n && (argsJson === undefined || JSON.stringify(l[i].a) === argsJson))
@@ -166,6 +167,28 @@ ShellRoot {
         probe.st(id + ".rearm", () => probe.click(nm()), () => !!b() && b().armed === true, () => armedLook() && probe.count(call) === 0);
         probe.st(id + ".second", () => probe.click(nm()), () => probe.called(call),
                  () => probe.count(call) === 1 && probe.lastCall(call) === args);
+    }
+    // the copy button: a stand-in for wl-copy prints its arguments and its stdin; the password must come by stdin, marked --sensitive
+    function copySteps(id: string, btnName: var, secret: string): void {
+        const b = () => probe.find(btnName());
+        probe.st(id + ".copy", () => {
+            probe.copied = "";
+            b().command = ["sh", "-c", "{ printf '%s|' \"$@\"; cat; } > \"$0\"", probe.copyFile];
+            probe.click(btnName());
+        }, () => b().answer === "ok", () => b().text === "Copied");
+        probe.st(id + ".copy.sent", () => copiedReader.running = true, () => probe.copied !== "", () => probe.copied === "--sensitive|" + secret);
+        probe.st(id + ".copy.label.back", null, () => b().answer === "", () => b().text === "Copy password");
+        probe.st(id + ".copy.failed", () => {
+            b().command = ["false"];
+            probe.click(btnName());
+        }, () => b().answer === "failed", () => b().text === "Not copied" && Qt.colorEqual(b().textColor, Theme.warn));
+    }
+    property string copied: ""
+    readonly property string copyFile: Quickshell.env("XDG_CACHE_HOME") + "/copied"
+    Process {
+        id: copiedReader
+        command: ["cat", probe.copyFile]
+        stdout: StdioCollector { onStreamFinished: probe.copied = text }
     }
     function none(): bool {
         return tap.log.length === probe.mark;
@@ -240,7 +263,7 @@ ShellRoot {
             return;
         }
         const waited = now - probe.t0;
-        let ready = waited >= 120;
+        let ready = waited >= 120, gaveUp = false;
         if (s.until) {
             let u = false;
             try {
@@ -251,7 +274,7 @@ ShellRoot {
             if (!u && waited < 2500)
                 return;
             if (!u)
-                ready = true;
+                ready = gaveUp = true;      // a wait that gives up is a failed check
         }
         if (!ready)
             return;
@@ -262,7 +285,7 @@ ShellRoot {
             ok = false;
             why = " (threw: " + e + ")";
         }
-        probe.check(s.n, ok, ok ? "" : "failed" + why);
+        probe.check(s.n, ok && !gaveUp, gaveUp ? "what it waits for never came" : ok ? "" : "failed" + why);
         probe.at++;
         probe.started = false;
     }
@@ -362,6 +385,13 @@ ShellRoot {
         probe.st("net.share.noqr.before", null, null, () => probe.find("joinQr").visible === false);
         probe.st("net.share.reveal", () => probe.click("revealButton"), () => probe.panel.secretText !== "", () => probe.called("revealSecret", JSON.stringify(["u-home"])) && probe.panel.secretText === "correct-horse-battery-staple");
         probe.st("net.share.qr", null, () => probe.find("joinQr").visible, () => probe.find("joinQr").ok === true && probe.find("joinQr").text.indexOf("WIFI:T:WPA;S:Home-5G;P:correct-horse-battery-staple;") === 0);
+        // room for it inside the page, whole: the panel is as high as its content
+        probe.st("net.share.qr.room", null, null, () => {
+            const q = probe.find("joinQr");
+            const f = probe.panel.scroller;     // as wide as the card above it, and nothing of it below the fold
+            return q.width === q.parent.width && q.height === q.width && q.y + q.height <= q.parent.height && f.contentHeight <= f.height;
+        });
+        probe.copySteps("net.share", () => "copyButton", "correct-horse-battery-staple");
         probe.st("net.share.leave.clears", () => {
             probe.panel.page = "info";
         }, null, () => probe.panel.secretText === "");
@@ -438,11 +468,13 @@ ShellRoot {
             probe.typeText("zzzzqq");
         }, () => probe.panel.rows.length === 0, () => !!probe.find("savedNoMatch").visible);
         probe.st("saved.search.esc.clears", () => tc.keyClick(Qt.Key_Escape), () => probe.find("savedSearch").text === "", () => probe.dismissed === probe.dismissedAt && probe.panel.rows.length > 2);
-        probe.st("saved.search.esc.closes", () => tc.keyClick(Qt.Key_Escape), () => probe.dismissed > probe.dismissedAt, () => true);
+        // with nothing to clear the key is not the panel's: the popup's own Escape rule closes
+        probe.st("saved.search.esc.left.to.host", null, null, () => probe.panel.handleEscape() === false && probe.dismissed === probe.dismissedAt);
         probe.st("saved.expand", () => probe.click("savedRow_0"), () => !!probe.find("autoSwitch_0") && probe.find("autoSwitch_0").visible, () => probe.panel.expanded !== "");
         probe.st("saved.auto", () => probe.clickSwitch("autoSwitch_0"), () => probe.called("setAutoconnect"), () => JSON.parse(probe.lastCall("setAutoconnect"))[1] === false);
         probe.st("saved.prio.up", () => probe.click("prioUp_0"), () => probe.called("setPriority"), () => JSON.parse(probe.lastCall("setPriority"))[1] === 11);
         probe.st("saved.reveal", () => probe.click("revealSaved_0"), () => probe.panel.secretText !== "", () => probe.panel.secretText === "correct-horse-battery-staple");
+        probe.copySteps("saved", () => "copySaved_0", "correct-horse-battery-staple");
         probe.st("saved.collapse.clears", () => probe.click("savedRow_0"), null, () => probe.panel.secretText === "" && probe.panel.expanded === "");
         probe.st("saved.merge.expand", () => probe.click("savedRow_1"), () => !!probe.find("mergeDoubles_1") && probe.find("mergeDoubles_1").visible, () => true);
         probe.st("saved.merge", () => probe.click("mergeDoubles_1"), () => probe.called("mergeDoubles"), () => {
@@ -493,7 +525,10 @@ ShellRoot {
             probe.typeText("hotspot-pw1");
         }, null, () => probe.find("hsName").text === "MyAP");
         probe.st("hs.apply.click", () => probe.click("hotspotApply"), () => probe.called("configureHotspot"), () => probe.lastCall("configureHotspot") === JSON.stringify([{ ssid: "MyAP", band: "bg", password: "hotspot-pw1" }]));
-        probe.st("hs.qr", null, () => probe.find("hotspotQr").visible, () => { return probe.find("hotspotQr").ok === true && probe.find("hotspotQr").text === "WIFI:T:WPA;S:MyAP;P:hotspot-pw1;H:false;;"; });
+        // the code is of what is saved, asked for: never of a password that is only typed
+        probe.st("hs.qr.not.of.typed", null, null, () => probe.find("hotspotQr").ok === false);
+        probe.st("hs.qr", () => probe.click("hotspotReveal"), () => probe.find("hotspotQr").visible, () => probe.find("hotspotQr").text === "WIFI:T:WPA;S:" + mock.hotspot.ssid + ";P:correct-horse-battery-staple;H:false;;");
+        probe.copySteps("hs", () => "hotspotCopy", "correct-horse-battery-staple");
         probe.st("hs.devices", () => {
             tap.override = { hotspot: Object.assign({}, mock.hotspot, { active: true, clients: [{ mac: "02:11:22:33:44:55", ip: "10.42.0.12", name: "pixel-8", dbm: -43 }, { mac: "02:11:22:33:44:66", ip: "10.42.0.31", name: "tablet", dbm: -61 }] }) };
             probe.panel.page = "devices";
@@ -515,6 +550,23 @@ ShellRoot {
             tap.override = { hotspot: Object.assign({}, tap.hotspot, { hasPassword: false, active: false }) };
         }, () => !!probe.find("hotspotStartOpen") && probe.find("hotspotStartOpen").visible, () => probe.none() || true);
         probe.st("hs.nopw.open.click", () => probe.click("hotspotStartOpen"), () => probe.called("startHotspot"), () => !probe.called("configureHotspot") && probe.called("startHotspot", "[]"));
+        // the first one of a machine: a name and a password on offer, one button, and it starts once they are saved
+        probe.st("hs.first.open", () => {
+            probe.open("home", "hotspot", "", "setup");
+            tap.override = { hotspot: Object.assign({}, mock.hotspot, { missing: "", available: true, active: false, state: "off", hasPassword: false, ssid: "", uuid: "", band: "" }) };
+            host.active = false;        // (built with nothing saved, as on that machine)
+            host.active = true;
+            probe.panel.page = "setup";
+        }, () => !!probe.find("hotspotStart") && probe.find("hotspotStart").text === "Start hotspot" && probe.find("hsPassword").text.length >= 12,
+            () => probe.find("hotspotStartOpen").visible === false && probe.find("hsName").text === "Hotspot");
+        probe.st("hs.first.start", () => probe.click("hotspotStart"), () => probe.called("configureHotspot"), () => {
+            const l = tap.log.slice(probe.mark);
+            const c = l.filter(x => x.n === "configureHotspot")[0];
+            return !!c && c.a[0].ssid === "Hotspot" && c.a[0].password.length >= 12 && !l.some(x => x.n === "startHotspot");
+        });
+        probe.st("hs.first.then.start", () => {
+            tap.override = { hotspot: Object.assign({}, tap.hotspot, { hasPassword: true, ssid: "Hotspot", uuid: "u-new" }) };
+        }, () => probe.called("startHotspot"), () => probe.called("startHotspot", "[]"));
         probe.st("hs.missing", () => {
             mock.scenario = "home";
             probe.open("home", "hotspot", "", "setup");
@@ -558,6 +610,30 @@ ShellRoot {
         probe.st("vpn.keyring", () => {
             tap.override = { proton: Object.assign({}, mock.proton, { signedIn: "unknown", locked: true, state: "down", server: null }) };
         }, null, () => !!probe.findText("at the lock screen") && !probe.findText("Waiting for ProtonVPN") && !probe.find("vpnFastest").visible);
+
+        // the VPNs NetworkManager holds itself
+        probe.st("vpn.no.saved.no.tab", () => probe.open("vpn", "vpn", "", "where"), null, () => probe.panel.tabs.length === 2 && probe.panel.title === "ProtonVPN");
+        probe.st("vpn.saved.tab", () => probe.open("bothvpn", "vpn", "", "where"), null, () => probe.panel.tabs.length === 3 && probe.panel.page === "where" && probe.panel.title === "VPN");
+        probe.st("vpn.saved.alone", () => probe.open("savedvpn", "vpn", "", ""), null, () => probe.panel.tabs.length === 1 && probe.panel.page === "saved" && !probe.panel.wantsKeys && !!probe.findText("WireGuard · its own networks only"));
+        probe.st("vpn.saved.raise", () => probe.clickSwitch("vpnSaved_u-house"), () => probe.called("vpnRaise"), () => probe.lastCall("vpnRaise") === JSON.stringify(["u-house"]));
+        probe.st("vpn.saved.up", null, () => mock.vpn.tunnel.state === "up", () => probe.panel.subtitle === "House is up");
+        probe.st("vpn.saved.drop", () => probe.clickSwitch("vpnSaved_u-house"), () => probe.called("vpnDrop"), () => probe.lastCall("vpnDrop") === JSON.stringify(["u-house"]));
+        probe.st("vpn.ask.takes.the.page", () => {
+            probe.open("bothvpn", "vpn", "", "where");
+            mock.vpnRaise("u-office");
+        }, () => !!mock.vpn.prompt && !!probe.find("vpnSecret_0") && probe.find("vpnSecret_0").hasFocus, () => probe.panel.page === "saved" && probe.panel.wantsKeys);
+        probe.st("vpn.ask.empty.is.no.answer", () => probe.click("vpnAnswer"), null, () => !probe.called("vpnAnswer"));
+        probe.st("vpn.ask.answer", () => {
+            probe.typeInto("vpnSecret_0", "wrong");
+            probe.click("vpnAnswer");
+        }, () => probe.called("vpnAnswer"), () => JSON.parse(probe.lastCall("vpnAnswer"))[1].password === "wrong");
+        probe.st("vpn.ask.failed", null, () => mock.vpn.saved.some(v => v.state === "failed"), () => !!probe.findText("could not connect") && !probe.panel.wantsKeys);
+        probe.st("vpn.ask.again.is.empty", () => mock.vpnRaise("u-office"), () => !!probe.find("vpnSecret_0") && probe.find("vpnSecret_0").hasFocus, () => probe.find("vpnSecret_0").text === "");
+        probe.st("vpn.ask.cancel", () => probe.click("vpnDecline"), () => probe.called("vpnAnswer"), () => JSON.parse(probe.lastCall("vpnAnswer"))[1] === null);
+        probe.st("vpn.none.at.all", () => {
+            probe.open("home", "vpn", "", "");
+            tap.override = { proton: Object.assign({}, mock.proton, { installed: false, signedIn: "unknown" }) };
+        }, null, () => !!probe.findText("nmcli connection import") && !probe.find("vpnFastest").visible && probe.panel.subtitle === "No VPN is set up.");
 
         // ======================================================================== bluetooth
         probe.st("bt.open", () => probe.open("earbuds", "bt", "AA:BB:CC:00:00:01", "device"), () => !!probe.find("btDisconnect"), () => probe.find("btDisconnect").visible === true);

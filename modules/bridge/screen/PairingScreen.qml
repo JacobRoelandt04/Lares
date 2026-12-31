@@ -26,7 +26,6 @@ Item {
     property string fontFamily: "Inter"
     property BridgeStyle style: BridgeStyle {}
     property Item overlayItem: null
-    property color ground: Theme.listBox
     property bool asPage: false
     // the room the screen centres in (the screen's own, below the status bar and above the home indicator)
     property real roomTop: 0
@@ -43,7 +42,7 @@ Item {
     // as a page the chrome already says what this is: the title speaks only when KDE Connect cannot be reached
     readonly property string _title: screen._kdc === "missing" ? "KDE Connect is missing" : (screen._kdc === "down" ? "KDE Connect is not running"
         : (screen.asPage ? "" : "No phone paired"))
-    readonly property string _line: screen._kdc === "missing" ? "sudo pacman -S kdeconnect"
+    readonly property string _line: screen._kdc === "missing" ? "lares setup names the package"
         : (screen._kdc === "down" ? "" : (screen._rows.length > 0 ? "" : "Open KDE Connect on the phone"))
 
     readonly property real _headH: (screen._title !== "" ? Math.ceil(title.implicitHeight) + screen.style.pageGap / 2 : 0) + (screen._line !== "" ? Math.ceil(line.implicitHeight) : 0)
@@ -111,7 +110,6 @@ Item {
                     baseWidth: row.width
                     baseHeight: row.height
                     baseRadius: screen.style.boxRadius
-                    surfaceColor: screen.ground
                     backgroundColor: Theme.panelSunk
                     bevelColor: Theme.bevel
                     shadowColor: Theme.border
@@ -149,7 +147,6 @@ Item {
                         implicitHeight: screen.style.smallButtonHeight
                         fontFamily: screen.fontFamily
                         fontPixelSize: screen.style.noteSize + 1
-                        surfaceColor: Theme.panelSunk
                         text: "Reject"
                         onClicked: {
                             if (screen.service && row.rec)
@@ -161,7 +158,6 @@ Item {
                         implicitHeight: screen.style.smallButtonHeight
                         fontFamily: screen.fontFamily
                         fontPixelSize: screen.style.noteSize + 1
-                        surfaceColor: Theme.panelSunk
                         accent: true
                         text: row.rec && row.rec.byPeer ? "Accept" : "Pair"
                         onClicked: {
@@ -198,7 +194,6 @@ Item {
         minWidth: 120
         fontFamily: screen.fontFamily
         fontPixelSize: screen.style.bodySize
-        surfaceColor: screen.ground
         text: "Look again"
         onClicked: {
             if (screen.service)

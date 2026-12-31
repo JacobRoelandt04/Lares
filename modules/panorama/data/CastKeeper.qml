@@ -1,6 +1,8 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import "../../common/components"
+import "../../common/system"
 
 import "CastParse.js" as CP
 import "PanoramaModel.js" as Model
@@ -10,7 +12,9 @@ import "PanoramaStaging.js" as Staging
 // CastKeeper.qml -- the glue between a cast (CastService / CastMock), the displays and the engine (docs/contracts/panorama.md section 10).
 // ONE per PanoramaService and one per PanoramaMock (the same rules, so the mock cannot differ). It owns the ORDER of a cast and nothing else:
 //
-//   start(deviceId)   cast.start(device, quality) FIRST: finding the TV, pairing and the dialogue touch no display, so workspaces 3 and 4 stay on
+//   Moonlight         Opens an extended output first. Sunshine captures one connector per run, so a change of output or
+//                     quality reconnects. A mirror starts on the internal display. Either stops if its source disappears.
+//   Miracast          cast.start(device, quality) FIRST: finding the TV, pairing and the dialogue touch no display, so workspaces 3 and 4 stay on
 //                     the laptop through every try that fails.
 //                     EXTENDED: the tool says the TV wants its picture (`outputWanted`) -> openOutput(identity) -> the engine makes
 //                     LARES-CAST-<n> -> the output is LISTED and the resolved setup has LANDED (liveDiff of the plan against it says "") ->
@@ -24,9 +28,9 @@ import "PanoramaStaging.js" as Staging
 //                     hangs). A stop the tool does not end within `stopMs` closes the output all the same: the workspaces come back
 //   the stream ends   (any reason: stopped / failed / peer-gone) -> closeOutput(name) ONCE and keepNames([]) -> idle; a failure leaves a
 //                     `notice` for 6 s (the chip says why), then the cast service's failure is cleared
-//   applyQuality(q)   another bitrate goes to the running stream; another size, rate or sound is agreed with the TV anew: ONE stop, ONE start
+//   Miracast quality  another bitrate goes to the running stream; another size, rate or sound is agreed with the TV anew: ONE stop, ONE start
 //                     (a change during that start: once more). A start that fails is the end, with its notice, like any other cast's
-//   the mirror moves  while it streams: the stream is given its other output, no pairing. To a mirror the cast's own output is closed, from a
+//   Miracast mirror   while it streams: the stream is given its other output, no pairing. To a mirror the cast's own output is closed, from a
 //                     mirror it is made and waited for
 //   scanIfDue()       cast.scan() at most once per `scanEveryMs`, never while a cast or a scan runs
 //
@@ -86,7 +90,7 @@ Item {
             return root._held ? "Waiting for the scan…" : "Preparing…";
         if (root._phase === "stopping" || st === "stopping")
             return "Stopping…";
-        if (root._phase === "restarting")
+        if (root._phase === "restarting" && !(st === "connecting" && root.cast.step === "desktop"))
             return "Restarting…";
         // the tool lost the link of a stream that was up and makes it again
         if (root._phase === "streaming" && (st === "connecting" || st === "negotiating"))
@@ -145,13 +149,18 @@ Item {
     function applyQuality(q: var): void {
         if (root._phase !== "streaming" && root._phase !== "starting" && root._phase !== "restarting")
             return;
-        const want = Staging.castQuality(q, root.defaultQuality), now = root._quality;
-        if (root._phase === "streaming" && now !== null && want.res === now.res && want.fps === now.fps && want.audio === now.audio) {
+        const want = Staging.castQuality(q, root.defaultQuality);
+        const now = root._quality && CP.quality(root.cast.mode, root._quality, true);
+        if (root._device !== "moonlight" && root._phase === "streaming" && now !== null && want.res === now.res && want.fps === now.fps && want.audio === now.audio) {
             if (want.bitrate !== now.bitrate)
                 root.cast.setBitrate(want.bitrate);
             root._quality = want;
             return;
         }
+        root._restart(want);
+    }
+
+    function _restart(want: var): void {
         root._wanted = want;
         root._phase = "restarting";
         // (between the two runs: the one to come takes it)
@@ -170,14 +179,21 @@ Item {
             root.cast.clearFailure();
     }
 
+    function rescan(): bool {
+        root._lastScan = 0;
+        return root.scanIfDue();
+    }
+
     function scanIfDue(): bool {
         if (!root.armed || root.cast === null || root._phase !== "idle" || root.cast.scanning || root._castBusy())
             return false;
         const now = Date.now();
         if (root._lastScan > 0 && now - root._lastScan < root.scanEveryMs)
             return false;
+        if (!root.cast.scan())
+            return false;                 // rejoin still pending, try again when it finishes
         root._lastScan = now;
-        return root.cast.scan();
+        return true;
     }
 
     // The shell's start (or the engine becoming active): tell the engine which cast outputs are live (none unless a cast runs)
@@ -203,7 +219,7 @@ Item {
 
     // the cast service has a run of its tool
     function _running(): bool {
-        return !root._held && root.cast.state !== "idle" && root.cast.state !== "failed";
+        return !root._held && !!root.cast && root.cast.state !== "idle" && root.cast.state !== "failed";
     }
 
     function _castBusy(): bool {
@@ -229,6 +245,40 @@ Item {
         return (typeof root.storedFor === "function" && root.storedFor(root._ident)) || { mirror: false, quality: null };
     }
 
+    // Wi-Fi Direct only discloses modes after pairing. Remember the last successful offer per receiver.
+    StateFile {
+        id: offers
+        statePath: stateHome + "/panorama/receivers.json"
+        persist: !!root.cast && root.cast.handover === true
+        property var saved: ({})
+        function toState(): var { return { devices: offers.saved }; }
+        function fromState(o: var): var {
+            if (!o || !o.devices || typeof o.devices !== "object")
+                return false;
+            offers.saved = o.devices;
+            return true;
+        }
+    }
+    function preferences(deviceId: string): var {
+        const saved = typeof root.storedFor === "function" ? root.storedFor("cast:" + deviceId) : null;
+        const host = deviceId === "moonlight";
+        const q = Staging.castQuality(saved && saved.quality, host ? Staging.MOONLIGHT_QUALITY : root.defaultQuality);
+        const known = CP.usableModes(offers.saved[deviceId]);
+        const options = host ? CP.MOONLIGHT : known || CP.usableModes(root.cast && root.cast.senderModes) || CP.COMMON;
+        // Match rtsp.choose when a stored mode is no longer available.
+        const want = q.res.split("x");
+        const distance = key => {
+            const pair = key.split("x");
+            return Math.abs(Number(pair[0]) - Number(want[0])) + Math.abs(Number(pair[1]) - Number(want[1]));
+        };
+        const res = options[q.res] ? q.res : Object.keys(options).sort((a, b) => distance(a) - distance(b))[0];
+        const size = res.split("x");
+        const mode = { width: Number(size[0]), height: Number(size[1]), fps: q.fps, choices: options };
+        const quality = CP.quality(mode, q, false);
+        mode.fps = quality.fps;
+        return { quality, mode, mirror: !!saved && saved.mirror, known: !!known || host };
+    }
+
     function _wantMirror(): bool {
         return root._internalName() !== "" && root._stored().mirror === true;
     }
@@ -237,14 +287,25 @@ Item {
     // setup is to have landed on it.
     function _enter(): void {
         root._held = root.cast.scanning;
-        if (root._held)
+        if (root._held) {
+            if (root._device === "moonlight")
+                root.cast.finishScan();
             return;
+        }
         root._virtual = root._wantMirror();
         if (root._virtual) {
+            if (!root._enabled(root._internalName())) {
+                root._fail("Laptop display is off");
+                return;
+            }
             root._closeOutput();
+            root._name = "";
             root._begin(root._internalName());
         } else if (!root._closed) {
             root._await();
+        } else if (root._device === "moonlight") {
+            // Sunshine captures a fixed connector from process startup.
+            root._open();
         } else {
             root._begin("");
         }
@@ -268,6 +329,10 @@ Item {
     function _follow(): void {
         if (root._phase !== "streaming" || root._wantMirror() === root._virtual)
             return;
+        if (root._device === "moonlight") {
+            root._restart(root._quality);
+            return;
+        }
         if (root._virtual) {
             root._open();
             return;
@@ -304,8 +369,8 @@ Item {
 
     function _opts(): var {
         const q = root._quality, o = { res: q.res, fps: q.fps, bitrate: q.bitrate };
-        if (q.audio === false)
-            o.audio = false;
+        if (root._device === "moonlight" || q.audio === false)
+            o.audio = q.audio;
         return o;
     }
 
@@ -331,7 +396,8 @@ Item {
     function _begin(output: string): void {
         if (root._phase !== "restarting")
             root._phase = "starting";
-        root._quality = root._wanted || Staging.castQuality(root._stored().quality || {}, root.defaultQuality);
+        root._quality = root._wanted || (root._device === "moonlight" || offers.saved[root._device]
+            ? root.preferences(root._device).quality : Staging.castQuality(root._stored().quality, root.defaultQuality));
         root._wanted = null;
         const o = root._opts();
         if (output === "")
@@ -347,6 +413,10 @@ Item {
         return o ? o.name : "";
     }
 
+    function _enabled(name: string): bool {
+        return name !== "" && root.outputs.some(o => o.name === name && o.enabled !== false);
+    }
+
     function _fail(text: string): void {
         root._setNotice(text);
         root.stop();
@@ -360,8 +430,11 @@ Item {
         root._held = root._again = false;
         root._closeOutput();
         root._virtual = false;
+        root._name = "";
         root._phase = "idle";
         root._quality = root._wanted = null;
+        if (root.popupOpen && root.armed && root.cast && root.cast.watchTV === true)
+            root.cast.refreshHosts(false);
     }
 
     function _nameOf(ident: string): string {
@@ -398,6 +471,22 @@ Item {
     Connections {
         target: root.cast
         ignoreUnknownSignals: true
+        function onRejoined(found: bool) {
+            if (found) {
+                root._device = root.cast.device;
+                root._ident = "cast:" + root._device;
+                root._virtual = !Model.isCast(root.cast.monitor);
+                root._name = root._virtual ? "" : root.cast.monitor;
+                root._closed = root._name === "";
+                root._quality = root.preferences(root._device).quality;
+                root._phase = "streaming";
+                if (!root.armed)
+                    root.stop();
+            }
+            root.sync();
+            if (!found && root.popupOpen)
+                root.scanIfDue();
+        }
         function onOutputWanted() {
             if (root._phase !== "starting" && root._phase !== "restarting")
                 return;
@@ -407,6 +496,13 @@ Item {
                 root._open();
         }
         function onStarted() {
+            if (root._device.startsWith("wfd:") && root.cast.mode && root.cast.mode.choices) {
+                const choices = root.cast.mode.choices;
+                if (JSON.stringify(offers.saved[root._device]) !== JSON.stringify(choices)) {
+                    offers.saved = Object.assign({}, offers.saved, { [root._device]: choices });
+                    offers.save();
+                }
+            }
             if (root._phase !== "starting" && root._phase !== "restarting")
                 return;
             root._phase = "streaming";
@@ -421,27 +517,55 @@ Item {
         }
     }
 
+    // A sleeping laptop loses its transport. End the cast before sleep, or on resume if the first signal was missed.
+    Connections {
+        target: root.active && root.cast && root.cast.handover === true ? Sleep.watcher : null
+        function onAboutToSleep() { root.stop(); }
+        function onResumed() { root.stop(); }
+    }
+
     // the output's coming, the setup landing
-    onOutputsChanged: root._look()
+    onOutputsChanged: {
+        // Sunshine can fall back to another output if the requested one disappears.
+        if (root._device === "moonlight" && (root._phase === "starting" || root._phase === "streaming"
+                || (root._phase === "restarting" && !root._again && root._running()))
+                && !root._enabled(root.cast.monitor))
+            root.stop();
+        else
+            root._look();
+    }
     onPlanChanged: {
         root._look();
         // (not inside the plan's own change: what it does changes the outputs, and with them the plan)
         Qt.callLater(root._follow);
     }
     onArmedChanged: {
-        if (!root.armed) {
+        if (!root.armed || !root.cast) {
             if (root._phase !== "idle")
                 root.stop();
             return;
         }
-        // the shell's start (or the config turning casting on): tell the engine which cast outputs are live (none), look for TVs
+        // Reclaim a stream before the engine's first sweep. A mirror keeps no headless output.
+        if (root._phase === "idle" && root.cast.handover === true && root.cast.rejoin())
+            return;
         root.sync();
         if (root.popupOpen)
             root.scanIfDue();
     }
     onPopupOpenChanged: {
-        if (root.popupOpen)
-            root.scanIfDue();
+        if (!root.popupOpen)
+            return;
+        // Never offer yesterday's TV while verifying it, even inside the Wi-Fi scan cooldown.
+        if (root.armed && !root.active && root.cast && root.cast.watchTV === true)
+            root.cast.refreshHosts(true);
+        root.scanIfDue();
+    }
+
+    Timer {
+        interval: 12000
+        repeat: true
+        running: root.popupOpen && root.armed && !root.active && !!root.cast && root.cast.watchTV === true
+        onTriggered: root.cast.refreshHosts(false)
     }
 
     Timer {

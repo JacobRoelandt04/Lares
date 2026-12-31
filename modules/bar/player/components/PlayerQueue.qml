@@ -318,7 +318,10 @@ Item {
     // through FontMetrics, never by reading a Text's own width back.
     readonly property string _durTemplate:
         (Bytes.formatEta(Math.max(1, root._maxDuration)) || "0:00").replace(/[0-9]/g, "8")
-    readonly property real _durSlot: fmFig.advanceWidth(root._durTemplate)
+    readonly property real _durSlot: {
+        void fmFig.font;
+        return fmFig.advanceWidth(root._durTemplate);
+    }
     // WHAT THE NUMBER IN FRONT OF A ROW IS
     // ------------------------------------
     // A row that belongs to an ALBUM keeps the album's own track number;
@@ -383,9 +386,18 @@ Item {
         for (let i = 0; i < n.length; i++) m = Math.max(m, n[i]);
         return m;
     }
-    readonly property real _numSlot: fmFig.advanceWidth(
-        "8".repeat(Math.max(2, String(Math.max(1, root._maxNumber)).length)))
+    readonly property real _numSlot: {
+        void fmFig.font;
+        return fmFig.advanceWidth(
+            "8".repeat(Math.max(2, String(Math.max(1, root._maxNumber)).length)));
+    }
     readonly property real _removeSlot: fmFig.height * 1.2
+    // Playing stripe drained toward the ground while paused — hoisted here
+    // rather than computed per QueueRow delegate.
+    readonly property color _drainedStripe: Qt.hsla(
+        root.accentColor.hslHue, 0.22,
+        root.listBoxColor.hslLightness
+            + (0.5 - root.listBoxColor.hslLightness) * 0.4732, 1.0)
 
     // A song's identity for the whole file: MPD's songid where there is one,
     // and position+uri where there is not (a queue read before the ids are
@@ -535,12 +547,22 @@ Item {
     // needed. The Column starts at the Flickable's own origin here (its head
     // slot is the pinned header's height, inside the content), so a row's y
     // needs no correction.
-    readonly property real _cullPad: root._rowPitch * 2
-    // Before the box has been laid out there is no viewport to be outside of,
-    // and culling against a height of zero would hide the whole list.
-    readonly property bool _culling: flick.height > 0
-    readonly property real _cullTop: flick.contentY - root._cullPad
-    readonly property real _cullBottom: flick.contentY + flick.height + root._cullPad
+    readonly property real _cullPad: root._rowPitch * 4
+    // Before the box has been laid out there is no viewport to be inside of:
+    // keep bodies unloaded while hidden so hidden-sidebar updates stay O(1).
+    readonly property bool _culling: queueFlick.height > 0
+    readonly property real _cullTop: queueFlick.contentY - root._cullPad
+    readonly property real _cullBottom: queueFlick.contentY + queueFlick.height + root._cullPad
+    // Index-window virtualization: every row has a known fixed pitch, so
+    // gating Loader activation on `index` avoids reading `wrap.y` (which is 0
+    // before Column polishes and would falsely instantiate all 1,500 offscreen
+    // QueueRow bodies only to destroy them a frame later).
+    readonly property int _winStart: root._culling
+        ? Math.max(0, Math.floor((root._cullTop - queueHeader.height) / Math.max(1, root._rowPitch)) - 1)
+        : 1
+    readonly property int _winEnd: root._culling
+        ? Math.ceil((root._cullBottom - queueHeader.height) / Math.max(1, root._rowPitch)) + 1
+        : -1
 
     // Is that slot worth animating? The visible viewport plus a row of
     // overscan either side, so a row one pixel past the fold does not read as
@@ -549,13 +571,13 @@ Item {
     // started, and the Flickable moves under it as the first rows give up
     // their height.
     function _onScreen(slotY, cy) {
-        // Before the box has a height nothing can be off screen yet, so the
-        // whole list is worth animating -- which is also the only answer that
-        // cannot silently place a list nobody has measured.
-        if (flick.height <= 0) return true;
+        // A hidden or unmeasured viewport cannot animate rows on screen;
+        // place them instantly so hidden-sidebar updates never stall behind a
+        // 200-row wave (matches PlayerLibrary).
+        if (queueFlick.height <= 0) return false;
         const over = root._rowPitch;
         return slotY + root._rowPitch > root._visibleTop(cy) - over
-            && slotY < cy + flick.height + over;
+            && slotY < cy + queueFlick.height + over;
     }
 
     // Strictly inside the viewport, no overscan. `_onScreen` deliberately
@@ -563,9 +585,9 @@ Item {
     // popped in; THIS is the other question -- can the user SEE it -- and it
     // is what decides when the viewport counts as full.
     function _inViewport(slotY, cy) {
-        if (flick.height <= 0) return true;
+        if (queueFlick.height <= 0) return false;
         return slotY + root._rowPitch > root._visibleTop(cy)
-            && slotY < cy + flick.height;
+            && slotY < cy + queueFlick.height;
     }
 
     // THE COLLAPSE HALF.
@@ -591,7 +613,7 @@ Item {
         // Decided against the layout as it stands, BEFORE anything is touched:
         // "work out what is on screen first". The scroll position is read once
         // here for the same reason -- the first row to be retired moves it.
-        const cy = flick.contentY;
+        const cy = queueFlick.contentY;
         let departing = 0;      // the ones that actually animate out
         let retiring = 0;       // every row that is going, animated or not
         let shrankAbove = 0;    // height retired ENTIRELY above the viewport
@@ -629,7 +651,8 @@ Item {
         }
         if (shrankAbove > 0) {
             kinetic.stop();
-            flick.contentY = Math.max(0, cy - shrankAbove);
+            content.forceLayout();
+            queueFlick.contentY = Math.max(0, cy - shrankAbove);
         }
 
         if (retiring > 0) {
@@ -702,11 +725,11 @@ Item {
         // moves the Flickable under the rows still being decided. When the
         // view is going to follow, the fold is decided where the list WILL be,
         // so the rows the follow uncovers fly in instead of being held.
-        const cyNow = flick.contentY;
+        const cyNow = queueFlick.contentY;
         const followTo = appendAtFoot
             ? Math.max(cyNow, Math.min(
                   Math.max(0, queueHeader.height + root.rowFootAir * root._s
-                              + want.length * root._rowPitch - flick.height),
+                              + want.length * root._rowPitch - queueFlick.height),
                   root._slotY(firstNew - 1) - queueHeader.height
                       - root.listFadeHeight))
             : cyNow;
@@ -717,52 +740,64 @@ Item {
         let entering = 0;
         let held = 0;
         let cursor = 0;
-        // The stagger index of the last entering row whose slot is inside the
-        // viewport: when THAT row lands, the viewport is full. The head runs
-        // one row longer than that -- `_onScreen`'s overscan row is past the
-        // fold by definition -- and waiting for it would leave a stagger step
-        // in which the user is looking at a full list that is still holding
-        // its tail back.
         let lastVisible = -1;
-        for (let k = 0; k < want.length; k++) {
-            while (cursor < rowModel.count
-                   && (rowModel.get(cursor).rowState === "leaving"
-                       || rowModel.get(cursor).rowState === "collapsed"
-                       || rowModel.get(cursor).isPhantom))
-                cursor++;
-            const s = want[k];
-            const key = root._keyOf(s);
-            const at = root._modelIndexOf(key, cursor);
-            if (at < 0) {
-                // k IS the row's final index, so its slot is known already.
+        // Fast batch path when populating an empty model (first fill or post-clear
+        // swap): one ListModel.append(batch) avoids N layout signals.
+        if (rowModel.count === 0 && want.length > 0) {
+            const batch = [];
+            for (let k = 0; k < want.length; k++) {
+                const s = want[k];
                 const slot = root._slotY(k);
                 const onScreen = root._onScreen(slot, cy);
                 const fly = animateNew && onScreen;
                 if (animateNew && !onScreen) held++;
-                // `entering` is this row's own stagger index until the insert
-                // below claims it.
                 if (fly && root._inViewport(slot, cy)) lastVisible = entering;
-                rowModel.insert(cursor, root._entry(
+                batch.push(root._entry(
                     s, root._numbers[k],
                     fly ? "entering" : "rest", fly ? entering++ : 0,
-                    animateNew && !onScreen,     // held below the fold
-                    fly && following));          // the view moves, not the row
-            } else {
-                if (at !== cursor) rowModel.move(at, cursor, 1);
-                const cur = rowModel.get(cursor);
-                if (cur.title !== String(s.title || s.file || ""))
-                    rowModel.setProperty(cursor, "title", String(s.title || s.file || ""));
-                if (cur.artist !== String(s.artist || ""))
-                    rowModel.setProperty(cursor, "artist", String(s.artist || ""));
-                if (cur.dur !== (Number(s.duration) || 0))
-                    rowModel.setProperty(cursor, "dur", Number(s.duration) || 0);
-                if (cur.num !== (Number(root._numbers[k]) || 0))
-                    rowModel.setProperty(cursor, "num", Number(root._numbers[k]) || 0);
-                if (cur.pos !== (Number(s.pos) >= 0 ? Number(s.pos) : 0))
-                    rowModel.setProperty(cursor, "pos", Number(s.pos) >= 0 ? Number(s.pos) : 0);
+                    animateNew && !onScreen,
+                    fly && following));
             }
-            cursor++;
+            rowModel.append(batch);
+        } else {
+            for (let k = 0; k < want.length; k++) {
+                while (cursor < rowModel.count
+                       && (rowModel.get(cursor).rowState === "leaving"
+                           || rowModel.get(cursor).rowState === "collapsed"
+                           || rowModel.get(cursor).isPhantom))
+                    cursor++;
+                const s = want[k];
+                const key = root._keyOf(s);
+                const at = here[key] ? root._modelIndexOf(key, cursor) : -1;
+                if (at < 0) {
+                    const slot = root._slotY(k);
+                    const onScreen = root._onScreen(slot, cy);
+                    const fly = animateNew && onScreen;
+                    if (animateNew && !onScreen) held++;
+                    if (fly && root._inViewport(slot, cy)) lastVisible = entering;
+                    rowModel.insert(cursor, root._entry(
+                        s, root._numbers[k],
+                        fly ? "entering" : "rest", fly ? entering++ : 0,
+                        animateNew && !onScreen,
+                        fly && following));
+                } else {
+                    if (at !== cursor) rowModel.move(at, cursor, 1);
+                    const cur = rowModel.get(cursor);
+                    if (cur.title !== String(s.title || s.file || ""))
+                        rowModel.setProperty(cursor, "title", String(s.title || s.file || ""));
+                    if (cur.artist !== String(s.artist || ""))
+                        rowModel.setProperty(cursor, "artist", String(s.artist || ""));
+                    if (cur.dur !== (Number(s.duration) || 0))
+                        rowModel.setProperty(cursor, "dur", Number(s.duration) || 0);
+                    if (cur.num !== (Number(root._numbers[k]) || 0))
+                        rowModel.setProperty(cursor, "num", Number(root._numbers[k]) || 0);
+                    if (cur.pos !== (Number(s.pos) >= 0 ? Number(s.pos) : 0))
+                        rowModel.setProperty(cursor, "pos", Number(s.pos) >= 0 ? Number(s.pos) : 0);
+                }
+                cursor++;
+            }
         }
+        const wasFirstFill = root._firstFill;
         if (rowModel.count > 0) root._firstFill = false;
 
         // The follow can be started only now, but its target was computed
@@ -774,6 +809,10 @@ Item {
             kinetic.stop();
             bottomFollow.to = followTo;
             bottomFollow.start();
+        } else if ((root._pendingFocusCurrent || (wasFirstFill && !root._firstFill)) && root.currentId >= 0) {
+            const anim = root._pendingFocusCurrent ? root._pendingFocusAnimate : false;
+            root._pendingFocusCurrent = false;
+            Qt.callLater(() => root.ensureCurrentVisible(anim));
         }
 
         tailReveal.stop();
@@ -813,9 +852,9 @@ Item {
     // row of slack on the scroll position decide whether it is parked at the
     // end of it.
     function _atFoot() {
-        if (flick.contentHeight < flick.height) return false;
-        const max = Math.max(0, flick.contentHeight - flick.height);
-        return flick.contentY >= max - root.followFootSlack * root._rowPitch;
+        if (queueFlick.contentHeight < queueFlick.height) return false;
+        const max = Math.max(0, queueFlick.contentHeight - queueFlick.height);
+        return queueFlick.contentY >= max - root.followFootSlack * root._rowPitch;
     }
 
     // The tail's turn: the head has landed (or there never was one), so the
@@ -863,7 +902,7 @@ Item {
     // ends exactly at `_waveCy`) never counts as the user scrolling.
     property real _waveCy: 0
     readonly property bool _peekOpen: root._enterWave
-        && Math.abs(flick.contentY - root._waveCy) > root._rowPitch * 0.5
+        && Math.abs(queueFlick.contentY - root._waveCy) > root._rowPitch * 0.5
     function _startSettle(ms) {
         enterSettle.interval = Math.max(16, Math.round(ms));
         root._waveEndsAt = Date.now() + enterSettle.interval;
@@ -902,11 +941,23 @@ Item {
         interval: root.rowAnimDuration + root.rowStaggerMs + 60
         repeat: false
         onTriggered: {
-            for (let i = rowModel.count - 1; i >= 0; i--) {
+            let keepAny = false;
+            for (let i = 0; i < rowModel.count; i++) {
                 const r = rowModel.get(i);
-                if (r.isPhantom) continue;
-                if (r.rowState === "leaving" || r.rowState === "collapsed")
-                    rowModel.remove(i);
+                if (r.isPhantom || (r.rowState !== "leaving" && r.rowState !== "collapsed")) {
+                    keepAny = true;
+                    break;
+                }
+            }
+            if (!keepAny) {
+                rowModel.clear();
+            } else {
+                for (let i = rowModel.count - 1; i >= 0; i--) {
+                    const r = rowModel.get(i);
+                    if (r.isPhantom) continue;
+                    if (r.rowState === "leaving" || r.rowState === "collapsed")
+                        rowModel.remove(i);
+                }
             }
             // One stagger step of daylight between the collapse and the expand:
             // long enough to read as "and then", short enough not to read as a
@@ -967,13 +1018,76 @@ Item {
         }
     }
 
+    // Scroll the queue so the currently playing track sits comfortably in view
+    // (~32% below the pinned header). Used on queue open and when clicking the
+    // pinned header title/count area.
+    property bool _pendingFocusCurrent: false
+    property bool _pendingFocusAnimate: false
+    function _currentRowIndex() {
+        if (root.currentId < 0) return -1;
+        let idx = 0;
+        for (let i = 0; i < rowModel.count; i++) {
+            const r = rowModel.get(i);
+            if (r.isPhantom || r.rowState === "leaving" || r.rowState === "collapsed") continue;
+            if (r.songId === root.currentId) return idx;
+            idx++;
+        }
+        return -1;
+    }
+    function scrollToCurrent(animate) {
+        if (queueFlick.height <= 0 || root.currentId < 0) return false;
+        const idx = root._currentRowIndex();
+        if (idx < 0) {
+            if (root._waveRunning || (rowModel.count === 0 && root._count > 0)) {
+                root._pendingFocusCurrent = true;
+                root._pendingFocusAnimate = !!animate;
+                return true;
+            }
+            return false;
+        }
+        root._pendingFocusCurrent = false;
+        const y = root._slotY(idx);
+        const visH = Math.max(1, queueFlick.height - queueHeader.height);
+        const maxY = Math.max(0, queueHeader.height + root.rowFootAir * root._s
+                                 + root._realCount() * root._rowPitch - queueFlick.height);
+        const want = Math.max(0, Math.min(maxY, y - queueHeader.height - visH * 0.32));
+        bottomFollow.stop();
+        kinetic.stop();
+        if (animate && Math.abs(want - queueFlick.contentY) > 1) {
+            bottomFollow.to = want;
+            bottomFollow.restart();
+        } else {
+            queueFlick.contentY = want;
+        }
+        return true;
+    }
+    function ensureCurrentVisible(animate) {
+        if (queueFlick.height <= 0 || root.currentId < 0) return false;
+        const idx = root._currentRowIndex();
+        if (idx < 0) {
+            if (root._waveRunning || (rowModel.count === 0 && root._count > 0)) {
+                root._pendingFocusCurrent = true;
+                root._pendingFocusAnimate = !!animate;
+                return true;
+            }
+            return false;
+        }
+        const y = root._slotY(idx);
+        const cy = queueFlick.contentY;
+        const pad = Math.min(root.listFadeHeight, Math.max(0, queueFlick.height - queueHeader.height) * 0.25);
+        const topVis = cy + queueHeader.height + pad;
+        const botVis = cy + queueFlick.height - pad;
+        if (y >= topVis && y + root._rowPitch <= botVis) return false;
+        return root.scrollToCurrent(animate);
+    }
+
     // The view following rows that arrived below the fold at the foot of the
     // list. Written straight onto the Flickable rather than through a
     // Behavior: it is a motion the list makes, not a value that happens to
     // change, and it has to be stoppable the instant the user takes over.
     NumberAnimation {
         id: bottomFollow
-        target: flick
+        target: queueFlick
         property: "contentY"
         duration: root.followScrollMs
         easing.type: Easing.OutCubic
@@ -992,7 +1106,6 @@ Item {
         id: box
         anchors.fill: parent
         baseRadius: root.containerRadius
-        surfaceColor: root.surfaceColor
         bevelColor: root.bevelColor
         shadowColor: root.borderColor
         backgroundColor: root.listBoxColor
@@ -1000,7 +1113,7 @@ Item {
         shadowWidth: 3
 
         Flickable {
-            id: flick
+            id: queueFlick
             objectName: "playerQueueFlick"
             anchors.fill: parent
             contentWidth: content.width
@@ -1022,12 +1135,12 @@ Item {
             Column {
                 id: content
                 objectName: "playerQueueContent"
-                width: flick.width
+                width: queueFlick.width
                 spacing: 0      // AnimatedListRow reserves its own spacing
                 // Towards the row a page grows out of, whichever panel the page is in. On the Column, so the Flickable's own clip stands where it stands.
                 transform: Scale {
                     origin.x: pageStack.listInMorph ? pageStack.focusPoint.x : root.crossFocus.x
-                    origin.y: (pageStack.listInMorph ? pageStack.focusPoint.y : root.crossFocus.y) + flick.contentY
+                    origin.y: (pageStack.listInMorph ? pageStack.focusPoint.y : root.crossFocus.y) + queueFlick.contentY
                     xScale: pageStack.listInMorph ? pageStack.listZoom : root.crossZoom
                     yScale: pageStack.listInMorph ? pageStack.listZoom : root.crossZoom
                 }
@@ -1051,6 +1164,7 @@ Item {
                     delegate: AnimatedListRow {
                         id: wrap
                         required property var model
+                        required property int index
 
                         rowState: wrap.model.rowState
                         staggerIdx: wrap.model.staggerIdx
@@ -1085,8 +1199,8 @@ Item {
                         // every other moment.
                         readonly property bool peeked:
                             wrap.model.deferred && root._peekOpen
-                            && wrap.y + wrap.height > flick.contentY
-                            && wrap.y < flick.contentY + flick.height
+                            && wrap.y + wrap.height > queueFlick.contentY
+                            && wrap.y < queueFlick.contentY + queueFlick.height
                         onPeekedChanged: if (wrap.peeked) root._peek(wrap.model.key)
                         // Every height in this list is known, so nothing is
                         // measured: the row that is in the air gives up all
@@ -1102,64 +1216,50 @@ Item {
                                         && wrap.model.key === root._suppressedKey
                             ? 0 : root._vSpacing
 
-                        readonly property alias queueItem: queueRow
-                        QueueRow {
-                            id: queueRow
-                            // Not drawn while it is held: `visible`, not an
-                            // opacity of 0, because an item at zero opacity
-                            // still takes the pointer -- and a held row sits
-                            // under the entering head, where the user's click
-                            // would land on a song they cannot see.
-                            //
-                            // AND NOT DRAWN PAST THE VIEWPORT. Qt Quick
-                            // renders every node the scene holds -- a clip
-                            // cuts the pixels, it does not skip the work --
-                            // so a queue of 500 songs would be drawn 500 rows
-                            // deep on every frame the popup paints, with a
-                            // dozen of them on screen. Measured on the
-                            // library's rows, which are the same shape: 0.2
-                            // points of a CPU thread per row, per frame, flat
-                            // in the row count and paid whenever anything
-                            // else on the popup moves.
-                            //
-                            // The row that is IN THE HAND is exempt, for the
-                            // same reason it is made transparent rather than
-                            // hidden: hiding it takes the grab away from the
-                            // MouseArea running the drag and the release
-                            // never arrives. Its wrapper is zero-height and
-                            // it follows the finger, so it is off screen by
-                            // this test the moment the drag leaves the
-                            // viewport -- which is exactly when the release
-                            // matters most.
-                            held: wrap.model.isPhantom || wrap.model.deferred
-                            visible: !queueRow.held
-                                     && (wrap.model.key === root._suppressedKey
-                                         || !root._culling
-                                         || (wrap.y + wrap.height > root._cullTop
-                                             && wrap.y < root._cullBottom))
-                            // The row in the air is made TRANSPARENT, never
-                            // hidden. Hiding it takes the mouse grab away from
-                            // the very MouseArea that is running the drag, and
-                            // the release then never arrives: the gap follows
-                            // the finger (the moves land on whatever row is
-                            // under it, which still forwards them) and the drop
-                            // is simply never seen. Its wrapper is zero-height
-                            // while it is up, so Qt prunes pointer delivery to
-                            // it and nothing but the grab can reach it anyway.
-                            opacity: root._suppressedKey.length > 0
-                                     && wrap.model.key === root._suppressedKey ? 0 : 1
+                        // Only instantiate the QueueRow body for rows inside the
+                        // padded viewport (or the row currently held in the
+                        // user's hand so drag mouse-grab is never dropped).
+                        // Keeps 1,500-song queues O(viewport) (~30 rows) instead
+                        // of building 18,000 QML items synchronously.
+                        readonly property bool _rowHeld:
+                            wrap.model ? (wrap.model.isPhantom || wrap.model.deferred) : true
+                        readonly property bool _rowActive:
+                            !wrap._rowHeld
+                            && wrap.model !== null && wrap.model !== undefined
+                            && (wrap.model.key === root._suppressedKey
+                                || (root._culling
+                                    && wrap.index >= root._winStart
+                                    && wrap.index <= root._winEnd))
+                        readonly property var queueItem: rowLoader.item
+                        Loader {
+                            id: rowLoader
                             anchors.left: parent.left
                             anchors.right: parent.right
-                            anchors.leftMargin: root.rowInset * root._s
-                            anchors.rightMargin: root.rowInset * root._s
-                            rowKey: wrap.model.key
-                            songId: wrap.model.songId
-                            title: wrap.model.title
-                            artist: wrap.model.artist
-                            dur: wrap.model.dur
-                            num: wrap.model.num
-                            current: wrap.model.songId >= 0
-                                     && wrap.model.songId === root.currentId
+                            height: root._rowContentH
+                            active: wrap._rowActive
+                            sourceComponent: Component {
+                                QueueRow {
+                                    id: queueRow
+                                    held: wrap._rowHeld
+                                    // The row in the air is made TRANSPARENT, never
+                                    // hidden, so the MouseArea running the drag keeps
+                                    // its grab until release.
+                                    opacity: root._suppressedKey.length > 0
+                                             && wrap.model && wrap.model.key === root._suppressedKey ? 0 : 1
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.leftMargin: root.rowInset * root._s
+                                    anchors.rightMargin: root.rowInset * root._s
+                                    rowKey: wrap.model ? wrap.model.key : ""
+                                    songId: wrap.model ? wrap.model.songId : -1
+                                    title: wrap.model ? wrap.model.title : ""
+                                    artist: wrap.model ? wrap.model.artist : ""
+                                    dur: wrap.model ? wrap.model.dur : 0
+                                    num: wrap.model ? wrap.model.num : 0
+                                    current: wrap.model && wrap.model.songId >= 0
+                                             && wrap.model.songId === root.currentId
+                                }
+                            }
                         }
                     }
                 }
@@ -1185,6 +1285,7 @@ Item {
             // below `threshold`, so there is no standing cost.
             MotionBlur {
                 source: content
+                viewport: queueFlick
                 amount: flight.blur
                 threshold: 0.02
                 direction: Qt.vector2d(0, 1)
@@ -1198,11 +1299,11 @@ Item {
         // button and no hover, so a click and a row's hover pass through it.
         KineticScroll {
             id: kinetic
-            flick: flick
+            flick: queueFlick
             speed: root.scrollSpeed * ScrollFeel.speed
         }
         WheelArea {
-            anchors.fill: flick
+            anchors.fill: queueFlick
             enabled: !flight.scrollLocked && !root._dragging && !root.pageOpen
             turned: wheel => {
                 const py = wheel.pixelDelta.y, ay = wheel.angleDelta.y;
@@ -1219,7 +1320,7 @@ Item {
 
         CarvedListDressing {
             id: dress
-            flick: flick
+            flick: queueFlick
             boxColor: root.listBoxColor
             surfaceColor: root.surfaceColor
             bevelColor: root.bevelColor
@@ -1328,11 +1429,12 @@ Item {
     function tileOfSong(songId) {
         for (let i = 0; i < rowRepeater.count; i++) {
             const w = rowRepeater.itemAt(i);
-            const it = w ? w.queueItem : null;
+            // itemAt returns Item. Every delegate exposes its queue row via queueItem.
+            const it = w ? w.queueItem : null; // qmllint disable missing-property
             if (!it || it.songId !== songId)
                 continue;
-            const top = w.y - flick.contentY;
-            if (top + w.height <= 0 || top >= flick.height)
+            const top = w.y - queueFlick.contentY;
+            if (top + w.height <= 0 || top >= queueFlick.height)
                 return null;
             return { item: it, w: it.width, h: it.height, color: root.listBoxColor, radius: 6, facts: null };
         }
@@ -1350,7 +1452,6 @@ Item {
         scrollSpeed: root.scrollSpeed
         listBoxColor: root.listBoxColor
         headerBoxColor: root.headerBoxColor
-        surfaceColor: root.surfaceColor
         bevelColor: root.bevelColor
         borderColor: root.borderColor
         textColor: root.textColor
@@ -1436,8 +1537,8 @@ Item {
         // scrolls the list under the finger.
         const dh = queueHeader.height + root._rowPitch;
         if (dh <= 0) return sceneY;
-        const top = flick.mapToItem(null, 0, 0).y;
-        return sceneY < top + flick.height / 2 ? sceneY - dh : sceneY;
+        const top = queueFlick.mapToItem(null, 0, 0).y;
+        return sceneY < top + queueFlick.height / 2 ? sceneY - dh : sceneY;
     }
 
     // The auto-scroll moved the ground under a still pointer: the slot under
@@ -1667,7 +1768,7 @@ Item {
         id: flight
         anchors.fill: parent
         overlayItem: root.flightOverlay
-        flick: flick
+        flick: queueFlick
 
         // The row was lifted when the hand picked it up. Lifting it a second
         // time at the moment of release reads as a hiccup, so the lift leg is
@@ -1731,7 +1832,7 @@ Item {
 
     SelectionAutoScroll {
         id: autoScroll
-        flickable: flick
+        flickable: queueFlick
         deadZone: root.autoScrollDeadZone
         rampDistance: root.autoScrollRamp
         maxSpeed: root.autoScrollMaxSpeed
@@ -1744,7 +1845,7 @@ Item {
         parent: root.flightOverlay ? root.flightOverlay : root
         z: 101
         visible: root._dragKey.length > 0 && !flight.active
-        width: Math.max(0, flick.width - root.rowInset * root._s * 2)
+        width: Math.max(0, queueFlick.width - root.rowInset * root._s * 2)
         implicitHeight: root._rowContentH
         height: root._rowContentH
 
@@ -1846,7 +1947,6 @@ Item {
             // host's, not the row scale's.
             baseRadius: root.containerRadius / root._s
             sizeScale: root._s
-            surfaceColor: root.listBoxColor
             backgroundColor: root.headerBoxColor
             bevelColor: root.headerBoxBevelColor
             shadowColor: root.headerBoxShadowColor
@@ -1854,23 +1954,47 @@ Item {
             shadowWidth: root.headerShadowWidth
         }
 
+        readonly property bool _canJump: root.currentId >= 0 && root._count > 0
+        property real _jumpHov: jumpArea.containsMouse && head._canJump ? 1 : 0
+        Behavior on _jumpHov { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+
+        // Clicking the header title/count area jumps smoothly back to the
+        // playing track when one is active. Stops short of clearButton.
+        MouseArea {
+            id: jumpArea
+            objectName: "playerQueueJumpArea"
+            x: 0
+            y: 0
+            width: Math.max(0, clearButton.x - root.rowGap * root._s)
+            height: Math.max(0, head.height - head.bottomGap)
+            enabled: head._canJump
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.scrollToCurrent(true)
+        }
+
         Text {
             id: headTitle
             x: head._pad
             y: root.headerBoxPaddingV * root._s
             text: "Queue"
-            color: root.textColor
+            color: Mix.c(root.textColor, root.accentColor, head._jumpHov)
             font.family: root.fontFamily
             font.pixelSize: root.headerTitleSize * root._s
             font.bold: true
         }
         Text {
             id: headCount
-            x: root.compact
-                ? headTitle.x + fmHead.advanceWidth(headTitle.text) + root.rowGap * root._s
-                : head._pad
+            x: {
+                void fmHead.font;
+                return root.compact
+                    ? headTitle.x + fmHead.advanceWidth(headTitle.text) + root.rowGap * root._s
+                    : head._pad;
+            }
             y: root.compact ? headTitle.y + (fmHead.height - fmArtist.height) / 2
                             : headTitle.y + fmHead.height
+            width: Math.max(0, clearButton.x - headCount.x - root.rowGap * root._s)
+            elide: Text.ElideRight
             // Empty says nothing here: the body's "Nothing queued" is the one sentence.
             text: root._count === 0
                 ? ""
@@ -1897,7 +2021,6 @@ Item {
             shadowWidth: 5
             // A raised button stands on the header box, not on the popup's
             // surface: the ground it is lifted off is what its shadow falls on.
-            surfaceColor: root.headerBoxColor
             plateauColor: root.buttonPlateauColor
             plateauHoverColor: root.buttonPlateauHoverColor
             bevelColor: root.buttonBevelColor
@@ -1952,14 +2075,6 @@ Item {
         readonly property real _right: root._durSlot + root.rowGap * root._s
                                      + root._removeSlot + row._pad
 
-        // The mark, and the only one: full accent while the music runs,
-        // drained toward the ground it lies on while it is paused. A drain
-        // relative to the ground rather than an absolute grey is what keeps
-        // it a drain in both themes.
-        readonly property color _drained: Qt.hsla(
-            root.accentColor.hslHue, 0.22,
-            root.listBoxColor.hslLightness
-                + (0.5 - root.listBoxColor.hslLightness) * 0.4732, 1.0)
         property real _playF: row.current && root.playing ? 1 : 0
         Behavior on _playF {
             NumberAnimation { duration: root.rowAnimDuration; easing.type: Easing.OutCubic }
@@ -1973,7 +2088,7 @@ Item {
             height: Math.max(0, row.implicitHeight - root.rowVPad * 2 * root._s)
             radius: width / 2
             visible: row.current
-            color: Mix.c(row._drained, root.accentColor, row._playF)
+            color: Mix.c(root._drainedStripe, root.accentColor, row._playF)
         }
 
         Text {
@@ -2005,10 +2120,13 @@ Item {
         // the title leaves: the artists then form a column of their own and
         // no row's artist moves when another row's title changes length.
         // Measured, never read back off the Text that draws it.
-        readonly property real _artistW: root.compact
-            ? Math.min(fmArtist.advanceWidth(row.artist),
-                       Math.max(0, (row.width - row._left - row._right) * 0.45))
-            : 0
+        readonly property real _artistW: {
+            void fmArtist.font;
+            return root.compact
+                ? Math.min(fmArtist.advanceWidth(row.artist),
+                           Math.max(0, (row.width - row._left - row._right) * 0.45))
+                : 0;
+        }
 
         Text {
             id: artistText

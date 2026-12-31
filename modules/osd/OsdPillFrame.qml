@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 
 import "../common/components"
+import "../common/theme"
 
 // =============================================================================
 // OsdPillFrame.qml -- everything of the pill's window but the window: OsdPillWindow fills itself with one, and a
@@ -10,6 +11,7 @@ import "../common/components"
 //
 //   style, renderScale    the OsdStyle; device px per design px (the pill's textures)
 //   k                     the Item scale of the pill: design px -> this frame's px (the window's compositor px)
+//   ratio                 the part of k that is the pill's own ratio (OsdPill.ratio)
 //   lineWipe, linePlace   the live curtain on this screen and this frame's place on it (ThemeCrossfade)
 //   implicitWidth/Height  the window's size: OsdStyle.pillWindowExtent() (every kind's largest pill, the drop shadow's
 //                         reach round it, the top margin) times k, in whole px
@@ -32,6 +34,7 @@ Item {
     property var style: null
     property real renderScale: 1
     property real k: 1
+    property real ratio: 1
     property var lineWipe: null
     property rect linePlace: Qt.rect(0, 0, 0, 0)
 
@@ -43,7 +46,7 @@ Item {
         id: ownStyle
     }
     readonly property var _style: frame.style ? frame.style : ownStyle
-    readonly property var extent: frame._style.pillWindowExtent()
+    readonly property var extent: frame._style.pillWindowExtent(ShellEdge.extent / Math.max(0.01, frame.ratio))
 
     implicitWidth: Math.ceil(frame.extent.w * frame.k)
     implicitHeight: Math.ceil(frame.extent.h * frame.k)
@@ -60,6 +63,7 @@ Item {
                 id: pillItem
                 style: frame._style
                 renderScale: frame.renderScale
+                ratio: frame.ratio
                 x: Math.round((scaled.width - width) / 2)
                 y: Math.round(frame._style.pillTop + pillItem.offsetY)
             }

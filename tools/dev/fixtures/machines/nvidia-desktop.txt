@@ -1,0 +1,20 @@
+```text
+Lares 1a2b3c4d5 in the folder, 1a2b3c4d5 deployed
+
+does the shell start
+  starts       yes, in 2.9 s. Loaded unseen: the deployed 1a2b3c4d5
+
+this machine
+  model        Micro-Star MS-7D25, a desktop
+  system       NixOS, Linux 7.2.8, Hyprland 0.57.2, Quickshell 0.3.2, Qt 6.11.1
+  processor    12th Gen Intel Core i5-12600K, 16 threads, 31 GB of memory
+  graphics     NVIDIA GeForce RTX 4070
+  screens      DP-1 3840 x 2160 at 1.5, the shell at 1.5
+  battery      none
+  profiles     none
+  network      Wi-Fi, a cable, Bluetooth
+  lights       none of its own
+  sleep        neither suspend nor hibernation
+  login        SDDM logs in by itself
+  kept in      ~/.local/state/lares/machine.json
+```

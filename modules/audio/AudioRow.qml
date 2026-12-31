@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
 
 import "../common/theme"
 import "../common/components"
@@ -302,7 +301,6 @@ Item {
         anchors.fill: parent
         visible: self.glow > 0
         baseRadius: self.style.rowRadius
-        surfaceColor: "transparent"
         backgroundColor: "transparent"
         bevelColor: Theme.bevel
         shadowColor: Mix.c(Theme.border, self.style.glowColor, self.glow * self.style.glowMax)
@@ -433,7 +431,6 @@ Item {
                     tip: self.service.canCall ? "" : self.service.healthReason
                     overlayItem: self.popup ? self.popup.overlayItem : null
                     fontFamily: self.fontFamily
-                    ground: self.ground
                     onPicked: from => self.openDeviceChoice(from)
                 }
                 AudioGlyphButton {
@@ -524,7 +521,6 @@ Item {
                     tip: self.service.canCall ? "" : self.service.healthReason
                     overlayItem: self.popup ? self.popup.overlayItem : null
                     fontFamily: self.fontFamily
-                    ground: self.ground
                     onPicked: from => self.openPortChoice(from)
                 }
                 Text {
@@ -605,7 +601,6 @@ Item {
                     style: self.style
                     fontFamily: self.fontFamily
                     overlayItem: self.popup ? self.popup.overlayItem : null
-                    ground: self.ground
                 }
             }
         }

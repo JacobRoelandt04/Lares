@@ -70,7 +70,6 @@ ShellRoot {
         stateDir: root.out + "/state/lares/aerial"
         configPath: root.out + "/config/aerial.jsonc"
         protonPath: "/usr/bin/true"
-        dnsmasqPath: "/usr/bin/dnsmasq"
         protonCachePath: root.out + "/serverlist.json"
         openCommand: ["true"]
         rfkillCommand: ["true"]

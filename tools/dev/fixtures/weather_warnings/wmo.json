@@ -1,0 +1,25 @@
+{
+ "features": [
+  {
+   "properties": {
+    "event": "Alerta por incendios",
+    "s": 4,
+    "capurl": "co-ideam-es/2026/12/24/16/10/02-3988e2c1beb9b7871fe1f9bcf9a1c48.xml"
+   }
+  },
+  {
+   "properties": {
+    "event": "Viento",
+    "s": 3,
+    "capurl": "ar-smn-es/2026/12/25/01/02/03-gone.xml"
+   }
+  },
+  {
+   "properties": {
+    "event": "x",
+    "s": 2,
+    "capurl": "../../../etc/passwd"
+   }
+  }
+ ]
+}

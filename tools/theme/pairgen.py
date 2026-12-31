@@ -581,8 +581,8 @@ SPECS["monokai"] = {
                  "#A59FA0", "#E14775", "#269D69", "#CC7A0A", "#4E7FE0", "#7058BE", "#1C8CA8", "#29242A"],
         "locked": "purple",
         "cat": {"catAur": "blue"},
-        "assets": {"gtkTheme": ["Colloid-Teal-Light", "XFCE_Colour_Lite_Beryl"], "iconTheme": "Papirus-Light", "fastfetchLogo": "archlogo_monokai_light.png",
-                   "btopTheme": "monokai-light.theme", "vscodeTheme": "Monokai Pro Light"},
+        "assets": {"gtkTheme": ["Colloid-Teal-Light", "Adwaita"], "iconTheme": "Papirus-Light", "fastfetchLogo": "archlogo_monokai_light.png",
+                   "btopTheme": "monokai-light.theme", "vscodeTheme": ["Monokai Pro Light", "Light Modern"]},
     },
     "dark": {
         "surface": "#2D2A2E", "textPrimary": "#FCFCFA", "textMuted": "#C1C0C0", "textFaint": "#727072",
@@ -594,8 +594,8 @@ SPECS["monokai"] = {
                  "#727072", "#FF6188", "#A9DC76", "#FFD866", "#4F86F2", "#AB9DF2", "#78DCE8", "#FCFCFA"],
         "locked": "purple",
         "cat": {"catAur": "blue"},
-        "assets": {"gtkTheme": ["Colloid-Teal-Dark", "XFCE_Colour_Dark_Beryl"], "iconTheme": "Papirus-Dark", "fastfetchLogo": "archlogo_monokai_dark.png",
-                   "btopTheme": "monokai-dark.theme", "vscodeTheme": "Monokai Pro"},
+        "assets": {"gtkTheme": ["Colloid-Teal-Dark", "Adwaita-dark"], "iconTheme": "Papirus-Dark", "fastfetchLogo": "archlogo_monokai_dark.png",
+                   "btopTheme": "monokai-dark.theme", "vscodeTheme": ["Monokai Pro", "Dark Modern"]},
     },
 }
 
@@ -618,8 +618,8 @@ SPECS["tokyo-night"] = {
         "ansi": ["#343B58", "#8C4351", "#33635C", "#8F5E15", "#2959AA", "#7B43BA", "#006C86", "#707280",
                  "#343B58", "#8C4351", "#33635C", "#9A7A2C", "#2959AA", "#7B43BA", "#006C86", "#707280"],
         "locked": "teal",
-        "assets": {"gtkTheme": ["Tokyonight-Light", "XFCE_Colour_Lite_Doder"], "iconTheme": "Papirus-Light", "fastfetchLogo": "archlogo_tokyo-night_light.png",
-                   "btopTheme": "tokyo-night-light.theme", "vscodeTheme": "Tokyo Night Light"},
+        "assets": {"gtkTheme": ["Tokyonight-Light", "Adwaita"], "iconTheme": "Papirus-Light", "fastfetchLogo": "archlogo_tokyo-night_light.png",
+                   "btopTheme": "tokyo-night-light.theme", "vscodeTheme": ["Tokyo Night Light", "Light Modern"]},
     },
     "dark": {
         "surface": "#24283B", "textPrimary": "#C0CAF5", "textMuted": "#A9AEC0", "textFaint": "#5F6894",
@@ -630,8 +630,8 @@ SPECS["tokyo-night"] = {
         "ansi": ["#1D202F", "#F7768E", "#9ECE6A", "#E0AF68", "#7AA2F7", "#BB9AF7", "#7DCFFF", "#A9B1D6",
                  "#414868", "#FF899D", "#9FE044", "#FABA4A", "#8DB0FF", "#C7A9FF", "#73DACA", "#C0CAF5"],
         "locked": "teal",
-        "assets": {"gtkTheme": ["catppuccin-macchiato-blue-standard+default", "Tokyonight-Dark", "XFCE_Colour_Dark_Doder"], "iconTheme": "Papirus-Dark", "fastfetchLogo": "archlogo_tokyo-night_dark.png",
-                   "btopTheme": "/usr/share/btop/themes/tokyo-storm.theme", "vscodeTheme": "Tokyo Night Storm"},
+        "assets": {"gtkTheme": ["catppuccin-macchiato-blue-standard+default", "Tokyonight-Dark", "Adwaita-dark"], "iconTheme": "Papirus-Dark", "fastfetchLogo": "archlogo_tokyo-night_dark.png",
+                   "btopTheme": "/usr/share/btop/themes/tokyo-storm.theme", "vscodeTheme": ["Tokyo Night Storm", "Dark Modern"]},
     },
 }
 
@@ -655,8 +655,8 @@ SPECS["catppuccin"] = {
         "btop": {"proc_misc": "#DC8A78", "graph_text": "#DC8A78", "net_box": "#E64553", "cpu_end": "#7287FD", "free_mid": "#7287FD",
                  "cached_mid": "#1E66F5", "cached_end": "#7287FD", "available_mid": "#E64553", "used_mid": "teal", "used_end": "sky",
                  "download_mid": "#E64553", "upload_mid": "teal", "upload_end": "sky", "process_mid": "#7287FD"},
-        "assets": {"gtkTheme": ["catppuccin-latte-mauve-standard+default", "XFCE_Colour_Lite_Purple"], "iconTheme": "Papirus-Light", "fastfetchLogo": "archlogo_catppuccin_light.png",
-                   "btopTheme": "catppuccin-latte.theme", "vscodeTheme": "Catppuccin Latte"},
+        "assets": {"gtkTheme": ["catppuccin-latte-mauve-standard+default", "Adwaita"], "iconTheme": "Papirus-Light", "fastfetchLogo": "archlogo_catppuccin_light.png",
+                   "btopTheme": "catppuccin-latte.theme", "vscodeTheme": ["Catppuccin Latte", "Light Modern"]},
     },
     "dark": {
         "surface": "#24273A", "textPrimary": "#CAD3F5", "textMuted": "#A5ADCB", "textFaint": "#6E738D",
@@ -670,8 +670,8 @@ SPECS["catppuccin"] = {
         "btop": {"proc_misc": "#F4DBD6", "graph_text": "#F4DBD6", "net_box": "#EE99A0", "cpu_end": "#B7BDF8", "free_mid": "#B7BDF8",
                  "cached_mid": "#8AADF4", "cached_end": "#B7BDF8", "available_mid": "#EE99A0", "used_mid": "teal", "used_end": "sky",
                  "download_mid": "#EE99A0", "upload_mid": "teal", "upload_end": "sky", "process_mid": "#B7BDF8"},
-        "assets": {"gtkTheme": ["catppuccin-macchiato-mauve-standard+default", "XFCE_Colour_Dark_Purple"], "iconTheme": "Papirus-Dark", "fastfetchLogo": "archlogo_catppuccin_dark.png",
-                   "btopTheme": "catppuccin-macchiato.theme", "vscodeTheme": "Catppuccin Macchiato"},
+        "assets": {"gtkTheme": ["catppuccin-macchiato-mauve-standard+default", "Adwaita-dark"], "iconTheme": "Papirus-Dark", "fastfetchLogo": "archlogo_catppuccin_dark.png",
+                   "btopTheme": "catppuccin-macchiato.theme", "vscodeTheme": ["Catppuccin Macchiato", "Dark Modern"]},
     },
 }
 
@@ -692,8 +692,8 @@ SPECS["night-owl"] = {
         "ansi": ["#403F53", "#DE3D3B", "#08916A", "#E0AF02", "#288ED7", "#D6438A", "#2AA298", "#93A1A1",
                  "#403F53", "#DE3D3B", "#4D9A2B", "#DAAA01", "#288ED7", "#D6438A", "#2AA298", "#93A1A1"],
         "locked": "teal",
-        "assets": {"gtkTheme": ["adw-gtk3", "Colloid-Light", "Tokyonight-Light", "XFCE_Colour_Lite_Doder"], "iconTheme": "Papirus-Light", "fastfetchLogo": "archlogo_night-owl_light.png",
-                   "btopTheme": "night-owl-light.theme", "vscodeTheme": "Night Owl Light"},
+        "assets": {"gtkTheme": ["adw-gtk3", "Colloid-Light", "Tokyonight-Light", "Adwaita"], "iconTheme": "Papirus-Light", "fastfetchLogo": "archlogo_night-owl_light.png",
+                   "btopTheme": "night-owl-light.theme", "vscodeTheme": ["Night Owl Light", "Light Modern"]},
     },
     "dark": {
         "surface": "#011627", "textPrimary": "#D6DEEB", "textMuted": "#9AA3AD", "textFaint": "#5F7E97",
@@ -704,8 +704,8 @@ SPECS["night-owl"] = {
         "ansi": ["#011627", "#EF5350", "#22DA6E", "#C5E478", "#82AAFF", "#C792EA", "#21C7A8", "#FFFFFF",
                  "#575656", "#EF5350", "#22DA6E", "#FFEB95", "#82AAFF", "#C792EA", "#7FDBCA", "#FFFFFF"],
         "locked": "teal",
-        "assets": {"gtkTheme": ["catppuccin-macchiato-blue-standard+default", "Colloid-Dark", "Tokyonight-Dark", "XFCE_Colour_Dark_Doder"], "iconTheme": "Papirus-Dark", "fastfetchLogo": "archlogo_night-owl_dark.png",
-                   "btopTheme": "/usr/share/btop/themes/night-owl.theme", "vscodeTheme": "Night Owl"},
+        "assets": {"gtkTheme": ["catppuccin-macchiato-blue-standard+default", "Colloid-Dark", "Tokyonight-Dark", "Adwaita-dark"], "iconTheme": "Papirus-Dark", "fastfetchLogo": "archlogo_night-owl_dark.png",
+                   "btopTheme": "/usr/share/btop/themes/night-owl.theme", "vscodeTheme": ["Night Owl", "Dark Modern"]},
     },
 }
 
@@ -727,7 +727,7 @@ SPECS["paper"] = {
                  "#555555", "#CC3E28", "#216609", "#B58900", "#1E6FCC", "#5C21A5", "#158C86", "#AAAAAA"],
         "locked": "purple",
         "set": {"mdMark": "#F2DE91"},
-        "assets": {"gtkTheme": "adw-gtk3", "iconTheme": "Papirus-Light", "fastfetchLogo": "archlogo_paper_light.png",
+        "assets": {"gtkTheme": ["adw-gtk3", "Adwaita"], "iconTheme": "Papirus-Light", "fastfetchLogo": "archlogo_paper_light.png",
                    "btopTheme": "/usr/share/btop/themes/paper.theme", "vscodeTheme": ["Paper", "Quiet Light"]},
     },
     "dark": {
@@ -746,7 +746,7 @@ SPECS["paper"] = {
                  "available_start": "green", "available_end": "green", "used_start": "red", "used_end": "red", "download_start": "textFaint",
                  "download_mid": "textPrimary", "download_end": "red", "upload_start": "textFaint", "upload_mid": "textPrimary",
                  "upload_end": "red", "process_start": "textFaint", "process_mid": "textPrimary", "process_end": "red"},
-        "assets": {"gtkTheme": ["Colloid-Dark", "adw-gtk3-dark"], "iconTheme": "Papirus-Dark", "fastfetchLogo": "archlogo_paper_dark.png",
+        "assets": {"gtkTheme": ["Colloid-Dark", "adw-gtk3-dark", "Adwaita-dark"], "iconTheme": "Papirus-Dark", "fastfetchLogo": "archlogo_paper_dark.png",
                    "btopTheme": "paper-dark.theme", "vscodeTheme": "Kimbie Dark"},
     },
 }
@@ -769,7 +769,7 @@ SPECS["riso"] = {
                  "#3D5588", "#C4364A", "#237E74", "#BA8032", "#3255A4", "#AA60BF", "#009DA5", "#5F6577"],
         "locked": "sky",
         "cat": {"catFlatpak": "pink", "catAur": "sky"},
-        "assets": {"gtkTheme": ["Colloid-Pink-Light", "XFCE_Colour_Lite_Pink"], "iconTheme": "Papirus-Light", "fastfetchLogo": "archlogo_riso_light.png",
+        "assets": {"gtkTheme": ["Colloid-Pink-Light", "Adwaita"], "iconTheme": "Papirus-Light", "fastfetchLogo": "archlogo_riso_light.png",
                    "btopTheme": "riso-light.theme", "vscodeTheme": ["Ros\u00e9 Pine Dawn", "Light Modern"]},
     },
     "dark": {
@@ -782,7 +782,7 @@ SPECS["riso"] = {
                  "#7A5A6B", "#FF8E91", "#8BE3A5", "#FFE16B", "#A3C3F4", "#F984CA", "#82D8D5", "#F2EBE0"],
         "locked": "sky",
         "cat": {"catFlatpak": "pink", "catAur": "sky"},
-        "assets": {"gtkTheme": ["Colloid-Pink-Dark", "XFCE_Colour_Dark_Pink"], "iconTheme": "Papirus-Dark", "fastfetchLogo": "archlogo_riso_dark.png",
+        "assets": {"gtkTheme": ["Colloid-Pink-Dark", "Adwaita-dark"], "iconTheme": "Papirus-Dark", "fastfetchLogo": "archlogo_riso_dark.png",
                    "btopTheme": "riso-dark.theme", "vscodeTheme": ["Ros\u00e9 Pine Moon", "Red"]},
     },
 }

@@ -4,6 +4,7 @@ import QtQuick
 
 import "../../common/theme"
 import "../../common/components"
+import "../../common/locale"
 import "../../common/components/Mix.js" as Mix
 import "../../common/components/LiveMarkdown.js" as LM
 import "../../common/components/RelTime.js" as RelTime
@@ -61,7 +62,7 @@ Item {
     // the reading is the later of `now` and the wall; `now` is what re-reads
     // it on every boundary (and a pinned `now`, a probe's, is read when later).
     readonly property var _rel: tile.entry && !tile.entry.broken && tile.entry.mtimeMs
-        ? RelTime.format(tile.entry.mtimeMs, Math.max(tile.now, Date.now()), { time: false }) : null
+        ? RelTime.format(tile.entry.mtimeMs, Math.max(tile.now, Date.now()), { time: false }, Notation.style) : null
     on_RelChanged: tile._ask()
     Component.onCompleted: tile._ask()
     // -1 is final: nothing to ask for. A boundary that passed while the tile
@@ -113,8 +114,6 @@ Item {
         // The drop shadow falls to TRANSPARENT, not to the surface colour: the
         // carried tile passes over other tiles, and a shadow easing into an
         // opaque surface-coloured apron draws a hard pale ring there.
-        shadowToAlpha: true
-        surfaceColor: Theme.surface
         bevelColor: Theme.buttonBevel
         shadowColor: Theme.buttonShadow
         backgroundColor: Mix.c(Mix.c(tile.plateau, Theme.buttonPlateauHover, tile.hoverF * (tile.colorKey ? 0.35 : 1)), Theme.accent, 0.14 * tile.targetF)
@@ -209,7 +208,7 @@ Item {
                         maxLines: 10,
                         kind: tile.entry.kind === "text" ? "text" : "markdown"
                     }) : ""
-                font.family: tile.entry && tile.entry.kind === "text" ? "Consolas" : tile.fontFamily
+                font.family: tile.entry && tile.entry.kind === "text" ? Fonts.mono : tile.fontFamily
                 font.pixelSize: 10
                 color: Theme.textMuted
                 lineHeight: 1.1

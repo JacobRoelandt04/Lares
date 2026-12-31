@@ -227,8 +227,9 @@ Window {
         }
     }
 
-    // the phase at which a scan's (stronger) front turned on
+    // the phases at which the front turned strong (a scan's), and those at which a strong front left the label: the same moments
     property var boostAt: []
+    property var frontAt: []
     Connections {
         target: win.popup ? win.popup.cloud : null
         ignoreUnknownSignals: true
@@ -237,8 +238,8 @@ Window {
                 win.boostAt.push(win.popup.cloud.phase);
         }
         function onFrontLeft(scan: bool) {
-            if (scan && win.boostAt.indexOf(win.popup.cloud.phase) < 0)
-                win.boostAt.push(win.popup.cloud.phase);
+            if (scan)
+                win.frontAt.push(win.popup.cloud.phase);
         }
     }
 
@@ -775,6 +776,44 @@ Window {
                 && mock.proton.state === "down" && mock.lastVpnArgs === null && !win.popup.secondaryOpen,
                 "before: " + JSON.stringify(win._q0) + " after: state=" + mock.proton.state + " asked=" + JSON.stringify(mock.lastVpnArgs) + " panel=" + win.popup.secondaryKey);
         });
+        // ---- without Proton the same light is the VPN of NetworkManager's used last: its name, its toggle; with none of either it is not there ----
+        S.push(() => {
+            mock.scenario = "savedvpn";
+            tc.mouseMove(win.contentItem, 3, 3);
+        });
+        S.push(() => {});
+        for (const want of ["up", "down"]) {
+            S.push(() => {
+                const G = win.popup.globe;
+                let p = G.lightPos("fastest");
+                tc.mouseMove(win.contentItem, p.x - 3, p.y - 2);
+                tc.wait(500);
+                p = G.lightPos("fastest");
+                const h = win.ctl._hit(p.x, p.y);
+                win._q0 = { name: h && h.entry ? h.entry.ssid : "", kind: h ? h.kind : "" };
+                win.press(p.x, p.y);
+                tc.mouseRelease(win.contentItem, p.x, p.y, Qt.LeftButton);
+                tc.wait(60);
+                if (want === "up") {
+                    win._q0.asks = win.popup.secondaryOpen ? String(win.popup.secondaryKey) : "";
+                    mock.vpnAnswer(mock.vpn.prompt ? mock.vpn.prompt.rid : 0, { password: "x" });
+                    tc.wait(900);
+                }
+            });
+            S.push(() => {
+                const ok = want === "up" ? win._q0.name === "Office" && win._q0.kind === "country" && win._q0.asks === "vpn" && mock.vpn.tunnel.state === "up" && win.popup.globe.fastestLit
+                    : win._q0.kind === "tunnel" && mock.vpn.tunnel.state === "down";
+                win.check("saved-vpn-light-" + want, ok, JSON.stringify([win._q0, mock.vpn.tunnel, win.popup.globe.fastestLit]));
+            });
+        }
+        S.push(() => {
+            mock.proton = Object.assign({}, mock.proton, { installed: false });
+            mock.vpn = Object.assign({}, mock.vpn, { saved: [], quick: "" });
+            const G = win.popup.globe, p = G.lightPos("fastest"), h = win.ctl._hit(p.x, p.y);
+            win.check("no-vpn-no-light", !G.footShown && (!h || h.key !== "fastest"), JSON.stringify(h ? [h.kind, h.key] : null));
+            mock.scenario = "home";
+        });
+        S.push(() => {});
         S.push(() => {
             // the country the tunnel runs through: its light opens the VPN panel (no second connect), then the sphere elsewhere and the lens do the same
             const G = win.popup.globe, code = win._key;
@@ -1091,12 +1130,14 @@ Window {
             win.check("every-tag-floats", n >= 6 && moved === n && st.beats > 10, "swaying " + moved + "/" + n + " beats=" + st.beats + " own=" + st.own);
             // round 6, ONE CADENCE: a scan's front leaves WITH the regular fronts (it marks the next one), never at a moment of its own
             win.boostAt = [];
+            win.frontAt = [];
             mock.scan();
         });
         for (let i = 0; i < 10; i++)
             S.push(() => {});
         S.push(() => {
-            win.check("scan-front-leaves-on-the-beat", win.boostAt.length >= 1 && win.boostAt.every(ph => ph < 0.12), "the scan's front came at phase(s) " + win.boostAt.map(v => v.toFixed(3)).join(", "));
+            win.check("scan-front-leaves-on-the-beat", win.frontAt.length >= 1 && win.frontAt.every(ph => ph < 0.12) && win.boostAt.every(ph => win.frontAt.indexOf(ph) >= 0),
+                      "strong from phase(s) " + win.boostAt.map(v => v.toFixed(3)).join(", ") + "; a strong front left at " + win.frontAt.map(v => v.toFixed(3)).join(", "));
             win._swapsAt = win.swaps;
             win._tAt = Date.now();
         });

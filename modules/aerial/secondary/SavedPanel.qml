@@ -16,7 +16,7 @@ import "SavedSearch.js" as Search
 //
 // Networks: one row per profile -- its name, when it was last used (a relative time on ONE BoundaryClock: it changes only on a
 // boundary somebody shows), a dot when it is in range. A tap opens the row (one at a time): autoconnect, priority (- / +), the
-// password on request (shown only while asked: cleared when the row closes, after 30 s and with the panel), Forget, and "Merge N
+// password on request, with a Copy button (shown only while asked: cleared when the row closes, after 30 s and with the panel), Forget, and "Merge N
 // doubles" where the profile has doubles. The doubles are the SAME network saved twice (the finder is the data layer's).
 //
 // SEARCH (round 2): a field over the list filters as you type -- name and SSID, case- and accent-insensitive, every word of the query
@@ -258,7 +258,7 @@ PanelFrame {
                             PanelButton {
                                 objectName: "revealSaved_" + row.index
                                 look: panel.look
-                                text: panel.secretUuid === row.p.uuid && panel.secretText !== "" ? "Hide password" : "Show password"
+                                text: panel.secretUuid === row.p.uuid && panel.secretText !== "" ? "Hide" : "Show password"
                                 visible: Words.secured(row.p.security) && row.p.security !== "eap"
                                 onClicked: {
                                     if (panel.secretUuid === row.p.uuid && panel.secretText !== "") {
@@ -268,6 +268,11 @@ PanelFrame {
                                         panel.vm.revealSecret(row.p.uuid);
                                     }
                                 }
+                            }
+                            CopyButton {
+                                objectName: "copySaved_" + row.index
+                                look: panel.look
+                                secret: panel.secretUuid === row.p.uuid ? panel.secretText : ""
                             }
                             PanelButton {
                                 objectName: "mergeDoubles_" + row.index
@@ -358,9 +363,6 @@ PanelFrame {
         pageId: "card"
         shown: panel.page === "card"
 
-        readonly property var caps: panel.wifi && panel.wifi.capabilities ? panel.wifi.capabilities
-            : (panel.wifi && panel.wifi.driver === "iwlwifi" ? ["Wi-Fi 6E", "2x2", "AP"] : [])
-
         PanelCard {
             look: panel.look
             visible: !!panel.wifi && panel.wifi.present
@@ -391,7 +393,7 @@ PanelFrame {
             FactRow { look: panel.look; label: "Driver"; value: panel.wifi ? panel.wifi.driver : "" }
             FactRow { look: panel.look; label: "Firmware"; value: panel.wifi ? panel.wifi.firmware : "" }
             FactRow { look: panel.look; label: "Real MAC"; value: panel.wifi ? (panel.wifi.permMac || panel.wifi.mac) : "" }
-            FactRow { look: panel.look; label: "Abilities"; value: cardPage.caps.join(" · ") }
+            FactRow { look: panel.look; label: "Abilities"; value: panel.wifi && panel.wifi.abilities ? panel.wifi.abilities.join(" · ") : "" }
         }
         PanelCard {
             look: panel.look

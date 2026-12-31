@@ -237,7 +237,8 @@ class Repo:
     @property
     def hints(self):
         if self._hints is None:
-            p = os.path.join(self.root, "tools", "dev", "mockup_promote_hints.json")
+            dev = os.path.join(self.root, "tools", "dev")       # a deployed copy goes without this folder: the hints beside this file then
+            p = os.path.join(dev if os.path.isdir(dev) else HERE, "mockup_promote_hints.json")
             try:
                 with open(p, encoding="utf-8") as f:
                     self._hints = json.load(f)

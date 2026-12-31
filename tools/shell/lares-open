@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""lares-open -- the shell's terminal and file manager, looked up at the moment they are used (tools/lib/programs.py says how).
+
+    lares-open terminal [<command...>]     the command in a terminal; without one, a terminal
+    lares-open files <folder>              the folder in the file manager
+    lares-open which                       says what each one is, and starts nothing
+
+lares.jsonc's `terminal` and `files` decide; where they say nothing, the system does.
+"""
+import os
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+import programs  # noqa: E402
+
+
+def main(argv):
+    if argv[:1] == ["which"] and len(argv) == 1:
+        term, files = programs.terminal(), programs.files("{path}")
+        print("terminal: %s" % (" ".join(term) or "none found"))
+        print("files: %s" % ((programs.folder_default() or "nothing opens a folder here") if files[0] == "xdg-open" else " ".join(files)))
+        return 0
+    if argv[:1] == ["terminal"]:
+        cmd = programs.terminal()
+        if not cmd:
+            print("lares-open: no terminal was found. Name yours in lares.jsonc: \"terminal\": [\"foot\"]", file=sys.stderr)
+            return 1
+        if len(argv) == 1 and cmd[-1] in ("-e", "--", "-x"):         # (nothing to run in it)
+            cmd = cmd[:-1]
+        cmd = cmd + argv[1:]
+    elif argv[:1] == ["files"] and len(argv) == 2:
+        cmd = programs.files(argv[1])
+    else:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    try:
+        os.execvp(cmd[0], cmd)
+    except OSError as e:
+        print("lares-open: %s: %s" % (cmd[0], e.strerror), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

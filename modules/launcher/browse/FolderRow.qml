@@ -69,7 +69,6 @@ Item {
             baseWidth: well.width
             baseHeight: well.height
             baseRadius: Math.round(well.width * 0.22)
-            surfaceColor: "transparent"
             bevelColor: Theme.bevel
             shadowColor: Theme.border
             backgroundColor: well.fill

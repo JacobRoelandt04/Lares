@@ -199,9 +199,11 @@ w("btrfs_diff_148.json", {"ok": True, "backend": "btrfs", "short": "148", "scope
                           "diff": "--- a/etc/mkinitcpio.conf (#148)\n+++ b/etc/mkinitcpio.conf (#149)\n@@ -1 +1 @@\n-MODULES=(btrfs)\n+MODULES=(btrfs nvidia)"})
 w("home_status.json", {"ok": True, "available": True, "reason": "", "user": "user", "subvolume": "/home",
                        "count": 12, "newest": "58", "newestTime": now - 1800, "oldest": "47", "oldestTime": now - 86400})
-w("home_browse_root.json", {"ok": True, "relPath": "", "total": 2, "truncated": False,
+# longer than the page may be: its list is cut there, and the page's height and the list's must not ask each other in a circle
+many = [{"name": "Folder %02d" % i, "relPath": "Folder %02d" % i, "kind": "dir", "existsNow": True, "size": 0, "mtime": now - 7200, "lastSnap": "58", "lastSnapTime": now - 1800} for i in range(24)]
+w("home_browse_root.json", {"ok": True, "relPath": "", "total": 26, "truncated": False,
                             "entries": [{"name": "Documents", "relPath": "Documents", "kind": "dir", "existsNow": True, "size": 0, "mtime": now - 3600, "lastSnap": "58", "lastSnapTime": now - 1800},
-                                        {"name": ".bashrc", "relPath": ".bashrc", "kind": "file", "existsNow": True, "size": 1200, "mtime": now - 7200, "lastSnap": "58", "lastSnapTime": now - 1800}]})
+                                        {"name": ".bashrc", "relPath": ".bashrc", "kind": "file", "existsNow": True, "size": 1200, "mtime": now - 7200, "lastSnap": "58", "lastSnapTime": now - 1800}] + many})
 w("home_browse_Documents.json", {"ok": True, "relPath": "Documents", "total": 2, "truncated": False,
                                  "entries": [{"name": "budget.csv", "relPath": "Documents/budget.csv", "kind": "file", "existsNow": False, "size": 4200, "mtime": now - 7200, "lastSnap": "56", "lastSnapTime": now - 3600},
                                              {"name": "thesis.tex", "relPath": "Documents/thesis.tex", "kind": "file", "existsNow": True, "size": 9800, "mtime": now - 900, "lastSnap": "58", "lastSnapTime": now - 1800}]})

@@ -237,15 +237,13 @@ Item {
         const dt = Math.max(0, Math.min(0.3, root.time - root._lastT));
         root._lastT = root.time;
         const p = root.phase + dt / (root.hotspotUp ? root.period * 0.9 : root.period);
-        const left = p >= 1;
-        if (left) {
+        root.phase = p - Math.floor(p);         // before the front leaves: who hears it leave reads its own phase, not the last one's end
+        if (p >= 1) {
             // a new front leaves the label
             root.boost = root._boostNext;
             root._boostNext = false;
-        }
-        root.phase = p - Math.floor(p);
-        if (left)
             root.frontLeft(root.boost);
+        }
         fclock.beat();
     }
 

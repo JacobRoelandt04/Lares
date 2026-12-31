@@ -88,7 +88,6 @@ Item {
         baseWidth: overlay.width
         baseHeight: overlay.height
         baseRadius: overlay.radius
-        surfaceColor: "transparent"
         bevelColor: overlay.bevelColor
         shadowColor: overlay.shadowColor
         backgroundColor: Qt.rgba(overlay.surfaceColor.r, overlay.surfaceColor.g, overlay.surfaceColor.b, overlay.fillAlpha)

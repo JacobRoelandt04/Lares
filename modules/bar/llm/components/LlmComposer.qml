@@ -140,7 +140,7 @@ Item {
     property string bodyFontFamily: "Inter"
     // For the chips' text-file preview tip (the markdown highlighter renders
     // in the shell's code face).
-    property string monoFamily: "Consolas"
+    property string monoFamily: Fonts.mono
     property int    fontPixelSize: 12
     property real   radius: 14
     property real   padding: 10
@@ -208,7 +208,6 @@ Item {
     // ---- Palette ----
     property color surfaceColor: Theme.surface          // ground OUTSIDE the box
     property color fieldColor: Theme.panelSunk          // the groove's fill
-    property color listBoxColor: Theme.listBox          // what the drop-down lies over
     property color headerBoxColor: Theme.headerBox      // the chips' fill
     property color bevelColor: Theme.bevel
     property color shadowColor: Theme.border
@@ -534,7 +533,6 @@ Item {
         id: box
         anchors.fill: parent
         baseRadius: root.radius
-        surfaceColor: root.surfaceColor
         backgroundColor: root.fieldColor
         bevelColor: root.bevelColor
         shadowColor: root.shadowColor
@@ -575,7 +573,6 @@ Item {
             scrollSpeed: root.scrollSpeed
             fadeHeight: root.fadeHeight
 
-            surfaceColor: root.fieldColor
             fillColor: root.headerBoxColor
             bevelColor: root.bevelColor
             shadowColor: root.shadowColor
@@ -687,7 +684,6 @@ Item {
                         controlRevealMs: root.chipRevealMs
                         menuOpen: pdfMenu.open && root._pdfMenuIndex === chip.index
 
-                        surfaceColor: root.fieldColor
                         fillColor: root.headerBoxColor
                         bevelColor: root.bevelColor
                         shadowColor: root.shadowColor
@@ -769,7 +765,6 @@ Item {
             fontPixelSize: root.fontPixelSize - 1
             fadeHeight: root.chipFadeWidth
 
-            surfaceColor: root.fieldColor
             fillColor: root.headerBoxColor
             bevelColor: root.bevelColor
             shadowColor: root.shadowColor
@@ -1015,7 +1010,6 @@ Item {
                 fontPixelSize: 13
                 minWidth: root.buttonSize
                 horizontalPadding: 0
-                surfaceColor: root.fieldColor
                 plateauColor: root.buttonPlateau
                 plateauHoverColor: root.buttonPlateauHover
                 bevelColor: root.buttonBevel
@@ -1066,7 +1060,6 @@ Item {
                     fontPixelSize: 13
                     minWidth: root.buttonSize
                     horizontalPadding: 0
-                    surfaceColor: root.fieldColor
                     plateauColor: root.buttonPlateau
                     plateauHoverColor: root.buttonPlateauHover
                     bevelColor: root.buttonBevel
@@ -1158,7 +1151,6 @@ Item {
                 // surface -- it is inside the field.
                 surfaceColor: root.fieldColor
                 fieldColor: root.fieldColor
-                listBoxColor: root.listBoxColor
                 headerBoxColor: root.headerBoxColor
                 bevelColor: root.bevelColor
                 shadowColor: root.shadowColor
@@ -1197,7 +1189,6 @@ Item {
                 fontPixelSize: 13
                 minWidth: root.buttonSize
                 horizontalPadding: 0
-                surfaceColor: root.fieldColor
                 plateauColor: root.buttonPlateau
                 plateauHoverColor: root.buttonPlateauHover
                 bevelColor: root.buttonBevel
@@ -1481,7 +1472,6 @@ Item {
         settleMs: root.pdfMenuSettleMs
         fontFamily: root.fontFamily
         // It floats over the transcript's container, like the model list.
-        surfaceColor: root.listBoxColor
         fieldColor: root.fieldColor
         grooveColor: root.headerBoxColor
         bevelColor: root.bevelColor
@@ -1511,7 +1501,6 @@ Item {
         maxHeight: root.grantsMenuMaxHeight
         scrollSpeed: root.scrollSpeed
         fontFamily: root.fontFamily
-        surfaceColor: root.listBoxColor
         fieldColor: root.fieldColor
         bevelColor: root.bevelColor
         shadowColor: root.shadowColor

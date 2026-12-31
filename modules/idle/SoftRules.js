@@ -1,11 +1,13 @@
 .pragma library
+.import "../common/system/DrmRules.js" as Drm
 
 // =============================================================================
 // SoftRules.js -- the soft idle mode's rules, with no Qt in them.
 //
 // What soft DOES to the machine is one thing: the laptop panel's brightness, in three levels:
 //
-//   0  full      brightness.sh --resume    the saved full value, put back exactly                       (their script)
+//   0  full      the `--resume` step       the saved full value, put back exactly: by the user's brightness script where there is one
+//                                          (`script`, its --resume), else by this file's own RESUME_SH
 //   1  dimmed    the `dim` step            saves the full raw value in the script's state file, sets `dimLevel` (0.7) of it
 //   2  deep      the `deep` step           sets `deepLevel` (0.5) of the saved full value; the state file is left alone
 //
@@ -35,7 +37,7 @@ var FULL = 0;
 var DIM = 1;
 var DEEP = 2;
 
-// The steps' names. `--resume` is the user's script; `dim` and `deep` are soft's own (neither is a flag of the script).
+// The steps' names. `--resume` is a flag of the user's script; `dim` and `deep` are soft's own.
 var DIM_ARG = "dim";
 var DEEP_ARG = "deep";
 var FLAG = { 0: "--resume", 1: DIM_ARG, 2: DEEP_ARG };
@@ -59,6 +61,17 @@ var SET_SH = [
     '[ -n "$5" ] || exit 6',
     'if [ "$3" != "-" ]; then echo "$3" > "$1" || exit 5; fi',
     'if [ "$4" != "-" ]; then exec "$2" -c backlight -d "$5" set "$4"; fi'
+].join("\n");
+
+// The way back: `bash -c RESUME_SH idle-resume <script> <stateFile> <brightnessctl> <device>`. The user's script is in charge where it exists;
+// it is looked for each time, so one that comes or goes needs no restart.
+var RESUME_SH = [
+    '[ -r "$1" ] && exec bash "$1" --resume',
+    '[ -n "$4" ] || exit 6',
+    'v=$(cat "$2" 2> /dev/null) || exit 7',
+    'case "$v" in ""|*[!0-9]*) exit 7 ;; esac',
+    '"$3" -c backlight -d "$4" set "$v" > /dev/null || exit 3',
+    'rm -f "$2"'
 ].join("\n");
 
 function _int(t) {
@@ -100,11 +113,11 @@ function decide(Osd, arg, text, s, ladder) {
     return { ok: true, full: saved, max: m, save: null, target: Math.min(g, stepRaw(Osd, saved, m, s.deepLevel, ladder)) };
 }
 
-// The argv a step starts with: the script's own flag for --resume; for dim and deep the READ snippet (the SET snippet follows, setArgv).
+// The argv a step starts with: the way back for --resume; for dim and deep the READ snippet (the SET snippet follows, setArgv).
 function argvOf(arg, s) {
     if (arg === DIM_ARG || arg === DEEP_ARG)
         return ["bash", "-c", READ_SH, "idle-read", s.stateFile, s.brightnessctl, String(s.device || "")];
-    return ["bash", s.script, arg];
+    return ["bash", "-c", RESUME_SH, "idle-resume", s.script, s.stateFile, s.brightnessctl, String(s.device || "")];
 }
 
 // The argv that does what decide() said.
@@ -142,14 +155,8 @@ function planSteps(from, to) {
     return [_step(FULL), _step(DIM)];
 }
 
-// Is this output the laptop panel? `panel` is a name prefix ("eDP" is eDP-1); case does not matter.
-function isPanel(name, panel) {
-    var p = String(panel || "").toLowerCase();
-    return p !== "" && String(name || "").toLowerCase().indexOf(p) === 0;
-}
-
 // Where the attention is. `monitors`: [{ name }] (the outputs that are on), `focused`: the focused output's name ("" = unknown),
-// `panel`: the laptop panel's name prefix. -> { panelPresent, externalPresent, onPanel, away }
+// `panel`: the laptop panel's name prefix, "" for the one it has (DrmRules.isPanel). -> { panelPresent, externalPresent, onPanel, away }
 // `away`: there is a panel to protect, an external output beside it, and the focus is on the external one. An unknown focus is
 // not away (nothing is dimmed on a guess).
 function attention(monitors, focused, panel) {
@@ -157,12 +164,12 @@ function attention(monitors, focused, panel) {
     var externalPresent = false;
     var list = Array.isArray(monitors) ? monitors : [];
     for (var i = 0; i < list.length; i++) {
-        if (isPanel(list[i].name, panel))
+        if (Drm.isPanel(list[i].name, panel))
             panelPresent = true;
         else
             externalPresent = true;
     }
     var f = String(focused || "");
-    var onPanel = f === "" || isPanel(f, panel);
+    var onPanel = f === "" || Drm.isPanel(f, panel);
     return { panelPresent: panelPresent, externalPresent: externalPresent, onPanel: onPanel, away: panelPresent && externalPresent && !onPanel };
 }

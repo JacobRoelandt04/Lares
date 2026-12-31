@@ -1,6 +1,7 @@
 .pragma library
 .import "../data/DayTimes.js" as DayTimes
 .import "SourceFormat.js" as F
+.import "../../common/locale/Notation.js" as Notation
 
 // =============================================================================
 // CalendarReminders.js -- an appointment about to start, as pure decisions (SOURCES.md, "Later sources").
@@ -111,11 +112,11 @@ function prune(reminded, nowMs) {
 }
 
 // "Standup", "In 10 min . 14:30-15:00 . Room 3" (the minutes it really has left; "Starting now" past the start).
-function text(r, nowMs) {
+function text(r, nowMs, style) {
     var left = Math.round((r.startMs - nowMs) / 60000);
     var when = left > 0 ? "In " + left + " min" : "Starting now";
     var bits = r.allDay ? ["Today"]
-        : [when, F.hm(r.startMs) + (isFinite(r.endMs) && r.endMs > r.startMs ? "–" + F.hm(r.endMs) : "")];
+        : [when, Notation.text(r.startMs, "HH:mm", style) + (isFinite(r.endMs) && r.endMs > r.startMs ? "–" + Notation.text(r.endMs, "HH:mm", style) : "")];
     if (r.location !== "")
         bits.push(r.location);
     return { title: r.title !== "" ? r.title : "Appointment", body: bits.join(" · ") };

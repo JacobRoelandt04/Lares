@@ -3,7 +3,7 @@
 // The spec of config/weather.jsonc (the grammar: ../ConfigCheck.js). Its words are .examples/weather.jsonc's; the gate tools/dev/config_spec_check.js holds the two together.
 
 var SPEC = {
-    locations: ["list", [{ name: "Brussels", lat: 50.85, lon: 4.35, elevation: 25 }], {
+    locations: ["list", [], {
         name: ["text", undefined],
         lat: ["num", undefined, -90, 90],
         lon: ["num", undefined, -180, 180],
@@ -18,16 +18,16 @@ var SPEC = {
         nearSavedKm: ["num", 5, 0.001, null]
     },
     units: {
-        temperature: ["word", "c", ["c", "f"]],
-        wind: ["word", "bft", ["bft", "speed"]],
-        speed: ["word", "kmh", ["kmh", "ms", "mph", "kn"]],
-        pressure: ["word", "hpa", ["hpa", "mbar", "mmhg", "inhg"]],
-        precipitation: ["word", "mm", ["mm", "in"]],
-        distance: ["word", "km", ["km", "mi"]],
+        temperature: ["word", null, ["c", "f"]],
+        wind: ["word", "speed", ["bft", "speed"]],
+        speed: ["word", null, ["kmh", "ms", "mph", "kn"]],
+        pressure: ["word", null, ["hpa", "mbar", "mmhg", "inhg"]],
+        precipitation: ["word", null, ["mm", "in"]],
+        distance: ["word", null, ["km", "mi"]],
         airQuality: ["word", "ugm3", ["ugm3"]],
         co: ["word", "mgm3", ["mgm3", "ugm3"]],
-        clock: ["word", "24h", ["24h", "12h"]],
-        date: ["word", "dd/MM", ["dd/MM", "MM/dd", "d MMM"]]
+        clock: ["word", null, ["24h", "12h"]],
+        date: ["word", null, ["dd/MM", "MM/dd", "d MMM"]]
     },
     view: { start: ["word", "mini", ["mini", "normal", "detailed"]], remember: ["word", "session", ["session", "never"]] },
     look: { secondarySide: ["word", "end", ["start", "end", "far"]] },
@@ -35,12 +35,14 @@ var SPEC = {
     aqiIndex: ["word", "eaqi", ["eaqi", "belaqi"]],
     sources: {
         openMeteo: { model: ["text", "best_match", { re: "^[a-z0-9_]+$", like: "best_match" }] },
-        kmi: { enabled: ["bool", true] }
+        kmi: { enabled: ["bool", true] },
+        warnings: { enabled: ["bool", true] }
     },
     refreshMinutes: {
         forecast: ["num", 15, 0.1, null],
         airQuality: ["num", 60, 0.1, null],
         kmi: ["num", 15, 0.1, null],
-        nowcastWhileOpen: ["num", 5, 0.1, null]
+        nowcastWhileOpen: ["num", 5, 0.1, null],
+        warnings: ["num", 15, 0.1, null]
     }
 };

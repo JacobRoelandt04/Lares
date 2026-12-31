@@ -20,7 +20,7 @@ and the auth card.
   - `escapePressed()`
 - Functions:
   - `handleKey(event) -> bool`: Return/Enter; Backspace; Escape, Ctrl+U and
-    Ctrl+Backspace clear; printable characters append.
+    Ctrl+Backspace clear; printable characters append, those of a dead key or the Compose key too (`ComposeKeys`).
   - `take() -> string`: the secret, once; the buffer is empty afterwards.
   - `clear()`.
 - Nothing else reads the text.

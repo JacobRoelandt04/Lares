@@ -8,11 +8,36 @@ use crate::util::read_trim;
 use serde_json::{json, Value};
 
 const ALLOWED: &[i32] = &[
-    libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGKILL, libc::SIGUSR1, libc::SIGUSR2, libc::SIGTERM,
-    libc::SIGCONT, libc::SIGSTOP, libc::SIGTSTP, libc::SIGALRM, libc::SIGWINCH, libc::SIGABRT, libc::SIGTRAP,
-    libc::SIGPIPE, libc::SIGXCPU, libc::SIGXFSZ, libc::SIGVTALRM, libc::SIGPROF, libc::SIGIO, libc::SIGPWR,
-    libc::SIGSYS, libc::SIGTTIN, libc::SIGTTOU, libc::SIGURG, libc::SIGBUS, libc::SIGFPE, libc::SIGILL,
-    libc::SIGSEGV, libc::SIGCHLD,
+    libc::SIGHUP,
+    libc::SIGINT,
+    libc::SIGQUIT,
+    libc::SIGKILL,
+    libc::SIGUSR1,
+    libc::SIGUSR2,
+    libc::SIGTERM,
+    libc::SIGCONT,
+    libc::SIGSTOP,
+    libc::SIGTSTP,
+    libc::SIGALRM,
+    libc::SIGWINCH,
+    libc::SIGABRT,
+    libc::SIGTRAP,
+    libc::SIGPIPE,
+    libc::SIGXCPU,
+    libc::SIGXFSZ,
+    libc::SIGVTALRM,
+    libc::SIGPROF,
+    libc::SIGIO,
+    libc::SIGPWR,
+    libc::SIGSYS,
+    libc::SIGTTIN,
+    libc::SIGTTOU,
+    libc::SIGURG,
+    libc::SIGBUS,
+    libc::SIGFPE,
+    libc::SIGILL,
+    libc::SIGSEGV,
+    libc::SIGCHLD,
 ];
 
 /// (real, saved) uid and ppid of a process.
@@ -75,7 +100,9 @@ pub fn decide(r: &Roots, asker: u32, pid: u32, sig: i32, password_ok: Option<boo
     }
     match password_ok {
         None => Err(json!({ "ok": false, "needs": "password", "owner": user_name(r, ruid) })),
-        Some(false) => Err(json!({ "ok": false, "needs": "password", "why": "wrong password", "owner": user_name(r, ruid) })),
+        Some(false) => {
+            Err(json!({ "ok": false, "needs": "password", "why": "wrong password", "owner": user_name(r, ruid) }))
+        }
         Some(true) => Ok(()),
     }
 }

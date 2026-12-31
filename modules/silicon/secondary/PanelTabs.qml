@@ -46,12 +46,10 @@ TabSelector {
     fontFamily: panelTabs.look ? panelTabs.look.fontFamily : "Inter"
     fontPixelSize: panelTabs.look ? panelTabs.look.figureSize : 11
 
-    trackSurfaceColor: Theme.listBox
     trackBevelColor: Theme.bevel
     trackShadowColor: Theme.border
     trackBackgroundColor: Theme.headerBox
     trackBevelWidth: 1
-    pillSurfaceColor: Theme.headerBox
     pillBevelColor: Mix.c(Theme.accentBevel, Theme.buttonBevel, panelTabs._off)
     pillShadowColor: Theme.buttonShadow
     pillBackgroundColor: Mix.c(Theme.accent, Theme.buttonPlateau, panelTabs._off)

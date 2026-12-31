@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 
 import "../common/theme"
+import "../common/locale"
 import "../common/components/Mix.js" as Mix
 
 // =============================================================================
@@ -90,9 +91,6 @@ Item {
         const d = Math.floor((x - span._labelW) / span.colW);
         return d >= 0 && d < 7 ? d : -1;
     }
-    function _p2(n) {
-        return (n < 10 ? "0" : "") + n;
-    }
 
     Repeater {
         model: 5
@@ -111,7 +109,7 @@ Item {
             Text {
                 x: 0
                 y: grid.gy - Math.round(height / 2)
-                text: span._p2((span.startHour + grid.index * 6) % 24)
+                text: Notation.hour((span.startHour + grid.index * 6) % 24)
                 color: Theme.textFaint
                 font.family: span.fontFamily
                 font.pixelSize: span.labelSize

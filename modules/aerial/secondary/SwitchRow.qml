@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
-import "../../common/theme"
 import "../../common/components"
 
 // =============================================================================
@@ -17,7 +16,6 @@ Item {
     property string title: ""
     property string hint: ""
     property bool checked: false
-    property color ground: Theme.listBox
 
     signal toggled(bool checked)
 
@@ -40,7 +38,6 @@ Item {
         x: row.width - width - (ballSize - grooveThickness) / 2
         y: Math.round((row._head - height) / 2)
         checked: row.checked
-        surfaceColor: row.ground
         onToggled: c => row.toggled(c)
     }
     PText {

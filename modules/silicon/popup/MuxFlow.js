@@ -60,7 +60,7 @@ function spanWords(seconds) {
 //   kind "dgpu"    a request for dGPU only, the pre-checks pass: restart, later, cancel
 //   kind "hybrid"  the way back (no guard after it): restart, later, cancel. The title says where the laptop ends
 //                  up -- the mode asked for after the restart (`mux.afterMode`: 0 Integrated, 1 Smart, 2 or none
-//                  Hybrid) -- and the body what happens after the screen is back on the Intel card
+//                  Hybrid) -- and the body what happens after the screen is back on the processor's graphics
 //   kind "blocked" a request for dGPU only the pre-checks now refuse: only cancel
 function muxCardCopy(mux, keepSeconds) {
     var want = mux && typeof mux.want === "string" ? mux.want : "";
@@ -87,13 +87,13 @@ function muxCardCopy(mux, keepSeconds) {
     }
     var after = mux && isNum(mux.afterMode) ? mux.afterMode : 2;
     var title = "Hybrid needs a restart";
-    var body = "The screen goes back to the Intel card. Nothing to confirm after the restart.";
+    var body = "The screen goes back to the processor's graphics. Nothing to confirm after the restart.";
     if (after === 0) {
         title = "Integrated needs a restart";
-        body = "The screen goes back to the Intel card, and then the dGPU is switched off. Nothing to confirm after the restart.";
+        body = "The screen goes back to the processor's graphics, and then the dGPU is switched off. Nothing to confirm after the restart.";
     } else if (after === 1) {
         title = "Smart needs a restart";
-        body = "The screen goes back to the Intel card, and then Smart mode takes over. Nothing to confirm after the restart.";
+        body = "The screen goes back to the processor's graphics, and then Smart mode takes over. Nothing to confirm after the restart.";
     }
     return {
         kind: "hybrid",
@@ -191,7 +191,7 @@ function appName(app, policies) {
 function blockedCopy(name) {
     return {
         title: name + " stayed on the integrated GPU",
-        body: "Smart mode only lets the apps you allow use the NVIDIA card.",
+        body: "Smart mode only lets the apps you allow use the dGPU.",
         actions: [{ id: "allow", label: "Allow always" }, { id: "ignore", label: "Ignore" }]
     };
 }

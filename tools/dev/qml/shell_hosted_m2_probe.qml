@@ -49,8 +49,7 @@ import "modules/common/system"
 //   H8  the lane's "wanted and not out" is a REPORT per screen (the scheduler's clocks
 //       block while any screen says yes)
 //   H9  the OSD service hands the shell's backends down; a hosted source with no backend
-//       builds nothing and says so (once); a source whose backend is injected builds
-//       nothing, not even for an instant (BatterySource, stage N3)
+//       builds nothing and says so (once)
 //   H10 the shell's ONE focus tracker (E2's FocusedScreen, handed in as `focusSource`): the
 //       service hands it to its holds (the lane's screen and the fullscreen hold read its answer),
 //       an OsdOwner reads `active` and `fullscreen` from it unless the host assigns them, the
@@ -313,35 +312,6 @@ ShellRoot {
         y: 0
     }
 
-    // Sources declared at load, as a host declares them. The first has its backend passed at
-    // DECLARATION (a binding to an object); it must never build a reader of its own, not even
-    // for the instant before that binding has been evaluated (stage N3's finding).
-    BatterySource {
-        id: injectedBattery
-        live: true
-        backend: fakeBattery
-    }
-    // The adapter of a shell that makes its services in Loaders: the object does not exist when the
-    // source is created, and arrives a moment after (the instant stage N3 found a BatteryData built in).
-    Loader {
-        id: lateAdapter
-        sourceComponent: Component {
-            QtObject {
-                property int percent: 50
-                signal eventLowCharge
-                signal eventFullyCharged
-            }
-        }
-    }
-    BatterySource {
-        id: lateBattery
-        live: true
-        backend: lateAdapter.item
-    }
-    BatterySource {
-        id: noOptInBattery
-        live: true
-    }
     readonly property var hostedItem: hostedSources.item
     Loader {
         id: hostedSources
@@ -492,8 +462,8 @@ ShellRoot {
             S.launcher.toggleByKey();
             const opened = root.waitUntil(() => S.launcher.popupMine && !!S.eng.thePopup.contentItem, 4000);
             const popup = opened ? S.eng.thePopup.contentItem : null;
-            const icon = popup ? (root.waitUntil(() => !!root.find(popup, o => root.has(o, "archFallback") && o.ready), 4000)
-                                  ? root.find(popup, o => root.has(o, "archFallback") && o.ready) : null) : null;
+            const icon = popup ? (root.waitUntil(() => !!root.find(popup, o => root.has(o, "markFallback") && o.ready), 4000)
+                                  ? root.find(popup, o => root.has(o, "markFallback") && o.ready) : null) : null;
             root.check("H2 the launcher opened on " + S.tag + " reads the shared service and shows a theme icon in THIS window",
                        !!popup && popup.service === sharedLauncher && !!icon && icon.Window.window === S,
                        "popup " + (!!popup) + ", icon " + (!!icon) + (icon ? ", its source " + icon.source + " in "
@@ -642,19 +612,12 @@ ShellRoot {
                    && src.bt.backend === fakeAerial && src.battery.backend === fakeBattery && src.battery.shellHosted === true
                    && src.audio.shellHosted === true, "audio " + (src.audio.backend === fakeAudio) + ", mpd " + (src.mpd.backend === fakeMpd)
                    + ", net " + (src.net.backend === fakeAerial) + ", bt " + (src.bt.backend === fakeAerial) + ", battery " + (src.battery.backend === fakeBattery));
-        root.check("H9 BatterySource with the adapter passed at declaration built NOTHING, not even for an instant (stage N3)",
-                   injectedBattery.builds === 0 && injectedBattery.backend === fakeBattery, "builds " + injectedBattery.builds);
-        root.check("H9 BatterySource whose adapter arrives from a Loader after it was created built NOTHING for the instant before (stage N3)",
-                   lateBattery.builds === 0 && lateBattery.backend === lateAdapter.item && lateAdapter.item !== null,
-                   "builds " + lateBattery.builds + ", adapter arrived " + (lateAdapter.item !== null));
-        root.check("H9 BatterySource with no backend and no request builds nothing either (the EC reader is opt-in)",
-                   noOptInBattery.builds === 0, "builds " + noOptInBattery.builds);
         if (root.sourcesGuarded) {
             const hs = root.hostedItem;
             root.settle(300);
-            const built = hs.audio.builds + hs.mpd.builds + hs.net.builds + hs.bt.builds + hs.battery.builds;
+            const built = hs.audio.builds + hs.mpd.builds + hs.net.builds + hs.bt.builds;
             root.check("H9 five hosted sources with NO backend build nothing (each says so once in the log)", built === 0,
-                       "builds audio " + hs.audio.builds + " mpd " + hs.mpd.builds + " net " + hs.net.builds + " bt " + hs.bt.builds + " battery " + hs.battery.builds);
+                       "builds audio " + hs.audio.builds + " mpd " + hs.mpd.builds + " net " + hs.net.builds + " bt " + hs.bt.builds);
         } else {
             root.check("H9 five hosted sources with NO backend build nothing (skipped: the sources' hosted guard is not in place)", false,
                        "M2_SOURCES_GUARDED is not 1");

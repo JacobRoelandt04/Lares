@@ -499,9 +499,7 @@ Item {
                         height: tiles.dotSize + 2
                         visible: bandCell.current
                         raised: true
-                        shadowToAlpha: true
                         baseRadius: width / 2
-                        surfaceColor: Theme.listBox
                         bevelColor: Theme.buttonBevel
                         shadowColor: Theme.buttonShadow
                         backgroundColor: Theme.bands[bandCell.index]
@@ -623,7 +621,6 @@ Item {
                 width: parent.width
                 height: 6
                 baseRadius: 3
-                surfaceColor: "transparent"
                 bevelColor: Mix.carve(Theme.listBox, Theme.bevel, Theme.buttonBevel)
                 shadowColor: Mix.carve(Theme.listBox, Theme.border, Theme.shadowDeep)
                 backgroundColor: Mix.carve(Theme.listBox, Theme.panelSunk, Theme.shadowDeep)
@@ -637,9 +634,7 @@ Item {
                 width: 10
                 height: 10
                 raised: true
-                shadowToAlpha: true
                 baseRadius: 5
-                surfaceColor: Theme.panelSunk
                 bevelColor: Theme.buttonBevel
                 shadowColor: Theme.buttonShadow
                 backgroundColor: Theme.weatherSun
@@ -790,9 +785,7 @@ Item {
                 x: arc.cx + arc.r * Math.cos(a) - width / 2
                 y: arc.cy - arc.r * Math.sin(a) - height / 2
                 raised: true
-                shadowToAlpha: true
                 baseRadius: 4.5
-                surfaceColor: Theme.listBox
                 bevelColor: Theme.buttonBevel
                 shadowColor: Theme.buttonShadow
                 backgroundColor: Theme.weatherSun

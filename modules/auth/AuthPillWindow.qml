@@ -97,6 +97,7 @@ PanelWindow {
                 id: pillItem
                 x: Math.round((scaled.width - width) / 2)
                 y: Math.round(win.boxTop)
+                ratio: win._ratio
                 broker: win.host ? win.host.broker : null
                 requestId: win.host ? win.host.pillId : ""
                 buffer: win.host ? win.host.bufferOf(win.host.pillId) : null

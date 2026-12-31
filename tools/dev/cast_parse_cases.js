@@ -5,7 +5,7 @@
 //                                                figures come out with every key and text; `CAST_PARSE LINES RESULT PASS|FAIL`
 const fs = require("fs");
 const SRC = fs.readFileSync(__dirname + "/../../modules/panorama/data/CastParse.js", "utf8");
-const load = (src) => new Function(src.replace(".pragma library", "") + "\nreturn {parseLine, initial, begin, reduce, requestStop, shown, parseScan, active, figures, figureText, ageText, failureText, stepText, FIGURES};")();
+const load = (src) => new Function(src.replace(".pragma library", "") + "\nreturn {parseLine, initial, begin, reduce, requestStop, shown, parseScan, active, figures, figureText, ageText, failureText, stepText, FIGURES, sizes, rates, quality, bitrates};")();
 
 function cases(P, only) {
     const out = [];
@@ -14,6 +14,15 @@ function cases(P, only) {
     t("a line that is not an event is null", P.parseLine("x") === null && P.parseLine("") === null && P.parseLine("{\"a\":1}") === null && P.parseLine("{\"event\":\"state\"}") !== null);
     let m = run([{ event: "state", state: "scanning" }, { event: "state", state: "connecting" }, { event: "state", state: "negotiating" }, { event: "mode", width: 1920, height: 1080, fps: 30 }, { event: "state", state: "streaming" }]);
     t("streaming latches started and keeps the mode", m.state === "streaming" && m.started && m.mode.width === 1920, JSON.stringify(m));
+    t("an old tool exposes only the playing mode", P.rates(P.sizes(m.mode), "1920x1080").join() === "30");
+    const offer = run([{ event: "mode", width: 1920, height: 1080, fps: 30,
+        choices: { "1920x1080": { 30: 20, 24: 20 }, "1280x720": { 30: 14, 60: 20 } } }]).mode;
+    const old = { res: "3840x2160", fps: 60, bitrate: "25M", audio: false };
+    const actual = P.quality(offer, old, true), slow = P.quality(offer, { ...old, res: "1280x720", fps: 25 }, false);
+    t("a stale 4K preference shows what was negotiated", actual.res === "1920x1080" && actual.fps === 30 && actual.bitrate === "20M" && !actual.audio);
+    t("the size decides the rates and their bitrate limit", P.rates(P.sizes(offer), "1280x720").join() === "30,60"
+        && slow.fps === 30 && slow.bitrate === "14M" && !P.bitrates(P.sizes(offer), slow).some(o => o.key === "16M")
+        && P.quality(offer, { ...old, res: "1920x1080" }, false).fps === 30);
     m = run([{ event: "state", state: "streaming" }, { event: "state", state: "negotiating" }, { event: "state", state: "scanning" }]);
     t("a state never goes back", m.state === "streaming", m.state);
     m = run([{ event: "state", state: "negotiating" }, { event: "mode", width: 1, height: 1, fps: 1 }, { event: "retry", n: 1 }]);
@@ -69,6 +78,7 @@ function cases(P, only) {
 }
 
 const ARMS = {
+    allrates: ['if (ev.choices)', 'if (false)', "the size decides"],
     backward: ['RANK[s] > RANK[n.state]', 'true', "a state never goes back"],
     stopwins: ['if (n.state === "stopping")\n            n.ended = "stopped";', 'if (false)\n            n.ended = "stopped";', "an end after a requested stop"],
     afterend: ['if (!ev || n.ended !== "")', 'if (!ev)', "nothing after the end changes the end"],

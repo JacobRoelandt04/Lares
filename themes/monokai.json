@@ -405,22 +405,28 @@
         "light": {
             "gtkTheme": [
                 "Colloid-Teal-Light",
-                "XFCE_Colour_Lite_Beryl"
+                "Adwaita"
             ],
             "iconTheme": "Papirus-Light",
             "fastfetchLogo": "archlogo_monokai_light.png",
             "btopTheme": "monokai-light.theme",
-            "vscodeTheme": "Monokai Pro Light"
+            "vscodeTheme": [
+                "Monokai Pro Light",
+                "Light Modern"
+            ]
         },
         "dark": {
             "gtkTheme": [
                 "Colloid-Teal-Dark",
-                "XFCE_Colour_Dark_Beryl"
+                "Adwaita-dark"
             ],
             "iconTheme": "Papirus-Dark",
             "fastfetchLogo": "archlogo_monokai_dark.png",
             "btopTheme": "monokai-dark.theme",
-            "vscodeTheme": "Monokai Pro"
+            "vscodeTheme": [
+                "Monokai Pro",
+                "Dark Modern"
+            ]
         }
     }
 }

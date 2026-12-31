@@ -14,7 +14,7 @@ P=modules/bar/system_update/components/SystemUpdatePopup.qml
 ARMCMD=""; NEEDLE=""
 case "${ARM:-}" in
     "") ;;
-    noclose)   NEEDLE="closeRequested fired"; ARMCMD="sed -i '/^                        root._opener.open(name, isAur);/{n;s|root.closeRequested();|// armed|}' $P; grep -q '// armed' $P" ;;
+    noclose)   NEEDLE="closeRequested fired"; ARMCMD="sed -i '/^                        root._opener.open(name, isAur, catSection.catKey);/{n;s|root.closeRequested();|// armed|}' $P; grep -q '// armed' $P" ;;
     ownopener) NEEDLE="the opener answered"; ARMCMD="sed -i 's|^    readonly property var _opener: root.urlOpener .. localUrlOpener|    readonly property var _opener: localUrlOpener|' $P; grep -q '_opener: localUrlOpener\$' $P" ;;
     *) echo "unknown ARM=$ARM"; exit 2 ;;
 esac

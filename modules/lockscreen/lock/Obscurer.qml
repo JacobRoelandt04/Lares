@@ -212,7 +212,6 @@ Item {
             baseHeight: box.modelData.h
             baseRadius: 10
             // carved into whatever the desktop is: no ground colour of its own
-            surfaceColor: "transparent"
             backgroundColor: Theme.listBox
             bevelColor: Theme.bevel
             shadowColor: Theme.border

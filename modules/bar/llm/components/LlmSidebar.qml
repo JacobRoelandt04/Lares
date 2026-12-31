@@ -5,6 +5,7 @@ import QtQuick.Controls
 
 import "../../../common/theme"
 import "../../../common/components"
+import "../../../common/locale"
 import "../../../common/components/Mix.js" as Mix
 
 // =============================================================================
@@ -452,10 +453,10 @@ Item {
         if (!(ms > 0)) return "";
         const g = root._dateGroupOf(ms);
         const d = new Date(ms);
-        if (g === 0) return Qt.formatDateTime(d, "HH:mm");
-        if (g <= 2) return Qt.formatDateTime(d, "ddd");
+        if (g === 0) return Notation.text(d, "HH:mm");
+        if (g <= 2) return Notation.text(d, "ddd");
         return d.getFullYear() === new Date(root._todayStart).getFullYear()
-            ? Qt.formatDateTime(d, "d MMM") : Qt.formatDateTime(d, "d MMM yy");
+            ? Notation.text(d, "d MMM") : Notation.text(d, "d MMM yy");
     }
 
     // The store owns search; these are the fallbacks for a host that has
@@ -1211,8 +1212,11 @@ Item {
             if (!it)
                 continue;
             const on = it.y + it.height >= lo && it.y <= hi;
+            // itemAt returns Item. The row delegate declares cellOn.
+            // qmllint disable missing-property
             if (it.cellOn !== on)
                 it.cellOn = on;
+            // qmllint enable missing-property
         }
     }
     Connections {
@@ -1393,7 +1397,6 @@ Item {
             baseRadius: 8
             // Carved into the popup's surface, so that is the ground
             // outside its edge.
-            surfaceColor: root.surfaceColor
             backgroundColor: root.panelColor
             bevelColor: root.bevelColor
             shadowColor: root.borderColor
@@ -1446,7 +1449,6 @@ Item {
             // composer's foot.
             height: Math.max(0, root.height - y)
             baseRadius: root.containerRadius
-            surfaceColor: root.surfaceColor
             backgroundColor: root.listBoxColor
             bevelColor: root.bevelColor
             shadowColor: root.borderColor
@@ -1697,7 +1699,6 @@ Item {
                                         boxColor: root.headerBoxColor
                                         // Carved into the list container, so its
                                         // fill is the ground outside this box.
-                                        boxSurfaceColor: root.listBoxColor
                                         boxBevelColor: root.headerBoxBevelColor
                                         boxShadowColor: root.headerBoxShadowColor
                                         // ONE radius, all four corners, every
@@ -2198,7 +2199,6 @@ Item {
                                                 accentHoverColor: Qt.lighter(root.errColor, 1.12)
                                                 accentBevelColor: Qt.lighter(root.errColor, 1.35)
                                                 accentTextColor: root.textOnAccent
-                                                surfaceColor: root.listBoxColor
                                                 plateauColor: root.buttonPlateau
                                                 plateauHoverColor: root.buttonPlateauHover
                                                 bevelColor: root.buttonBevel
@@ -2220,7 +2220,6 @@ Item {
                                                 text: "No"
                                                 fontPixelSize: root.timeSize * root._s
                                                 fontFamily: root.fontFamily
-                                                surfaceColor: root.listBoxColor
                                                 plateauColor: root.buttonPlateau
                                                 plateauHoverColor: root.buttonPlateauHover
                                                 bevelColor: root.buttonBevel

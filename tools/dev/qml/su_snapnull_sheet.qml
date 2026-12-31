@@ -33,6 +33,7 @@ ShellRoot {
         signal previewUpdated(string text)
         signal screenRows(var rows)
         signal started()
+        signal answered()
         signal exited(int code, int status)
     }
     PackageUpdateParser { id: pp; backend: be }

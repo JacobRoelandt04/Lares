@@ -5,9 +5,11 @@ import Quickshell
 import Quickshell.Io
 import "Markets.js" as Markets
 import "Portfolio.js" as Portfolio
+import "../../common/locale"
+import "../../common/locale/Money.js" as Money
 
 // =============================================================================
-// StocksService.qml -- quotes, history, FX, HICP, the portfolio, the rows.
+// StocksService.qml -- quotes, history, FX, a price index, the portfolio, the rows.
 //
 // The contract is docs/stocks.md ("StocksService"); StocksMock has the
 // same members. Everything is computed by Markets.js / Portfolio.js; this file
@@ -36,7 +38,7 @@ import "Portfolio.js" as Portfolio
 // detail chart of such a listing is asked with its extended hours.
 //
 // Caches: $XDG_CACHE_HOME/lares/stocks/{spark.json, spark5d.json, ext.json, history/<slug>.json,
-// fx/<CODE>.json, hicp-<geo>.json, charts/<slug>_<RANGE>.json, logos/}, each
+// fx/<pair slug>.json, hicp-<geo>.json, charts/<slug>_<RANGE>.json, logos/}, each
 // { savedAtMs, data } (data parsed), one FileView per path created once and
 // never repointed, read stale-first: the cache paints before any
 // fetch and `stale` stays true until a fetch lands.
@@ -277,7 +279,7 @@ Item {
     property var _summarySeries: null
     property var _input: null
     property var _history: ({})          // SYM -> Chart
-    property var _fx: ({})               // CODE -> Chart (the <CODE>EUR=X daily history)
+    property var _fx: ({})               // the pair's symbol (Markets.fxPair) -> Chart, its daily history
     property var _hicp: ({})
     property var _cnbc: ({})             // cnbcSym -> row
     property var _cnbcAt: ({})           // cnbcSym -> ms
@@ -387,24 +389,33 @@ Item {
 
     // ---- symbols ------------------------------------------------------------------
     function _holdingSyms() { return (cfg.config.holdings || []).map(function (h) { return h.symbol; }); }
-    function _fxCodes() {
-        const codes = [];
-        const hs = root._holdingSyms();
+    // The money the totals are in: the config's, else that of the country the system is in. "": not known yet, and nothing is counted until it is.
+    readonly property string _currency: cfg.config.currency || (SystemPlace.settled ? Money.currencyOf(SystemPlace.country) || "EUR" : "")
+    on_CurrencyChanged: Qt.callLater(root._currencyMoved)
+    function _currencyMoved() {
+        root._spark5dAt = 0;
+        root._loadCaches();
+        if (root._fxSyms().some(function (s) { return !root._quotes[s]; })) root._fetchSpark();
+        root._fetchSlow();
+        root._want5d();
+    }
+    // { CODE: Markets.fxPair } of every other currency something is held in.
+    function _fxPairs(syms) {
+        const pairs = {};
+        const hs = syms || root._holdingSyms();
         for (let i = 0; i < hs.length; i++) {
             const q = root._quotes[hs[i]];
-            if (!q) continue;
-            const c = Markets.normCurrency(q.currency).code;
-            if (c && c !== "EUR" && codes.indexOf(c) < 0) codes.push(c);
+            const pair = q ? Markets.fxPair(q.currency, root._currency) : null;
+            if (pair) pairs[Markets.normCurrency(q.currency).code] = pair;
         }
-        return codes;
+        return pairs;
     }
+    function _fxSyms(syms) { return Object.values(root._fxPairs(syms)).map(function (p) { return p.symbol; }); }
     function _sparkSyms() {
         const out = root._holdingSyms().concat(st.watchlist);
         const idx = cfg.config.indices || [];
         for (let i = 0; i < idx.length; i++) out.push(idx[i].symbol);
-        const fx = root._fxCodes();
-        for (let i = 0; i < fx.length; i++) out.push(Markets.fxSymbol(fx[i]));
-        return out;
+        return out.concat(root._fxSyms());
     }
     function _cnbcSym(sym) {
         const h = (cfg.config.holdings || []).filter(function (x) { return x.symbol === sym; })[0];
@@ -413,6 +424,20 @@ Item {
     function _logoOpts(sym) {
         const h = (cfg.config.holdings || []).filter(function (x) { return x.symbol === sym; })[0];
         return h ? { isin: h.isin, image: h.image } : {};
+    }
+
+    // Whose prices the real figures are counted in: the config's country, else the system's. "": not known yet, or nothing is held.
+    readonly property string _geo: root._holdingSyms().length === 0 ? "" : cfg.config.inflation.geo || (SystemPlace.settled ? Markets.hicpGeo(SystemPlace.country, root._currency) : "")
+    on_GeoChanged: Qt.callLater(root._geoMoved)
+    function _geoMoved() {
+        root._hicp = {};                              // another country's prices
+        root._loadHicp();
+        root._fetchSlow();
+        computeTimer.restart();
+    }
+    function _loadHicp() {
+        const hc = root._geo === "" ? null : root._readCache("hicp-" + root._geo + ".json");
+        if (hc) root._hicp = hc.data || {};
     }
 
     // ---- caches -------------------------------------------------------------------
@@ -455,15 +480,12 @@ Item {
         }
         root._history = hist;
         const fx = Object.assign({}, root._fx);
-        const codes = root._fxCodes();
-        for (let i = 0; i < codes.length; i++) {
-            if (fx[codes[i]]) continue;
-            const c = root._readCache("fx/" + codes[i] + ".json");
-            if (c) fx[codes[i]] = c.data;
-        }
+        root._fxSyms().forEach(function (s) {
+            const c = fx[s] ? null : root._readCache("fx/" + root.slug(s) + ".json");
+            if (c) fx[s] = c.data;
+        });
         root._fx = fx;
-        const hc = root._readCache("hicp-" + cfg.config.inflation.geo + ".json");
-        if (hc) root._hicp = hc.data || {};
+        root._loadHicp();
         const ex = root._readCache("ext.json");
         if (ex && Object.keys(root._ext).length === 0) {
             root._ext = ex.data || {};
@@ -516,7 +538,7 @@ Item {
         root.rateLimited = true;
         root.retryAtMs = Date.now() + root._backoffMs;
         root._netError = "Yahoo is rate-limiting (HTTP 429): retrying at "
-            + Qt.formatTime(new Date(root.retryAtMs), "HH:mm");
+            + Notation.text(root.retryAtMs, "HH:mm");
         root._composeError();
         sparkTimer.interval = root._backoffMs;
         sparkTimer.restart();
@@ -590,8 +612,7 @@ Item {
             root._writeCache("spark.json", merged);
             // The FX pairs are known only once the quotes say which currencies
             // are held: a first fetch without them asks for them at once.
-            const missing = root._fxCodes().map(function (c) { return Markets.fxSymbol(c); })
-                .filter(function (s) { return !merged[s]; });
+            const missing = root._fxSyms().filter(function (s) { return !merged[s]; });
             if (missing.length > 0) yahoo.spark(missing, now, function (e2, fxq) {
                 if (e2) return;
                 root._quotes = Object.assign({}, root._quotes, fxq);
@@ -620,13 +641,7 @@ Item {
         p.holdings.forEach(function (h) { keep[h.symbol] = true; });
         (p.closed || []).forEach(function (h) { if (h.closedOn >= recent) keep[h.symbol] = true; });
         const syms = root._holdingSyms().filter(function (s) { return keep[s]; });
-        const fx = [];
-        for (let i = 0; i < syms.length; i++) {
-            const q = root._quotes[syms[i]];
-            const code = q ? Markets.normCurrency(q.currency).code : "";
-            if (code && code !== "EUR" && fx.indexOf(code) < 0) fx.push(code);
-        }
-        return syms.concat(fx.map(function (c) { return Markets.fxSymbol(c); }));
+        return syms.concat(root._fxSyms(syms));
     }
     // Shown, not fetched this run, or stale: a held market open and 55 s old,
     // or all closed and fetched before the last close had settled (2 min).
@@ -686,35 +701,37 @@ Item {
                 computeTimer.restart();
             });
         }
-        const codes = root._fxCodes();
+        const pairs = root._fxSyms();
         const firstAll = hs.reduce(function (acc, h) {
             const d = h.actions.map(function (a) { return a.date; }).sort()[0];
             return d && (!acc || d < acc) ? d : acc;
         }, "");
-        for (let i = 0; i < codes.length; i++) {
-            const code = codes[i];
-            if (!due("fx|" + code) || !firstAll) continue;
-            mark("fx|" + code);
-            const cached = root._fx[code];
+        for (let i = 0; i < pairs.length; i++) {
+            const pair = pairs[i];
+            if (!due("fx|" + pair) || !firstAll) continue;
+            mark("fx|" + pair);
+            const cached = root._fx[pair];
             const cacheOk = cached && cached.t && cached.t.length > 0 && Markets.dayKey(cached.t[0], 0) <= firstAll;
             const from = cacheOk ? Markets.addDays(Markets.dayKey(cached.t[cached.t.length - 1], 0), -7) : Markets.addDays(firstAll, -7);
-            yahoo.history(Markets.fxSymbol(code), from, now, function (e, c) {
-                if (e) { root._slowFailed("fx|" + code, e); return; }
-                const m = root._merge(cacheOk ? root._fx[code] : null, c);
+            yahoo.history(pair, from, now, function (e, c) {
+                if (e) { root._slowFailed("fx|" + pair, e); return; }
+                const m = root._merge(cacheOk ? root._fx[pair] : null, c);
                 const fx = Object.assign({}, root._fx);
-                fx[code] = m;
+                fx[pair] = m;
                 root._fx = fx;
-                root._writeCache("fx/" + code + ".json", m);
+                root._writeCache("fx/" + root.slug(pair) + ".json", m);
                 computeTimer.restart();
             });
         }
-        const geo = cfg.config.inflation.geo;
-        if (due("hicp|" + geo) && hs.length > 0) {
+        const geo = root._geo;
+        if (geo !== "" && due("hicp|" + geo)) {
             mark("hicp|" + geo);
             hicp.hicp(geo, function (e, m) {
                 if (e) { root._slowFailed("hicp|" + geo, e); return; }
-                root._hicp = m;
+                if (Object.keys(m).length === 0) { console.log("StocksService: no price index for " + geo + ", so no real figures"); return; }
                 root._writeCache("hicp-" + geo + ".json", m);
+                if (geo !== root._geo) return;
+                root._hicp = m;
                 computeTimer.restart();
             });
         }
@@ -750,15 +767,13 @@ Item {
 
     // ---- the portfolio --------------------------------------------------------------
     function _compute() {
+        if (root._currency === "") return;            // _currencyMoved comes back
         const c = cfg.config;
         const fx = {};
-        const codes = root._fxCodes();
-        for (let i = 0; i < codes.length; i++) {
-            const fq = root._quotes[Markets.fxSymbol(codes[i])];
-            fx[codes[i]] = { hist: root._fx[codes[i]] || null, now: fq ? fq.price : null,
-                             prev: fq ? fq.prevClose : null, spark: fq ? fq.spark : { t: [], c: [] } };
-        }
-        const input = { nowMs: Date.now(), withholding: c.dividendWithholding, holdings: c.holdings,
+        const pairs = root._fxPairs();
+        for (const code in pairs)
+            fx[code] = Markets.fxFeed(pairs[code], root._quotes[pairs[code].symbol], root._fx[pairs[code].symbol]);
+        const input = { currency: root._currency, nowMs: Date.now(), withholding: c.dividendWithholding, holdings: c.holdings,
                         quotes: root._quotes, history: root._history, fx: fx, hicp: root._hicp };
         let p = null;
         if (Object.keys(root._quotes).length > 0) {

@@ -77,6 +77,31 @@ Window {
         });
         win.check("plus-cell", !!win.rowOf("+") && win.rowOf("+").d.plus === 3, "");
         win.check("plus-is-no-device", l.btDeviceAt(l.originX + l.btZone[0] + win.rowOf("+").tx + 1, l.originY + l.btZone[1] + win.rowOf("+").ty + 1) === "", "");
+        // ---- the card's own print: what is known of it, and nothing of another card ----
+        const printed = () => {
+            const out = [];
+            const walk = it => {
+                if (typeof it.text === "string" && it.text !== "" && it.visible)
+                    out.push(it);
+                for (let i = 0; i < it.children.length; i++)
+                    walk(it.children[i]);
+            };
+            walk(l);
+            return out;
+        };
+        const words = () => printed().map(t => t.text);
+        l.label = win.lab({ bt: [] });
+        l.wfm = "AABBCCDDEE01";
+        l.bdm = "AABBCCDDEE02";
+        l.card = { name: "Intel® Wi-Fi 6E AX210", model: "AX210NGW", fcc: "PD9AX210NG", print: ["one", "two", "three"] };
+        win.settle();
+        win.check("card-print", ["Intel® Wi-Fi 6E AX210", "Model: AX210NGW", "FCC ID: PD9AX210NG", "one", "two", "WFM: AABBCCDDEE01", "BDM: AABBCCDDEE02", "three"].every(w => words().indexOf(w) >= 0), words().join(" | "));
+        const nameAt = () => printed().find(t => t.text === l.card.name) || { contentWidth: -1, width: -2, font: { pixelSize: 0 }, fontInfo: { pixelSize: 0 } };
+        win.check("card-name-whole", nameAt().contentWidth <= nameAt().width && nameAt().fontInfo.pixelSize === nameAt().font.pixelSize, "");
+        l.card = { name: "MediaTek MT7925 Wi-Fi 7 and more", model: "", fcc: "", print: [] };
+        win.settle();
+        win.check("card-unknown", !words().some(w => /Model|FCC|one|two|three/.test(w)) && words().filter(w => /^(WFM|BDM)/.test(w)).length === 2, words().join(" | "));
+        win.check("card-long-name", nameAt().fontInfo.pixelSize < nameAt().font.pixelSize && nameAt().contentWidth <= nameAt().width, nameAt().contentWidth + " of " + nameAt().width);
         // ---- a spot answers its own device, a carried row answers nothing and is not drawn ----
         l.label = win.lab({ bt: win.devs.slice(0, 3) });
         win.settle();

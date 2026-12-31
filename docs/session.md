@@ -4,7 +4,7 @@
 Logging out of Hyprland loses every window. Session restore keeps a picture of the session -- every window, where it stands,
 and what each terminal runs -- and at the next login starts what was open and puts it back: workspace, floating place and size,
 tabbed groups in their tab order with the same tab on show, maximized / fullscreen, pinned, the special workspace, the active
-workspace and the focused window. A kitty comes back in its directory with its program: run again by itself when the
+workspace and the focused window. A terminal comes back in its directory with its program: run again by itself when the
 program is known to be harmless (`lazygit`, `nvim notes.md`, `btop`, `claude --resume <its session>`), otherwise **typed at
 the prompt, not run** -- you press Enter if you want it.
 
@@ -46,7 +46,7 @@ An ask waits until the session is unlocked and the bar is on the screen. Dismiss
 restore` still works. The newest 5 pictures are kept (`keep`; `lares session list`).
 
 ## Terminals: run, or only typed
-What a terminal runs is read from `/proc` (the kitty's shell, the terminal's foreground job): the REAL program and arguments,
+What a terminal runs is read from `/proc` (the terminal's own shell, the terminal's foreground job): the REAL program and arguments,
 so an alias cannot hide anything (`lg` reads `lazygit`). The bash hook adds the line as you typed it.
 
 **Run again by itself** only when all of this holds; **typed** otherwise, with the reason in `session show`:
@@ -69,7 +69,7 @@ that re-ran by itself could cost a half-done transaction). The known risky ones 
 `rm` / `mv` / `dd`, transfers (`curl`, `rsync`, `scp`), `git push`, `systemctl`, builds, `docker`, `ssh`, scripts.
 Add your own in `session.jsonc`: `"run": ["k9s"]`, `"type": ["nvim"]`.
 
-A kitty that ran a program WITHOUT a shell (`kitty --title yazi sh -c yazi`, a launcher entry with `Terminal=true`) is started
+A terminal that ran a program WITHOUT a shell (`kitty --title yazi sh -c yazi`, a launcher entry with `Terminal=true`) is started
 the same way when the program is on the run list; otherwise (a program not on it, or any program after a crash) it comes back
 as a shell in the same window -- its title and options kept, so your window rules still match it -- with what RAN typed
 (`yazi`, not `sh -c yazi`).
@@ -141,7 +141,7 @@ No mockup: the module draws nothing of its own (its toasts are notification card
   readable from Hyprland: tiled windows are opened in reading order and swapped onto the saved place nearest to them; split
   ratios are Hyprland's.
 - **Scrollback, shell variables, a program's inner state** (a menu you were in) do not come back.
-- **One terminal per kitty process** (your setup: new tab is disabled). A kitty with several tabs / OS windows comes back as
+- **One terminal per process.** A terminal with several tabs / OS windows comes back as
   its first terminal; the picture says so.
 - **A window that opens later than 10 s (a terminal) / 30 s (an app)** is reported missing and is not placed.
 - **Other exits** than the reel's (`hyprctl dispatch 'hl.dsp.exit()'` typed by hand) leave no end mark: the next login asks
@@ -181,7 +181,7 @@ what:
 
 | Saved window | An open window stands for it when |
 |---|---|
-| a terminal (kitty) | it is in the same directory AND runs the same program (the first word of the job), or both are at a prompt. A terminal running something else is not reused (a program cannot be changed from outside): the saved one is opened beside it |
+| a terminal | it is in the same directory AND runs the same program (the first word of the job), or both are at a prompt. A terminal running something else is not reused (a program cannot be changed from outside): the saved one is opened beside it |
 | VS Code | it has the same folder |
 | a browser or another app that restores its own windows | same class: windows with the same title first, then in order |
 | any other app | same class; where the class has several windows, the same title too |
@@ -225,4 +225,5 @@ Each has `ARM=all`. None touches the desktop.
 - How many pictures are kept: `"keep"` (5; 1 to 100). The toast that closes a restore or a preset load: `"resultToast"` (`"always"`,
   `"needs"`: only when something needs you, `"off"`).
 - An app's `"launch"` is a list (`["code", "--new-window"]`); anything else leaves the built-in way to start it. `"terminals"` lists the
-  terminal classes, and kitty is the only one the capture knows.
+  terminals by their program: kitty, foot, ghostty, alacritty, wezterm and konsole can come back (`tools/lib/programs.py` holds what each one's
+  options mean); any other terminal is started as a plain app. Only kitty has been tried in a real session, the others by their manuals.

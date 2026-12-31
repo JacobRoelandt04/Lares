@@ -35,7 +35,7 @@ DEFAULTS = {
     "run": [],
     "type": [],
     "apps": {},
-    "terminals": None,          # None: rules.json's (kitty; capture.py knows no other)
+    "terminals": None,          # None: rules.json's (the ones tools/lib/programs.py can start again)
     "skipClasses": None,
     "claude": "resume",         # a Claude Code terminal of a restore: resume | fresh | type
     "presets": {"claude": "fresh", "confirmReplace": True},     # ... of a preset load: fresh | resume; the shell's confirm

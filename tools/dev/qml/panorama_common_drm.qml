@@ -25,6 +25,7 @@ Scope {
 
     DrmWatch {
         id: dw
+        cards: []
         drmRoot: root.sys + "/class/drm"
         usbRoot: root.sys + "/bus/usb/devices"
         evdiModule: root.sys + "/module/evdi"
@@ -194,8 +195,26 @@ Scope {
         root.mark = dw.scans;
         root.wait(2000, function () {
             root.check("never a poll: two quiet seconds read nothing", dw.scans === root.mark, dw.scans + "/" + root.mark);
-            root.finish();
+            root.next();
         });
+    }
+    // which card the laptop's HDMI port is on: the machine file has the ports of each card as last seen (null: no driver ever had it)
+    function s10() {
+        root.check("hdmi asleep: never while the iGPU has a port of its own", dw.hdmiAsleep === false, "");
+        const at = dw.scans, was = dw.connectors;
+        root.run("cd '" + root.sys + "/class/drm' && mkdir -p ../../off && mv card1-HDMI-A-2 card0 card0-* ../../off/", function () { dw.rescan(); });
+        root.until(() => dw.scans > at && dw.connectors !== was, 8000, "the NVIDIA card is off the bus");
+        root._then = function () {
+            const off = ports => [{ id: "8086:7d55", driver: "i915", here: true, ports: ["eDP-1"] }, { id: "", driver: "nvidia", here: false, ports: ports }];
+            root.check("hdmi asleep: the port is the NVIDIA card's, for all anybody knows", dw.hdmiAsleep === true, "");
+            dw.cards = off(null);
+            root.check("hdmi asleep: ... and when that card was never seen on", dw.hdmiAsleep === true, "");
+            dw.cards = off(["eDP-2", "HDMI-A-1"]);
+            root.check("hdmi asleep: ... and when it was seen with the port", dw.hdmiAsleep === true, "");
+            dw.cards = off(["eDP-2"]);
+            root.check("hdmi asleep: no when that card was seen without a port", dw.hdmiAsleep === false, "");
+            root.finish();
+        };
     }
 
     function wait(ms: int, f: var): void {
@@ -209,7 +228,7 @@ Scope {
         root.stepIx++;
         root._cond = null;
         root._then = null;
-        const f = [null, root.s1, root.s2, root.s3, root.s4, root.s5, root.s6, root.s7, root.s8, root.s9][root.stepIx];
+        const f = [null, root.s1, root.s2, root.s3, root.s4, root.s5, root.s6, root.s7, root.s8, root.s9, root.s10][root.stepIx];
         if (f)
             f();
     }

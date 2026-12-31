@@ -8,7 +8,7 @@ import QtQuick.Layouts
 // MockupPanel -- the control panel: tab strip, status line, one page per tab.
 //
 // The strip shows a * on any tab holding a value that differs from the
-// file defaults; the status line counts them and carries "Save to mockup".
+// saved ones; the status line counts them and carries Save.
 // Pills rather than a TabBar: nine tabs do not fit 440px, and a Flow wraps
 // onto a second row instead of squeezing or scrolling.
 // =============================================================================
@@ -29,7 +29,7 @@ ColumnLayout {
     property Component footer: null
 
     readonly property int modifiedTotal: panel.registry ? panel.registry.modifiedCount(panel.registry.defaultsRev, panel.registry.listIds, null) : 0
-    // What Save to mockup would write: the modified values of the lists that
+    // What Save would keep: the modified values of the lists that
     // are the mockup's own (not a themed list, not a file-backed one).
     readonly property int saveableTotal: panel.registry ? panel.registry.modifiedCount(panel.registry.defaultsRev, panel.registry.savedIds(), null) : 0
 
@@ -55,8 +55,8 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 8
         Label {
-            text: panel.modifiedTotal === 0 ? "every value is at its file default"
-                : panel.modifiedTotal + " value" + (panel.modifiedTotal === 1 ? "" : "s") + " differ from the file defaults (*)"
+            text: panel.modifiedTotal === 0 ? "every value is as saved"
+                : panel.modifiedTotal + " value" + (panel.modifiedTotal === 1 ? " differs" : "s differ") + " from the saved ones (*)"
                   + (panel.saveableTotal < panel.modifiedTotal ? ", " + (panel.modifiedTotal - panel.saveableTotal) + " kept in the module's own file" : "")
             color: panel.modifiedTotal === 0 ? "#8A8A8C" : "#4480F4"
             font.family: "Audiowide"
@@ -66,14 +66,12 @@ ColumnLayout {
         }
         TipRow {
             tip: panel.store && !panel.store.mockupFileFound
-                 ? "There is no file at " + panel.store.mockupFile + ", so there is nothing to save into. A mockup whose file is not mockups/<moduleId>.qml has to say where it lives: `mockupFile: RepoRoot.dir + \"/mockups/<name>.qml\"` beside its moduleId."
-                 : "Writes every * value into the REAL implementation and into the mockup. The module: for each row the place the module ships that default (its own declaration, or -- for a component other modules share -- this module's use of it; a row's tip says where), refusing what would break (a binding default, a sentinel, a colour literal over a theme token); the files written are committed (tools/shell/lares apply --commit) and a running shell restarts on them. The mockup: the val: entries of " + (panel.store ? panel.store.mockupFile : "") + ", so the marks clear and the tweak is the default the next time it opens (tools/dev/mockup_save_defaults.py). Not here: a themed list (it writes themes/<name>.json itself and never counts as modified) and a file-backed list (its own file keeps it)." + (panel.store && panel.store.moduleBlock !== "" ? " The module is NOT written from here: " + panel.store.moduleBlock + "." : "")
+                 ? "There is no file at " + panel.store.mockupFile + ". A mockup whose file is not mockups/<moduleId>.qml has to say where it lives: `mockupFile: RepoRoot.dir + \"/mockups/<name>.qml\"` beside its moduleId."
+                 : "Keeps every * value in " + (panel.store ? panel.store.looksFile : "") + ", beside your settings, and the shell restarts with them. No file of Lares changes. A row's tip says where its value goes, or why only this mockup shows it. `lares looks` lists what you kept and `lares looks drop` goes back to Lares's own."
+                   + (panel.store && panel.store.shellBlock !== "" ? " The shell is not asked from here: " + panel.store.shellBlock + "." : "")
             Layout.fillWidth: false
             Button {
-                text: panel.store && panel.store.saving ? "Saving…" : "Save to mockup"
-                // A save with no file to write is refused rather than
-                // attempted: it used to fail into a status line on another
-                // tab, which reads as the button doing nothing.
+                text: panel.store && panel.store.saving ? "Saving…" : "Save"
                 enabled: panel.store && !panel.store.saving && panel.saveableTotal > 0 && panel.store.mockupFileFound
                 font.pixelSize: 13
                 padding: 5
@@ -83,7 +81,7 @@ ColumnLayout {
         Label {
             // The one place a save's own words are visible next to the thing
             // that made them. Silent while it says nothing interesting.
-            visible: panel.store && (!panel.store.mockupFileFound || panel.store.saveStatus.indexOf("failed") >= 0)
+            visible: panel.store && (!panel.store.mockupFileFound || panel.store.saveSummaryBad)
             text: panel.store && !panel.store.mockupFileFound ? "no file at " + panel.store.mockupFile : "save failed -- see the Profiles tab"
             color: "#EC0000"
             font.family: "Audiowide"
@@ -93,7 +91,7 @@ ColumnLayout {
         }
     }
 
-    // What the last Save did to the module, in a line (the whole report is on hover and on the Profiles tab).
+    // What the last Save did, in a line (the whole report is on hover and on the Profiles tab).
     TipRow {
         visible: !!panel.store && panel.store.saveSummary.length > 0
         tipMaxWidth: 520

@@ -61,6 +61,12 @@ Item {
     // content on every open, and a connection, a queue and a playing record
     // must all survive that.
     property var player: null
+    // The PlayerChoice `player` came from: who else there is, for the name on the card. Null: nobody (a mockup).
+    property var choice: null
+    // ANOTHER PROGRAM'S PLAYER (OtherPlayer) has no queue and no library: the sidebar stays in, and the burger, the links and the search with
+    // it. The panels keep the last player that had them (`_shelf`), so they stand whole while they slide out and are there when it returns.
+    readonly property bool _hasLibrary: !root.player || root.player.hasLibrary !== false
+    property var _shelf: null
 
     // "mini" | "player". The queue and the library are a SIDEBAR, not a view,
     // and the burger opens it. With two views a single toggle at the bottom
@@ -166,7 +172,7 @@ Item {
     // The sidebar only makes sense beside the full player: mini is a strip.
     // Pressing the burger there opens the player WITH the sidebar rather than
     // refusing, which is what a burger that is visible should do.
-    readonly property bool browsing: root.browseOpen && !root.compact
+    readonly property bool browsing: root.browseOpen && !root.compact && root._hasLibrary
     // ONE RADIUS, WHATEVER IS OPEN. A sidebar that shrank it to the compact 10
     // would re-cut the record's own container and every header, button and
     // selector that has to meet its corners -- a module changing shape because
@@ -208,8 +214,9 @@ Item {
     readonly property bool _playing: root.player ? root.player.playing : false
     readonly property real _position: root.player ? root.player.elapsed : 0
     readonly property real _duration: root.player ? root.player.duration : 0
+    // A song that says so is a record of its own (OtherPlayer's singles).
     function _keyOf(song) {
-        return song ? ((song.albumArtist || song.artist || "") + " — " + (song.album || "")) : "";
+        return song ? song.recordKey || ((song.albumArtist || song.artist || "") + " — " + (song.album || "")) : "";
     }
 
     // WHICH ALBUM BELONGS ON THE PLATTER -- not "which song is playing".
@@ -271,6 +278,9 @@ Item {
     readonly property var _albumSource: root._sourceNow()
     readonly property string _albumKey: root._keyOf(root._albumSource)
     readonly property string _coverUrl: root._coverOf(root._albumSource)
+    // The cover is on its way from the net (OtherPlayer): the record waits for it, as it does for a picture that is being read.
+    readonly property bool _coverPending: !!root._albumSource && root._albumSource.coverPending === true
+    on_CoverPendingChanged: root._syncPlatter()
     // Read through the FUNCTION, never through `_coverUrl`, anywhere a change
     // handler runs: `_albumKey` and `_coverUrl` are two bindings on the same
     // source, and `on_AlbumKeyChanged` fires from inside that source's notify
@@ -794,8 +804,9 @@ Item {
         // The cover is loaded BEFORE the record flies in: the label is the
         // whole point of the arrival. The preload's own handlers call back in
         // here when it lands.
-        const cover = root._coverOf(root._sourceNow());
-        if (!root._coverReady(cover))
+        const src = root._sourceNow();
+        const cover = root._coverOf(src);
+        if ((src && src.coverPending === true) || !root._coverReady(cover))
             return;
         root._onPlatter = key;
         root._platterArt = cover;
@@ -827,14 +838,22 @@ Item {
     // never opens the browse view should never pay for it. The service's own
     // flags decide whether the ask is a no-op.
     function _ensureLibrary() {
-        if (!root.browsing || root.browsePanel !== "library" || !root.player)
+        if (!root.browsing || root.browsePanel !== "library" || !root._shelf)
             return;
-        if (root.player.libraryLoaded || root.player.libraryLoading)
+        if (root._shelf.libraryLoaded || root._shelf.libraryLoading)
             return;
-        root.player.loadLibrary();
+        root._shelf.loadLibrary();
     }
-    onBrowsingChanged: root._ensureLibrary()
-    onBrowsePanelChanged: root._ensureLibrary()
+    onBrowsingChanged: {
+        root._ensureLibrary();
+        if (root.browsing && root.browsePanel === "queue")
+            Qt.callLater(() => queueList.ensureCurrentVisible(false));
+    }
+    onBrowsePanelChanged: {
+        root._ensureLibrary();
+        if (root.browsing && root.browsePanel === "queue")
+            Qt.callLater(() => queueList.ensureCurrentVisible(true));
+    }
 
     // ---- the way between the panels ----------------------------------------------------------------
     // A panel keeps its own pages (PlayerPageStack: the library's, and the queue's song details). A JUMP is a page opened in the library from anywhere else: the queue's Show
@@ -873,13 +892,13 @@ Item {
         libraryList.pages.forgetReturns();
     }
     function openAlbumPage(albumArtist, album, tile) {
-        if (!root.player) return;
+        if (!root._shelf) return;
         const ret = root._jumpFrom();
         root._showLibrary();
         libraryList.openAlbumPage(albumArtist, album, tile, ret);
     }
     function openArtistPage(name, tile) {
-        if (!root.player) return;
+        if (!root._shelf) return;
         const ret = root._jumpFrom();
         root._showLibrary();
         libraryList.openArtistPage(name, tile, ret);
@@ -897,14 +916,14 @@ Item {
     }
     // A song page's own buttons, in whichever panel it stands.
     function _songAction(action, song, onQueue) {
-        if (!root.player) return;
+        if (!root._shelf) return;
         const who = song.albumArtist || song.artist;
         if (action === "next") {
             root._armAutoplay(false);
-            root.player.playNextUri(song.file);
+            root._shelf.playNextUri(song.file);
         } else if (action === "queue") {
             root._armAutoplay(false);
-            root.player.appendUri(song.file);
+            root._shelf.appendUri(song.file);
         } else if (action === "album" || action === "artist") {
             // Asked from the page it was opened from, it is that page: back.
             if (!onQueue && libraryList.pages.underIs(action, who, action === "album" ? song.album : ""))
@@ -922,15 +941,15 @@ Item {
     }
     property var _queueMenuSong: null
     function _openQueueMenu(songId, sceneX, sceneY) {
-        if (!root.player) return;
-        const q = root.player.queue || [];
+        if (!root._shelf) return;
+        const q = root._shelf.queue || [];
         let song = null;
         let pos = -1;
         for (let i = 0; i < q.length; i++)
             if (q[i].id === songId) { song = q[i]; pos = i; }
         if (!song) return;
         root._queueMenuSong = song;
-        const here = root.player.songPos;
+        const here = root._shelf.songPos;
         const rows = [{ id: "play", label: "Play now" }];
         // "Play next" = move it to right after the song under the needle; nothing to do when it already is,
         // or when it IS that song.
@@ -952,21 +971,46 @@ Item {
         menuWidth: 176
         onTriggered: id => {
             const s = root._queueMenuSong;
-            if (!s || !root.player) return;
-            if (id === "play") root.player.playId(s.id);
-            else if (id === "remove") root.player.removeId(s.id);
+            if (!s || !root._shelf) return;
+            if (id === "play") root._shelf.playId(s.id);
+            else if (id === "remove") root._shelf.removeId(s.id);
             else if (id === "next") {
-                const q = root.player.queue || [];
+                const q = root._shelf.queue || [];
                 let from = -1;
                 for (let i = 0; i < q.length; i++) if (q[i].id === s.id) from = i;
                 // moving forward shifts the target down by one: the song lands right after the current one
-                const to = from > root.player.songPos ? root.player.songPos + 1 : root.player.songPos;
-                if (from >= 0) root.player.moveQueue(from, to);
+                const to = from > root._shelf.songPos ? root._shelf.songPos + 1 : root._shelf.songPos;
+                if (from >= 0) root._shelf.moveQueue(from, to);
             }
             else if (id === "details") queueList.openSongPage(s.file, s.id, { title: s.title, artist: s.artist, album: s.album });
             else if (id === "album") root.openAlbumPage(s.albumArtist || s.artist, s.album, root._queueTile(s.id));
             else if (id === "artist") root.openArtistPage(s.albumArtist || s.artist, root._queueTile(s.id));
         }
+    }
+
+    // ---- whose music this is ------------------------------------------------------------------------
+    // Named when there is something to say: another program has the record, or could have it. mpd alone is what the popup always was.
+    readonly property var _choices: root.choice ? root.choice.choices : []
+    on_ChoicesChanged: if (root._choices.length < 2) playerMenu.open = false
+    readonly property string _playerName: {
+        if (!root.choice || (root._choices.length < 2 && root._hasLibrary))
+            return "";
+        const c = root._choices.find(o => o.id === root.choice.currentId);
+        return c ? c.name : root.player && root.player.name ? root.player.name : "";
+    }
+    function _openPlayerMenu(chip) {
+        const p = chip.mapToItem(overlayLayer, 0, chip.height + 6);
+        playerMenu.openAt(p.x + (chip.width - playerMenu.menuWidth) / 2, p.y);
+    }
+    FloatingMenu {
+        id: playerMenu
+        objectName: "playerMenu"
+        overlayItem: overlayLayer
+        fontFamily: root.fontFamily
+        fontPixelSize: 12
+        menuWidth: 200
+        rows: root._choices.map(c => ({ id: c.id, label: c.name, check: "radio", checked: c.id === root.choice.currentId }))
+        onTriggered: id => root.choice.pick(id)
     }
 
     // The play button. It never waits for the record: a press is an answer to
@@ -1091,7 +1135,6 @@ Item {
                     Layout.preferredHeight: -1
 
                     baseRadius: root._cardRadius
-                    surfaceColor: root.surfaceColor
                     bevelColor: root.bevelColor
                     shadowColor: root.borderColor
                     backgroundColor: root.listBoxColor
@@ -1170,7 +1213,6 @@ Item {
                             // alone when there is nothing on it -- which is
                             // what fills the card when the queue is empty.
                             showTurntable: root.vinylEnabled
-                            platterSurfaceColor: root.listBoxColor
                             playing: root._playing
                             // The record's angle IS the position -- and while
                             // the viewfinder is being dragged, the position is
@@ -1249,6 +1291,10 @@ Item {
                             position: viewfinder.dragging ? viewfinder.displayPosition : root._position
                             duration: root._duration
                             fidelity: root.player ? root.player.fidelity : null
+                            links: root._hasLibrary
+                            playerName: root._playerName
+                            playerChoosable: root._choices.length > 1
+                            onPlayerClicked: chip => root._openPlayerMenu(chip)
                             compact: root._pastHalf
                             compactF: root._switchF
                             // Nothing playing: a static skeleton of what would
@@ -1304,7 +1350,7 @@ Item {
                             position: root._position
                             duration: root._duration
                             playing: root._playing
-                            seekable: root._hasSong
+                            seekable: root._hasSong && root.player.canSeek !== false
                             // The ball belongs to a track: with the skeleton up
                             // there is nothing for it to sit on, so it goes --
                             // the same flag the info block draws its skeleton
@@ -1359,7 +1405,6 @@ Item {
                             width: Math.max(0, cardClip.width - root.cardPadding * 2)
                             health: root.player && root.player.health !== undefined ? root.player.health : null
                             fontFamily: root.fontFamily
-                            surfaceColor: root.listBoxColor
                             bevelColor: root.bevelColor
                             borderColor: root.borderColor
                             textColor: root.primaryText
@@ -1454,10 +1499,10 @@ Item {
                     visible: root.browsePanel === "queue" || root._crossing === "queue"
                     opacity: root._crossing === "queue" ? libraryList.pages.crossRecede : 1
                     crossZoom: root._crossing === "queue" ? libraryList.pages.crossZoom : 1
-                    player: root.player
+                    player: root._shelf
                     onSongActionRequested: (action, song) => root._songAction(action, song, true)
-                    songs: root.player ? root.player.queue : []
-                    currentId: root.player ? root.player.songId : -1
+                    songs: root._shelf ? root._shelf.queue : []
+                    currentId: root._shelf ? root._shelf.songId : -1
                     playing: root._playing
                     containerRadius: root._cardRadius
                     // The sidebar's layout for as long as the panel is SHOWN,
@@ -1479,20 +1524,20 @@ Item {
                     accentColor: root.accent
 
                     onPlayRequested: id => {
-                        if (root.player)
-                            root.player.playId(id);
+                        if (root._shelf)
+                            root._shelf.playId(id);
                     }
                     onRemoveRequested: id => {
-                        if (root.player)
-                            root.player.removeId(id);
+                        if (root._shelf)
+                            root._shelf.removeId(id);
                     }
                     onMoveRequested: (from, to) => {
-                        if (root.player)
-                            root.player.moveQueue(from, to);
+                        if (root._shelf)
+                            root._shelf.moveQueue(from, to);
                     }
                     onClearRequested: {
-                        if (root.player)
-                            root.player.clearQueue();
+                        if (root._shelf)
+                            root._shelf.clearQueue();
                     }
                     onMenuRequested: (songId, sx, sy) => root._openQueueMenu(songId, sx, sy)
                 }
@@ -1509,23 +1554,23 @@ Item {
                     z: root._crossing !== "" ? 1 : 0
                     coversEnabled: root._coversOpen
                     menuOverlay: overlayLayer
-                    player: root.player
+                    player: root._shelf
                     onSongActionRequested: (action, song) => root._songAction(action, song, false)
                     onReturnTaken: ret => root._putBack(ret)
                     // What the body comes to when the host has landed: read before it has, this is the list's fold
                     // (PlayerLibrary, THE FOLD). With the sidebar shut the panel has no height, and that is the answer.
                     restingHeight: root.browsing ? root.implicitHeight - root._chromeHeight : -1
-                    albums: root.player ? root.player.albums : []
-                    artists: root.player ? root.player.artists : []
-                    genres: root.player ? root.player.genres : []
-                    recent: root.player ? root.player.recent : []
-                    playlists: root.player ? root.player.playlists : []
-                    loading: root.player ? root.player.libraryLoading : false
+                    albums: root._shelf ? root._shelf.albums : []
+                    artists: root._shelf ? root._shelf.artists : []
+                    genres: root._shelf ? root._shelf.genres : []
+                    recent: root._shelf ? root._shelf.recent : []
+                    playlists: root._shelf ? root._shelf.playlists : []
+                    loading: root._shelf ? root._shelf.libraryLoading : false
                     // Whether the artists shelf holds only the artists with a
                     // full album or every artist the library knows. The panel
                     // asks; the service answers, and the shelf is rebuilt from
                     // the answer -- so this is a BINDING, never a write.
-                    artistsIncludeLoose: root.player && root.player.artistsIncludeLoose === true
+                    artistsIncludeLoose: root._shelf && root._shelf.artistsIncludeLoose === true
                     grouping: root.libraryGrouping
                     startSort: root.librarySort
                     startAscending: root.libraryAscending
@@ -1559,9 +1604,9 @@ Item {
 
                     onPlayAlbumRequested: (albumArtist, album) => root._playAlbum(albumArtist, album)
                     onQueueAlbumRequested: (albumArtist, album) => {
-                        if (root.player) {
+                        if (root._shelf) {
                             root._armAutoplay(true);
-                            root.player.appendAlbum(albumArtist, album);
+                            root._shelf.appendAlbum(albumArtist, album);
                         }
                     }
                     // A left click on a song's row: heard now. Not `playNextUri`
@@ -1569,66 +1614,66 @@ Item {
                     // song would be queued and the record brought in with no
                     // music -- see `MpdService.playUriNow`.
                     onPlaySongRequested: uri => {
-                        if (root.player)
-                            root.player.playUriNow(uri);
+                        if (root._shelf)
+                            root._shelf.playUriNow(uri);
                     }
                     onQueueSongRequested: uri => {
-                        if (root.player) {
+                        if (root._shelf) {
                             root._armAutoplay(false);
-                            root.player.appendUri(uri);
+                            root._shelf.appendUri(uri);
                         }
                     }
                     // A whole group queued from its header: a genre, a
                     // playlist, an artist. The service knows how to append each
                     // one; the panel only says which.
                     onQueueGroupRequested: (kind, key) => {
-                        if (!root.player)
+                        if (!root._shelf)
                             return;
                         root._armAutoplay(false);
                         if (kind === "genre")
-                            root.player.appendGenre(key);
+                            root._shelf.appendGenre(key);
                         else if (kind === "playlist")
-                            root.player.appendPlaylist(key);
+                            root._shelf.appendPlaylist(key);
                         else if (kind === "artist")
-                            root.player.songsOfArtist(key, songs => {
-                                for (let i = 0; i < songs.length; ++i)
-                                    root.player.appendUri(songs[i].file);
-                            });
+                            root._shelf.appendArtist(key);
                     }
                     onClearRecentRequested: {
-                        if (root.player)
-                            root.player.clearRecent();
+                        if (root._shelf)
+                            root._shelf.clearRecent();
                     }
                     // A menu pick that has no older signal: play an artist / genre / list, PLAY NEXT.
                     onActionRequested: (action, kind, a, b) => {
-                        if (!root.player)
+                        if (!root._shelf)
                             return;
                         if (action === "play") {
-                            if (kind === "artist") root.player.playArtist(a);
-                            else if (kind === "genre") root.player.playGenre(a);
-                            else if (kind === "playlist") root.player.playPlaylist(a);
+                            if (kind === "artist") root._shelf.playArtist(a);
+                            else if (kind === "genre") root._shelf.playGenre(a);
+                            else if (kind === "playlist") root._shelf.playPlaylist(a);
                         } else if (action === "next") {
                             root._armAutoplay(kind === "album");
-                            if (kind === "album") root.player.playNextAlbum(a, b);
-                            else if (kind === "artist") root.player.playNextArtist(a);
-                            else if (kind === "song") root.player.playNextUri(a);
+                            if (kind === "album") root._shelf.playNextAlbum(a, b);
+                            else if (kind === "artist") root._shelf.playNextArtist(a);
+                            else if (kind === "genre") root._shelf.playNextGenre(a);
+                            else if (kind === "playlist") root._shelf.playNextPlaylist(a);
+                            else if (kind === "song") root._shelf.playNextUri(a);
                         }
                     }
                     onAlbumPageRequested: (albumArtist, album) => {
-                        if (root.player)
-                            root.player.albumInfo(albumArtist, album, info => libraryList.showAlbumPage(albumArtist, album, info));
+                        if (root._shelf)
+                            root._shelf.albumInfo(albumArtist, album, info => libraryList.showAlbumPage(albumArtist, album, info));
                     }
                     onSearchRequested: q => {
-                        if (root.player && q !== "")
-                            root.player.searchSongs(q, songs => libraryList.setSearchSongs(q, songs));
+                        if (root._shelf && q !== "")
+                            root._shelf.searchSongs(q, songs => libraryList.setSearchSongs(q, songs));
                     }
+                    onSearchCleared: root._searchRet = null
                     onArtistScopeToggled: includeLoose => {
-                        if (root.player)
-                            root.player.artistsIncludeLoose = includeLoose;
+                        if (root._shelf)
+                            root._shelf.artistsIncludeLoose = includeLoose;
                     }
                     onRemoveRecentRequested: (kind, key) => {
-                        if (root.player)
-                            root.player.removeRecent(kind, key);
+                        if (root._shelf)
+                            root._shelf.removeRecent(kind, key);
                     }
                     // The burst that answers a right click. Drawn from the
                     // popup's overlay, because a list clips and an
@@ -1637,7 +1682,7 @@ Item {
                     onQueuedFeedback: (sceneX, sceneY, what) => root._queuedFeedback(sceneX, sceneY, what)
 
                     onExpandRequested: (kind, key) => {
-                        if (!root.player)
+                        if (!root._shelf)
                             return;
                         if (kind === "album") {
                             // An album takes two names to identify, so its key
@@ -1646,16 +1691,16 @@ Item {
                             // contain. The panel owns that character; this
                             // reads it back rather than assuming one.
                             const parts = key.split(libraryList.keySeparator);
-                            root.player.songsOfAlbum(parts[0], parts[1], songs => libraryList.setSongs(kind, key, songs));
+                            root._shelf.songsOfAlbum(parts[0], parts[1], songs => libraryList.setSongs(kind, key, songs));
                         } else if (kind === "artist") {
-                            root.player.songsOfArtist(key, songs => libraryList.setSongs(kind, key, songs));
+                            root._shelf.songsOfArtist(key, songs => libraryList.setSongs(kind, key, songs));
                         } else if (kind === "genre") {
                             // A genre is a level of ALBUMS, not of songs:
                             // expanding one lists its albums, and expanding an
                             // album inside it lists that album's songs.
-                            root.player.albumsOfGenre(key, albums => libraryList.setAlbums(key, albums));
+                            root._shelf.albumsOfGenre(key, albums => libraryList.setAlbums(key, albums));
                         } else if (kind === "playlist") {
-                            root.player.songsOfPlaylist(key, songs => libraryList.setSongs(kind, key, songs));
+                            root._shelf.songsOfPlaylist(key, songs => libraryList.setSongs(kind, key, songs));
                         }
                     }
                 }
@@ -1678,10 +1723,10 @@ Item {
                     // Nothing is read for a tab nobody has open.
                     active: root.browsing && root.browsePanel === "data"
                     song: root._cur
-                    queue: root.player ? root.player.queue : []
+                    queue: root._shelf ? root._shelf.queue : []
                     playing: root._playing
                     position: viewfinder.dragging ? viewfinder.displayPosition : root._position
-                    musicDir: root.player && root.player.musicDir ? root.player.musicDir : ""
+                    musicDir: root._shelf && root._shelf.musicDir ? root._shelf.musicDir : ""
                     containerRadius: root._cardRadius
                     // The sidebar's layout for as long as the panel is SHOWN,
                     // not for as long as browsing is true: on the way into mini
@@ -1701,8 +1746,18 @@ Item {
                     accentColor: root.accent
 
                     onSeekRequested: sec => {
-                        if (root.player)
-                            root.player.seek(sec);
+                        if (root._shelf)
+                            root._shelf.seek(sec);
+                    }
+                    onArtistClicked: {
+                        const s = dataPanel.subject;
+                        if (s && (s.albumArtist || s.artist))
+                            root.openArtistPage(s.albumArtist || s.artist);
+                    }
+                    onAlbumClicked: {
+                        const s = dataPanel.subject;
+                        if (s && s.album)
+                            root.openAlbumPage(s.albumArtist || s.artist || "", s.album);
                     }
                 }
             }
@@ -1762,10 +1817,15 @@ Item {
                     browseOpen: root.browsing
                     miniView: root._pastHalf
                     showViewToggle: root.allowModeSwitch
+                    showBrowse: root._hasLibrary
+                    canPlay: !root.player || root.player.canPlay !== false
+                    canPrev: !root.player || root.player.canPrev !== false
+                    canNext: !root.player || root.player.canNext !== false
+                    canShuffle: !root.player || root.player.canShuffle !== false
+                    canRepeat: !root.player || root.player.canRepeat !== false
                     fontFamily: root.fontFamily
                     overlayItem: overlayLayer
 
-                    surfaceColor: root.surfaceColor
                     plateauColor: root.buttonPlateauColor
                     plateauHoverColor: root.buttonPlateauHoverColor
                     bevelColor: root.buttonBevelColor
@@ -1868,11 +1928,9 @@ Item {
                         onTabSecondaryClicked: id => root.rescanFromTab(id)
                         // Its own defaults are eva-light literals no host ever
                         // passed; the popup's palette is what it must wear.
-                        trackSurfaceColor: root.surfaceColor
                         trackBevelColor: root.borderColor
                         trackShadowColor: root.shadowDeepColor
                         trackBackgroundColor: root.panelColor
-                        pillSurfaceColor: root.panelColor
                         pillBevelColor: root.accentBevel
                         pillShadowColor: root.buttonShadowColor
                         pillBackgroundColor: root.accent
@@ -1940,43 +1998,34 @@ Item {
         root.player.rescanLibrary();
     }
 
-    // Measures MPD's own stream, so the viewfinder's sparks follow the music
+    // Measures the player's own stream, so the viewfinder's sparks follow the music
     // rather than the clock. Only while something is actually playing: a paused
     // player has nothing to measure and a tap left running is a process left
     // running.
     PlayerLevelTap {
         id: levelTap
         active: root.levelTapEnabled && root._playing
-    }
-
-    // Space is play/pause while the pointer is over the popup. A Shortcut is
-    // application-wide, so it is gated on the hover: the module must not
-    // swallow the space bar from whatever else is on screen.
-    MouseArea {
-        id: hoverWatch
-        anchors.fill: parent
-        acceptedButtons: Qt.NoButton
-        cursorShape: undefined   // clicks pass through: the cursor is what lies under it (a MouseArea owns an Arrow)
-        hoverEnabled: true
-        propagateComposedEvents: true
-        z: -1                       // under everything; it only watches
-    }
-
-    // Inside a query a space is a space: it goes on to the key sink.
-    Shortcut {
-        sequences: ["Space"]
-        enabled: hoverWatch.containsMouse && root.player !== null && !libraryList.searching
-        onActivated: root.requestPlayPause()
+        appTokens: root.player && root.player.streamWords ? root.player.streamWords : ["mpd"]
     }
 
     // TYPING SEARCHES THE LIBRARY, as in notes and the launcher: there is no field to click, the query is the row under the selector. The
-    // keys are the popup's on the same terms as Space (HoverArm, below: only while the pointer has moved onto it), and they arrive here. On any
+    // keys are the popup's only while the pointer has moved onto it (HoverArm, below), and they arrive here. On any
     // other panel, or with the sidebar shut, the first letter brings the library out: nothing else in the popup reads letters.
+    // Space is play / pause, and inside a query a space.
     function _showLibrary() {
         if (root.compact)
             root.viewMode = "player";
         root.browseOpen = true;
         root.browsePanel = "library";
+    }
+    function _type(text): bool {
+        if (!root._hasLibrary)
+            return false;
+        if (!libraryList.searching)
+            root._searchRet = root._jumpFrom();
+        root._showLibrary();
+        libraryList.setQuery(libraryList.query + text);
+        return true;
     }
     Item {
         id: keySink
@@ -1984,33 +2033,64 @@ Item {
         Keys.onPressed: event => {
             const lib = libraryList;
             const kill = EK.queryActionOf(event.key, event.modifiers);
-            if (queueMenu.handleKey(event) || lib.menuKey(event)) {
+            const hasShift = !!(event.modifiers & Qt.ShiftModifier);
+            const hasCmd = !!(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier));
+            if (playerMenu.handleKey(event) || queueMenu.handleKey(event) || lib.menuKey(event)) {
                 event.accepted = true;
             } else if (kill !== null) {
                 lib.setQuery(EK.queryAfter(kill, lib.query));
                 event.accepted = true;
             } else if (event.key === Qt.Key_Backspace) {
-                lib.setQuery(lib.query.slice(0, -1));
+                if (lib.searching) {
+                    lib.setQuery(lib.query.slice(0, -1));
+                    event.accepted = true;
+                } else if (root.browsing && root.browsePanel === "library" && lib.pageOpen) {
+                    lib.closePage();
+                    event.accepted = true;
+                } else if (root.browsing && root.browsePanel === "queue" && queueList.pageOpen) {
+                    queueList.closePage();
+                    event.accepted = true;
+                }
+            } else if (lib.searching && event.key === Qt.Key_Down) {
+                lib.moveSearchSelection(1);
+                event.accepted = true;
+            } else if (lib.searching && event.key === Qt.Key_Up) {
+                lib.moveSearchSelection(-1);
                 event.accepted = true;
             } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && lib.searching) {
-                lib.openFirstHit();
+                lib.openSelectedHit();
                 event.accepted = true;
+            } else if (!lib.searching && !hasCmd && root.player && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)) {
+                if (hasShift) {
+                    if (event.key === Qt.Key_Left) root.player.prev();
+                    else root.player.next();
+                    event.accepted = true;
+                } else if (root._hasSong && root._duration > 0) {
+                    const step = event.key === Qt.Key_Left ? -5 : 5;
+                    root.player.seek(Math.max(0, Math.min(root._duration, root._position + step)));
+                    event.accepted = true;
+                }
             } else if (event.key === Qt.Key_Escape) {
                 // Only where no shell has bound the key (a mockup's window).
                 event.accepted = root.handleEscape();
-            } else if (event.text.length > 0 && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127
-                       && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
-                if (!lib.searching)
-                    root._searchRet = root._jumpFrom();
-                root._showLibrary();
-                lib.setQuery(lib.query + event.text);
+            } else if (event.key === Qt.Key_Space && !lib.searching && !hasCmd) {
+                if (!event.isAutoRepeat)
+                    root.requestPlayPause();
                 event.accepted = true;
+            } else if (event.text.length > 0 && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127
+                       && !hasCmd) {
+                event.accepted = root._type(event.text);
             }
+        }
+        KeySink {
+            objectName: "playerKeys"
+            onTyped: text => root._type(text)
         }
     }
     // Escape reaches the popup through the shell's bind (GooeyEngine.pressEscape), past any Shortcut of a menu.
     EscapeLayers {
         id: escapes
+        EscapeLayer { active: playerMenu.open; onBack: playerMenu.open = false }
         EscapeLayer { active: queueMenu.open; onBack: queueMenu.open = false }
         EscapeLayer { active: root.browsing && root.browsePanel === "queue"; tries: () => queueList.handleEscape() }
         EscapeLayer { active: root.browsing && root.browsePanel === "library"; tries: () => root._escapeLibrary() }
@@ -2045,8 +2125,7 @@ Item {
     // APPEARED under a resting pointer, only because the pointer was MOVED onto it, and
     // must give it back the moment the pointer leaves: HoverArm (the auth card's idiom).
     // "exclusive", not "onDemand": measured on Hyprland 0.56: on-demand
-    // is click-only. The mockup's stage is no layer surface; nothing reads this there and
-    // Space works through the Shortcut above, gated on the hover.
+    // is click-only. The mockup's stage is no layer surface; nothing reads this there.
     PopupKeys {
         id: popupKeys
         mode: "armed"
@@ -2119,6 +2198,7 @@ Item {
     // idle and blank. Claiming without placing leaves a bare platter under a
     // title, and `_syncPlatter`'s first guard then refuses to ever put it right.
     Component.onCompleted: {
+        root._built = true;
         // The view and the panel handed over at the build (the owner's bindings) are where the popup stands, not a switch: the
         // change handlers run for them during the build.
         switchSettle.stop();
@@ -2128,10 +2208,11 @@ Item {
         root._playerDiscSize = root._playerDiscLive;   // a seed; corrected at rest
         root._latchRest();
         root._noteCover();
-        if (root.player && root.player.artistsIncludeLoose !== root.libraryLooseArtists)
-            root.player.artistsIncludeLoose = root.libraryLooseArtists;
+        root._putArtistScope();
         root._ensureLibrary();
         root._seatRecord();
+        if (root.browsing && root.browsePanel === "queue")
+            Qt.callLater(() => queueList.ensureCurrentVisible(false));
     }
 
     // The popup closed with an arrival under way: no record will land to start the music, so it starts now. Pressed Play is still Play.
@@ -2140,24 +2221,46 @@ Item {
             root.player.play();
     }
 
-    // THE PLAYER ITSELF CAN BE SWAPPED under a live popup: the mockup's Run tab
-    // hands the same content the mock one moment and the daemon the next,
-    // without waiting for whatever the record was doing to finish. Everything
-    // the record knows is about the OLD player -- and because the two can name
-    // the SAME album, `_syncPlatter`'s first guard would then agree the record
-    // is already right and never dress it again: a blank record.
+    // THE PLAYER ITSELF CAN CHANGE under a live popup: another program began to play, or the hand chose one. That is one record for another,
+    // and it goes as every such change does: the one that lies there is put away in its own sleeve, the new one comes. Two players that play
+    // the same album share a record; it only takes the new one's picture. A popup with nothing on its platter has nothing to put away: the
+    // record is placed, as it is when the popup is built.
     //
-    // So a swap is not a musical event and gets no choreography: whatever the
-    // new player is holding is PLACED, wearing its own art, exactly the way the
-    // popup places a record when it is first built.
+    // `_switching` because the sidebar goes with the library: the host eases the width, and the panels follow it.
     onPlayerChanged: {
-        root._onPlatter = "";
-        root._platterArt = "";
+        const had = root._libraryWas;
+        root._libraryWas = !root.player || root.player.hasLibrary !== false;
+        if (root._libraryWas) {
+            root._shelf = root.player;
+            if (root._built)
+                root._putArtistScope();
+        }
+        if (had !== root._libraryWas && root.browseOpen && !root.compact) {
+            root._switching = true;
+            switchSettle.restart();
+        }
         root._holdingForDrop = false;
         root._autoplayArmed = false;
+        root._lastPos = -1;
         root._playedKey = "";
-        root._seatRecord();
+        if (root._onPlatter === "") {
+            root._platterArt = "";
+            root._seatRecord();
+        } else {
+            const src = root._sourceNow();
+            if (src && root.player.playing)
+                root._playedKey = root._keyOf(src);
+            if (root._keyOf(src) === root._onPlatter)
+                root._platterArt = root._coverOf(src);
+            root._syncPlatter();
+        }
         root._ensureLibrary();
+    }
+    property bool _libraryWas: true
+    property bool _built: false
+    function _putArtistScope() {
+        if (root._shelf && root._shelf.artistsIncludeLoose !== root.libraryLooseArtists)
+            root._shelf.artistsIncludeLoose = root.libraryLooseArtists;
     }
 
     // Put the record where the player says it should be, with no sequence at

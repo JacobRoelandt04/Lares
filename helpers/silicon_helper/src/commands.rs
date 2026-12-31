@@ -131,7 +131,7 @@ fn missing_for_boot(m: &Machine, set: Option<&BootSet>, previous: Option<&CapsRe
                 Some(Knob::Epp) => m.epp.is_none(),
                 Some(Knob::Turbo) => m.turbo.is_none(),
                 Some(Knob::MaxPerf) => m.max_perf.is_none(),
-                Some(Knob::Pl1 | Knob::Pl2) => m.zones.is_empty(),
+                Some(Knob::Pl1 | Knob::Pl2) => m.zones.is_empty() && m.ppt.is_none(),
                 _ => false,
             };
             if absent {

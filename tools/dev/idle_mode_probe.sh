@@ -6,7 +6,7 @@
 #   ARM=offholds tools/dev/idle_mode_probe.sh     off holds the Wayland inhibitor like soft (hypridle could not suspend) -> "off holds NO Wayland inhibitor"
 #   ARM=normaldims tools/dev/idle_mode_probe.sh   normal dims too                                                  -> "normal: nothing dims"
 #   ARM=nopause tools/dev/idle_mode_probe.sh      off ignores ContentHold (a video is dimmed)                      -> "off: a video (ContentHold) pauses"
-#   ARM=panelblind tools/dev/idle_mode_probe.sh   a machine with no laptop panel needs the brightness script too   -> "soft needs no script"
+#   ARM=panelblind tools/dev/idle_mode_probe.sh   a machine with no laptop panel needs brightnessctl too   -> "soft needs no brightnessctl"
 #
 # Two runs: the machine is a laptop (a fixture /sys with an eDP and its backlight), then a desktop (a /sys with neither).
 #
@@ -30,7 +30,7 @@ case "${ARM:-}" in
                  ARMCMD="sed -i 's|^    readonly property bool dims: .*|    readonly property bool dims: root.mode !== \"hard\" \&\& root.softAvailable|' modules/idle/IdleService.qml" ;;
     nopause)     NEEDLE="off: a video (ContentHold) pauses"
                  ARMCMD="sed -i 's|const idle = contentHold.held ? Rules.FULL : wanted;|const idle = wanted;|' modules/idle/SoftIdle.qml" ;;
-    panelblind)  NEEDLE="soft needs no script"
+    panelblind)  NEEDLE="soft needs no brightnessctl"
                  ARMCMD="sed -i 's/ || root.panelless$//' modules/idle/IdleService.qml" ;;
     *) echo "unknown ARM=$ARM"; exit 2 ;;
 esac

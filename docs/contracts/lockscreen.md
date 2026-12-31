@@ -65,7 +65,7 @@ FACT, never a colour or a string meant for display.
 | field | type | meaning |
 |---|---|---|
 | `phase` | string | `"locking"` (lock requested, choreography running) · `"locked"` · `"unlocking"` (auth succeeded, retract running) |
-| `boot` | bool | started by `--locked-cmd`: nothing behind the lock, veil opaque |
+| `boot` | bool | startup or replacement lock, with the live desktop hidden and the wallpaper supplying the blur |
 | `lockedAt` | double | ms since epoch when the lock was confirmed (`secure`) |
 | `dots` | int | characters in the password buffer, 0..512 |
 | `caps` | bool | caps lock on |
@@ -115,12 +115,11 @@ Drop-in content (thePopup, and the lock's fallback card). Sized by
 
 ```
 property QtObject lockState: null   // LockState (null -> a quiet idle look)
-property var battery: null          // BatteryData or null -> cell hidden
+property var battery: null          // a BatteryData or null -> cell hidden
 property var weather: null          // WeatherService or null -> cell hidden
 property var updates: null          // AvailableUpdatesService or null -> cell hidden
-property var mpd: null              // MpdService or null -> no vinyl
+property var mpd: null              // MpdService, or an OtherPlayer that is no browser; null -> no vinyl
 property var wikiService: null      // -> WikiCompactCard { service }
-property var locale: null           // LocaleConfig or null -> 24 h defaults
 property string greetingName: ""
 property bool fallback: false       // hosted by the lock itself: no services, no exec, nothing clickable
 property bool active: true          // false = at rest: nothing ticks
@@ -178,8 +177,11 @@ lares-lock [--boot]
   `session_lock_xray=false`, `session_lock_blur=true`, `blur.xray=<orig>`;
 - runs `quickshell -p <root>/lock/shell.qml` with `LARES_LOCK_SUPERVISED=1`,
   `QS_DISABLE_CRASH_HANDLER=1`, `ulimit -c 0`, `LARES_LOCK_BOOT=1` for `--boot`;
-- the lock prints on stdout, one line each: `LARESLOCK secure` (lock confirmed),
-  `LARESLOCK unlocked` (AuthController succeeded AND the release was sent);
+- the lock prints `LARESLOCK secure` when the lock is confirmed, `LARESLOCK release <reason>` after authentication
+  requests release and `LARESLOCK unlocked` only once Hyprland reports `locked: false` through `hyprctl -j locked`.
+  All three use `console.info` because Fedora can disable debug messages. The client keeps its Wayland connection
+  open during the check (up to three attempts, 100 ms apart, each bounded at 3 s). An unconfirmed release exits
+  without the success line and follows the same recovery path as a crash.
 - watchdog: no `LARESLOCK secure` within 5 s → SIGKILL;
 - an exit NOT preceded by `LARESLOCK unlocked` (any signal, `qs kill`,
   `Qt.quit()`, exit 0 included) → restore xray off at once, relaunch once;
@@ -203,8 +205,9 @@ and reads everything from it):
 | `time` | veil seconds; advances only while running |
 | `speed` | 0..1, the eased motion rate (1 awake; eases to 0 over `restEaseMs` after `awake` goes false; back to 1 over `wakeEaseMs`) |
 | `presence` | 0..1, how much of the veil is shown (the lock's choreography raises it over `veilRiseMs`, from the moment S0 is on screen) |
-| `opaque` | boot: nothing behind; draw a full ground |
-| `still` | the held desktop frame as a texture provider `Item`, or `null` |
+| `opaque` | draw a full ground if the boot backdrop itself failed to load |
+| `still` | the blurred desktop frame or boot wallpaper as a texture provider `Item`, or `null` |
+| `backdrop` | the texture the shader samples, a transparent texel when `still` is null |
 | `renderScale` | device px per item px |
 | `pulses` | array of `{kind, x, y, t}` (`t` in veil seconds), newest last, at most 32 (round 2: 16 cut ripples off); a proposal draws what it can afford and FADES the oldest out, never drops it mid-flight: `"key"`, `"fail"`, `"ok"`, `"wake"` |
 | `popupRect`, `barRect` | where the shell's popup and its bar are (item px; empty = unknown) |
@@ -251,20 +254,25 @@ Nobody commits: the orchestrator commits each stream's files once verified.
   `LARES_LOCK_BOOT=1`: a relaunch is a boot for the VEIL (lockdead behind it,
   nothing to capture) but a deliberate lock for the FACE (the user may be in
   front of it).
-- THE CHOREOGRAPHY (round 4, the user's call: the veil right away). The burst,
-  the slow-motion replay and the live compositor desktop are gone. At the lock:
-  S0 (the sharp desktop, captured with the surface clear) is shown opaque, and
-  two presented frames later xray goes OFF for the rest of the lock (the
-  compositor's own blur is never used), `veilRise` turns true and the blur-in
-  (`blurInMs` 250, kawase + grain, sharp -> blurred) starts: ~0.25 s after the
-  lock request. `veilRiseMs` (1200) is the veil's rise over it.
-- THE UNLOCK HOLD (round 4). On PAM success the veil gets its `ok`; the popup
-  retracts; everything else holds for `unlockHoldMs` (600) with the veil at full
-  presence; xray comes on 150 ms before the end of the hold (beneath the opaque
-  lock); then the lock surface fades over `unlockMs` (400) to the live sharp
-  desktop, the veil still animating; then the release. The fail-safe cap is
-  `unlockHoldMs + unlockMs + 400`: whatever stalls, the session is released by
-  then. Before the veil is up there is no hold.
+- THE CHOREOGRAPHY. If the bar or popup moves while the lock captures S0, it retries
+  within the original capture budget. At the deadline the latest geometry wins.
+  The mask stays with the accepted frame, even when the popup retracts. The lock
+  presents S0 for two frames before starting the veil.
+  DesktopBlur builds a Gaussian still over `blurInMs` (250 ms, capped
+  at `veilRiseMs`). Its standard deviation is the larger of 20 logical pixels and
+  1/45 of the screen height. The compositor's own blur stays off.
+- The veil rises over `veilRiseMs` (1200 ms). In `veil_backdrop.glsl`, coverage is
+  where the material has arrived, including the floor between keys or slats. Material
+  alpha is how much light it blocks there. The blurred still fills the difference.
+  Xray goes off when every veil reaches 0.97 presence. At full presence the ground
+  beneath the veil also switches to the blur so a missing shader cannot show text.
+- THE UNLOCK HOLD. Authentication starts the popup retract, the veil's `ok` and
+  the request for xray. Once Hyprland confirms the switch, every screen stops
+  drawing S0 underneath the veil. The material still samples the blurred texture.
+  Cleared areas show the live desktop, including the pixels behind the popup.
+  The remaining veil fades over `unlockMs` (400 ms) once Hyprland has replied and
+  `unlockHoldMs` (600 ms) has elapsed. An unlock before the rise skips the hold.
+  Even without a reply, the release cap stays at `unlockHoldMs + unlockMs + 400` ms.
 
 ## Post-deploy round 2 additions (2026-11-07): the boot
 
@@ -283,8 +291,12 @@ Nobody commits: the orchestrator commits each stream's files once verified.
 - THE BARE FIRST FRAME (`LockSurface`): every surface builds its desktop layer and veil after the lock's phase leaves
   `locking` (400 ms failsafe), a boot one too: its first frame is the surface's black and nothing else, so `secure` comes one
   frame after the request. A boot surface's rise (`_rises`) starts when its veil Loader is Ready (or failed), never before.
-- THE FLOOR AT ONCE: with `opaque` a veil's ground is whole from the first frame it draws; an entrance only forms detail on
-  it. Paper: `_bedFront` 1e6; gooey: no pour (`opaqueMode`); dials: `groundCov` 1.
+- **The whole floor at boot.** The black holds until the veil starts moving. `DesktopLayer` disables the screen copy
+  and supplies `BootBackdrop` as both the full ground and the veil's `still`. This is the same `DesktopBlur` as on a
+  regular lock, at full strength from the first frame. Its input is the theme surface with the selected wallpaper
+  fitted over it. A new pick during startup fades in over `blurInMs`. The mockup's `WALL` override stays in the mockup.
+  The compositor keeps xray off until authentication. The same confirmation then removes the full ground for every
+  lock, leaving the blurred texture in the retreating veil. Only a missing backdrop forces the opaque fallback.
 - THE SHELL'S SILHOUETTE: a veil reads `popupRect` / `barRect` as the only truth -- empty means no shell, never a guessed
   stone or bar to draw (paper: the entrance's front then leaves the bar's foot, or the top centre; no shadow; dials: the rings centre on the bar's
   foot, or the top centre, round a hub of hubMargin alone). Paper's shadow of

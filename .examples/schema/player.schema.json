@@ -153,6 +153,43 @@
    "x-wants": "true or false",
    "description": "The viewfinder's sparks follow the music (one process and about 25 MB while the popup is open and a song plays).\n\nTakes true or false. Default: true."
   },
+  "others": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "show": {
+     "type": "boolean",
+     "default": true,
+     "x-wants": "true or false",
+     "description": "false: mpd alone.\n\nTakes true or false. Default: true."
+    },
+    "browsers": {
+     "type": "boolean",
+     "default": false,
+     "x-wants": "true or false",
+     "description": "Browsers too: every video is a song then. Never on the lock screen, whatever this says.\n\nTakes true or false. Default: false."
+    },
+    "ignore": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "x-wants": "a text"
+     },
+     "default": [
+      "kdeconnect"
+     ],
+     "x-wants": "a list of texts",
+     "description": "Players that are left out, by a word of their name. \"kdeconnect\": what plays on the phone.\n\nTakes a list of texts. Default: [\"kdeconnect\"]."
+    },
+    "webCovers": {
+     "type": "boolean",
+     "default": true,
+     "x-wants": "true or false",
+     "description": "Spotify gives its cover as a web address: fetch it (once, kept in ~/.cache/lares/web-covers).\n\nTakes true or false. Default: true."
+    }
+   },
+   "description": "Other programs that play (Spotify, VLC, ...), whatever tells the session bus about it (MPRIS). Whoever plays has the record, the bar's\ndisc, the media keys (osd.jsonc media.keys) and the lock's slot; the name on the card chooses by hand when there is more than one."
+  },
   "shuffle": {
    "type": "object",
    "additionalProperties": false,
@@ -219,10 +256,12 @@
      "default": [
       "cover.jpg",
       "cover.png",
-      "cover.webp"
+      "cover.webp",
+      "folder.jpg",
+      "front.jpg"
      ],
      "x-wants": "a list of texts",
-     "description": "The cover's file names, the first that is there.\n\nTakes a list of texts. Default: [\"cover.jpg\",\"cover.png\",\"cover.webp\"]. Read as the shell starts."
+     "description": "The cover's file names, the first that is there.\n\nTakes a list of texts. Default: [\"cover.jpg\",\"cover.png\",\"cover.webp\",\"folder.jpg\",\"front.jpg\"]. Read as the shell starts."
     },
     "socket": {
      "type": "string",

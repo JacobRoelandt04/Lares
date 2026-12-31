@@ -61,7 +61,7 @@ case "${1:-}" in
         render "$(realpath "$2")" "$out/base" && "$0" "$out/new" || { rm -rf "$out"; exit 1; }
         compare "$out/base" "$out/new"; rc=$?
         rm -rf "$out"; exit $rc ;;
-    --vs-rev)   # a commit instead of a tree: its `git archive` in a throwaway folder (the gate row uses it: the commit before the snapshots work)
+    --vs-rev)   # a commit instead of a tree: its `git archive` in a throwaway folder (the gate row uses it: the last commit that meant to move a pixel)
         base=$(mktemp -d "${SCRATCH:-/tmp}/snsr.XXXXXX")
         git archive "$2" | tar -x -C "$base" || { rm -rf "$base"; echo "no such revision: $2"; exit 2; }
         "$0" --vs "$base"; rc=$?

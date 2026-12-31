@@ -55,7 +55,6 @@ Item {
 
     property color listBoxColor: Theme.listBox
     property color headerBoxColor: Theme.headerBox
-    property color surfaceColor: Theme.surface
     property color bevelColor: Theme.bevel
     property color borderColor: Theme.border
     property color textColor: Theme.textPrimary
@@ -147,7 +146,7 @@ Item {
             if (all[i].album === al && (all[i].albumArtist === aa || (all[i].albumArtists || []).indexOf(aa) >= 0)) return all[i];
         return null;
     }
-    function _artistInfo(name) {
+    function _artistInfo(name, prevSongs) {
         const albums = [];
         const all = stack.albums || [];
         for (let i = 0; i < all.length; i++)
@@ -158,8 +157,45 @@ Item {
         let dur = 0;
         let songs = 0;
         for (let j = 0; j < albums.length; j++) { dur += Number(albums[j].duration) || 0; songs += Number(albums[j].songCount) || 0; }
-        return { name: name, albums: albums, songCount: rec ? (Number(rec.songCount) || songs) : songs,
+        const extraSongs = Array.isArray(prevSongs) ? prevSongs : [];
+        if (albums.length === 0 && extraSongs.length > 0) {
+            songs = Math.max(songs, extraSongs.length);
+            if (dur <= 0) {
+                for (let m = 0; m < extraSongs.length; m++) dur += Number(extraSongs[m].duration) || 0;
+            }
+        }
+        return { name: name, albums: albums, songs: extraSongs,
+                 songCount: rec ? (Number(rec.songCount) || songs) : songs,
                  duration: rec && rec.duration > 0 ? rec.duration : dur, genre: rec ? (rec.genre || "") : "" };
+    }
+    // Fetch loose songs for an artist page (all songs for a loose-only artist,
+    // or non-album tracks for an artist who also has albums).
+    function _loadArtistSongs(name, entryId) {
+        if (!stack.player || typeof stack.player.songsOfArtist !== "function")
+            return;
+        stack.player.songsOfArtist(name, ss => {
+            const st = stack._pageStack;
+            for (let i = st.length - 1; i >= 0; i--) {
+                const e = st[i];
+                if (e.id !== entryId || e.kind !== "artist") continue;
+                const list = ss || [];
+                const albumNames = {};
+                const als = (e.info && e.info.albums) ? e.info.albums : [];
+                for (let j = 0; j < als.length; j++) albumNames[String(als[j].album || "")] = true;
+                const loose = als.length === 0
+                    ? list
+                    : list.filter(s => !s.album || !albumNames[String(s.album)]);
+                let dur = e.info.duration || 0;
+                if (dur <= 0) {
+                    for (let k = 0; k < loose.length; k++) dur += Number(loose[k].duration) || 0;
+                }
+                const sc = Math.max(Number(e.info.songCount) || 0, als.length === 0 ? loose.length : 0);
+                e.info = Object.assign({}, e.info, { songs: loose, songCount: sc, duration: dur });
+                e.loading = false;
+                stack._refreshSlots(e);
+                return;
+            }
+        });
     }
     // The header shows at once, from the shelf; an album's songs follow when the host answers.
     function _firstInfo(kind, a, b) {
@@ -241,7 +277,10 @@ Item {
             const shown = stack._pageIn(stack._topSlot);
             under.y = shown ? shown.scrollY : 0;
         }
-        const e = { id: ++stack._pageSerial, kind: kind, a: a, b: b, info: kind === "song" ? (first || null) : stack._firstInfo(kind, a, b), loading: kind === "album", y: 0,
+        const firstInfo = kind === "song" ? (first || null) : stack._firstInfo(kind, a, b);
+        const needArtistSongs = kind === "artist" && stack.player && typeof stack.player.songsOfArtist === "function";
+        const e = { id: ++stack._pageSerial, kind: kind, a: a, b: b, info: firstInfo,
+                    loading: kind === "album" || (needArtistSongs && (firstInfo.albums || []).length === 0), y: 0,
                     backLabel: ret ? ret.label : stack._labelUnder(st), tile: tileFact || null, ret: ret || null };
         // Read before the slots move: `_tileOf` asks the page that is on show now.
         const free = under ? 1 - stack._topSlot : stack._topSlot;
@@ -260,6 +299,8 @@ Item {
         pageClock.runTo(1);
         if (kind === "album")
             stack.albumAsked(a, b);
+        else if (needArtistSongs)
+            stack._loadArtistSongs(a, e.id);
     }
     // The page right under the one on show is this one.
     function underIs(kind, a, b) {
@@ -296,7 +337,7 @@ Item {
         for (let i = 0; i < st.length; i++) {
             const e = st[i];
             if (e.kind === "artist") {
-                e.info = stack._artistInfo(e.a);
+                e.info = stack._artistInfo(e.a, e.info ? e.info.songs : null);
             } else if (e.kind === "album") {
                 const rec = stack._shelfAlbum(e.a, e.b);
                 if (!rec || e.info.coverUrl)
@@ -527,7 +568,6 @@ Item {
                             insetFoot: stack.inset
                             listBoxColor: stack.listBoxColor
                             headerBoxColor: stack.headerBoxColor
-                            surfaceColor: stack.surfaceColor
                             bevelColor: stack.bevelColor
                             borderColor: stack.borderColor
                             textColor: stack.textColor

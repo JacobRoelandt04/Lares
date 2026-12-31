@@ -88,7 +88,7 @@ if [ -n "${ARM:-}" ]; then
         nopending)
             patch modules/aerial/scene/GlobeLayer.qml "        root.pending = code;" "        root.pending = \"\";" ;;
         fastestagain)
-            patch modules/aerial/popup/AerialPopup.qml '            if (code === "fastest" && s && p && p.state === "up" && p.fastest === true) {' '            if (false) {' ;;
+            patch modules/aerial/popup/AerialPopup.qml '            if (code === "fastest" && s && globeLayer.fastestLit) {' '            if (false) {' ;;
         countrypanel)
             patch modules/aerial/popup/AerialPopup.qml 'if (!(p && p.state === "up" && p.server && p.server.country === code)) {' 'if (false) {' ;;
         nofloat)

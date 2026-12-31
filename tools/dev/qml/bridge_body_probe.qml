@@ -46,7 +46,7 @@ Window {
     // (an unset variable is not "": truthiness)
     readonly property bool lying: !!Quickshell.env("QUARTER")
     readonly property int rollMs: parseInt(Quickshell.env("ROLL_MS") || "6000")
-    readonly property real sheetW: root.lying ? 664 : 320
+    readonly property real sheetW: root.lying ? 664 : 342
     readonly property real sheetH: 664
 
     width: Math.ceil((root.sheetW + root.offset[0] + 2) * root.factor)

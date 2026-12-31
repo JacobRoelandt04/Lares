@@ -127,14 +127,14 @@ Item {
             return false;
         root._kickBack = from;
         root._kickEpoch++;
-        root._immediate = root._immediate.concat([{ kind: "kick", step: "via", zone: "cpu", patch: { profile: via }, argv: Proto.applyArgv(root.writeCommand, { profile: via }) }]);
+        root._immediate = root._immediate.concat([{ kind: "kick", step: "via", zone: "cpu", patch: { profile: via }, argv: Proto.applyArgv(root.writeCommand, { profile: via }, root.status) }]);
         Qt.callLater(root._pump);
         return true;
     }
 
     function queueBoot(patch) {
         root._bootJobs++;
-        root._immediate = root._immediate.concat([{ kind: "boot", zone: "boot", patch: Object.assign({}, patch), argv: Proto.setBootArgv(root.writeCommand, patch) }]);
+        root._immediate = root._immediate.concat([{ kind: "boot", zone: "boot", patch: Object.assign({}, patch), argv: Proto.setBootArgv(root.writeCommand, patch, root.status) }]);
         Qt.callLater(root._pump);
         return true;
     }
@@ -165,7 +165,7 @@ Item {
         interval: root.kickGapMs
         onTriggered: {
             const from = root._kickBack;
-            root._immediate = root._immediate.concat([{ kind: "kick", step: "back", zone: "cpu", patch: { profile: from }, argv: Proto.applyArgv(root.writeCommand, { profile: from }) }]);
+            root._immediate = root._immediate.concat([{ kind: "kick", step: "back", zone: "cpu", patch: { profile: from }, argv: Proto.applyArgv(root.writeCommand, { profile: from }, root.status) }]);
             root._pump();
         }
     }
@@ -220,10 +220,10 @@ Item {
             if (root.pending)
                 return;
             root._installed = true;
-            root._answered = true;
             root._ok = true;
             root._why = "";
             root._status = p.status;
+            root._answered = true;          // last: who waits for this looks at the answer
             root.statusRead(p.status, false);
         });
     }
@@ -241,7 +241,7 @@ Item {
         if (root._applyPending !== null && !applySettle.running && root._kickBack === null) {
             const patch = root._applyPending;
             root._applyPending = null;
-            root._start({ kind: "apply", zone: "cpu", patch: patch, argv: Proto.applyArgv(root.writeCommand, patch) });
+            root._start({ kind: "apply", zone: "cpu", patch: patch, argv: Proto.applyArgv(root.writeCommand, patch, root.status) });
             return;
         }
         if (root._limitPending !== null && !limitSettle.running) {

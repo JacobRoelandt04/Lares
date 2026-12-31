@@ -7,15 +7,15 @@ import Quickshell
 import Quickshell.Io
 
 import "modules/common/mockup"
-import "modules/common/theme"
+import "modules/lockscreen/lock"
 import "modules/lockscreen/veil"
 
 // =============================================================================
 // mockups/lockveil.qml -- the lock's veils, every one of them, on the stand-in lock screen.
 //
 // The stage is VeilStage: black ground, the held and blurred desktop (the user's own wallpaper with two tiled
-// windows), the veil over it, and the silhouette of the bar and the lock popup on top. Boot shows the veil alone and
-// opaque, as the first frame after login does. The lock picks one of the config's `veils` at random for every lock;
+// windows), the veil over it, and the silhouette of the bar and the lock popup on top. Boot uses the theme's
+// blurred wallpaper. The lock picks one of the config's `veils` at random for every lock;
 // here one is shown at a time:
 //
 //   the veil       picked on the Run tab, or by opening its tab (Relief, Gooey, Dimples, Paper, Louvres, Keycaps,
@@ -361,6 +361,7 @@ MockupWindow {
     VeilStage {
         id: veilStage
         proposal: ""
+        bootBackdrop: BootBackdrop { fadeMs: 250 }
         VeilRelief {
             id: reliefVeil
             // A veil that is not on show has no host: it draws nothing and follows no clock.
@@ -499,10 +500,10 @@ MockupWindow {
                 blurb: "What the lock puts round the veil."
             }
             TipRow {
-                tip: "Boot: the veil alone and opaque, as at login (Hyprland's --locked-cmd: nothing is behind the lock yet); off, a normal lock with the veil over the held, blurred desktop. Popup: the silhouette of the bar and the lock popup the shell draws above the veil, which the veil must let stand out. Shell arrives: the popup and its bar go and come back a second later out of the bar, as a boot's shell does seconds after the veil (the gooey veil wraps nothing until then, the dials centre on the top centre and open out round the popup when it comes). On battery: the clock runs at the Host tab's battery ratio of its fps."
+                tip: "Boot uses the theme's blurred wallpaper. Turning it off shows the captured desktop with windows. Popup shows the bar and the lock popup above the veil. Shell arrives hides both for a second, then opens the popup from the bar. On battery runs the clock at the Host tab's battery frame rate."
                 Layout.fillWidth: true
                 CheckBox {
-                    text: "boot (nothing behind)"
+                    text: "boot (wallpaper)"
                     checked: veilStage.boot
                     onToggled: veilStage.boot = checked
                 }
@@ -983,7 +984,7 @@ MockupWindow {
             prop: "overTint",
             group: "Over the desktop",
             blurb: "The veil as a translucent material over the blurred desktop.",
-            tip: "How opaque the surface-colour tint is over the held desktop at full presence. 0.62 lets the wallpaper's colours breathe through while the desktop clearly recedes; boot ignores it (opaque).",
+            tip: "How opaque the surface-colour tint is over the held desktop at full presence. 0.62 lets the wallpaper's colours breathe through while the desktop clearly recedes.",
             val: 0.62,
             from: 0.2,
             to: 1,
@@ -1013,7 +1014,7 @@ MockupWindow {
             label: "ground depth",
             prop: "groundDepth",
             group: "Over the desktop",
-            tip: "How far the ground tint sits below the surface colour, toward the border colour. 0.3 makes the veil a shade darker than the popup that hangs over it, so the popup stands out and the light has room to lift above the ground. Also the boot ground.",
+            tip: "How far the ground tint sits below the surface colour, toward the border colour. 0.3 makes the veil a shade darker than the popup that hangs over it, so the popup stands out and the light has room to lift above the ground.",
             val: 0.3,
             from: 0,
             to: 0.8,
@@ -1458,7 +1459,7 @@ MockupWindow {
             label: "desktop dim (light)",
             prop: "groundAlpha",
             group: "Ground",
-            tip: "Opacity of the ground over the held desktop in light mode. 0.7 lets the desktop's colours breathe through while it recedes; boot ignores it (the ground is opaque there).",
+            tip: "Opacity of the ground over the held desktop in light mode. 0.7 lets the desktop's colours breathe through while it recedes.",
             val: 0.7,
             from: 0.2,
             to: 1,
@@ -1478,7 +1479,7 @@ MockupWindow {
             label: "vignette",
             prop: "vignette",
             group: "Ground",
-            tip: "How much the ground darkens toward the screen's corners: the quiet frame of the boot look.",
+            tip: "How much the ground darkens toward the screen's corners.",
             val: 0.5,
             from: 0,
             to: 1,
@@ -1683,7 +1684,7 @@ MockupWindow {
             prop: "groundColor",
             group: "Ground",
             blurb: "The ground the blobs stand on.",
-            tip: "The ground at its lightest: the sunk panel tone, the quiet colour of boot.",
+            tip: "The lightest colour of the ground, taken from the recessed panel.",
             val: "@panelSunk"
         },
         {
@@ -1828,7 +1829,7 @@ MockupWindow {
             prop: "overTint",
             group: "Over the desktop",
             blurb: "The veil as a translucent material over the blurred desktop.",
-            tip: "Opacity of the surface tint between wells over the held desktop. 0.78 lets the wallpaper's colours breathe through while the desktop clearly recedes; boot ignores it.",
+            tip: "Opacity of the surface tint between wells over the held desktop. 0.78 lets the wallpaper's colours breathe through while the desktop clearly recedes.",
             val: 0.78,
             from: 0.2,
             to: 1,
@@ -1848,7 +1849,7 @@ MockupWindow {
             label: "ground depth",
             prop: "groundDepth",
             group: "Over the desktop",
-            tip: "How far the plateau tint sits below the surface colour toward the border colour. 0.2 makes the field a shade darker than the popup, so the popup stands out. Also the boot ground.",
+            tip: "How far the plateau tint sits below the surface colour toward the border colour. 0.2 makes the field a shade darker than the popup, so the popup stands out.",
             val: 0.2,
             from: 0,
             to: 0.8,
@@ -2092,7 +2093,7 @@ MockupWindow {
             prop: "sheetAlpha",
             group: "Sheets",
             blurb: "Each sheet is the shell's surface, a little deeper toward the bed.",
-            tip: "Opacity of a sheet over what lies below it, light mode. Below 1 lets the desktop breathe through the stack; boot ignores it (opaque).",
+            tip: "Opacity of a sheet over what lies below it, light mode. Below 1 lets the desktop breathe through the stack.",
             val: 0.74,
             from: 0.2,
             to: 1,
@@ -2709,7 +2710,7 @@ MockupWindow {
             prop: "overTint",
             group: "Grade",
             blurb: "How the slats and their gaps lie over the held desktop.",
-            tip: "Opacity of the slats over the held desktop; the desktop's colours breathe through the rest. Boot ignores it (opaque there).",
+            tip: "Opacity of the slats. A lower value lets more of the desktop's colours through.",
             val: 0.86,
             from: 0.3,
             to: 1,
@@ -2719,7 +2720,7 @@ MockupWindow {
             label: "gap opacity",
             prop: "gapTint",
             group: "Grade",
-            tip: "Opacity of the carved gaps (the floor token) over the desktop. Boot ignores it.",
+            tip: "Opacity of the carved gaps (the floor token) over the desktop.",
             val: 0.55,
             from: 0,
             to: 1,
@@ -3180,7 +3181,7 @@ MockupWindow {
             prop: "overTint",
             group: "Grade",
             blurb: "How the caps and their gaps lie over the held desktop.",
-            tip: "Opacity of the caps over the held desktop. Boot ignores it (opaque there).",
+            tip: "Opacity of the caps over the held desktop.",
             val: 0.88,
             from: 0.3,
             to: 1,
@@ -3190,7 +3191,7 @@ MockupWindow {
             label: "gap opacity",
             prop: "gapTint",
             group: "Grade",
-            tip: "Opacity of the carved gaps (the floor token) over the desktop. Boot ignores it.",
+            tip: "Opacity of the carved gaps (the floor token) over the desktop.",
             val: 0.6,
             from: 0,
             to: 1,
@@ -3696,7 +3697,7 @@ MockupWindow {
             label: "sand (light)",
             prop: "sandAlpha",
             group: "Light",
-            tip: "Opacity of the rings' ground over the held desktop in light mode. Boot is opaque.",
+            tip: "Opacity of the rings' ground over the held desktop in light mode.",
             val: 0.72,
             from: 0.2,
             to: 1,

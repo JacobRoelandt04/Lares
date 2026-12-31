@@ -82,6 +82,7 @@ sleepdim sleep_dim_probe.sh               SLEEP_DIM tools/dev/qml/sleep_dim_prob
 balls    balls_probe.sh,slider              BALLS tools/dev/qml/balls_probe.qml                                  nopaint
 stkhead  stocks_header_probe.sh             STOCKSHEADER tools/dev/qml/stocks_header_probe.qml                  narrowdate
 osdlay   osd_layout_probe.sh                OSDLAYOUT tools/dev/qml/osd_layout_probe.qml                        followmain
+batread  battery_reader_probe.sh            BATTERY-READER tools/dev/qml/battery_reader_probe.qml               all:nobay
 batnote  battery_notifier_probe.sh          BATTERY-NOTIFIER tools/dev/qml/battery_notifier_probe.qml           ignorestall
 simux    silicon_mux_notice_probe.sh        SILICON-MUX-NOTICE mockups/silicon.qml                               silent
 smwatch  silicon_mux_watcher_probe.sh       SILICON-MUX-WATCHER tools/dev/qml/silicon_mux_watcher_probe.qml     nolock
@@ -101,7 +102,10 @@ llmv     llm_voice_probe.sh                 LLM-VOICE modules/bar/llm/components
 toastr   toast_routes_probe.sh              TOAST_ROUTES tools/dev/qml/toast_routes_probe.qml                    nodefault
 lpempty  llm_picker_empty_probe.sh          LLM_PICKER_EMPTY tools/dev/qml/llm_picker_empty_probe.qml            nooffline
 plempty  player_library_empty_probe.sh      PLAYER_LIBRARY_EMPTY tools/dev/qml/player_library_empty_probe.qml    nomentpd
+ssilk    silicon_silk_probe.sh              SILICON-SILK tools/dev/qml/silicon_silk_probe.qml                      nofit
+wxplace  weather_place_probe.sh             WEATHER_PLACE tools/dev/qml/weather_place_probe.qml                      onestep
 sucheck  su_check_failed_probe.sh           SU_CHECK_FAILED tools/dev/qml/su_check_failed_probe.qml              nowords
+suupdate update_run_probe.sh               UPDATE_RUN tools/dev/qml/update_run_probe.qml                            stays
 susnap   su_snapshot_probe.sh                SU_SNAPSHOT tools/dev/qml/su_snapshot_probe.qml                      noskipkeep
 snapui   snapshot_ui_probe.sh               SNAPSHOT_UI tools/dev/qml/snapshot_ui_probe.qml                      notestx
 snapeng  snapshot_engine_probe.sh           SNAPSHOT_ENGINE modules/bar/system_update/snapshots/SnapshotsPage.qml              noescape
@@ -115,6 +119,7 @@ traypk   tray_pocket_probe.sh,@SC/out       TRAYPOCKET mockups/shell.qml        
 picprobe picture_probe.sh                   PICTURE_PROBE tools/dev/qml/picture_probe.qml                    anyink
 flpool   flourish_pool_probe.sh             FLOURISH_POOL tools/dev/qml/flourish_pool_probe.qml               nogate
 osdhide  osd_hide_probe.sh                  OSDHIDE tools/dev/qml/osd_hide_probe.qml                             notuck
+shplate  shell_plate_probe.sh,@SC/out       SHELLPLATE tools/dev/qml/shell_plate_probe.qml                       noring
 osdlk    osd_lockkeys_probe.sh              OSDLOCKKEYS tools/dev/qml/osd_lockkeys_probe.qml                     oldbind
 fadeedge fade_edges_probe.sh,@SC/out        FADE_EDGES tools/dev/qml/fade_edges_probe.qml                        noseal
 wxink    weather_ink_probe.sh,@SC/out       WEATHER_INK tools/dev/qml/weather_ink_sheet.qml                      -
@@ -149,6 +154,7 @@ dictp    dictation_probe.sh                 DICTATION tools/dev/qml/dictation_pr
 reelstrip reel_flourish_strip.sh            REEL_FLOURISH_STRIP tools/dev/qml/reel_flourish_strip.qml            -
 cfgload  config_loaders_probe.sh            CONFIG_LOADERS tools/dev/qml/config_loaders_probe.qml                 nojsonc
 cfgwatch config_watch_probe.sh              CONFIG_WATCH tools/dev/qml/config_watch_probe.qml                     late
+mcheck   machine_check_probe.sh             MACHINE-CHECK tools/dev/qml/machine_check_probe.qml                 all:mock
 olkcard  osd_lockkeys_card_probe.sh         OSD_LOCKKEYS_CARD tools/dev/qml/osd_lockkeys_card_probe.qml           hiddencard
 barclick bar_clicks_probe.sh                BAR_CLICKS tools/dev/qml/bar_clicks_probe.qml                         nocatch
 shellopt shell_options_probe.sh             SHELL_OPTIONS tools/dev/qml/shell_options_probe.qml                   items

@@ -11,6 +11,13 @@
 //   ARM=igpucount    the Intel iGPU's watts (already in the package) added as a GPU                     -> "igpu: "
 //   ARM=noridge      no pull toward the seeds: a dGPU that never woke takes any coefficient           -> "seed: "
 //   ARM=nosensor     the sensor is not looked at first                                                 -> "sensor: "
+//
+// THE LESSONS: months of battery days in the shell's own rhythm (a tick every 5 s in a lesson, every 5 minutes outside one). The lessons
+// must thin out and end; another place brings one back and no more; a machine that draws more than it did is noticed and learned again.
+//   ARM=nogap        a lesson that held does not double the days to the next                           -> "lessons: further and further apart"
+//   ARM=noplace      a new place is only noted down                                                     -> "place: "
+//   ARM=nowatch      nobody holds the model against the battery once the lessons are over                 -> "off: "
+//   ARM=nofade       what a machine was weighs on as it did                                             -> "off: learned again"
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -29,14 +36,22 @@ if (ARM === "nosmooth")
 else if (ARM === "learncharge")
     arm('learnStatuses: ["discharging"]', 'learnStatuses: ["discharging", "charging"]');
 else if (ARM === "igpucount")
-    arm('if (g.vendor === "intel" && g.bootVga === true)\n            continue;', '');
+    arm("g.separate === false ||", "");
 else if (ARM === "noridge")
     arm("var lam = pn * SCALE[i] * SCALE[i];", "var lam = 1e-9;");
 else if (ARM === "nosensor")
     arm("if (o.sensorW !== null)\n        return", "if (false)\n        return");
+else if (ARM === "nogap")
+    arm("p.gap = Math.max(1, 2 * p.gap);", "p.gap = 1;");
+else if (ARM === "noplace")
+    arm("if (p.places.length > 0)\n        _again(m, wall, opts);", "");
+else if (ARM === "nowatch")
+    arm("if (p.due !== null || (tr.offAt", "if (true || (tr.offAt");
+else if (ARM === "nofade")
+    arm("fade: 0.25,", "fade: 1,");
 else if (ARM !== "")
     (console.log("unknown ARM=" + ARM), process.exit(2));
-const M = new Function(src + "\nreturn { VERSION, SEEDS, LO, HI, newModel, fromJson, addSample, coeffs, predict, learned, gpuWatts, observe, newTracker, track, decide };")();
+const M = new Function(src + "\nreturn { VERSION, SEEDS, LO, HI, newModel, fromJson, addSample, coeffs, predict, learned, gpuWatts, observe, newTracker, track, decide, at };")();
 
 let fails = 0, n = 0;
 function check(name, ok, info) {
@@ -68,7 +83,7 @@ function world(seconds, statusAt, opts) {
     const out = [];
     let cpu = 6, cpuUntil = 0, gpu = 0, gpuOn = false, gpuUntil = 0, bl = 0.5, luma = 0.3, scrUntil = 0;
     let gauge = null, shownLuma = luma, shownAt = 0;
-    const t0 = 1.7e12;
+    const t0 = 1.7e12 + (o.day || 0) * 86400000;
     for (let t = 0; t < seconds; t++) {
         if (t >= cpuUntil) {
             cpu = [3, 5, 8, 12, 18, 26, 38][Math.floor(rnd() * 7)];
@@ -86,15 +101,16 @@ function world(seconds, statusAt, opts) {
         }
         const cpuNow = Math.max(0.5, cpu + gauss() * 0.4);
         const gpuNow = gpuOn ? Math.max(0, gpu + gauss() * 1.0) : 0;
-        const truth = TRUTH[0] + TRUTH[1] * cpuNow + TRUTH[2] * gpuNow + TRUTH[3] * bl * luma;
+        const T = o.truth || TRUTH;
+        const truth = T[0] + T[1] * cpuNow + T[2] * gpuNow + T[3] * bl * luma;
         gauge = gauge === null ? truth : gauge + (truth - gauge) * (1 - Math.exp(-1 / 12));
         if (t - shownAt >= 20) {
             shownLuma = luma;
             shownAt = t;
         }
         const status = statusAt(t);
-        const gpus = [{ id: "card1", vendor: "intel", bootVga: true, state: "read", watts: r1(2 + rnd() * 3) }];
-        gpus.push(gpuOn ? { id: "card0", vendor: "nvidia", bootVga: false, state: "read", watts: r1(gpuNow) } : { id: "card0", vendor: "nvidia", bootVga: false, state: "asleep" });
+        const gpus = [{ id: "card1", vendor: "intel", separate: false, state: "read", watts: r1(2 + rnd() * 3) }];
+        gpus.push(gpuOn ? { id: "card0", vendor: "nvidia", separate: true, state: "read", watts: r1(gpuNow) } : { id: "card0", vendor: "nvidia", separate: true, state: "asleep" });
         const batW = status === "discharging" ? r1(gauge + gauss() * 0.5) : status === "charging" ? r1(45 + rnd() * 20) : 0;
         out.push({
             tick: { wall: t0 + t * 1000, cpu: { watts: r1(cpuNow) }, gpus: gpus, sensors: { battery: { status: status, watts: batW, percent: 70 } } },
@@ -105,14 +121,12 @@ function world(seconds, statusAt, opts) {
     return out;
 }
 
-function learn(trace, m, tr, cfg) {
-    let learnedN = 0;
-    for (const s of trace) {
-        const r = M.track(tr, m, M.observe(s.tick, s.screen), cfg || { screenContent: true, estimate: true });
-        if (r.learnedNow)
-            learnedN++;
-    }
-    return learnedN;
+// (one lesson after the other: what the samples teach, whatever the plan)
+function learn(trace, m, tr) {
+    const before = m.samples;
+    for (const s of trace)
+        M.track(tr, m, M.observe(s.tick, s.screen), { screenContent: true }, { holds: 0, young: Infinity, most: Infinity });
+    return m.samples - before;
 }
 
 // ---- the decision ----------------------------------------------------------------------------------------------------------------------
@@ -143,11 +157,13 @@ function learn(trace, m, tr, cfg) {
 // ---- which GPU watts count ---------------------------------------------------------------------------------------------------------------
 {
     const g = M.gpuWatts([
-        { vendor: "intel", bootVga: true, state: "read", watts: 4 },
-        { vendor: "nvidia", bootVga: false, state: "read", watts: 30 },
-        { vendor: "amd", bootVga: false, state: "read", watts: 9, vramTotal: 512 * 1048576 }
+        { vendor: "intel", separate: false, state: "read", watts: 4 },
+        { vendor: "nvidia", separate: true, state: "read", watts: 30 },
+        { vendor: "amd", separate: false, state: "read", watts: 9 }
     ]);
     check("igpu: the Intel iGPU's uncore and an APU are already in the package", g.w === 30 && !g.unread, g);
+    const old = M.gpuWatts([{ vendor: "intel", bootVga: true, state: "read", watts: 4 }, { vendor: "nvidia", bootVga: false, state: "read", watts: 30 }]);
+    check("igpu: and with an ltopd that does not say which is separate", old.w === 30, old);
     check("gpus: a sleeping card counts 0", M.gpuWatts([{ vendor: "nvidia", state: "asleep" }]).w === 0);
     check("gpus: an awake card with no figure is unread", M.gpuWatts([{ vendor: "nvidia", state: "idle" }]).unread === true);
 }
@@ -257,6 +273,82 @@ function learn(trace, m, tr, cfg) {
         M.track(tr, m, M.observe({ wall: t0 + t * 1000, cpu: { watts: 8 }, gpus: [], sensors: { battery: { status: "discharging", watts: 14 } } },
             { bl: 0.5, luma: 0.3, lumaAge: 500 }), { screenContent: false });
     check("gate: screenContent off learns on the backlight alone", m.samples > 0, m.samples);
+}
+
+// ---- the lessons -------------------------------------------------------------------------------------------------------------------------
+{
+    // A machine on battery for `minutes` a day, the shell beside it: ticks every 5 s in a lesson and every 5 minutes else, a still every
+    // 20 s of a lesson. Gives what it cost.
+    const life = { m: M.newModel("laptop"), tr: M.newTracker(), day: 0 };
+    const mean = l => l.reduce((a, b) => a + b, 0) / l.length;
+    function live(days, minutes, place, truth) {
+        const got = { stills: 0, ticks: 0, lessonDays: [], ended: null };
+        for (let d = 0; d < days; d++, life.day++) {
+            const trace = world(minutes * 60, () => "discharging", { day: life.day, truth: truth });
+            const before = life.m.plan.lessons;
+            let next = 0, lesson = false, still = null;
+            for (let t = 0; t < trace.length; t++) {
+                const s = trace[t];
+                if (lesson && t % 20 === 0) {
+                    still = { luma: s.screen.luma, at: t };
+                    got.stills++;
+                }
+                if (t < next)
+                    continue;
+                if (M.at(life.m, place, s.tick.wall))
+                    got.asked = true;
+                const r = M.track(life.tr, life.m, M.observe(s.tick, { bl: s.screen.bl, luma: still ? still.luma : null, lumaAge: still ? t - still.at : null }), { screenContent: true });
+                lesson = r.lesson;
+                got.ticks++;
+                next = t + (lesson ? 5 : 300);
+            }
+            if (life.m.plan.lessons !== before)
+                got.lessonDays.push(life.day);
+            if (life.m.plan.due === null && got.ended === null)
+                got.ended = life.day;
+        }
+        return got;
+    }
+    // how far the model is from the truth of a day of this machine, a share of the draw
+    const off = truth => {
+        const tr = M.newTracker();
+        return mean(world(1800, () => "charging", { day: life.day, truth: truth }).map(s => {
+            const o = M.observe(s.tick, s.screen);
+            M.track(tr, life.m, o, { screenContent: true });
+            return [M.predict(M.coeffs(life.m), [1, tr.cS, tr.gS, tr.xS]), s.truth];
+        }).filter((v, i) => i > 60).map(v => Math.abs(v[0] - v[1]) / v[1]));
+    };
+    seed = 2026;
+    const young = live(120, 45, "kernel 7.3");
+    const gaps = young.lessonDays.slice(1).map((d, i) => d - young.lessonDays[i]);
+    check("lessons: they end", young.ended !== null && young.ended >= 60 && young.ended <= 100, { ended: young.ended, days: young.lessonDays });
+    check("lessons: further and further apart", gaps.slice(-4).every((g, i, l) => i === 0 || g > l[i - 1]), gaps);
+    check("lessons: what they taught holds", off(TRUTH) < 0.06, off(TRUTH));
+    // today's: every 20 s of all of it
+    check("lessons: a tenth of the stills, and none after them", young.stills < 120 * 45 * 3 / 10 && live(30, 45, "kernel 7.3").stills === 0, { stills: young.stills, before: 120 * 45 * 3 });
+    // another kernel on the same machine: one lesson
+    const kernel = live(40, 45, "kernel 7.4");
+    check("place: a new one brings one lesson, that day", kernel.lessonDays.length === 1 && kernel.lessonDays[0] === life.day - 40 && life.m.plan.due === null, kernel);
+    check("place: a known one brings none", live(10, 45, "kernel 7.3").lessonDays.length === 0);
+    // the machine draws more (something new hangs on it, a driver keeps a part awake), and no line says so
+    const more = [TRUTH[0] + 14, TRUTH[1], TRUTH[2], TRUTH[3]];
+    const wasOff = off(more);
+    const again = live(130, 45, "kernel 7.3", more);
+    check("off: noticed within a week", wasOff > 0.15 && again.lessonDays.length > 0 && again.lessonDays[0] <= life.day - 130 + 7, { wasOff: wasOff, days: again.lessonDays });
+    check("off: learned again", off(more) < 0.057 && life.m.plan.due === null, { off: off(more), plan: life.m.plan });
+    // the file, and a file from before the lessons
+    const back = M.fromJson(JSON.parse(JSON.stringify(life.m)), "laptop");
+    check("lessons: the plan is in the file", JSON.stringify(back.plan) === JSON.stringify(life.m.plan), back.plan);
+    const older = JSON.parse(JSON.stringify(life.m));
+    delete older.plan;
+    check("lessons: a model from before them begins a plan and keeps what it knows", M.fromJson(older, "laptop").plan.due === 0 && M.fromJson(older, "laptop").samples === life.m.samples);
+    // a due date from a clock that was wrong
+    const ahead = M.newModel("laptop");
+    ahead.plan.due = 1.7e12 + 4000 * 86400000;
+    ahead.plan.gap = 4;
+    const o = M.observe(world(1, () => "discharging")[0].tick, { bl: null });
+    check("lessons: a date no plan makes is not waited for", M.track(M.newTracker(), ahead, o, { screenContent: true }).lesson, ahead.plan);
+    console.log("LTOPP lessons " + JSON.stringify({ days: young.lessonDays, stills: young.stills, stillsBefore: 120 * 45 * 3, againDays: again.lessonDays }));
 }
 
 console.log("LTOP_POWER " + (n - fails) + "/" + n + " checks");

@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell.Hyprland
 import Quickshell.Io
 
+import "../../common/locale/Names.js" as Names
 import "../../common/system"
 import "PresetFixtures.js" as Fixtures
 import "PresetLockWatch.js" as LockWatch
@@ -67,7 +68,7 @@ Item {
     property var mockClose: ({})
 
     function slugOf(name: string): string {
-        return String(name).trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+        return Names.words(name).join("-");
     }
     function validName(name: string): bool {
         const n = String(name).trim();

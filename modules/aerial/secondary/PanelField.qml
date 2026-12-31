@@ -21,7 +21,6 @@ Item {
     property string placeholder: ""
     property bool secret: false
     property bool revealed: false
-    property color ground: Theme.listBox
     property alias validator: edit.validator
     property alias inputMethodHints: edit.inputMethodHints
     readonly property bool hasFocus: edit.activeFocus
@@ -67,7 +66,6 @@ Item {
         ShadowBox {
             anchors.fill: parent
             baseRadius: 8
-            surfaceColor: field.ground
             backgroundColor: Theme.panelSunk
             bevelColor: Theme.bevel
             shadowColor: Theme.border

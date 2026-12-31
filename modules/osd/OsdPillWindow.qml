@@ -82,6 +82,7 @@ PanelWindow {
         style: win.style
         renderScale: win.renderScale
         k: win._k
+        ratio: win._ratio
         lineWipe: win.lineWipe
         // (anchored to the top edge: the compositor centres it)
         linePlace: Qt.rect(((win.lineWipe ? win.lineWipe.width : win.width) - win.width) / 2, 0, win.width, win.height)

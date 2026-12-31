@@ -34,6 +34,12 @@
    "default": "all",
    "x-wants": "\"all\" or \"screen\"",
    "description": "\"all\": every bar shows every workspace. \"screen\": a bar shows only the workspaces that are on its own display (and, of \"shown\", the\nones that are nowhere yet or that Panorama keeps on that display). \"all\" | \"screen\".\n\nTakes \"all\" or \"screen\". Default: \"all\"."
+  },
+  "special": {
+   "type": "boolean",
+   "default": false,
+   "x-wants": "true or false",
+   "description": "A small diamond past the last dot while a special workspace (a scratchpad) exists: empty while it is out of sight, filled while this display\nshows it. A click shows or hides it. With several of them it stands for the one shown last. true | false.\n\nTakes true or false. Default: false."
   }
  }
 }

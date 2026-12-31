@@ -83,7 +83,7 @@ bit-identical renders):
 `modules/common/icons/AppIcon.qml` (with `AppIcons.qml` and `IconResolve.js`): an app's mark is the icon the active icon
 theme gives it, drawn as it is -- a plain Image of the file the theme names, decoded at the size it is seen at (`DeviceScale`),
 no processing and no cache of ours (Qt's pixmap cache). A name the theme lacks is the one fallback icon (never Quickshell's
-checkerboard); `~desktop` and `~locked` are the Arch mark.
+checkerboard); `~desktop` and `~locked` are the system's mark (`Machine.marks`).
 ```
 AppIcon { size: 40; icon: facts.icon; kind: facts.kind; appId: facts.desktopId }   // a launcher row
 property string cls, appId, icon, kind     // what to resolve (a window class, a desktop id, a theme name)

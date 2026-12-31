@@ -20,6 +20,7 @@
    "iface": "wlp47s0",
    "type": 2,
    "driver": "iwlwifi",
+   "capabilities": 12287,
    "hw": "02:AE:00:00:00:06",
    "perm": "02:AE:00:00:00:06",
    "state": 100,

@@ -18,7 +18,7 @@ import "../common/components/Mix.js" as Mix
 //             no sense, so the header has one verb on either side
 //
 // THE WELL. The card's face (the host's content) slides off a CARVED WELL of
-// the same shape and radius, carved into the card's ground (`groundColor`).
+// the same shape and radius, carved into the card's ground.
 // The side the card uncovers shows the verb that swipe will do: swiping right
 // uncovers the LEFT side, which carries `rightVerb`'s glyph, centred in the
 // uncovered band. The glyph fades in with the uncovered distance and its colour
@@ -127,10 +127,7 @@ import "../common/components/Mix.js" as Mix
 //
 // CONTENT. Sized by its own implicit size -- the card's implicit size is the
 // face's children's rect, so content must not anchor to the face (a loop).
-// The face moves over the ground, but its content's bevel lies a pixel
-// OUTSIDE the face, over the well's cut: content eases its rim to alpha (a
-// carved ShadowBox with surfaceColor "transparent"). A header
-// (ListSectionHeader) is content like any other: its own MouseArea keeps the
+// A header (ListSectionHeader) is content like any other: its own MouseArea keeps the
 // click, the drag below takes the press over past `dragThreshold`.
 //
 // THE LIST. A host clips its rows' strip at its SideFade's `clipInset` and
@@ -160,7 +157,6 @@ Item {
     property bool leftRefuses: false
     property bool rightRefuses: false
     property real radius: 14
-    property color groundColor: Theme.surface   // the surface the well is carved into
     property real commitFraction: 0.4        // of the width, on release
     property bool dragEnabled: true          // left-button drag == swipe
     // The list's SideFade (THE LIST); null: the host's own clip is the cut.
@@ -574,7 +570,6 @@ Item {
             width: card.width
             height: card.height
             baseRadius: card.radius
-            surfaceColor: card.groundColor
             backgroundColor: Theme.panelSunk
             bevelColor: Theme.bevel
             shadowColor: Theme.shadowDeep

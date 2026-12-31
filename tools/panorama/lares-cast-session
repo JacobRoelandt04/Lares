@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""A shell's control connection to one running cast. Video never goes through here.
+  start TOOL LABEL --device ...    run TOOL start in its own session, attached to this shell
+  attach                           recover a streaming cast in the same compositor session, or exit
+The shell-facing process dies with the shell. Its socket closing is distinct from an explicit {"stop":true}."""
+import json
+import os
+import select
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+# Linux abstract sockets disappear with their last owner. Check both ends, and keep nested desktops and test worlds apart.
+runtime = os.stat(os.environ["XDG_RUNTIME_DIR"])
+address = "\0lares-cast-%d-%d-%d-%s" % (os.getuid(), runtime.st_dev, runtime.st_ino, os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")[-54:])
+GRACE = float(os.environ.get("LARES_CAST_HANDOFF", 15))
+
+
+def ours(sock):
+    return struct.unpack("3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1] == os.getuid()
+
+
+def relay(conn):
+    """The ordinary stdin / stdout interface of lares-cast, also after a deploy."""
+    while True:
+        ready = select.select([0, conn], [], [])[0]
+        if conn in ready:
+            data = conn.recv(65536)
+            if not data:
+                return
+            sys.stdout.buffer.write(data)
+            sys.stdout.buffer.flush()
+        if 0 in ready:
+            data = os.read(0, 4096)
+            if not data:
+                return
+            conn.sendall(data)
+
+
+def serve(conn, listener, tool, label, args):
+    def arg(key):
+        return args[args.index(key) + 1] if key in args else ""
+
+    resume = {"event": "resume", "device": arg("--device"), "name": label, "monitor": arg("--monitor")}
+    cast = subprocess.Popen(["setpriv", "--pdeathsig", "TERM", "--", tool, "start", *args],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+    mode, streaming, disconnected, stopping = None, False, None, None
+    orders, events = b"", b""
+
+    def detach():
+        nonlocal conn, disconnected, orders
+        conn.close()
+        conn, disconnected, orders = None, time.monotonic(), b""
+
+    def send(data):
+        if conn is not None:
+            try:
+                conn.sendall(data)
+            except OSError:
+                detach()
+
+    def stop():
+        nonlocal stopping
+        if stopping is None:
+            cast.terminate()
+            stopping = time.monotonic()
+
+    try:
+        conn.settimeout(0.5)
+        while True:
+            if disconnected is not None and (not streaming or time.monotonic() - disconnected >= GRACE):
+                stop()
+            if stopping is not None and time.monotonic() - stopping >= 12:
+                break
+            sockets = [cast.stdout, listener] + ([conn] if conn is not None else [])
+            ready = select.select(sockets, [], [], 0.1 if disconnected is not None or stopping is not None else None)[0]
+            if conn in ready:
+                try:
+                    data = conn.recv(4096)
+                except OSError:
+                    data = b""
+                if not data:
+                    detach()
+                else:
+                    *lines, orders = (orders + data).split(b"\n")
+                    for line in lines:
+                        order = json.loads(line)
+                        if order.get("stop"):
+                            stop()
+                        elif stopping is None:
+                            if "output" in order:
+                                resume["monitor"] = order["output"]
+                            cast.stdin.write(line + b"\n")
+            if listener in ready:
+                peer, _ = listener.accept()
+                if conn is None and streaming and stopping is None and ours(peer):
+                    conn, disconnected = peer, None
+                    conn.settimeout(0.5)
+                    send(json.dumps(resume).encode() + b"\n" + (mode + b"\n" if mode else b"") + b'{"event":"state","state":"streaming"}\n')
+                else:
+                    peer.close()
+            if cast.stdout in ready:
+                data = os.read(cast.stdout.fileno(), 65536)
+                if not data:
+                    # The normal exit always carries an ended line. A broken pipe is a failure.
+                    send(b'{"event":"ended","code":1}\n')
+                    break
+                *lines, events = (events + data).split(b"\n")
+                for line in lines:
+                    event = json.loads(line)
+                    if event["event"] == "mode":
+                        mode = line
+                    elif event["event"] == "state":
+                        # Moonlight negotiates the mode on the TV. No synthetic mode to replay.
+                        streaming = event["state"] == "streaming" and (mode is not None or resume["device"] == "moonlight")
+                    elif event["event"] in ("lost", "failed", "retry"):
+                        streaming = False
+                    elif event["event"] == "ended":
+                        # A quality change can start the next cast as soon as the shell hears this.
+                        cast.wait(timeout=2)
+                        if conn is not None:
+                            listener.close()
+                        send(line + b"\n")
+                        return
+                    send(line + b"\n")
+    finally:
+        if cast.poll() is None:
+            stop()
+            try:
+                cast.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                cast.kill()
+                cast.wait()
+        if conn is None and resume["monitor"].startswith("LARES-CAST-") and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+            # No keeper left to release the headless display. The engine's normal five-second sweep owns removal.
+            subprocess.run(["hyprctl", "eval", 'panorama.cast_keep("[]")'], timeout=3)
+
+
+def main():
+    if sys.argv[1:] == ["attach"]:
+        with socket.socket(socket.AF_UNIX) as conn:
+            try:
+                conn.connect(address)
+            except ConnectionRefusedError:
+                return
+            if ours(conn):
+                relay(conn)
+    elif sys.argv[1] == "start":
+        with socket.socket(socket.AF_UNIX) as listener:
+            try:
+                listener.bind(address)
+            except OSError:
+                print(json.dumps({"event": "error", "reason": "tool", "detail": "Another cast is still running"}))
+                sys.exit(1)
+            listener.listen(1)
+            client, host = socket.socketpair()
+            with host:
+                subprocess.Popen([sys.executable, __file__, "serve", str(listener.fileno()), *sys.argv[2:]],
+                                 stdin=host, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=True, pass_fds=(listener.fileno(),))
+            listener.close()
+            with client:
+                relay(client)
+    elif sys.argv[1] == "serve":
+        serve(socket.socket(fileno=0), socket.socket(fileno=int(sys.argv[2])), sys.argv[3], sys.argv[4], sys.argv[5:])
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (BrokenPipeError, ConnectionResetError):
+        sys.exit(1)

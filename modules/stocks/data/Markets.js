@@ -1,4 +1,5 @@
 .pragma library
+.import "../../common/locale/Money.js" as Money
 
 // =============================================================================
 // Markets.js -- everything about the market sources that is pure strings and
@@ -28,6 +29,7 @@ var SPARK_MAX = 20;         // 27 symbols -> HTTP 400
 var Y1 = "https://query1.finance.yahoo.com";
 var Y2 = "https://query2.finance.yahoo.com";
 var CNBC = "https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol";
+var IMF = "https://api.imf.org/external/sdmx/2.1/data/CPI";
 var EUROSTAT = "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/prc_hicp_minr";
 
 // The detail's ranges: [Yahoo range, interval]. Points: stock.md "Measured facts".
@@ -97,12 +99,38 @@ function normCurrency(c) {
     return { code: s, scale: 1 };
 }
 
-// Euro per unit of `code` (a minor unit is normalised first).
-function fxSymbol(code) {
+// Roughly how many go in a dollar, for the money that is worth little: only which of two is asked for in the other rests on it.
+var PER_USD = { AMD: 400, ARS: 1400, CLP: 950, COP: 4000, CRC: 500, CZK: 21, DOP: 60, DZD: 130, EGP: 50, HUF: 340, IDR: 16500, INR: 88, IQD: 1300,
+                IRR: 42000, ISK: 125, JMD: 160, JPY: 150, KES: 130, KRW: 1400, KZT: 520, LBP: 89500, LKR: 300, MUR: 46, MXN: 18, NGN: 1500,
+                PHP: 58, PKR: 280, PYG: 7500, RSD: 100, RUB: 80, THB: 32, TRY: 42, TWD: 32, TZS: 2500, UAH: 42, UGX: 3600, UYU: 40, UZS: 12000,
+                VND: 26000, ZAR: 18 };
+
+// The pair that says what one `code` is worth in `base` (a minor unit is normalised first): { symbol, inverse }, null for the same money.
+// Yahoo rounds a live rate to four decimals: a yen would be 0.0062 dollar, up to 1 % off, and a rupiah 0.0001. Where the rate would be that
+// small the pair is asked the other way round and read as 1 / x (`inverse`).
+function fxPair(code, base) {
     var c = normCurrency(code).code;
-    if (!c || c === "EUR")
+    if (!c || !base || c === base)
         return null;
-    return c + "EUR=X";
+    var inverse = (PER_USD[c] || 1) / (PER_USD[base] || 1) >= 10;
+    return { symbol: (inverse ? base + c : c + base) + "=X", inverse: inverse };
+}
+
+function _turned(v) {
+    return typeof v === "number" && v > 0 ? 1 / v : null;
+}
+
+// The pair's spark ({ t, c }) as base money per unit.
+function fxSpark(pair, quote) {
+    var s = quote && quote.spark ? quote.spark : { t: [], c: [] };
+    return pair.inverse ? { t: s.t, c: s.c.map(_turned) } : s;
+}
+
+// What the portfolio reads of a pair (Portfolio.js, input.fx): { hist, now, prev, spark }, all in base money per unit.
+function fxFeed(pair, quote, hist) {
+    var turn = pair.inverse ? _turned : function (v) { return v; };
+    return { hist: hist && pair.inverse ? { t: hist.t, c: hist.c.map(_turned), meta: hist.meta } : hist || null,
+             now: quote ? turn(quote.price) : null, prev: quote ? turn(quote.prevClose) : null, spark: fxSpark(pair, quote) };
 }
 
 function isFxSymbol(sym) {
@@ -237,9 +265,22 @@ function cnbcUrl(list) {
             + "&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json";
 }
 
+// The country whose prices the real figures are counted in, for totals in `currency`: the machine's own where that is its money, else the
+// one the money is named after, for the euro the euro area. "" for a money several countries share.
+var EURO = "AT BE BG CY DE EE ES FI FR GR HR IE IT LT LU LV MT NL PT SI SK".split(" ");
+function hicpGeo(country, currency) {
+    if (currency === "EUR")
+        return EURO.indexOf(country) >= 0 ? country : "EA";
+    return Money.currencyOf(country) === currency ? country : Money.home(currency);
+}
+// Eurostat for the euro, the IMF for the rest of the world: both monthly and without a key. A few countries publish by quarter only (New
+// Zealand), some went over to months not long ago (Australia), so the IMF is asked for both. "" for a country it does not know.
 function hicpUrl(geo) {
-    return EUROSTAT + "?format=JSON&geo=" + enc(geo || "BE")
-            + "&coicop18=TOTAL&unit=I15&sinceTimePeriod=1996-01";
+    if (geo === "EA" || EURO.indexOf(geo) >= 0)
+        return EUROSTAT + "?format=JSON&geo=" + enc(geo === "GR" ? "EL" : geo)          // Eurostat's own code for Greece
+                + "&coicop18=TOTAL&unit=I15&sinceTimePeriod=1996-01";
+    var land = Money.alpha3(geo);
+    return land ? IMF + "/" + land + ".CPI._T.IX.M+Q?startPeriod=1996-01" : "";
 }
 
 // A stock's page: `template` with {symbol} (stocks.jsonc quoteUrl), Yahoo's by default.
@@ -484,9 +525,11 @@ function parseCnbc(json) {
     return out;
 }
 
-// Eurostat JSON-stat -> { "YYYY-MM": index }. The flat value index is the
+// Consumer prices -> { "YYYY-MM": index }, by whoever answered. Eurostat's is JSON-stat: the flat value index is the
 // row-major position over `id`/`size`; every dimension but time has one member.
 function parseHicp(json) {
+    if (/^\s*</.test(json))
+        return _parseImf(json);
     var j = _json(json), out = {};
     if (!j || !j.value || !j.id || !j.size || !j.dimension || !j.dimension.time)
         return out;
@@ -502,6 +545,36 @@ function parseHicp(json) {
         if (typeof v === "number" && isFinite(v))
             out[period] = v;
     }
+    return out;
+}
+
+// The IMF's SDMX-ML: a <Series> by month (2026-M10) and one by quarter (2026-Q3). A quarter stands for its three months where there is no month
+// before it, on the months' own level (the two series need not share a base).
+function _parseImf(xml) {
+    var by = { M: {}, Q: {} }, m, o;
+    var series = /<Series\s([^>]*)>([\s\S]*?)<\/Series>/g;
+    while ((m = series.exec(xml)) !== null) {
+        var f = /\bFREQUENCY="([MQ])"/.exec(m[1]);
+        var obs = /<Obs\s([^>]*)>/g;
+        while (f && (o = obs.exec(m[2])) !== null) {
+            var at = /\bTIME_PERIOD="(\d{4})-[MQ](\d+)"/.exec(o[1]), v = /\bOBS_VALUE="([^"]+)"/.exec(o[1]);
+            if (at && v && Number(v[1]) > 0)
+                by[f[1]][at[1] + "-" + _pad2(Number(at[2]))] = Number(v[1]);
+        }
+    }
+    var out = by.M, first = Object.keys(out).sort()[0] || "", level = 1;
+    var quarters = Object.keys(by.Q).sort().map(function (q) {
+        return { v: by.Q[q], months: [2, 1, 0].map(function (k) { return q.slice(0, 5) + _pad2(Number(q.slice(5)) * 3 - k); }) };
+    });
+    var both = quarters.filter(function (q) { return q.months.every(function (k) { return k in by.M; }); })[0];
+    if (both)
+        level = both.months.reduce(function (a, k) { return a + by.M[k]; }, 0) / 3 / both.v;
+    quarters.forEach(function (q) {
+        q.months.forEach(function (k) {
+            if (first === "" || k < first)
+                out[k] = q.v * level;
+        });
+    });
     return out;
 }
 

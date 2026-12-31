@@ -5,7 +5,7 @@
 // Pure (the clock comes in); AerialMock folds the result with AerialModel.compose(), exactly as the service folds the real machine.
 // =============================================================================
 
-var SCENARIOS = ["home", "crowd", "airplane", "hotspot", "vpn", "portal", "pairing", "earbuds", "nowifi", "errors"];
+var SCENARIOS = ["home", "crowd", "airplane", "hotspot", "vpn", "portal", "pairing", "earbuds", "nowifi", "errors", "savedvpn", "bothvpn"];
 
 function rng(seed) {
     var s = 0;
@@ -43,6 +43,16 @@ function tunnel(state) {
     return { path: "/mock/a/p", uuid: "u-proton", id: "ProtonVPN NL#799", type: "wireguard", devices: ["proton0"], state: state === undefined ? 2 : state, vpn: true, default4: false, default6: false, specific: "", proton: true, killswitch: false };
 }
 
+// the VPNs NetworkManager holds itself: one that asks for its password, one for its own networks only (WireGuard), one that carries everything
+function savedVpns(nowMs) {
+    function p(uuid, name, kind, full, daysAgo) {
+        return { path: "/mock/p/" + uuid, uuid: uuid, id: name, type: kind === "wireguard" ? "wireguard" : "vpn", ssid: "", mode: "", security: "", autoconnect: false, priority: 0,
+                 timestamp: Math.round(nowMs / 1000) - daysAgo * 86400, hidden: false, ip4method: "auto", metered: "unknown", macPolicy: "default", band: "", bssid: "", eap: null,
+                 vpn: { kind: kind, full: full } };
+    }
+    return [p("u-office", "Office", "openvpn", true, 1), p("u-lab", "Lab network", "wireguard", false, 9), p("u-house", "House", "wireguard", true, 3)];
+}
+
 function catalog() {
     function sv(cc, n, load) { return { name: cc + "#" + n, load: load, features: n % 3 === 0 ? 4 : 0, status: 1 }; }
     function city(cc, name, lat, lon, base) { return { name: name, lat: lat, lon: lon, servers: [sv(cc, base, 30 + (base * 7) % 50), sv(cc, base + 1, 20 + (base * 11) % 60), sv(cc, base + 2, 40)] }; }
@@ -72,7 +82,7 @@ function usageState(nowMs) {
 function scenario(name, o) {
     var nowMs = o.nowMs;
     var R = {
-        wifiSnap: { device: { iface: "wlp47s0", hwAddress: "02:00:00:AA:BB:01", permHwAddress: "02:00:00:AA:BB:01", driver: "iwlwifi", firmware: "86.fb5c9aeb.0 ty-a0-gf-a0-86.ucode", country: "BE", powersave: true }, aps: [], activeAp: "", scanning: false, lastScan: -1, lastScanMs: nowMs - 4000, radioOn: true, hardwareEnabled: true },
+        wifiSnap: { device: { iface: "wlp47s0", hwAddress: "02:00:00:AA:BB:01", permHwAddress: "02:00:00:AA:BB:01", driver: "iwlwifi", firmware: "86.fb5c9aeb.0 ty-a0-gf-a0-86.ucode", country: "BE", capabilities: 0x2fff, powersave: true }, aps: [], activeAp: "", scanning: false, lastScan: -1, lastScanMs: nowMs - 4000, radioOn: true, hardwareEnabled: true },
         devices: [{ path: "/mock/d/w", iface: "wlp47s0", type: "wifi", driver: "iwlwifi", state: "activated", stateCode: 100, hwAddress: "02:00:00:AA:BB:01", permHwAddress: "02:00:00:AA:BB:01", managed: true, carrier: null, speed: 0, activeConnection: "", ip4: null, ip6: null },
                   { path: "/mock/d/e", iface: "enp46s0", type: "ethernet", driver: "r8169", state: "unavailable", stateCode: 20, hwAddress: "02:00:00:AA:BB:02", permHwAddress: "02:00:00:AA:BB:02", managed: true, carrier: false, speed: 0, activeConnection: "", ip4: null, ip6: null },
                   { path: "/mock/d/p", iface: "proton0", type: "wireguard", driver: "wireguard", state: "unmanaged", stateCode: 10, managed: false, carrier: null, speed: 0, ip4: null, ip6: null },
@@ -81,7 +91,8 @@ function scenario(name, o) {
         link: null, dbm: 0, trust: {}, prevBands: {}, overrides: {}, activeSince: {}, bootMs: nowMs - 3600000, nowMs: nowMs, dnsmasq: true, clients: [],
         proton: { installed: true, signedIn: "yes", config: { "Kill Switch": "off", NetShield: "Malware only", IPv6: "on", "Custom DNS": "off" }, status: {}, failed: false },
         catalog: null, pads: {}, portal: { present: false, url: "" }, btAdapter: { name: "laptop-share", enabled: true, state: "Enabled", discoverable: false, discovering: false, address: "02:00:00:AA:BB:03" },
-        btDevices: [], btParts: {}, btSeen: {}, btSearchUntilMs: 0, btVisibleUntilMs: 0, btPrompt: null, btRfkill: { soft: false, hard: false }, btProfiles: {}, autoTunnel: true, waiting: ""
+        btDevices: [], btParts: {}, btSeen: {}, btSearchUntilMs: 0, btVisibleUntilMs: 0, btPrompt: null, btRfkill: { soft: false, hard: false }, btProfiles: {}, autoTunnel: true, waiting: "",
+        vpnState: { asked: {}, failed: {}, prompt: null }
     };
     var profs = [
         profile("u-home", "Home-5G", "Home-5G", "wpa2", { priority: 10, timestamp: Math.round(nowMs / 1000) - 600 }),
@@ -140,8 +151,12 @@ function scenario(name, o) {
     default:
         homeAp(); around();
     }
-    if (name === "home" || name === "vpn" || name === "hotspot" || name === "errors" || name === "earbuds" || name === "pairing")
+    if (name === "home" || name === "vpn" || name === "hotspot" || name === "errors" || name === "earbuds" || name === "pairing" || name === "savedvpn" || name === "bothvpn")
         connectHome(name === "vpn" ? [tunnel(2)] : []);
+    if (name === "savedvpn" || name === "bothvpn")
+        R.profiles = R.profiles.concat(savedVpns(nowMs));
+    if (name === "savedvpn")
+        R.proton = { installed: false, signedIn: "unknown", config: {}, status: {}, failed: false };
     if (name === "errors")
         R.pads.dns = { state: "fail", detail: "no answer", ms: 0 };
     if (name === "vpn") {
@@ -184,7 +199,7 @@ function scenario(name, o) {
         R.btSeen = { "AA:BB:CC:00:00:10": true };
         R.btPrompt = { rid: 1, address: "AA:BB:CC:00:00:10", kind: "confirm", code: "483 291" };
     }
-    if (name === "home" || name === "crowd" || name === "vpn" || name === "hotspot" || name === "portal" || name === "errors") {
+    if (name === "home" || name === "crowd" || name === "vpn" || name === "hotspot" || name === "portal" || name === "errors" || name === "savedvpn" || name === "bothvpn") {
         R.btDevices = [btDev("AA:BB:CC:00:00:01", "Earbuds", "audio-headset", { paired: true, batteryAvailable: false }), btDev("AA:BB:CC:00:00:02", "Pixel 8", "phone", { paired: true })];
     }
     return R;

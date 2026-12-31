@@ -101,7 +101,6 @@ Item {
         baseWidth: row.width
         baseHeight: row.height
         baseRadius: row.tune ? row.tune.wellRadius : 10
-        surfaceColor: "transparent"
         bevelColor: Theme.bevel
         shadowColor: Theme.border
         backgroundColor: Theme.panelSunk
@@ -146,7 +145,6 @@ Item {
         baseHeight: row._swatch
         baseRadius: row.tune ? row.tune.answerSwatchRadius : 8
         // The ground it is carved in is the row's: the well while selected, the surface when not.
-        surfaceColor: Mix.c(Theme.surface, Theme.panelSunk, row.selF)
         bevelColor: Theme.bevel
         shadowColor: Theme.border
         backgroundColor: row._isColour ? row._a.swatch : "transparent"

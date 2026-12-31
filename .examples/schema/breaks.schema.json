@@ -9,9 +9,9 @@
   },
   "enabled": {
    "type": "boolean",
-   "default": true,
+   "default": false,
    "x-wants": "true or false",
-   "description": "false = no nudge at all.\n\nTakes true or false. Default: true."
+   "description": "true: the nudge is on.\n\nTakes true or false. Default: false."
   },
   "durationMin": {
    "type": "number",
@@ -68,6 +68,12 @@
    "default": 10,
    "x-wants": "a number 0 .. 540",
    "description": "Minutes of use that are not drawn: the fill appears, easing in from the rail's start, once more than this is banked, and\neases back out when a rewind drops it under. 0 .. 90 % of durationMin.\n\nTakes a number 0 .. 540. Default: 10."
+  },
+  "hideOnPomodoro": {
+   "type": "boolean",
+   "default": true,
+   "x-wants": "true or false",
+   "description": "true = while any pomodoro session is in progress (running, paused or waiting for the next phase), the break nudge hides away\n(easing out as an idle rewind does) and pauses until the pomodoro ends. false = it stays visible under the pomodoro's fills.\n\nTakes true or false. Default: true."
   }
  }
 }

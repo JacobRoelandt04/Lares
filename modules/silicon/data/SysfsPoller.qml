@@ -1,33 +1,29 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell.Io
+import "../../common/system"
 import "SysfsParse.js" as S
 import "CardwireParse.js" as CW
 
 // =============================================================================
-// SysfsPoller.qml -- every /proc and /sys file silicon reads, read the way this shell reads
-// sysfs: a FileView per path (static, created once, never repointed), `reload()` and `text()`
-// -- a read(), not a fork (a `cat` per poll would be ~115,000 processes a day
-// for a file that barely moves). Two groups, each read when its owner calls `pollStats()` /
-// `pollBattery()` -- the service does, on its ReadingBeat; the poller keeps no timer of its own:
+// SysfsPoller.qml -- every /proc and /sys file silicon reads (SysfsFiles: a read(), never a fork). Two groups, each read when its owner
+// calls `pollStats()` / `pollKnobs()` -- the service does, on its ReadingBeat; the poller keeps no timer of its own. The battery is
+// not here: the shell's one reader has it (modules/common/system/BatteryData.qml).
 //
 //   STATS    /proc/stat -> load (total and per core, the SCENE's 16 cores), cpufreq
-//            policyN/scaling_cur_freq -> clock, the coretemp hwmon's temp1_input -> package
+//            policyN/scaling_cur_freq -> clock, the coretemp (AMD: k10temp) hwmon's temp1_input -> package
 //            temperature, the i915 rc6 residency -> the iGPU's busy share, the dGPU's PCI
 //            power_state -> its D-state, /proc/meminfo -> the memory.
 //            `statsRead({ clockMHz, loadPct, tempC, cores, igpuBusy, dState, memory })`.
-//   BATTERY  the battery's uevent (the maths is PowerMath's), the charge limit, the mains flag.
-//            `batteryRead({ uevent, ac, limitPct })`.
-//   KNOBS    with every battery poll: the kernel's own copies of what the helper sets -- the platform profile,
-//            policy0's EPP and governor, intel_pstate's no_turbo and max_perf_pct. `knobsRead(key)`, one string.
+//   KNOBS    with every reading of the battery: the kernel's own copies of what the helper sets -- the platform profile,
+//            policy0's EPP and governor, intel_pstate's no_turbo and max_perf_pct, or cpufreq's own boost where that driver is
+//            not the machine's (AMD). `knobsRead(key)`, one string.
 //            These are values the kernel keeps (no firmware call, ~0.15 ms a read), so an
 //            outside change (an Fn key, another tool) is seen within a battery poll WITHOUT asking the helper,
 //            whose status re-reads the GPU MUX through the ASUS firmware (an ACPI call into the embedded controller).
 //
-// WHERE: the paths the HELPER's status names (`paths`: battery, ac, coretemp, rc6, cpufreq,
-// dgpu.powerState) -- a path it does not report is a hidden feature, never an error. Only the
-// battery and the mains have a default (`defaults`) so the battery strip works with no helper.
+// WHERE: the paths the HELPER's status names (`paths`: coretemp, rc6, cpufreq, dgpu.powerState) --
+// a path it does not report is a hidden feature, never an error.
 // The CPU's topology (which CPU is a P, E or LPE core, who shares a core) is read once from the
 // directories around `paths.cpufreq` (cpuN/topology, cpuN/cache/index3/shared_cpu_list, devices/cpu_core and
 // cpu_atom). `procRoot` is /proc, or a probe's fake one.
@@ -36,16 +32,14 @@ import "CardwireParse.js" as CW
 // again after 250 ms; and whenever polling stops (the popup closed) the memory is dropped, so
 // the first sample after a reopening is not an average over minutes.
 // =============================================================================
-Item {
+SysfsFiles {
     id: root
 
     property var paths: ({})
-    property var defaults: ({ battery: "/sys/class/power_supply/BAT0", ac: "/sys/class/power_supply/AC0" })
-    property string procRoot: "/proc"
+    property string procRoot: SysRoot.proc
     property bool statsActive: false      // the stats are being polled (by the service's beat): false drops the memory that differences need
 
     signal statsRead(var sample)
-    signal batteryRead(var sample)
     signal knobsRead(string key)
 
     function pollStats() {
@@ -89,18 +83,6 @@ Item {
             out.dState = CW.powerStateName(root.read(p.dgpu.powerState));
         out.memory = S.parseMeminfo(root.read(root.procRoot + "/meminfo"));
         root.statsRead(out);
-    }
-
-    function pollBattery() {
-        const b = root.paths && root.paths.battery ? root.paths.battery : root.defaults.battery;
-        const a = root.paths && root.paths.ac ? root.paths.ac : root.defaults.ac;
-        const ac = root.read(a + "/online").trim();
-        root.batteryRead({
-            uevent: root.read(b + "/uevent"),
-            ac: ac === "1" ? true : (ac === "0" ? false : null),
-            limitPct: S.toInt(root.read(b + "/charge_control_end_threshold"), null)
-        });
-        root.pollKnobs();
     }
 
     // FanGuard's reading, taken by FanGuard on the beat (the stats' own memory is not touched, and nothing is emitted): the package
@@ -160,15 +142,14 @@ Item {
         // the profile twice: the kernel keeps /sys/firmware/acpi/platform_profile as an alias of the class handler's file, and
         // the helper reads and writes the class file when there is one -- a tree where the two are separate files (the
         // probe's) or a kernel without the legacy one still shows an outside change
-        const files = [sys + "/firmware/acpi/platform_profile", sys + "/class/platform-profile/platform-profile-0/profile",
-                       cf + "/policy0/energy_performance_preference",
-                       cf + "/policy0/scaling_governor", sys + "/devices/system/cpu/intel_pstate/no_turbo",
-                       sys + "/devices/system/cpu/intel_pstate/max_perf_pct"];
-        root.knobsRead(files.map(function (f) { return root.read(f).trim(); }).join("|"));
+        const say = files => files.map(f => root.read(f).trim()).join("|");
+        const knobs = say([sys + "/firmware/acpi/platform_profile", sys + "/class/platform-profile/platform-profile-0/profile",
+                           cf + "/policy0/energy_performance_preference", cf + "/policy0/scaling_governor"]);
+        const intel = say([sys + "/devices/system/cpu/intel_pstate/no_turbo", sys + "/devices/system/cpu/intel_pstate/max_perf_pct"]);
+        root.knobsRead(knobs + "|" + (intel !== "|" ? intel : say([cf + "/boost", cf + "/policy0/boost"])));
     }
 
     // ---- Private ---------------------------------------------------------------
-    property var _views: ({})
     property var _prevStat: null
     property var _guardPrev: null         // FanGuard's own /proc/stat memory
     property int _guardMaxKhz: 0
@@ -178,29 +159,6 @@ Item {
     property var _groups: []
     property var _cpuIds: []
     property string _topologyFor: ""
-
-    // `blockAllReads`: a FileView's reload() is ASYNCHRONOUS even with `blockLoading` (that one only
-    // holds the FIRST load): reload() then text() answers with the PREVIOUS load, a whole poll late
-    // (measured: two reloads in a row, both read the content as of the load before them). With
-    // `blockAllReads` every reload blocks until it has read, and text() is the file as it is now.
-    Component {
-        id: viewComp
-        FileView { blockLoading: true; blockAllReads: true; printErrors: false; watchChanges: false }
-    }
-
-    // One FileView per path, created on first use with its path in the initial properties and never
-    // repointed. Public: the overhead meter reads its /proc/<pid> files through the same cache.
-    function read(path) {
-        if (typeof path !== "string" || path === "")
-            return "";
-        let v = root._views[path];
-        if (!v) {
-            v = viewComp.createObject(root, { path: path });
-            root._views[path] = v;
-        }
-        v.reload();
-        return v.text();
-    }
 
     onPathsChanged: root._topology()
 

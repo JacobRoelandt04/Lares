@@ -2,17 +2,14 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
-import "../../common/theme"
 import "../../common/components"
-import "../../osd"
 
 // =============================================================================
 // ToastPill.qml -- the toast stack while the bars are hidden: there is no bar for it to melt back into, so it
 // gets a pill like the OSD's.
 //
 // The stack's own content (NotificationToast, handed in by its owner as `contentComponent`: the lane's, with the service, the clock
-// and the style it has there) in a floating plate of the OSD pill's material -- a raised ShadowBox whose shadow blends to alpha, since it
-// floats over whatever is on the screen. Nothing is attached to anything: the content has no host room (every corner is a corner).
+// and the style it has there) on a floating ShellPlate: a popup's surface, corners, ring and shadow. Nothing is attached to anything: the content has no host room (every corner is a corner).
 //
 //   present   the owner's wish: the stack is wanted here (a toast is shown on this screen). It FADES in and out (160 ms, the shell's
 //             presence) -- a plate is not born from a dot as a one-line OSD is, a stack has height to show -- and the plate's height
@@ -26,14 +23,8 @@ Item {
 
     property Component contentComponent: null
     property bool present: false
-    // The host's resting radius (the engine's maxR, as the lane's content is given it).
-    property real cornerRadius: 20
-    // The OSD's style: the pill's material (shadow, bevel).
-    property var style: null
-    readonly property var _style: root.style ? root.style : ownStyle
-    OsdStyle {
-        id: ownStyle
-    }
+    // the pill's px per frame px (its scale ratio): the plate's ring and shadow stay a popup's
+    property real ratio: 1
 
     // 0 .. 1: the presence.
     property real _f: 0
@@ -93,20 +84,11 @@ Item {
         y: Math.round((1 - root._f) * -8)
         opacity: root._f
 
-        ShadowBox {
+        ShellPlate {
             id: plateBox
             width: lift.width
             height: lift.height
-            raised: true
-            shadowToAlpha: true
-            baseRadius: root.cornerRadius
-            surfaceColor: Theme.surface
-            bevelColor: Theme.bevel
-            shadowColor: Theme.shadowDeep
-            backgroundColor: Theme.surface
-            bevelWidth: root._style.pillBevel
-            shadowWidth: root._style.pillShadow
-            shadowEdgeAlpha: root._style.pillShadowAlpha
+            ratio: root.ratio
         }
         Item {
             id: clipBox

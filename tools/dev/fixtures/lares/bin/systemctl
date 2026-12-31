@@ -35,6 +35,7 @@ fi
 case $verb in
     mask) mkdir -p "${link%/*}" && ln -sfn /dev/null "$link" && echo "Created symlink '$link' -> '/dev/null'." ;;
     unmask) [ "$(readlink "$link" 2> /dev/null)" = /dev/null ] && rm -f "$link" && echo "Removed '$link'." ;;
+    is-active) [ ! -e "$LARES_FAKE/units" ] || grep -qx "$unit" "$LARES_FAKE/units" || exit 3 ;;      # (the units that run, when a probe says so; else every one)
     is-enabled) if [ "$(readlink "$link" 2> /dev/null)" = /dev/null ]; then echo masked; else echo disabled; fi; exit 1 ;;
 esac
 exit 0

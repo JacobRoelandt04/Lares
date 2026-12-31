@@ -17,6 +17,7 @@ import "../common/popup"
 //                        mapped by the service from cardwire's own numbers and the MUX wiring. `gpuKnown` is false until cardwire and the
 //                        helper have both answered: until then the GPU's glyph is not drawn, and the first mode snaps in.
 //   the event pulse      the service's `batteryEvent(kind)` -> `button.pulse(kind)`
+//   silicon switched off no service comes: the button is `plain` and the charge is the shell's battery reader's (`batteryReader`)
 //
 // THE REAL SERVICE CALLS pkexec AND THE REAL HELPER: a test, a render or a mockup hands in a SiliconMock.
 //
@@ -31,6 +32,8 @@ PopupOwner {
     id: owner
     ownerId: "silicon"
     popup.prebuild: true
+
+    property var batteryReader: null
 
     // How far the popup has come out, 0..1, for the entrance: its body's clock while it opens,
     // then its content's presence while it is open or moving.
@@ -111,6 +114,10 @@ PopupOwner {
     // One record, built from the service's facts; each Binding below reads one field of it.
     readonly property var button: owner.anchorItem
     readonly property var _facts: {
+        const r = owner.batteryReader;
+        if (!owner.service && r)
+            return { percent: r.percent, charging: r.isCharging, plugged: r.plugged, limitOn: r.limitOn, limitPercent: r.targetPercent, lowAt: r.lowAt,
+                     profile: 1, tweaked: false, cpuLoad: 0, gpuMode: 2, gpuInUse: false, gpuKnown: false, muxPending: false, lacks: ({}) };
         const s = owner.service;
         const b = s ? s.battery : null;
         const g = s ? s.gpu : null;
@@ -122,6 +129,7 @@ PopupOwner {
             limitOn: !!b && b.limitOn === true,
             // the track is scaled to this while the limit is on (and to 100 with it off)
             limitPercent: b && b.limitOn === true ? b.limitPct : 80,
+            lowAt: s && s.config ? s.config.battery.lowAt : 15,
             profile: s ? s.profileIndex : 1,
             tweaked: !!c && c.tweaked === true,
             cpuLoad: c && typeof c.loadPct === "number" ? Math.max(0, Math.min(1, c.loadPct / 100)) : 0,
@@ -129,10 +137,11 @@ PopupOwner {
             gpuInUse: !!g && g.inUse === true,
             // the mode is a fact once cardwire and the helper have answered (Model: gpu.known); a service that says nothing is known
             gpuKnown: !g || g.known !== false,
-            muxPending: !!g && !!g.mux && g.mux.pending === true
+            muxPending: !!g && !!g.mux && g.mux.pending === true,
+            lacks: s && s.lacks ? s.lacks : ({})
         };
     }
-    readonly property bool _wired: !!owner.button && !!owner.service
+    readonly property bool _wired: !!owner.button && (!!owner.service || !!owner.batteryReader)
 
     Binding {
         target: owner.button
@@ -167,7 +176,7 @@ PopupOwner {
     Binding {
         target: owner.button
         property: "lowAt"
-        value: owner.service && owner.service.config ? owner.service.config.battery.lowAt : 15
+        value: owner._facts.lowAt
         when: owner._wired
     }
     Binding {
@@ -215,6 +224,12 @@ PopupOwner {
     }
     Binding {
         target: owner.button
+        property: "lacks"
+        value: owner._facts.lacks
+        when: owner._wired
+    }
+    Binding {
+        target: owner.button
         property: "active"
         value: owner.popupMine
         when: !!owner.button
@@ -230,7 +245,7 @@ PopupOwner {
 
     // A battery event plays one simple coloured pulse on the button.
     Connections {
-        target: owner.service
+        target: owner.service || owner.batteryReader
         ignoreUnknownSignals: true
         function onBatteryEvent(kind: string) {
             if (owner.button)

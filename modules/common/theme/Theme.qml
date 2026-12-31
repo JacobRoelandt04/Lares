@@ -53,6 +53,9 @@ Singleton {
     readonly property string themePath: root._themePath
     readonly property string themesDir: root._themePath !== "" ? root._themePath.substring(0, root._themePath.lastIndexOf("/")) : root.homeThemesDir
 
+    // The faces the machine has not installed (Fonts.qml): named here so they are loaded before anything draws a text.
+    readonly property var addedFonts: Fonts.missing
+
     // ---- Public API --------------------------------------------------------
     readonly property var pairs: root._pairs                 // theme names on disk, sorted
     readonly property string themeName: root._themeName      // the active pair

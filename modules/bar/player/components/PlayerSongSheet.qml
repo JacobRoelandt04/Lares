@@ -6,6 +6,7 @@ import Quickshell.Io
 import "../../../common/theme"
 import "../../../common/scroll"
 import "../../../common/components"
+import "../../../common/locale"
 import "../../../common/components/Mix.js" as Mix
 import "../../../common/components/MpdFidelity.js" as Fidelity
 import "PlayerFormat.js" as Fmt
@@ -84,7 +85,12 @@ Item {
         _stat.command = ["stat", "-c", "%s", sheet._abs(want)];
         _stat.running = true;
     }
-    function _abs(file) { return (sheet.player && sheet.player.musicDir ? sheet.player.musicDir : "") + "/" + file; }
+    function _abs(file) {
+        const f = String(file || "");
+        if (f === "" || f.charAt(0) === "/") return f;
+        const dir = sheet.player && sheet.player.musicDir ? sheet.player.musicDir : "";
+        return dir !== "" ? dir + "/" + f : f;
+    }
     property real _size: 0
     Process {
         id: _stat
@@ -116,7 +122,7 @@ Item {
         add("Album", s.album);
         if (s.albumArtist && s.albumArtist !== s.artist) add("Album artist", s.albumArtist);
         add("Track", (s.track > 0 ? String(s.track) : "") + (s.disc > 0 && (t.Disc || "") !== "" ? "  ·  Disc " + s.disc : ""));
-        add("Date", Fmt.dateText(s.date));
+        add("Date", Fmt.dateText(s.date, Notation.style));
         add("Genre", s.genre);
         add("Composer", t.Composer);
         add("Performer", t.Performer);
@@ -238,7 +244,6 @@ Item {
                         fontPixelSize: 11
                         horizontalPadding: 12
                         minWidth: 56
-                        surfaceColor: sheet.listBoxColor
                         plateauColor: sheet.buttonPlateauColor
                         plateauHoverColor: sheet.buttonPlateauHoverColor
                         bevelColor: sheet.buttonBevelColor
@@ -278,6 +283,7 @@ Item {
                         }
                     }
                     Component.onCompleted: if (line.modelData.link) sheet._artistLine = line
+                    Component.onDestruction: if (sheet._artistLine === line) sheet._artistLine = null
                     Text {
                         id: val
                         x: 96
@@ -287,7 +293,7 @@ Item {
                         color: line.modelData.extra ? sheet.mutedColor : Mix.c(sheet.textColor, sheet.accentColor, line._hov)
                         font.family: sheet.fontFamily
                         font.pixelSize: 12
-                        wrapMode: Text.WrapAnywhere
+                        wrapMode: Text.Wrap
                         maximumLineCount: 4
                         elide: Text.ElideRight
                     }

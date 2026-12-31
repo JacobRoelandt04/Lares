@@ -37,7 +37,6 @@ Item {
         width: b.width
         height: b.height - y - (b.footed ? Math.round(L.NOTCH.h / 2) : 0)
         baseRadius: 10
-        surfaceColor: Theme.surface
         backgroundColor: Theme.listBox
         shadowColor: Mix.c(Theme.border, b.hue, b.hueShare)
         bevelColor: Theme.bevel

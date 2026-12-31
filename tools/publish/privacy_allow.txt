@@ -5,6 +5,13 @@
 email	tools/dev/fixtures/airplay/*	wim.taymans@gmail.com
 email	tools/dev/fixtures/airplay/*	george.kiagiadakis@collabora.com
 
+# A font's licence names its maker, and has to come along with the font as it is.
+email	assets/fonts/Audiowide-OFL.txt	astigma@astigmatic.com
+
+# The made-up user of the test containers.
+home	tools/dev/distros/*	/home/newcomer
+home	tools/dev/distros.sh	/home/newcomer
+
 # The owner's name where a public project carries it: the licence, the README's credit, the plugin's author field.
 term	LICENSE	Jacob
 term	README.md	Jacob
@@ -16,3 +23,6 @@ term	tools/launcher/answers.py	ghent
 
 # The leak check's own definition of global IPv6 (2000::/3).
 ipv6	tools/publish/privacy_check.py	2000::
+
+# The multicast range (224.0.0.0/4), which ltopd counts as the local network.
+ipv4	helpers/ltopd/bpf/ltop.bpf.c	224.0.0.0

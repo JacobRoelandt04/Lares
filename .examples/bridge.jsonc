@@ -6,8 +6,9 @@
     //   sudo mkdir -p /mnt/android && sudo chown $USER /mnt/android
     "usbMount": "/mnt/android",
 
-    // What opens a mounted phone. `{path}` is the mount point; with no `{path}` in the list it is added at the end.
-    "open": ["kitty", "-o", "background_opacity=0.75", "--title", "yazi", "yazi", "{path}"],
+    // What opens a mounted phone, as a list, when it is not the "files" of lares.jsonc. `{path}` is the mount point; with no `{path}` in the list it is
+    // added at the end.
+    "open": null,
 
     // Where on the phone "Send" puts what you pick (adb push).
     "sendDir": "/sdcard/Download",
@@ -93,11 +94,16 @@
   // The body's highlights follow the light of the room (the shell's relight of the phone's frame).
   "relight": true,
 
+  // Draw the plugged-in USB-C cable when the phone is connected over USB. false hides it permanently.
+  "cable": true,
+
   // The key that is held for the free look (the phone turns with the pointer): "alt" | "ctrl" | "shift" | "off".
   "lookKey": "alt",
 
-  // Per device, by its name or its key (kdc:<id> / adb:<serial>): a skin to draw ("redmagic-10s-pro-moonlight" or "generic"; the
-  // name decides when this says nothing), and `hidden` to keep a device out of the list.
+  // Per device, by its name or its key (kdc:<id> / adb:<serial>): a skin to draw ("generic", "iphone-18-pro" or
+  // "redmagic-10s-pro-moonlight"), and `hidden` to keep a device out of the list. With no skin named here, a REDMAGIC 10 Pro or 10S Pro
+  // is drawn as itself and every other phone as "generic": a plain Android phone in the shape of its own screen. A phone you drew
+  // yourself (quickshell -p mockups/phone.qml) is worn by the phone of its name; `skin` may name it for another one.
   //   "devices": { "REDMAGIC 10S Pro": { "skin": "redmagic-10s-pro-moonlight" }, "kdc:abc123": { "hidden": true } }
   "devices": {}
 }

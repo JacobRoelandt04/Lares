@@ -40,7 +40,7 @@ import "BodyGeometry.js" as Geo
 //
 // THE ROLL (a cast turned with the phone): `quarter` says how the body is to lie (Android's rotation: 1 a quarter anti-clockwise).
 // A change rolls the body about the view axis on one clock (`rollMs`), and on that clock the stage's own size eases from the old
-// way's rest size to the new one's (portrait 320 x 664, lying 664 x 342, at zoom 1: `restWidth` / `restHeight`); at every angle the
+// way's rest size to the new one's (the REDMAGIC's: portrait 342 x 664, lying 664 x 342, at zoom 1: `restWidth` / `restHeight`); at every angle the
 // phone is traced at the size that fits the box (never magnified), and the faces keep the layout they had when the roll began,
 // carried under faceMatrix with the scale folded in. Landed, the face is laid out again at the new way's display, untransformed. A
 // roll waits for a turn, a look or a theme switch to end, and none of them starts during one. The roll comes after a lying body's
@@ -51,11 +51,16 @@ Item {
 
     // ---- the contract ---------------------------------------------------------------------------------------------
     property string skin: "generic"
+    // The phone's own screen, how many times as long as it is wide (0: not known): a skin that stands for any phone takes its height from it.
+    property real screenAspect: 0
+    // A phone somebody drew (data/PhoneDesigns.qml): { sk, decor }, its table and its pictures, in one. Worn instead of `skin`; null: none.
+    property var design: null
     property alias front: frontSlot.data
     property alias back: backSlot.data
     property bool canFlip: true
     property bool relight: true
     property bool wired: false
+    property bool cableHidden: false
     property bool busy: false
     property var partEnabled: ({})
     property var partTips: ({})
@@ -83,25 +88,25 @@ Item {
     readonly property int faceQuarter: stage._rollOn ? stage._qFrom : stage._q
     // (a pending ask only while it would roll: the 0 ms ask timer alone is no roll, and the popup takes `rolling` for a live resize)
     readonly property bool rolling: stage._rollOn || (stage.quarter % 4 + 4) % 4 !== stage._q
-    // the rest size at zoom 1 for a quarter, and for this one
+    // the rest size at zoom 1 for a quarter, and for this one: equal `topMargin` on every side (upright and lying are exact transposes).
     function restWidthOf(q: int): real {
-        return q % 2 === 1 ? 664 : 320;
+        return q % 2 === 1 ? Math.floor(2 * stage.topMargin + stage._sk.h * stage._ppm) : Math.round(2 * stage.topMargin + stage._sk.w * stage._ppm);
     }
     function restHeightOf(q: int): real {
-        return q % 2 === 1 ? 342 : 664;
+        return q % 2 === 1 ? Math.round(2 * stage.topMargin + stage._sk.w * stage._ppm) : Math.floor(2 * stage.topMargin + stage._sk.h * stage._ppm);
     }
     readonly property real restWidth: stage.restWidthOf(stage._q)
     readonly property real restHeight: stage.restHeightOf(stage._q)
     // The pointer moved over the stage, with these keyboard modifiers (the host's free-look key, read off the motion too).
     signal pointerMoved(int modifiers)
     // Nothing of the stage's is moving or about to: the body is its cached picture and no clock of the stage runs.
-    readonly property bool atRest: !stage._moving && !stage.rolling && !stage._lit && stage._gridSame >= 4 && stage._pending === "" && !beginTimer.running && !litOn.running && !litSettle.running && !pressRun.running && !catchRun.running && !stage._lookWant && !glintClock.running && stage._seat === (stage.wired ? 1 : 0)
+    readonly property bool atRest: !stage._moving && !stage.rolling && !stage._lit && stage._gridSame >= 4 && stage._pending === "" && !beginTimer.running && !litOn.running && !litSettle.running && !pressRun.running && !catchRun.running && !stage._lookWant && !glintClock.running && stage._seat === (stage.wired && !stage.cableHidden ? 1 : 0)
     signal partClicked(string part)
 
     // ---- the numbers (the mockup's Body tab) ----------------------------------------------------------------------
     property real pxPerMm: 3.7
-    // The body stands this far below the stage's top, and as far above its foot: mid-turn the near edge of the phone
-    // is nearer the camera and so taller, and it must stay inside the popup (the foot's room is also the cable's).
+    // The body stands this far inside every edge of the popup: mid-turn and in free look the near edge of the phone is
+    // nearer the camera and taller, and the 90-degree USB-C cable fits cleanly inside the foot's margin too.
     property real topMargin: 30
     property real camDist: 2000
     property int halfTurnMs: 560
@@ -146,12 +151,13 @@ Item {
     DeviceScale {
         id: dev
     }
-    readonly property var _sk: Geo.skin(stage.skin)
+    readonly property var _sk: stage.design ? stage.design.sk : Geo.fitted(stage.skin, stage.screenAspect)
+    readonly property real _ppm: stage.pxPerMm * Math.min(1, Geo.LONGEST / stage._sk.h)
     readonly property var _lay: {
         const z = stage.zoom;
         const W = stage.width > 0 ? stage.width : stage.restWidth * z;
         const H = stage.height > 0 ? stage.height : stage.restHeight * z;
-        const ppm = stage.pxPerMm * z;
+        const ppm = stage._ppm * z;
         if (!stage._rollOn)
             return Geo.layout(stage._sk, W, H, dev.value, { pxPerMm: ppm, top: stage.topMargin * z, camDist: stage.camDist * z, quarter: stage._q });
         // mid-roll: the body's box at this angle fitted into what the box leaves after the margins, which ease between the two
@@ -170,7 +176,7 @@ Item {
             center: { x: W / 2, y: stage.topMargin * z + (H - mH) / 2 }
         });
     }
-    readonly property var _zones: Geo.zones(stage._sk, stage._lay, stage._face)
+    readonly property var _zones: Geo.zones(stage._sk, stage._lay, stage._face, stage.cableHidden)
     // the layout the faces were laid out in (the rest layout at the roll's start; the live one otherwise)
     readonly property var _faceLay: stage._rollOn && stage._refLay !== null ? stage._refLay : stage._lay
 
@@ -643,12 +649,18 @@ Item {
         stage.partClicked(part);
     }
 
-    // ---- under the body: the cable -----------------------------------------------------------------------------------
-    // In while the phone is on the cable and at rest; out (quickly) for a turn: a cable does not turn with a phone.
-    property real _seat: stage.wired && !stage._moving ? 1 : 0
+    // ---- the cable ---------------------------------------------------------------------------------------------------
+    // In while the phone is on the cable, not click-hidden, and at rest; out quickly for a turn (coupled to the turn
+    // angle so a fast gesture swing clears it immediately behind the rotating phone) or smoothly on click-hide.
+    property real _seat: stage.wired && !stage.cableHidden && !stage._moving ? 1 : 0
     Behavior on _seat {
-        NumberAnimation { duration: stage._moving ? 90 : 260; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: stage._moving ? 65 : 240; easing.type: Easing.OutCubic }
     }
+    readonly property real _turnAmt: stage._pinned
+        ? Math.max(Math.abs(Math.sin(2 * Math.PI * stage.pinTurn)), Math.abs(Math.sin(stage.pinTilt * Math.PI / 180)))
+        : (stage._lookPhase !== 0 ? Math.min(1, Math.hypot(stage._lookYawNow * 2 * Math.PI, stage._lookPitchNow * Math.PI / 180)) : stage._progress)
+    readonly property real _swingClear: stage._moving ? Math.max(0, 1 - stage._turnAmt * 3.5) : 1
+    readonly property real _cableSeat: stage._seat * stage._swingClear
     // ---- the device grid ----------------------------------------------------------------------------------------------
     // Everything the stage draws is laid out on whole device pixels COUNTED FROM ITS OWN CORNER; where the popup puts
     // that corner is the engine's business, and at a scale of 1.25 a whole design pixel is not a whole device pixel.
@@ -704,21 +716,6 @@ Item {
         y: stage._gy
         width: stage.width
         height: stage.height
-        // the cable leaves by the port: the foot of an upright phone, a side of a lying one (turned about the body's centre)
-        Item {
-            id: cableTurn
-            x: stage._lay.cx
-            y: stage._lay.cy
-            rotation: Geo.rollOf(stage._q)
-            readonly property real reach: stage._q % 2 === 1 ? stage.width / 2 : stage.height - stage._lay.cy
-            CableStub {
-                id: cable
-                seat: stage._seat
-                x: Math.round(-width / 2)
-                y: stage._lay.halfH - 2
-                height: Math.max(0, cableTurn.reach - y)
-            }
-        }
 
         // ---- bottom: the front face -----------------------------------------------------------------------------------
         Item {
@@ -765,7 +762,8 @@ Item {
             anchors.fill: parent
             lay: stage._lay
             sk: stage._sk
-            skinName: Geo.SKINS[stage.skin] !== undefined ? stage.skin : "generic"
+            decor: stage.design ? "file://" + stage.design.decor
+                                : Qt.resolvedUrl("../assets/" + (Geo.SKINS[stage.skin] !== undefined ? stage.skin : "generic"))
             axes: stage._axes
             lift: stage._lift
             cached: !(stage._moving || stage._lit || glintClock.running)
@@ -776,9 +774,41 @@ Item {
             glint: stage._glint
         }
 
+        // ---- the 90-degree cable in the port: at rest drawn above the body (z: 1) so the phone's desk shadow does
+        // not dim the seated elbow; the moment the phone moves, drops behind the body (z: -1) so the lifting/turning
+        // 3D phone mesh cleanly occludes the receding plug and elbow instead of clipping across the bezel.
+        Item {
+            id: cableTurn
+            z: stage._moving ? -1 : 1
+            x: stage._lay.cx
+            y: stage._lay.cy
+            rotation: Geo.rollOf(stage._q)
+            readonly property var _trig: Geo.rollTrig(stage._q)
+            readonly property real reach: stage._q === 0 ? stage.height - stage._lay.cy : (stage._q === 1 ? stage.width - stage._lay.cx : (stage._q === 2 ? stage._lay.cy : stage._lay.cx))
+            readonly property real leftReach: stage._q === 0 ? stage._lay.cx : (stage._q === 1 ? stage.height - stage._lay.cy : (stage._q === 2 ? stage.width - stage._lay.cx : stage._lay.cy))
+            CableStub {
+                id: cable
+                seat: stage._cableSeat
+                hovered: stage._hoverPart === "cable" && !stage.cableHidden
+                pxPerMm: stage._lay.ppm
+                phoneHalfT: stage._lay.halfT
+                phoneHalfH: stage._lay.halfH
+                zoom: stage.zoom
+                rollCos: cableTurn._trig.c
+                rollSin: cableTurn._trig.s
+                leftReach: cableTurn.leftReach
+                body: bodyLayer
+                cached: bodyLayer.cached
+                x: -cableTurn.leftReach
+                y: stage._lay.halfH
+                height: Math.max(0, cableTurn.reach - y)
+            }
+        }
+
         // ---- top: the back face ---------------------------------------------------------------------------------------
         Item {
             id: backHost
+            z: 2
             x: stage._faceLay.plate.x
             y: stage._faceLay.plate.y
             width: stage._faceLay.plate.w
@@ -796,6 +826,7 @@ Item {
         // While it turns both faces are deaf: a cover takes every button (`enabled: false` on the faces would be inherited
         // by everything in them, and take the accent off their default buttons).
         MouseArea {
+            z: 3
             anchors.fill: parent
             visible: stage._moving
             acceptedButtons: Qt.AllButtons
@@ -806,6 +837,7 @@ Item {
         // Held for a look, the pointer is not shown (the host keeps putting it back where the look began). It takes no
         // button: the cover above is what makes the faces deaf, for a look as for a turn.
         MouseArea {
+            z: 3
             anchors.fill: parent
             visible: stage._lookPhase === 1
             acceptedButtons: Qt.NoButton
@@ -819,6 +851,7 @@ Item {
             model: ["power", "volup", "voldown", "cable"]
             MouseArea {
                 id: zone
+                z: 4
                 required property string modelData
                 readonly property var box: stage._zones[zone.modelData] || null
                 readonly property bool on: stage.partEnabled[zone.modelData] === true

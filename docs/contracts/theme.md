@@ -85,8 +85,7 @@ nothing in the session resets.**
 
 **Verified:** writing JSON anywhere never triggers Quickshell's scanner;
 editing a `.qml` always does. So a theme must be data, not code — and that is
-also why "Save to mockup" resets a running mockup while a profile save does
-not.
+also why a Save keeps its values in a JSON file (`mockup_framework.md`).
 
 **Overruled, deliberately:** do not put every panel value in the theme file.
 962 of the shell's ~1206 knobs are numerics that do not differ between light
@@ -111,7 +110,8 @@ theme file forever.
   themes/eva.json         # a light/dark pair, ~90 lines
   overrides.json          # detached tokens; machine-written; empty until you detach
   tuning.json             # live module-knob values; machine-written
-  targets.json            # per-app file + template + reload command
+  targets.json            # per-app file + template + reload command (absent: the repo's)
+  targets/<name>.json     # one program the repo's does not know, the same grammar
   themectl                # the generator; replaces theme-switch.py
 ```
 
@@ -181,13 +181,13 @@ module).
 | Module tab, token row, detach **off** | same file — it *is* the token | the theme | yes |
 | Module tab, token row, detach **on** | `overrides.json` | this theme + module | yes |
 | Module tab, private knob | `tuning.json` | this module, all themes | yes |
-| **Save** (to mockup) | the module's files (its declaration, or its use of a shared component) **and** `val:` in `test_<module>.qml`, committed through `lares apply --commit` | the shipped default (L0) | **no** — reloads the engine; a running trial's shell restarts on the commit |
+| **Save** | `config/looks.json`, laid over the shell's copy by `lares looks apply` | this machine's own default | the mockup yes; the shell restarts on the new copy |
+| `lares looks ship <module>` | the module's files (its declaration, or its use of a shared component) **and** `val:` in the mockup, as a commit | the shipped default (L0) | **no** — reloads the engine |
 | Profile Save | `mockup_profiles/<module>/<name>.json` | a scratch experiment | n/a |
 
 One sentence: **`tuning.json` is what you edit at 11pm on a running shell;
-"Save to mockup" is what you commit in the morning to make it the default** -- and since the
-shell assembly it commits itself: Save writes the module's real default (tools/dev/mockup_promote.py:
-`mockup_framework.md`, "Save writes the real implementation"), so there is no morning step.
+Save makes it this machine's default, and `lares looks ship` everybody's**
+(tools/dev/mockup_promote.py: `mockup_framework.md`, "Where a saved value goes").
 Add a **"Promote to shipped default"** button that does the `val:` rewrite and
 deletes the now-redundant `tuning.json` entry, so the two can never disagree.
 
@@ -220,8 +220,9 @@ defaults).
 ## Replacing theme-switch.py
 
 `~/.config/theme/themectl`, one Python file driven by `targets.json`, so an
-upstream format change is a JSON edit rather than a code edit. **Every target
-prints `ok` or `FAIL <reason>`** — the old script's real fault is not any one
+upstream format change is a JSON edit rather than a code edit. A target runs only when its program is `true` in `theme.jsonc`'s
+`targets` (`target_off`); an unwritten one is off, in the schema too (`x-unset`). **Every target
+prints `ok` or `FAIL <reason>`** (`ok ... skipped` when its program is not installed) — the old script's real fault is not any one
 target, it is `stdout=DEVNULL, stderr=DEVNULL` on line 106, which is why two
 completely dead targets went unnoticed for months.
 

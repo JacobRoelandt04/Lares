@@ -5,6 +5,7 @@ import QtQuick
 import "../../common/theme"
 import "../../common/components"
 import "../../common/components/Mix.js" as Mix
+import "../../shell/scale"
 import "../data/PanoramaModel.js" as M
 import "../data/PanoramaLayout.js" as L
 import "../data/CastParse.js" as CP
@@ -17,7 +18,7 @@ import ".."
 // STAGED through the service (stageSpec / stageSplit), the live brightness (DDC) the one thing that is not.
 //
 //   service        PanoramaService or PanoramaMock
-//   secondaryKey   the display's NAME, assigned by the engine while this content is faded out (targetName: the same for a harness)
+//   secondaryKey   the display's NAME, assigned by the engine (targetName: the same for a harness)
 //   dismissed()    Escape: the popup closes this panel
 //   naturalHeight  the content's own height (what the engine cannot move)
 //
@@ -47,7 +48,32 @@ Item {
 
     signal dismissed()
 
-    readonly property string name: root.secondaryKey !== null && root.secondaryKey !== undefined && String(root.secondaryKey) !== "" ? String(root.secondaryKey) : root.targetName
+    // Cover the finished controls with one sheet of the popup colour. Fading
+    // individual layers lets the track show through the thumb. Keep the latest
+    // target if the user switches again before the cover reaches full opacity.
+    property string _shownKey: ""
+    readonly property string name: root._shownKey || root.targetName
+    function secondarySwapsInPlace(key): bool {
+        return true;
+    }
+    onSecondaryKeyChanged: {
+        const next = String(root.secondaryKey ?? "");
+        if (!root._shownKey || !next || root._shownKey === next) {
+            curtain.stop();
+            root._shownKey = next;
+            return;
+        }
+        root._closeMenus();
+        curtain.swap(() => root._shownKey = next);
+    }
+    SwapCurtain {
+        id: curtain
+    }
+    component DisplaySwitch: GrooveToggle {
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        animate: curtain.shown === 1
+    }
     readonly property var displays: root.service && root.service.displays ? root.service.displays : []
     readonly property var out: root.displays.find(d => d.name === root.name) ?? null
     readonly property var laptop: root.displays.find(d => d.internal) ?? null
@@ -65,19 +91,28 @@ Item {
 
     // ---- cast ----
     readonly property bool isCast: root.ok && root.out.cast === true
+    readonly property bool beforeCast: root.name.startsWith("cast:") && !!root.service && root.service.castEnabled
+    readonly property string receiver: root.beforeCast ? root.name.slice(5) : root.isCast ? root.service.castActiveDevice : ""
+    readonly property bool moonlight: root.receiver === "moonlight"
+    readonly property var preferences: root.receiver && root.service ? root.service.castKeeper.preferences(root.receiver) : null
     // Resolution, Refresh, Rotation: a real display's rows. A cast has the stream's own resolution and frame rate, and nothing to rotate
     readonly property bool displayRows: root.ok && !root.mirrored && !root.isCast
-    readonly property var castStored: root.isCast && root.service ? root.service.castQualityOf(root.name) : Staging.CAST_QUALITY
+    readonly property var streamMode: root.isCast && root.service && root.service.castMode ? root.service.castMode
+                                            : root.preferences ? root.preferences.mode : null
+    readonly property var streamSizes: CP.sizes(root.streamMode)
+    readonly property var castStored: root.preferences && (root.beforeCast || !root.service.castMode) ? root.preferences.quality
+        : root.isCast && root.service ? CP.quality(root.streamMode, root.service.castQualityOf(root.name), true) : Staging.CAST_QUALITY
     property var qDraft: null
-    readonly property var qNow: root.qDraft !== null ? root.qDraft : root.castStored
-    readonly property bool qDirty: root.qDraft !== null && JSON.stringify(root.qDraft) !== JSON.stringify(root.castStored)
+    onNameChanged: root.qDraft = null
+    readonly property var qNow: root.qDraft !== null ? CP.quality(root.streamMode, root.qDraft, false) : root.castStored
+    readonly property bool qDirty: root.qDraft !== null && !!root.streamMode && JSON.stringify(root.qNow) !== JSON.stringify(root.castStored)
     readonly property string castLine: {
         const s = root.service;
         if (!s || !root.isCast)
             return "";
         if (s.castPhase === "streaming" && s.castState === "streaming") {
             const m = s.castMode;
-            return "Casting" + (m ? " · " + m.width + " × " + m.height + " @ " + m.fps + " fps" : "") + (root.mirrored ? " · the laptop's screen" : "");
+            return "Casting" + (m ? " · " + m.width + " × " + m.height + " @ " + m.fps + " fps" : root.moonlight ? " · TV settings" : "") + (root.mirrored ? " · the laptop's screen" : "");
         }
         const t = s.castStatusText(s.castActiveDevice);
         return t !== "" ? t : "Not casting";
@@ -85,22 +120,35 @@ Item {
     function setQ(k: string, v: var): void {
         const q = Object.assign({}, root.qNow);
         q[k] = v;
-        root.qDraft = q;
+        if (root.beforeCast)
+            root.service.castSave(root.receiver, CP.quality(root.streamMode, q, false), null);
+        else
+            root.qDraft = q;
     }
     function applyQ(): void {
         if (!root.service || !root.qDirty)
             return;
-        const q = root.qDraft;
+        const q = root.qNow;
         root.qDraft = null;
         root.service.castApplyQuality(q);
     }
 
-    readonly property bool menuOpen: resolution.open || refreshMenu.open || scaleMenu.open
+    // The shell follows the display, not the temporary cast connector. Mirroring has one
+    // shared frame, so that choice is for the next time this receiver extends the desktop.
+    readonly property string scaleId: root.beforeCast ? root.name : root.out?.ident || ""
+    readonly property bool castScale: root.beforeCast || root.isCast
+    readonly property var scaleChoice: ShellScale.choice(root.scaleId)
+    readonly property var scaleDefault: ShellScale.defaultScale(root.name, root.castScale)
+    readonly property bool fitDefault: root.castScale && root.scaleDefault === "auto"
+    readonly property bool menuOpen: resolution.open || refreshMenu.open || scaleMenu.open || shellSize.open || castSize.open || castRate.open
     function _closeMenus(): bool {
         const was = root.menuOpen;
         resolution.close();
         refreshMenu.close();
         scaleMenu.close();
+        shellSize.close();
+        castSize.close();
+        castRate.close();
         return was;
     }
     // Escape (the popup asks it first): an open menu closes; else false, the popup's Escape rule decides
@@ -208,7 +256,7 @@ Item {
         Text {
             width: parent.width
             elide: Text.ElideRight
-            text: root.ok ? root.out.label : ""
+            text: root.beforeCast ? root.service.castNameOf(root.name) : root.ok ? root.out.label : ""
             color: Theme.textPrimary
             font.family: root.fontFamily
             font.pixelSize: root.style.titleSize
@@ -216,7 +264,9 @@ Item {
         }
         Text {
             y: 22
-            text: root.ok ? root.out.name + (root.out.physW > 0 ? "  ·  " + Math.round(Math.sqrt(root.out.physW * root.out.physW + root.out.physH * root.out.physH) / 25.4 * 10) / 10 + "″" : "") : ""
+            text: root.beforeCast ? (root.moonlight ? "Saved for the next cast · Starts with Moonlight"
+                                        : (root.preferences && root.preferences.known ? "Last TV modes" : "Closest available mode") + " · Wi-Fi may drop briefly")
+                : root.ok ? root.out.name + (root.out.physW > 0 ? "  ·  " + Math.round(Math.sqrt(root.out.physW * root.out.physW + root.out.physH * root.out.physH) / 25.4 * 10) / 10 + "″" : "") : ""
             color: Theme.textFaint
             font.family: root.fontFamily
             font.pixelSize: root.style.figureSize
@@ -245,7 +295,7 @@ Item {
                 Text {
                     objectName: "castLine"
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - stopBtn.width - root.style.castConfirmGap
+                    width: parent.width - stopBtn.width - root.style.castStopGap
                     elide: Text.ElideRight
                     text: root.castLine
                     color: Theme.textPrimary
@@ -257,7 +307,6 @@ Item {
                     objectName: "stopCasting"
                     anchors.right: parent.right
                     text: "Stop casting"
-                    ground: Theme.surface
                     fontFamily: root.fontFamily
                     height: root.style.buttonHeight
                     onClicked: if (root.service) root.service.castStop()
@@ -268,7 +317,7 @@ Item {
                 // a Loader's item is not a child the caption's height hears before it has rows: it stands at the top until then
                 y: castFigures.height > 0 ? root.style.buttonHeight + root.style.captionGap : 0
                 width: parent.width
-                active: root.isCast && !!root.service
+                active: root.isCast && !root.moonlight && !!root.service
                 sourceComponent: CastFigures {
                     objectName: "castFigures"
                     service: root.service
@@ -281,27 +330,31 @@ Item {
         }
         Captioned {
             gap: root._g
-            shown: root.isCast
+            shown: (root.isCast || root.beforeCast) && !!root.streamMode
             title: "Stream resolution"
             captionGap: root.style.captionGap
             fontFamily: root.fontFamily
             figureSize: root.style.figureSize
-            ChoiceField {
+            Dropdown {
+                id: castSize
                 objectName: "castRes"
                 width: parent.width
                 height: root.style.segHeight
-                options: [{ key: "1280x720", label: "1280×720" }, { key: "1920x1080", label: "1920×1080" }, { key: "2560x1440", label: "2560×1440" },
-                          { key: "3840x2160", label: "3840×2160" }]
+                style: root.style
+                overlay: overlayLayer
+                options: Object.keys(root.streamSizes).map(k => {
+                    const fps = CP.rates(root.streamSizes, k);
+                    return { key: k, label: k.replace("x", " × ") + " · " + (fps.length > 1 ? "up to " : "") + fps[fps.length - 1] + " fps" };
+                })
                 current: root.qNow.res
                 fontFamily: root.fontFamily
-                fontSize: root.style.figureSize
                 onChosen: k => root.setQ("res", k)
             }
         }
         Captioned {
             half: true
             gap: root._g
-            shown: root.isCast
+            shown: (root.isCast || root.beforeCast) && !!root.streamMode
             title: "Frame rate"
             captionGap: root.style.captionGap
             fontFamily: root.fontFamily
@@ -310,7 +363,7 @@ Item {
                 objectName: "castFps"
                 width: parent.width
                 height: root.style.segHeight
-                options: [{ key: "30", label: "30" }, { key: "60", label: "60" }]
+                options: CP.rates(root.streamSizes, root.qNow.res).map(f => ({ key: String(f), label: String(f) }))
                 current: String(root.qNow.fps)
                 fontFamily: root.fontFamily
                 fontSize: root.style.figureSize
@@ -320,25 +373,28 @@ Item {
         Captioned {
             half: true
             gap: root._g
-            shown: root.isCast
-            title: "Bitrate"
+            shown: (root.isCast || root.beforeCast) && !!root.streamMode
+            title: "Bitrate (Mbit/s)"
             captionGap: root.style.captionGap
             fontFamily: root.fontFamily
             figureSize: root.style.figureSize
-            ChoiceField {
+            Dropdown {
+                id: castRate
                 objectName: "castBitrate"
                 width: parent.width
                 height: root.style.segHeight
-                options: [{ key: "4M", label: "4M" }, { key: "8M", label: "8M" }, { key: "16M", label: "16M" }]
+                style: root.style
+                overlay: overlayLayer
+                options: CP.bitrates(root.streamSizes, root.qNow)
+                maxRows: options.length
                 current: root.qNow.bitrate
                 fontFamily: root.fontFamily
-                fontSize: root.style.figureSize
                 onChosen: k => root.setQ("bitrate", k)
             }
         }
         Captioned {
             gap: root._g
-            shown: root.isCast
+            shown: (root.isCast || root.beforeCast) && !!root.streamMode
             fontFamily: root.fontFamily
             Item {
                 width: parent.width
@@ -350,12 +406,9 @@ Item {
                     font.family: root.fontFamily
                     font.pixelSize: root.style.bodySize
                 }
-                GrooveToggle {
+                DisplaySwitch {
                     objectName: "castAudio"
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
                     checked: root.qNow.audio !== false
-                    surfaceColor: Theme.surface
                     onToggled: c => root.setQ("audio", c)
                 }
             }
@@ -379,7 +432,6 @@ Item {
                     anchors.right: parent.right
                     text: "Apply to stream"
                     accent: true
-                    ground: Theme.surface
                     fontFamily: root.fontFamily
                     height: root.style.buttonHeight
                     onClicked: root.applyQ()
@@ -402,19 +454,16 @@ Item {
                     font.family: root.fontFamily
                     font.pixelSize: root.style.bodySize
                 }
-                GrooveToggle {
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
+                DisplaySwitch {
                     checked: root.ok && root.spec.enabled
                     opacity: root.lastOn ? 0.4 : 1
-                    surfaceColor: Theme.surface
                     onToggled: c => { if (!root.lastOn) root.patch({ enabled: c }); }
                 }
             }
         }
         Captioned {
                 gap: root.isCast ? root._g : 0
-            shown: root.ok && !root.isLaptop && !!root.laptop && !!root.specs[root.laptop.name] && root.specs[root.laptop.name].enabled
+            shown: (root.beforeCast || (root.ok && !root.isLaptop)) && !!root.laptop && !!root.specs[root.laptop.name] && root.specs[root.laptop.name].enabled
             fontFamily: root.fontFamily
             Item {
                 width: parent.width
@@ -426,14 +475,14 @@ Item {
                     font.family: root.fontFamily
                     font.pixelSize: root.style.bodySize
                 }
-                GrooveToggle {
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    checked: root.mirrored
-                    surfaceColor: Theme.surface
+                DisplaySwitch {
+                    objectName: "castMirror"
+                    checked: root.beforeCast && root.preferences ? root.preferences.mirror : root.mirrored
                     // a cast's mirror is no trial: the stream is restarted in its other shape (a mirror has no display of its own)
                     onToggled: c => {
-                        if (root.isCast && root.service)
+                        if (root.beforeCast)
+                            root.service.castSave(root.receiver, null, c);
+                        else if (root.isCast && root.service)
                             root.service.castSetMirror(c);
                         else
                             root.patch({ mirror: c });
@@ -522,7 +571,7 @@ Item {
                 gap: root._g
             captionGap: root.style.captionGap
             shown: root.ok && !root.mirrored
-            title: "Scale"
+            title: "Display scale"
             note: root.scalePhysText
             fontFamily: root.fontFamily
             figureSize: root.style.figureSize
@@ -547,6 +596,37 @@ Item {
                 options: root.scaleOptions
                 current: String(Math.round(root.scaleNow * 1000))
                 onChosen: k => root.patch({ scale: Number(k) / 1000 })
+            }
+        }
+
+        Captioned {
+            gap: root._g
+            captionGap: root.style.captionGap
+            shown: root.scaleId !== ""
+            title: "Lares scale"
+            note: root.beforeCast || root.mirrored ? "When extended" : "Applies immediately"
+            fontFamily: root.fontFamily
+            figureSize: root.style.figureSize
+            Dropdown {
+                id: shellSize
+                objectName: "laresScale"
+                maxRows: options.length
+                width: parent.width
+                height: root.style.segHeight
+                style: root.style
+                fontFamily: root.fontFamily
+                overlay: overlayLayer
+                options: {
+                    const list = [];
+                    if (!root.fitDefault)
+                        list.push({ key: "default", label: "Configured · " + (root.scaleDefault === "auto" ? "Auto" : Math.round(root.scaleDefault * 100) + "%") });
+                    list.push({ key: "auto", label: "Auto fit" });
+                    for (const n of [50, 62.5, 75, 87.5, 100, 125, 150, 200])
+                        list.push({ key: String(n / 100), label: n + "%" });
+                    return list;
+                }
+                current: root.scaleChoice === null ? (root.fitDefault ? "auto" : "default") : String(root.scaleChoice)
+                onChosen: k => ShellScale.choose(root.scaleId, k === "default" || (k === "auto" && root.fitDefault) ? null : k === "auto" ? k : Number(k))
             }
         }
 
@@ -686,7 +766,6 @@ Item {
                         text: chip.ws
                         width: Math.floor((col.width - 3 * root.style.chipGapSide) / 4)
                         height: root.style.buttonHeight
-                        ground: Theme.surface
                         accent: root.service ? root._wsHere(chip.ws) : false
                         fontFamily: root.fontFamily
                         onClicked: if (root.service && root.ok) root.service.stageSplit(chip.ws, root.out.ident)
@@ -728,6 +807,19 @@ Item {
                 }
             }
         }
+
+        Captioned {
+            gap: root._g
+            shown: panelHints.hints.length > 0
+            HintRows {
+                id: panelHints
+                objectName: "panelHints"
+                width: parent.width
+                hints: root.isLaptop ? (root.service.diagnostics || []).filter(d => d.kind === "hdmi-integrated") : []
+                style: root.style
+                fontFamily: root.fontFamily
+            }
+        }
     }
 
     // floating things (the dropdown menus): above everything, never clipped by a block
@@ -736,5 +828,18 @@ Item {
         objectName: "sideOverlay"
         anchors.fill: parent
         z: 100
+    }
+
+    Rectangle {
+        objectName: "detailCover"
+        anchors.fill: parent
+        z: 101
+        color: Theme.surface
+        opacity: 1 - curtain.shown
+        visible: opacity > 0
+        MouseArea {
+            anchors.fill: parent
+            enabled: root._shownKey !== root.secondaryKey
+        }
     }
 }

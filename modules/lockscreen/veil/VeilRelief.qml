@@ -2,11 +2,11 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 
 import "../../common/theme"
 import "../../common/components"
 import "../../common/components/JsonComments.js" as JsonComments
+import "../../common/locale/Place.js" as Place
 import "../../weather/data/Astro.js" as Astro
 
 // =============================================================================
@@ -33,7 +33,7 @@ import "../../weather/data/Astro.js" as Astro
 // power), cool and low, the veil darker and bluer.
 //
 // LOCATION: the default (else the first) location of weather.jsonc, read once;
-// Brussels without one.
+// without one, what the clock's zone tells (Place.byClock).
 // =============================================================================
 Item {
     id: root
@@ -91,8 +91,7 @@ Item {
     property real originY: 0.28
 
     // ---- place -----------------------------------------------------------------
-    property real _lat: 50.85
-    property real _lon: 4.35
+    property var _at: Place.byClock(new Date().getFullYear())
     ConfigFile {
         id: cfg
         path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/quickshell/config/weather.jsonc"
@@ -103,10 +102,8 @@ Item {
             const j = JSON.parse(JsonComments.strip(cfg.text()));
             const ls = (j.locations || []).filter(l => typeof l.lat === "number" && typeof l.lon === "number");
             const l = ls.find(x => x.default) || ls[0];
-            if (l) {
-                root._lat = l.lat;
-                root._lon = l.lon;
-            }
+            if (l)
+                root._at = l;
         } catch (e) {}
         // a render's hook: pins the time of day without a panel
         const hv = Quickshell.env("VEIL_HOUR");
@@ -151,7 +148,7 @@ Item {
     }
     readonly property var _sk: {
         const b = root.host ? Math.floor(root.host.time / Math.max(1, root.lightRefreshS)) : 0;
-        return root._sky(b, root.hour, root._lat, root._lon);
+        return root._sky(b, root.hour, root._at.lat, root._at.lon);
     }
 
     // ---- pulses ---------------------------------------------------------------------------
@@ -243,6 +240,7 @@ Item {
 
     ShaderEffect {
         id: fx
+        property Item backdrop: root.host ? root.host.backdrop : null
         anchors.fill: parent
         blending: true
         visible: root.host && root.host.presence > 0 && root.width > 0

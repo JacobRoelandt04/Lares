@@ -28,7 +28,7 @@ import "data/WeatherModel.js" as WM
 // centred on the glyph by their INK (a Text's line box is not its ink), rounded once.
 //
 // STATES. Loading, offline with nothing cached, or no `current`: the glyph (a plain cloud) and "--°" at 45 % -- the fraction
-// is eased, never a colour animated. A KMI warning (`model.warnings`) tints the temperature: the warn colour, the error
+// is eased, never a colour animated. An official warning (`model.warnings`) tints the temperature: the warn colour, the error
 // colour from level 3. One mark for one fact: nothing else changes. The pointer takes the figure to the weather's hover hue
 // (BarHues `weatherHover`), on the bar's one hover clock.
 //

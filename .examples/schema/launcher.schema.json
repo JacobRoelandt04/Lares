@@ -91,11 +91,14 @@
      "description": "The answer is what Enter takes (it is copied). false: it is shown, and Enter takes the first app.\n\nTakes true or false. Default: true."
     },
     "homeCurrency": {
-     "type": "string",
+     "type": [
+      "string",
+      "null"
+     ],
      "pattern": "^[A-Z]{3}$",
-     "default": "EUR",
-     "x-wants": "a text like EUR",
-     "description": "The currency an amount is turned into when you name none, and the ones shown beside it (ISO codes).\n\nTakes a text like EUR. Default: \"EUR\"."
+     "default": null,
+     "x-wants": "a text like EUR or null",
+     "description": "The currency an amount is turned into when you name none (null: that of the country of your system's time zone), and the ones shown\nbeside it (ISO codes).\n\nTakes a text like EUR or null. Default: null."
     },
     "currencies": {
      "type": "array",
@@ -141,14 +144,9 @@
      }
     }
    },
-   "default": [
-    {
-     "class": "kitty",
-     "title": "yazi"
-    }
-   ],
+   "default": [],
    "x-wants": "a list of objects",
-   "description": "While the launcher is open and one of these windows is the active one, the keys are that window's (a file picker opened from the launcher, yazi's drop).\nEach a window class (the whole of it) and / or words its title holds, whatever the case; [] = never.\n\nTakes a list of objects. Default: [{\"class\":\"kitty\",\"title\":\"yazi\"}]."
+   "description": "While the launcher is open and one of these windows is the active one, the keys are that window's (a file picker opened from the launcher, yazi's drop).\nEach a window class (the whole of it; \"terminal\" is any terminal's) and / or words its title holds, whatever the case. Default none; for\nexample [{ \"class\": \"terminal\", \"title\": \"yazi\" }].\n\nTakes a list of objects. Default: []."
   },
   "clickOutsideCloses": {
    "type": "boolean",

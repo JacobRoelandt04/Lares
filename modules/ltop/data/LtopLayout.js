@@ -705,6 +705,12 @@ const PROC_COLS = [
     { key: "cpu", label: "Cpu%", tpl: "99.9", align: "r", drop: 99, sort: "cpu" }
 ];
 const PROC_DEFAULT_COLS = ["pid", "name", "threads", "user", "mem", "gpu", "gmem", "net", "io", "graph", "cpu"];
+// What ltopd has to read for the columns that stand (`keys`), the order and an open detail, beside what every process has: its GPU
+// clients ("gpu"), its network, its disk (docs/contracts/ltop.md, `watch`).
+function dataCols(keys, sort, detail) {
+    const need = keys.concat(PROC_COLS.filter(c => c.sort === sort).map(c => c.key), detail ? ["gpu", "net"] : []);
+    return [["gpu", "gmem"], ["net"], ["io"]].filter(any => any.some(k => need.indexOf(k) >= 0)).map(any => any[0]);
+}
 const COL_GAP = 7;
 const SCROLLBAR = 10;
 

@@ -2,27 +2,33 @@
 """lares-config.py -- reads the user's Hyprland config for tools/shell/lares; called by it only.
 
     lares-config.py check --ctx CTX.json [--summary]     `lares binds`: the lines the shell needs, and how the config compares
+    lares-config.py keys --ctx CTX.json [--live BINDS.json]   `lares keys`: what can have a key, what has one, which keys are free
     lares-config.py cleanup-marks --state DIR --persist DIR [--file PATH]... [--dry-run]
                                                       `lares cleanup-marks`: the one write -- see CLEANUP below
 
-CHECK. The config is Lua (Hyprland 0.57): every `.lua` file under the Hyprland config dir is read, comments and strings
-skipped, and every call of hl.bind / hl.exec_cmd / hl.env / hl.layer_rule is taken with its arguments (a call may span
-lines). A key is compared by what Hyprland binds -- the modifier mask and the key, case folded -- so "SUPER + SHIFT + S" and
-"SHIFT + SUPER + S" are one key. Each line the shell needs (CTX: its keys, layer rules, the environment line, the autostart
-lines) is one of
+CHECK. What the shell needs is written in ONE place, tools/shell/lares.lua: the file a config loads by one line. This tool reads that
+file (Lares) and the config beside it. The config is Lua (Hyprland 0.57): every `.lua` file under the Hyprland config dir is read, comments
+and strings skipped, and every call of hl.bind / hl.exec_cmd / hl.env / hl.layer_rule is taken with its arguments (a call may span lines; a text
+may be put together from literals, the file's own `local`s and os.getenv). A line the shell needs (a layer rule, the environment line, an
+autostart line) is there when the config has it itself or loads lares.lua. A KEY is never needed: which keys somebody has is theirs, `lares keys`
+is the command about them; here a key is only judged when it is one of Lares's. Each row is one of
     ok        the config has it
-    MISSING   the config does not have it: the line to add, and where
-    CONFLICT  the key the shell needs is bound to something else (or bound twice: Hyprland runs every bind of a key)
+    MISSING   neither the config nor lares.lua has it: the line to add (a config with nothing of Lares gets the one line that loads the file)
+    CONFLICT  a key of Lares's is bound to something else too (Hyprland runs every bind of a key)
     DIFFERS   the line is there with another option or value (a volume key without { locked = true } does nothing on the lock)
-and every other line of the config that names the shell is checked for
     STALE     a bind of a lares: global the shell does not have, a `lares` command that is gone, a path into the
               deployed snapshot that the snapshot does not have -- and, since the project became Lares, a line that still names
               the OLD name: a quickshell:<name> global (the app id is lares), qs-shell / qs-lock-session / qs-lock-held /
               qs-lock-warm, a path under ~/.local/state/quickshell/{shell,lock}, a layer rule of the qs-bar / qs-curtain
-              namespaces. The shell's own line for it is the MISSING one beside it; `lares deploy` keeps a one-line shim at
-              each old entry-point name until you have changed the line (`lares cleanup-old-name` refuses before that)
-    note      a line that is not wrong, only not needed (the geoclue agent, which `lares start` starts itself)
+              namespaces; `lares deploy` keeps a one-line shim at each old entry-point name until you have changed the line
+              (`lares cleanup-old-name` refuses before that)
+    note      a line that is not wrong, only not needed (lares.lua has it too; the geoclue agent, which `lares start` starts itself)
+    -         not set up, and nothing is broken by it (Panorama before its import)
 The exit status is 0 when nothing is MISSING / CONFLICT / DIFFERS / STALE, 1 otherwise. Nothing is written.
+
+KEYS. The actions are lares.lua's. A key is taken when a file of the config binds it, or when Hyprland itself says so (--live: the answer of
+`hyprctl -j binds`, which also knows the keys of a loop or a plugin). What has no key yet gets a free one beside it: lares.lua's proposal, else the same
+letter with other modifiers; no two get the same. Nobody's key is judged, and the exit status is 0.
 
 CLEANUP. An earlier version of `lares deploy` edited the user's configs and marked every line it touched:
     <c> qs-shell deploy BEGIN <id>[: <why>]     the lines it added follow, up to
@@ -71,38 +77,57 @@ def tilde(path):
 # ==================================================================================================
 # Lua: the calls of a config file
 # ==================================================================================================
-def lua_calls(text, names):
-    """[(name, line, [arg texts])] for every call of one of the names, outside comments and strings."""
-    out, i, n, line = [], 0, len(text), 1
-    pat = re.compile(r"(?<![\w.])(" + "|".join(re.escape(x) for x in names) + r")\s*\(")
-    while i < n:
-        c = text[i]
-        if c == "\n":
-            line += 1
-            i += 1
+def no_comments(text):
+    """The text with every comment turned into spaces: every offset and line stays."""
+    out, i = [], 0
+    while i < len(text):
+        j = i + 1
+        if text[i] in "\"'":
+            j = skip_string(text, i)
+            out.append(text[i:j])
         elif text.startswith("--", i):
             m = re.match(r"--\[(=*)\[", text[i:])
-            if m:
-                j = text.find("]" + m.group(1) + "]", i)
-                j = n if j < 0 else j + len(m.group(1)) + 2
-            else:
-                j = text.find("\n", i)
-                j = n if j < 0 else j
-            line += text.count("\n", i, j)
-            i = j
-        elif c in "\"'":
-            j = skip_string(text, i)
-            line += text.count("\n", i, j)
-            i = j
+            j = text.find("]" + m.group(1) + "]", i) if m else text.find("\n", i)
+            j = len(text) if j < 0 else j + len(m.group(1)) + 2 if m else j
+            out.append(re.sub(r"[^\n]", " ", text[i:j]))
         else:
-            m = pat.match(text, i)
-            if m and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] in "_.")):
-                end = balanced(text, m.end() - 1)
-                if end is not None:
-                    out.append((m.group(1), line, split_args(text[m.end():end - 1])))
-                i = m.end()
-            else:
-                i += 1
+            out.append(text[i])
+        i = j
+    return "".join(out)
+
+
+def lua_finds(text, pat):
+    """(match, line) of every place the pattern matches outside strings (the text has no comments: no_comments)."""
+    i = 0
+    while i < len(text):
+        m = pat.match(text, i) if i == 0 or not (text[i - 1].isalnum() or text[i - 1] in "_.") else None
+        if m:
+            yield m, text.count("\n", 0, i) + 1
+            i = m.end()
+        else:
+            i = skip_string(text, i) if text[i] in "\"'" else i + 1
+
+
+def lua_calls(text, names):
+    """[(name, line, [arg texts])] for every call of one of the names, outside strings."""
+    out = []
+    for m, line in lua_finds(text, re.compile("(" + "|".join(re.escape(x) for x in names) + r")\s*\(")):
+        end = balanced(text, m.end() - 1)
+        if end is not None:
+            out.append((m.group(1), line, split_args(text[m.end():end - 1])))
+    return out
+
+
+def lua_locals(text):
+    """{name: text} of the file's own `local x = <a text>` (a later one wins; what is no text is left out)."""
+    out = {}
+    for m, _ in lua_finds(text, re.compile(r"local\s+(\w+)\s*(?:<\w+>\s*)?=[ \t]*(?=[\"'\w])")):
+        j = m.end()
+        while j < len(text) and text[j] != "\n":
+            j = skip_string(text, j) if text[j] in "\"'" else j + 1
+        v = lua_value(text[m.end():j].strip().rstrip(";"), out)
+        if v is not None:
+            out[m.group(1)] = v
     return out
 
 
@@ -125,10 +150,6 @@ def balanced(text, open_at):
         c = text[i]
         if c in "\"'":
             i = skip_string(text, i)
-            continue
-        if text.startswith("--", i):
-            j = text.find("\n", i)
-            i = len(text) if j < 0 else j
             continue
         if c in "({[":
             depth += 1
@@ -175,6 +196,27 @@ def lua_string(arg):
     return re.sub(r"\\(.)", lambda e: ESC.get(e.group(1), e.group(1)), m.group(1))
 
 
+def lua_value(expr, names):
+    """The text of an expression put together with `..` from literals, NAMES and os.getenv("X"); None for anything else."""
+    parts, cur, i = [], "", 0
+    while i < len(expr):
+        if expr[i] in "\"'":
+            j = skip_string(expr, i)
+            cur, i = cur + expr[i:j], j
+        elif expr.startswith("..", i):
+            parts, cur, i = parts + [cur], "", i + 2
+        else:
+            cur, i = cur + expr[i], i + 1
+    out = ""
+    for p in (x.strip() for x in parts + [cur]):
+        env = re.match(r"""^os\.getenv\(\s*(["'])(\w+)\1\s*\)$""", p)
+        v = os.environ.get(env.group(2)) if env else names.get(p) if re.match(r"^[A-Za-z_]\w*$", p) else lua_string(p)
+        if v is None:
+            return None
+        out += v
+    return out
+
+
 def modmask_key(spec):   # Hyprland's modifier mask: a lock key is bound WITH its own modifier on 0.57 (CAPS + Caps_Lock, MOD2 + Num_Lock)
     mod, key = 0, ""
     for part in spec.split("+"):
@@ -207,22 +249,18 @@ def lock_key_unmodded(mk):
     return (key == "caps_lock" and not mod & 2) or (key == "num_lock" and not mod & 16)
 
 
-def dispatcher(arg):
+def dispatcher(arg, names):
     """("global", name) | ("exec", command) | ("other", text)."""
-    m = re.match(r"^hl\.dsp\.global\(\s*(.*?)\s*\)$", arg, re.S)
-    if m:
-        v = lua_string(m.group(1))
-        if v is not None and v.startswith("lares:"):
-            return ("global", v[len("lares:"):])
-        if v is not None and v.startswith("quickshell:"):
-            return ("oldglobal", v[len("quickshell:"):])
-        return ("other", arg)
-    m = re.match(r"^hl\.dsp\.exec_cmd\(\s*(.*?)\s*\)$", arg, re.S)
-    if m:
-        v = lua_string(m.group(1))
-        if v is not None:
-            return ("exec", v)
-    return ("other", re.sub(r"\s+", " ", arg))
+    m = re.match(r"^hl\.dsp\.(global|exec_cmd)\(\s*(.*?)\s*\)$", arg, re.S)
+    v = lua_value(m.group(2), names) if m else None
+    if v is None:
+        return ("other", re.sub(r"\s+", " ", arg))
+    if m.group(1) == "exec_cmd":
+        return ("exec", v)
+    for app, kind in (("lares:", "global"), ("quickshell:", "oldglobal")):
+        if v.startswith(app):
+            return (kind, v[len(app):])
+    return ("other", arg)
 
 
 def words(cmd):
@@ -235,44 +273,103 @@ def words(cmd):
 # ==================================================================================================
 # check
 # ==================================================================================================
+def rule_of(arg):
+    nm = re.search(r"\bname\s*=\s*(\"[^\"]*\"|'[^']*')", arg)
+    ns = re.search(r"\bnamespace\s*=\s*(\"[^\"]*\"|'[^']*')", arg)
+    return {"name": lua_string(nm.group(1)) if nm else None, "ns": lua_string(ns.group(1)) if ns else None,
+            "no_anim": bool(re.search(r"\bno_anim\s*=\s*true", arg))}
+
+
+class Lares:
+    """tools/shell/lares.lua, read: its actions, rules, environment line and start lines, with the snapshot's paths filled in."""
+
+    def __init__(self, path, shell, lock):
+        text = open(path, encoding="utf-8").read()
+        names = {"SHELL": shell, "LOCK": lock, "SH": shlex.quote(shell), "LK": shlex.quote(lock)}
+        self.actions = []
+        for m in re.finditer(r"^    \{ (name = .*) \},$", text, re.M):
+            row = {}
+            for f in split_args(m.group(1)):
+                k, v = (x.strip() for x in f.split("=", 1))
+                row[k] = True if v == "true" else lua_value(v, names)
+            self.actions.append(row)
+        self.by_name = {a["name"]: a for a in self.actions}
+        calls = lua_calls(no_comments(text), ["hl.layer_rule", "hl.env", "hl.exec_cmd"])
+        self.rules = [rule_of(args[0]) for n, _, args in calls if n == "hl.layer_rule"]
+        self.env = [(lua_string(args[0]), lua_value(args[1], names)) for n, _, args in calls if n == "hl.env"]
+        lines = text.split("\n")
+        self.starts = []
+        for n, line, args in calls:
+            if n == "hl.exec_cmd":
+                label, why = lines[line - 1].split("-- ", 1)[1].split(": ", 1)
+                self.starts.append({"label": label, "why": why, "cmd": lua_value(args[0], names)})
+
+    def action_of(self, disp):
+        """The action a bind's dispatcher runs, "" when it is none of Lares's."""
+        kind, v = disp
+        if kind in ("global", "action"):
+            return v if v in self.by_name else ""
+        return next((a["name"] for a in self.actions if a.get("run") and same_exec(v, a["run"])), "") if kind == "exec" else ""
+
+
+LOADED = "/tools/shell/lares.lua"
+
+
 class Config:
     def __init__(self, hypr_dir):
-        self.binds, self.execs, self.envs, self.rules = [], [], [], []
+        self.binds, self.execs, self.envs, self.rules, self.loads, self.tables = [], [], [], [], [], []
         files = []
         for d, ds, fs in os.walk(hypr_dir):
             ds[:] = sorted(x for x in ds if not x.startswith("."))
             files += [os.path.join(d, f) for f in sorted(fs) if f.endswith(".lua")]
         for path in files:
             try:
-                text = open(path, encoding="utf-8").read()
+                text = no_comments(open(path, encoding="utf-8").read())
             except (OSError, UnicodeDecodeError):
                 continue
             where = os.path.relpath(path, hypr_dir)
-            for name, line, args in lua_calls(text, ["hl.bind", "hl.exec_cmd", "hl.env", "hl.layer_rule"]):
+            names = lua_locals(text)
+            for name, line, args in lua_calls(text, ["hl.bind", "hl.exec_cmd", "hl.env", "hl.layer_rule", "pcall", "dofile", "loadfile"]):
                 at = "%s:%d" % (where, line)
                 if name == "hl.bind" and len(args) >= 2:
-                    keys = lua_string(args[0])
+                    keys = lua_value(args[0], names)
                     if keys is None:
                         continue
                     opts = args[2] if len(args) > 2 else ""
-                    self.binds.append({"id": len(self.binds), "at": at, "keys": keys, "mk": modmask_key(keys), "disp": dispatcher(args[1]),
-                                       "locked": bool(re.search(r"\blocked\s*=\s*true", opts)),
-                                       "nonconsuming": bool(re.search(r"\bnon_consuming\s*=\s*true", opts)), "raw": args})
+                    self.bind(at, keys, dispatcher(args[1], names), bool(re.search(r"\blocked\s*=\s*true", opts)),
+                              bool(re.search(r"\bnon_consuming\s*=\s*true", opts)))
                 elif name == "hl.exec_cmd" and args:
-                    v = lua_string(args[0])
+                    v = lua_value(args[0], names)
                     if v is not None:
                         self.execs.append({"id": len(self.execs), "at": at, "cmd": v})
                 elif name == "hl.env" and len(args) >= 2:
-                    k, v = lua_string(args[0]), lua_string(args[1])
+                    k, v = lua_string(args[0]), lua_value(args[1], names)
                     if k is not None:
                         self.envs.append({"at": at, "name": k, "value": v})
                 elif name == "hl.layer_rule" and args:
-                    t = args[0]
-                    nm = re.search(r"\bname\s*=\s*(\"[^\"]*\"|'[^']*')", t)
-                    ns = re.search(r"\bnamespace\s*=\s*(\"[^\"]*\"|'[^']*')", t)
-                    self.rules.append({"at": at, "name": lua_string(nm.group(1)) if nm else None,
-                                       "ns": lua_string(ns.group(1)) if ns else None,
-                                       "no_anim": bool(re.search(r"\bno_anim\s*=\s*true", t))})
+                    self.rules.append(dict(rule_of(args[0]), at=at))
+                elif args and (name != "pcall" or args[0] in ("dofile", "loadfile")):
+                    v = lua_value(args[-1], names) or ""
+                    if v.endswith(LOADED):
+                        self.loads.append({"at": at, "file": where, "line": line, "path": v})
+            for m, line in lua_finds(text, re.compile(r"(local\s+)?lares_keys\s*=\s*\{")):
+                end = balanced(text, m.end() - 1)
+                rows, i = [], m.end()
+                for item in split_args(text[i:end - 1]) if end else []:
+                    i = text.index(item, i)
+                    pair = re.match(r"^\[\s*(.*?)\s*\]\s*=\s*(.*)$", item, re.S)
+                    if pair:
+                        rows.append((lua_value(pair.group(1), names), lua_value(pair.group(2), names), "%s:%d" % (where, text.count("\n", 0, i) + 1)))
+                    i += len(item)
+                self.tables.append({"at": "%s:%d" % (where, line), "file": where, "line": line, "local": bool(m.group(1)), "rows": rows})
+        if self.loads:             # what lares.lua binds: the table that stands when it is loaded
+            for t in self.tables:
+                for keys, name, at in t["rows"]:
+                    if keys and name and not t["local"]:
+                        self.bind(at, keys, ("action", name), True, True)
+
+    def bind(self, at, keys, disp, locked, nonconsuming):
+        self.binds.append({"id": len(self.binds), "at": at, "keys": keys, "mk": modmask_key(keys), "disp": disp, "locked": locked, "nonconsuming": nonconsuming})
 
 
 class Report:
@@ -304,6 +401,18 @@ class Report:
             print()
 
 
+# Programs the shell is there instead of, by the word of a start line that names them: (the programs, the kind of row, what happens beside Lares).
+# Only the first is in its way: a notification has one receiver, and the one that starts first keeps the name.
+REPLACED = (
+    ({"mako", "dunst", "swaync", "fnott", "wired", "deadd-notification-center"}, "CONFLICT",
+     "it takes the notifications, and Lares, which shows them itself, gets none"),
+    ({"waybar", "eww", "ironbar", "hyprpanel", "ags", "ashell", "nwg-panel", "polybar"}, "note", "a second bar beside Lares's"),
+    ({"hyprpolkitagent", "hyprpolkitagent.service", "polkit-gnome-authentication-agent-1", "polkit-kde-authentication-agent-1",
+      "polkit-mate-authentication-agent-1", "lxqt-policykit-agent"}, "note", "its window asks for your password then, not Lares's card"),
+    ({"swayosd-server", "avizo-service", "wob"}, "note", "a second display of the volume and the brightness"),
+)
+
+
 def stale_reasons(cmd, ctx):
     """Why an exec command is stale: a `lares` command that is gone, a snapshot path the snapshot does not have."""
     out = []
@@ -331,15 +440,33 @@ def stale_reasons(cmd, ctx):
     return out
 
 
-def bind_line(ctx, row):
-    f = ctx["forms"]
-    what = row["what"]
-    if what.startswith("global:"):
-        disp = f["global"] % what[len("global:"):]
-    else:
-        disp = f["exec"] % what[len("exec:"):].replace("\\", "\\\\").replace('"', '\\"')
-    opt = {"locked": f["opt_locked"], "nonconsuming": f["opt_nonconsuming"]}.get(row["opt"], "")
-    return f["bind"] % (row["keys"], disp, opt)
+def lua_quote(t):
+    return '"%s"' % t.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def bind_line(action, keys):
+    """The line of a config of one's own that puts an action of lares.lua on a key."""
+    opt = {"locked": ", { locked = true }", "nonconsuming": ", { non_consuming = true }"}.get(action.get("opt"), "")
+    disp = 'hl.dsp.exec_cmd(%s)' % lua_quote(action["run"]) if action.get("run") else 'hl.dsp.global("lares:%s")' % action["name"]
+    return 'hl.bind("%s", %s%s)' % (keys, disp, opt)
+
+
+def load_line(shell):
+    """The one line that loads lares.lua: by $HOME when the snapshots are in it, so that a config shared by two machines keeps it."""
+    home = os.path.expanduser("~")
+    path = 'os.getenv("HOME") .. %s' % lua_quote(shell[len(home):] + LOADED) if shell.startswith(home + "/") else lua_quote(shell + LOADED)
+    return "pcall(dofile, %s)" % path
+
+
+def no_config(ctx):
+    """"" where hyprland.lua is there, else what to do first. Never "make one with this line in it": Hyprland writes a whole one, with keys to begin
+    with, only while there is none. (Since 0.57 it reads Lua alone.)"""
+    lua, conf = (os.path.join(ctx["hypr_dir"], n) for n in ("hyprland.lua", "hyprland.conf"))
+    if os.path.exists(lua):
+        return ""
+    if os.path.exists(conf):
+        return "Hyprland no longer reads %s: start it once, it writes a %s, and move what you had into that" % (tilde(conf), os.path.basename(lua))
+    return "there is no %s yet: Hyprland writes one the first time it starts" % tilde(lua)
 
 
 def describe(disp):
@@ -348,7 +475,8 @@ def describe(disp):
 
 
 def same_exec(a, b):
-    return words(a) == words(b)
+    """The same command (`themectl apply` is what the autostart line was before it had --login)."""
+    return [w for w in words(a) if w != "--login"] == [w for w in words(b) if w != "--login"]
 
 
 # The same two lines tools/panorama/panorama-import.py replaces and writes (keep them in step).
@@ -359,7 +487,7 @@ PANO_MONITOR_CALL = re.compile(r'^\s*hl\.monitor\s*\(')
 
 def panorama_rows(rep, hypr_dir):
     """The displays are Panorama's (docs/panorama.md): one line requires its generated file, and no other file sets a monitor
-    (a rule there beats or fights the engine's). Before `lares panorama-import` the row says to run it."""
+    (a rule there beats or fights the engine's). Before `lares panorama-import` the displays are the user's own, which is fine."""
     rep.section("displays -- Panorama (the generated config/panorama.lua)")
     gen = os.path.join(hypr_dir, "config", "panorama.lua")
     req, old, others = [], [], []
@@ -384,9 +512,9 @@ def panorama_rows(rep, hypr_dir):
                     others.append(at)
     line = 'pcall(require, "config/panorama")'
     if not req and not old:
-        rep.row("MISSING", "panorama", "nothing requires it: `lares panorama-import` moves your monitor config into Panorama (once, a diff and a typed yes)", line)
+        rep.row("-", "panorama", "your own monitor lines are in force; `lares panorama-import` gives the displays to Lares (once, a diff and a typed yes)")
     elif not req:
-        rep.row("MISSING", "panorama", "%s still requires config/monitors: `lares panorama-import` replaces it (once, a diff and a typed yes)" % old[0], line)
+        rep.row("-", "panorama", "%s requires config/monitors; `lares panorama-import` gives the displays to Lares instead (once, a diff and a typed yes)" % old[0])
     elif not os.path.isfile(gen):
         rep.row("DIFFERS", "panorama", "%s requires it, but %s is not there (it is generated, so a clone of your config never has it): the shell writes it at its next start"
                 % (req[0], tilde(gen)))
@@ -394,116 +522,132 @@ def panorama_rows(rep, hypr_dir):
         rep.row("ok", "panorama", req[0])
     for at in old if req else []:
         rep.row("STALE", "monitors", "%s requires config/monitors beside Panorama: the two fight over the displays" % at)
-    for at in others if req else []:   # before the import, the MISSING row above is the one thing to do
+    for at in others if req else []:   # before the import they are the user's own
         rep.row("CONFLICT", "hl.monitor", "%s sets a monitor outside Panorama: its rule fights the engine's (arrange it in the popup instead)" % at)
 
 
 def check(ctx, summary):
-    cfg = Config(ctx["hypr_dir"])
+    cfg, lares = Config(ctx["hypr_dir"]), Lares(ctx["lua"], ctx["shell"], ctx["lock"])
     rep = Report()
     files = {k: tilde(v) for k, v in ctx["files"].items()}
-    seen_binds = set()
+    loaded = cfg.loads[0]["at"] if cfg.loads else ""
 
-    # ---- the keys ----
-    rep.section("keys -- %s (any .lua file of %s counts)" % (files["keybinds"], tilde(ctx["hypr_dir"])))
-    for row in ctx["binds"]:
-        line = bind_line(ctx, row)
-        mk = modmask_key(row["keys"])
-        hits = [b for b in cfg.binds if b["mk"] == mk]
-        for b in hits:
-            seen_binds.add(b["id"])
-        if row["what"].startswith("global:"):
-            want = ("global", row["what"][len("global:"):])
-            good = [b for b in hits if b["disp"] == want]
+    # ---- the one line ----
+    starts = [a for a in lares.starts if ctx["theme_login"] or a["label"] != "the theme"]
+    own_rule = {r["name"]: next((x["at"] for x in cfg.rules if x["ns"] == r["ns"] and x["no_anim"]), "") for r in lares.rules}
+    own_start = {a["label"]: [x for x in cfg.execs if same_exec(x["cmd"], a["cmd"])] for a in starts}
+    own = any(own_rule.values()) or any(own_start.values()) or any(x["name"] == n for x in cfg.envs for n, _ in lares.env) or any(r["name"] in own_rule for r in cfg.rules)
+    if loaded or not own:
+        rep.section("Lares in your config -- %s" % tilde(os.path.join(ctx["hypr_dir"], "hyprland.lua")))
+    if not loaded and not own:
+        if no_config(ctx):
+            rep.row("note", "hyprland.lua", no_config(ctx))
+        rep.row("MISSING", "lares.lua", "add at the end: the layer rules, the environment and what starts at login", load_line(ctx["shell"]))
+    for x in cfg.loads:
+        missing = os.path.isdir(ctx["shell"]) and not os.path.isfile(x["path"])
+        if missing:
+            rep.row("DIFFERS", "lares.lua", "%s loads %s, which is not there: the line is" % (x["at"], tilde(x["path"])), load_line(ctx["shell"]))
         else:
-            want = ("exec", row["what"][len("exec:"):])
-            good = [b for b in hits if b["disp"][0] == "exec" and same_exec(b["disp"][1], want[1])]
-        if not hits:
-            rep.row("MISSING", row["keys"], "add to %s:" % files["keybinds"], line)
+            rep.row("ok", "lares.lua", x["at"])
+    for t in cfg.tables:
+        after = [x for x in cfg.loads if x["file"] == t["file"] and x["line"] < t["line"]]
+        if t["local"]:
+            rep.row("DIFFERS", "lares_keys", "%s makes it a `local`, which lares.lua cannot see: leave the word out" % t["at"])
+        elif not loaded and own:
+            rep.row("DIFFERS", "lares_keys", "%s is a table for lares.lua, and nothing loads that: add below it" % t["at"], load_line(ctx["shell"]))
+        elif after:
+            rep.row("DIFFERS", "lares_keys", "%s stands below the line that loads lares.lua (%s): move it above" % (t["at"], after[0]["at"]))
+        for _, name, at in t["rows"]:
+            if name not in lares.by_name:
+                rep.row("STALE", "lares_keys", "%s: Lares has no action \"%s\" (`lares keys` lists them)" % (at, name))
+    twice = "%s; lares.lua has it too, so this line can go"
+
+    # ---- the keys: only those that are Lares's ----
+    rep.section("keys -- any .lua file of %s counts; `lares keys` says what else can have one" % tilde(ctx["hypr_dir"]))
+    told = set()
+    for b in cfg.binds:
+        name = lares.action_of(b["disp"])
+        if not name or b["mk"] in told:
             continue
-        others = [b for b in hits if b not in good]
-        if good and not others:
-            b = good[0]
-            opt_ok = (row["opt"] != "locked" or b["locked"]) and (row["opt"] != "nonconsuming" or b["nonconsuming"])
-            if not opt_ok:
-                what = "{ locked = true }: it does nothing while the screen is locked" if row["opt"] == "locked" \
-                    else "{ non_consuming = true }: the key no longer reaches the application"
-                rep.row("DIFFERS", row["keys"], "%s binds it without %s" % (b["at"], what), line)
-            elif len(good) > 1:
-                rep.row("CONFLICT", row["keys"], "bound %d times (%s): Hyprland runs every one" % (len(good), ", ".join(x["at"] for x in good)), line)
-            else:
-                rep.row("ok", row["keys"], b["at"])
-            continue
-        for b in others:
-            why = []
-            if b["disp"][0] == "exec":
-                why = stale_reasons(b["disp"][1], ctx)
-            elif b["disp"][0] == "oldglobal":
-                why = ["binds quickshell:%s, the OLD app id (the shell's is lares)" % b["disp"][1]]
-            if why:
-                rep.row("STALE", row["keys"], "%s %s; the shell's line:" % (b["at"], "; ".join(why)), line)
-            else:
-                rep.row("CONFLICT", row["keys"], "%s binds it to %s; the shell's line:" % (b["at"], describe(b["disp"])), line)
+        a, hits = lares.by_name[name], [x for x in cfg.binds if x["mk"] == b["mk"]]
+        if lock_key_unmodded(b["mk"]):
+            continue                                                                                            # told below
+        told.add(b["mk"])
+        if len(hits) > 1:
+            rep.row("CONFLICT", b["keys"], "bound %d times (%s): Hyprland runs every one" % (len(hits), ", ".join("%s: %s" % (x["at"], describe(x["disp"])) for x in hits)))
+        elif a.get("opt") == "locked" and not b["locked"]:
+            rep.row("DIFFERS", b["keys"], "%s binds it without { locked = true }: it does nothing while the screen is locked" % b["at"], bind_line(a, b["keys"]))
+        elif a.get("opt") == "nonconsuming" and not b["nonconsuming"]:
+            rep.row("DIFFERS", b["keys"], "%s binds it without { non_consuming = true }: the key no longer reaches the application" % b["at"], bind_line(a, b["keys"]))
+        else:
+            rep.row("ok", b["keys"], "%s (%s)" % (name, b["at"]))
 
     # ---- the layer rules ----
-    rep.section("layer rules -- %s" % files["layerrules"])
-    for r in ctx["layer_rules"]:
-        line = ctx["forms"]["layer_rule"] % (r["name"], r["ns"])
+    rep.section("layer rules" + ("" if loaded else " -- %s" % files["layerrules"]))
+    for r in lares.rules if loaded or own else []:
+        line = 'hl.layer_rule({ name = "%s", match = { namespace = "%s" }, no_anim = true })' % (r["name"], r["ns"])
         named = [x for x in cfg.rules if x["name"] == r["name"]]
-        same = [x for x in cfg.rules if x["ns"] == r["ns"] and x["no_anim"]]
-        if same:
-            rep.row("ok", r["name"], same[0]["at"])
+        if own_rule[r["name"]]:
+            rep.row("note" if loaded else "ok", r["name"], twice % own_rule[r["name"]] if loaded else own_rule[r["name"]])
+        elif loaded:
+            rep.row("ok", r["name"], "lares.lua")
         elif named:
             rep.row("DIFFERS", r["name"], "%s names the rule, with another namespace or without no_anim = true:" % named[0]["at"], line)
         else:
             rep.row("MISSING", r["name"], "add to %s:" % files["layerrules"], line)
 
     # ---- the environment ----
-    rep.section("environment -- %s" % files["environment"])
-    e = ctx["env"]
-    line = ctx["forms"]["env"] % (e["name"], e["value"])
-    hits = [x for x in cfg.envs if x["name"] == e["name"]]
-    if not hits:
-        rep.row("MISSING", e["name"], "add to %s:" % files["environment"], line)
-    elif any(x["value"] == e["value"] for x in hits):
-        rep.row("ok", e["name"], next(x["at"] for x in hits if x["value"] == e["value"]))
-    else:
-        x = hits[0]
-        why = stale_reasons(x["value"] or "", ctx)
-        rep.row("STALE" if why else "DIFFERS", e["name"], "%s sets it to %s%s:" % (x["at"], x["value"], "; " + "; ".join(why) if why else ""), line)
+    rep.section("environment" + ("" if loaded else " -- %s" % files["environment"]))
+    for name, value in lares.env if loaded or own else []:
+        line = 'hl.env("%s", %s)' % (name, lua_quote(value))
+        hits = [x for x in cfg.envs if x["name"] == name]
+        same = next((x["at"] for x in hits if x["value"] == value), "")
+        if not hits and loaded:
+            rep.row("ok", name, "lares.lua")
+        elif not hits:
+            rep.row("MISSING", name, "add to %s:" % files["environment"], line)
+        elif same:
+            rep.row("note" if loaded else "ok", name, twice % same if loaded else same)
+        else:
+            x = hits[0]
+            why = stale_reasons(x["value"] or "", ctx)
+            rep.row("STALE" if why else "DIFFERS", name, "%s sets it to %s%s:" % (x["at"], x["value"], "; " + "; ".join(why) if why else ""), line)
 
     # ---- the autostart lines ----
-    rep.section("autostart -- inside hl.on(\"hyprland.start\", ...) in %s" % files["autostart"])
+    rep.section("autostart" + ("" if loaded else " -- inside hl.on(\"hyprland.start\", ...) in %s" % files["autostart"]))
     used_execs = set()
-    for a in ctx["autostart"]:
-        line = ctx["forms"]["autostart_exec"] % a["cmd"].replace("\\", "\\\\").replace('"', '\\"')
-        hits = [x for x in cfg.execs if same_exec(x["cmd"], a["cmd"])]
-        for x in hits:
-            used_execs.add(x["id"])
+    for a in starts if loaded or own else []:
+        hits = own_start[a["label"]]
+        used_execs.update(x["id"] for x in hits)
         if hits:
-            rep.row("ok", a["label"], hits[0]["at"])
+            rep.row("note" if loaded else "ok", a["label"], twice % hits[0]["at"] if loaded else hits[0]["at"])
+        elif loaded:
+            rep.row("ok", a["label"], "lares.lua")
         else:
-            rep.row("MISSING", a["label"], "add (%s):" % a["why"], line)
+            rep.row("MISSING", a["label"], "add (%s):" % a["why"], "hl.exec_cmd(%s)" % lua_quote(a["cmd"]))
 
     # ---- the displays (Panorama) ----
     panorama_rows(rep, ctx["hypr_dir"])
 
     # ---- the rest of the config that names the shell ----
     rep.section("other lines that name the shell")
-    globals_ = set(ctx["globals"])
+    globals_ = {a["name"] for a in lares.actions if not a.get("run")} | set(ctx["own_globals"])
     for b in cfg.binds:
-        if b["id"] in seen_binds:
-            continue
-        if b["disp"][0] == "global" and b["disp"][1] not in globals_:
-            rep.row("STALE", b["keys"], "%s binds lares:%s, a global the shell does not have" % (b["at"], b["disp"][1]))
-        elif b["disp"][0] == "global" and lock_key_unmodded(b["mk"]):
+        kind, v = b["disp"]
+        on = lambda name, keys=b["keys"]: bind_line(lares.by_name[name], keys) if name in lares.by_name else None      # noqa: E731
+        if kind == "global" and v not in globals_:
+            rep.row("STALE", b["keys"], "%s binds lares:%s, a global the shell does not have" % (b["at"], v))
+        elif kind == "global" and lock_key_unmodded(b["mk"]):
             rep.row("STALE", b["keys"], "%s binds lares:%s on a bare lock key, which never fires on Hyprland 0.57 (the key is "
-                    "matched WITH its own modifier: the shell's line is above)" % (b["at"], b["disp"][1]))
-        elif b["disp"][0] == "oldglobal":
-            rep.row("STALE", b["keys"], "%s binds quickshell:%s, the OLD app id: the line is hl.dsp.global(\"lares:%s\")" % (b["at"], b["disp"][1], b["disp"][1]))
-        elif b["disp"][0] == "exec":
-            for why in stale_reasons(b["disp"][1], ctx):
-                rep.row("STALE", b["keys"], "%s %s" % (b["at"], why))
+                    "matched WITH its own modifier); the line is" % (b["at"], v), on(v, ("CAPS + " if b["mk"][1] == "caps_lock" else "MOD2 + ") + b["keys"]))
+        elif kind == "oldglobal":
+            rep.row("STALE", b["keys"], "%s binds quickshell:%s, the OLD app id (the shell's is lares); the line is" % (b["at"], v), on(v))
+        elif kind == "exec" and not lares.action_of(b["disp"]):
+            why = stale_reasons(v, ctx)
+            w = [os.path.basename(x) for x in words(v)]
+            what = "restart" if {"fallback", "restart"} & set(w) else "screenshot" if "shot.sh" in w else ""
+            if why:
+                rep.row("STALE", b["keys"], "%s %s%s" % (b["at"], "; ".join(why), "; the line is" if what else ""), on(what))
     old_ns = (ctx.get("old") or {}).get("namespaces", {})
     for r in cfg.rules:
         if r["ns"] in old_ns:
@@ -513,16 +657,21 @@ def check(ctx, summary):
             continue
         for why in stale_reasons(x["cmd"], ctx):
             rep.row("STALE", "exec_cmd", "%s %s" % (x["at"], why))
-        first = (words(x["cmd"]) or [""])[0]
+        cmd = words(x["cmd"]) or [""]
         for n in ctx.get("notes", []):
-            if first in n["programs"]:
+            if cmd[0] in n["programs"]:
                 rep.row("note", "exec_cmd", "%s %s" % (x["at"], n["note"]))
+        for programs, kind, why in REPLACED:
+            for p in [os.path.basename(w) for w in cmd if os.path.basename(w) in programs][:1]:
+                rep.row(kind, "exec_cmd", "%s starts %s: %s. The line can go" % (x["at"], p, why))
 
     counts = rep.counts
     if summary:
         n = rep.problems()
         if n == 0:
-            print("your Hyprland config has every line the shell needs")
+            print("your Hyprland config has every line the shell needs" + (" (%s loads lares.lua)" % loaded if loaded else ""))
+        elif not loaded and not own and n == 1:
+            print("%s. Add at the end of %s: %s" % (no_config(ctx) or "nothing in it loads Lares yet", tilde(os.path.join(ctx["hypr_dir"], "hyprland.lua")), load_line(ctx["shell"])))
         else:
             print("%d line(s) of your Hyprland config differ from what the shell needs (%s): lares binds shows them"
                   % (n, ", ".join("%d %s" % (counts[k], k) for k in Report.PROBLEMS if counts[k])))
@@ -530,6 +679,172 @@ def check(ctx, summary):
     rep.print()
     print("%s -- nothing was written" % ", ".join("%d %s" % (counts[k], k) for k in Report.PROBLEMS))
     return 0 if rep.problems() == 0 else 1
+
+
+# ==================================================================================================
+# keys
+# ==================================================================================================
+MODS = ((64, "SUPER"), (4, "CTRL"), (1, "SHIFT"), (8, "ALT"), (2, "CAPS"), (16, "MOD2"), (32, "MOD3"), (128, "MOD5"))
+OTHER_MODS = ("SUPER + ALT", "SUPER + CTRL", "SUPER + CTRL + ALT", "SUPER + SHIFT + ALT", "SUPER + CTRL + SHIFT")
+
+
+def live_binds(path):
+    """Hyprland's own list; None when it did not answer. A bind of a keycode has no name to compare."""
+    try:
+        rows = json.load(open(path)) if path else None
+        return [{"at": "", "mk": (b["modmask"], b["key"].lower()), "disp": ("live", b.get("description") or ""),
+                 "keys": " + ".join([n for m, n in MODS if b["modmask"] & m] + [b["key"].upper() if len(b["key"]) == 1 else b["key"]])}
+                for b in rows if b["key"] and not b.get("submap")] if isinstance(rows, list) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def keys(ctx, live_path, count, table_only=False):
+    """The list; with table_only the basic set alone, as the text of a lares_keys table ("" when there is none to propose)."""
+    cfg, lares = Config(ctx["hypr_dir"]), Lares(ctx["lua"], ctx["shell"], ctx["lock"])
+    live = live_binds(live_path)
+    taken, has = {}, {}
+    for b in cfg.binds + (live or []):
+        name = b["disp"][1][len("lares:"):] if b["disp"][0] == "live" and b["disp"][1].startswith("lares:") else lares.action_of(b["disp"])
+        if b["mk"] not in taken and name in lares.by_name:
+            has.setdefault(name, []).append(b)
+        taken.setdefault(b["mk"], b)
+    off = {k for k, v in (ctx["modules"] or {}).items() if v is False}
+    off |= ({"picker"} if "clipboard" in off else set()) | ({"audio"} if "volume" in off else set())
+    off |= {a["name"] for a in lares.actions if a["name"].startswith("dictate")} if ctx["dictation"] is False else set()
+    nothing = {a["name"]: why for a in lares.actions for start, why in ctx["nothing"].items() if a["name"].startswith(start) and a["name"] not in off and a["name"] not in has}
+
+    if count:
+        print(sum(len(v) for v in has.values()))
+        return 0
+    without = [a for a in lares.actions if a["name"] not in has and a["name"] not in off and a["name"] not in nothing]
+    given = {modmask_key(a["key"]) for a in without}
+    free, yours = [], []
+    for a in without:
+        mk = modmask_key(a["key"])
+        if mk not in taken:
+            free.append((a, a["key"]))
+        elif a["key"].split(" + ")[-1].startswith("XF86"):     # a key made for this one thing: another key would be no proposal
+            yours.append((a, taken[mk]))
+        else:
+            for mods in OTHER_MODS:
+                k = "%s + %s" % (mods, a["key"].split(" + ")[-1])
+                if modmask_key(k) not in taken and modmask_key(k) not in given:
+                    given.add(modmask_key(k))
+                    free.append((a, k))
+                    break
+            else:
+                yours.append((a, taken[mk]))
+    loaded = bool(cfg.loads) or any(b["disp"][1].startswith("lares:") for b in live or [])     # lares.lua signs its binds
+    table = loaded or not has
+    first = table and not loaded
+    code = {a["name"]: '["%s"] = "%s",' % (k, a["name"]) if table else bind_line(a, k) for a, k in free}
+    # a command's bind is long: it does not push the words of the others aside
+    width = max([len(c) for n, c in code.items() if table or len(c) < 80] or [0])
+    def line(a): return "    %-*s  -- %s" % (width, code[a["name"]], a["does"])      # noqa: E306
+    basic = [a for a, _ in free if a.get("basic")]
+    rest = [a for a, _ in free if not a.get("basic")]
+    if table_only:
+        return "\n".join(["lares_keys = {"] + [line(a) for a in basic] + ["}"]) + "\n" if basic and table else ""
+    print("lares keys -- what can have a key, what has one, and a free key for the rest. Which keys you use is up to you.")
+    if live is None:
+        print("(Hyprland did not answer: a key is called free when no .lua file of %s binds it)" % tilde(ctx["hypr_dir"]))
+    if has:
+        print("\nHAVE A KEY")
+        for a in lares.actions:
+            for b in has.get(a["name"], []):
+                print("  %-30s %-26s %s" % (b["keys"], a["name"], a["does"] + (" (%s)" % b["at"] if b["at"] else "")))
+    if no_config(ctx):
+        print("\n(%s)" % no_config(ctx))
+    if first:
+        print("\nTO BEGIN WITH -- at the end of %s; every key here is free" % tilde(os.path.join(ctx["hypr_dir"], "hyprland.lua")))
+        print("\n".join(["    lares_keys = {"] + ["    " + line(a) for a in basic] + ["    }", "    " + load_line(ctx["shell"])]))
+    elif basic:
+        print("\nTHE BASIC SET, without a key -- %s; every key here is free" % ("for your lares_keys" if table else "lines for your config"))
+        print("\n".join(line(a) for a in basic))
+    if rest:
+        print("\nCAN HAVE A KEY -- %s; every key here is free, and any other will do" % ("more lines for the table" if first else "for your lares_keys" if table else "lines for your config"))
+        print("\n".join(line(a) for a in rest))
+    if yours:
+        print("\nYOUR OWN, and fine -- these keys run something of yours. Lares can take one over when that line goes")
+        for a, b in yours:
+            what = "" if b["disp"][0] == "live" else describe(b["disp"])
+            print("  %-30s %-26s %s" % (a["key"], a["name"], "now: %s" % " ".join(x for x in (what, "(%s)" % b["at"] if b["at"] else "in Hyprland's list") if x)))
+    if off:
+        print("\n(switched off in lares.jsonc, so not listed: %s)" % ", ".join(a["name"] for a in lares.actions if a["name"] in off))
+    for why in dict.fromkeys(nothing.values()):
+        print("\n(not listed: %s. %s)" % (", ".join(n for n in nothing if nothing[n] == why), why[0].upper() + why[1:]))
+    return 0
+
+
+# ==================================================================================================
+# add: lines in a file of yours, for `lares setup --run`, which shows them and asks
+# ==================================================================================================
+def with_hypridle(text, act):
+    """The text of hypridle.conf whose general block runs the Lares lock; what stood there stays as a comment."""
+    want = [("lock_cmd", act), ("before_sleep_cmd", act), ("inhibit_sleep", "3")]
+    lines = text.split("\n")
+    top = next((n for n, l in enumerate(lines) if re.match(r"\s*general\s*\{", l)), None)
+    if top is None:
+        return "general {\n%s}\n%s" % ("".join("    %s = %s\n" % w for w in want), "\n" + text if text.strip() else "")
+    end = next((n for n in range(top + 1, len(lines)) if re.match(r"\s*\}", lines[n])), None)
+    if end is None or "}" in lines[top]:
+        raise Refused("its general block is written in a way this cannot follow: the three lines are yours to add")
+    body = []
+    for l in lines[top + 1:end]:
+        m = re.match(r"(\s*)(\w+)\s*=", l)
+        body.append(m.group(1) + "# " + l.strip() if m and m.group(2) in dict(want) else l)
+    return "\n".join(lines[:top + 1] + ["    %s = %s" % w for w in want] + body + lines[end:])
+
+
+def add(args):
+    """The change as "<key> <file>" and a diff; with --write <key> it is written, if it is still the one that was shown."""
+    if args.what == "hypridle":
+        path = args.file
+        old = read_text(path)[1] if os.path.exists(path) else ""
+        new = with_hypridle(old, args.text)
+    elif args.what == "path":
+        path = args.file
+        old = read_text(path)[1] if os.path.exists(path) else ""
+        new = (old if old.endswith("\n") or not old else old + "\n") + args.text + "\n"
+    else:
+        ctx = json.load(open(args.ctx))
+        cfg, path = Config(ctx["hypr_dir"]), os.path.join(ctx["hypr_dir"], "hyprland.lua")
+        load = load_line(ctx["shell"])
+        if args.what == "keys" and cfg.loads:
+            path = os.path.join(ctx["hypr_dir"], cfg.loads[0]["file"])
+        if no_config(ctx):
+            raise Refused("%s. The line is %s" % (no_config(ctx), args.text or load))
+        old = read_text(path)[1]
+        end = old if old.endswith("\n") or not old else old + "\n"
+        if args.what == "keys":
+            table = keys(ctx, args.live, False, True)
+            if cfg.tables or not table:
+                raise Refused("`lares keys` lists what can have a key: which one is up to you")
+            if cfg.loads:                   # lares.lua reads the table as it is loaded: it stands above that line
+                lines = old.split("\n")
+                n = cfg.loads[0]["line"] - 1
+                new = "\n".join(lines[:n] + table.rstrip("\n").split("\n") + lines[n:])
+            else:
+                new = end + table + load + "\n"
+        elif args.what == "load":
+            if cfg.loads or cfg.tables:
+                raise Refused("this one is yours: `lares binds` shows the lines that differ")
+            new = end + load + "\n"
+        else:
+            new = end + args.text + "\n"
+    key = sha((old + "\0" + new).encode("utf-8"))
+    if not args.write:
+        print(key, path)
+        sys.stdout.write("".join(l if l.endswith("\n") else l + "\n" for l in difflib.unified_diff(
+            old.splitlines(True), new.splitlines(True), tilde(path) + " (now)", tilde(path) + " (after)", n=1) if not l.startswith("@@")))
+        return 0
+    if key != args.write:
+        raise Refused("%s changed while it was shown: nothing was written" % tilde(path))
+    real = os.path.realpath(path)
+    os.makedirs(os.path.dirname(real), exist_ok=True)
+    write_whole(real, new.encode("utf-8"), os.stat(real).st_mode & 0o777 if os.path.exists(real) else 0o644)
+    return 0
 
 
 # ==================================================================================================
@@ -757,6 +1072,14 @@ def main():
     c = sub.add_parser("check")
     c.add_argument("--ctx", required=True)
     c.add_argument("--summary", action="store_true")
+    k = sub.add_parser("keys")
+    k.add_argument("--ctx", required=True)
+    k.add_argument("--live", default="")
+    k.add_argument("--count", action="store_true")
+    a = sub.add_parser("add")
+    a.add_argument("what", choices=["load", "keys", "line", "hypridle", "path"])
+    for o in ("--ctx", "--live", "--text", "--file", "--write"):
+        a.add_argument(o, default="")
     m = sub.add_parser("cleanup-marks")
     m.add_argument("--state", required=True)
     m.add_argument("--persist", required=True)
@@ -765,6 +1088,14 @@ def main():
     args = ap.parse_args()
     if args.cmd == "check":
         return check(json.load(open(args.ctx)), args.summary)
+    if args.cmd == "keys":
+        return keys(json.load(open(args.ctx)), args.live, args.count)
+    if args.cmd == "add":
+        try:
+            return add(args)
+        except Refused as e:
+            print(e, file=sys.stderr)
+            return 1
     return cmd_cleanup(args)
 
 

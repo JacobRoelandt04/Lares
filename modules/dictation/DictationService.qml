@@ -1350,19 +1350,12 @@ Item {
     }
 
     // ---- the clipboard -----------------------------------------------------------------------------------------------------------
-    Process {
+    TextCopier {
         id: copier
         command: root.copyCommand
-        property string pending: ""
-        onStarted: {
-            copier.write(copier.pending);
-            copier.stdinEnabled = false;
-        }
     }
     function _copy(text: string): void {
-        copier.pending = text;
-        copier.stdinEnabled = true;
-        copier.running = true;
+        copier.copy(text, false, null);
         root._note({ ev: "copied", text: text });
     }
 

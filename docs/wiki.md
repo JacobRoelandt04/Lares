@@ -61,7 +61,7 @@ How it learns
 - The day rolls at `rolloverHour`; an article nobody saw carries over.
 
 Refilling
-- When a tab has `askAt` unseen entries left, one notification asks to process `batchSize` new ones, with two buttons. **Process 30 now** starts the
+- When a tab has `askAt` unseen entries left, and there is a model to process with (ollama is installed, or `ollamaUrl` names another machine), one notification asks to process `batchSize` new ones, with two buttons. **Process 30 now** starts the
   batch (a notification shows progress). **Later** closes the ask for 24 h (`reaskMs`; kept in `state.json`, so a restart does not post it again,
   and the count dropping does not bring it back sooner), then it asks again. A click on the card body only opens the wiki on that tab: it no longer
   starts a GPU batch. The buttons of a stale card (an ask already answered, deferred or closed, or a batch running) start nothing: Process opens the
@@ -83,7 +83,8 @@ Refilling
     puts the mode back afterwards unless you changed it meanwhile. Without the rule a batch that needs the restart pauses and the progress card says so.
 - Discover draws from Wikipedia's Good and Featured articles by 13 subject families (history, geography, people, visual and performing arts, literature,
   philosophy, society, physical and life sciences, earth, technology, everyday life) plus the far side of computing as a guest. Deepen has five families:
-  installed Arch wiki pages, Arch wiki pages to discover, Wikipedia computing, Arch tips and tricks, other wikis (Gentoo, kernel docs, freedesktop). Families and
+  installed Arch wiki pages, Arch wiki pages to discover, Wikipedia computing, Arch tips and tricks, other wikis (Gentoo, kernel docs, freedesktop). What is
+  installed is your own system's list, whatever the distribution; outside Arch, where a package is often called otherwise, the commands count too. Families and
   their glyphs and hues are in `modules/wiki/data/families.json`.
 - Kept in: pool and pictures under `$XDG_CACHE_HOME/lares/wiki/` (index, entries, images); the day's picks, seen set, choices, interest and asks in
   `$XDG_STATE_HOME/lares/wiki/state.json`.
@@ -116,7 +117,7 @@ service's `lastError`). `.examples/wiki.jsonc` has every key.
 | `jevCapUsd` | what one batch may spend at Jev (0 .. 10) | 0.04 |
 | `models.write`, `judge` | the local writer and judge ("" = `tools/wiki/data/models.json`'s) | "" |
 
-The card's look and motion (width, slide time, auto-advance, the carve) are tuned in `mockups/wiki.qml`; Save writes the module.
+The card's look and motion (width, slide time, auto-advance, the carve) are tuned in `mockups/wiki.qml`; Save brings it to your shell.
 
 ## How it is built
 
@@ -153,8 +154,8 @@ Service pair: `WikiService` (live) / `WikiMock` (mock shell and mockup), one per
 - The look of the card (width, picture slide time, the band of buttons): `mockups/wiki.qml` (`quickshell -p ~/.config/quickshell/mockups/wiki.qml`), change on
   the panel, Save; or the properties at the top of `modules/wiki/WikiPopup.qml` and `modules/wiki/WikiStyle.qml`.
 - A veil (pace, frame rate, line weight, how much hue, each pattern's own numbers): the mockup's **Veils** tab, one sub-tab per pattern; the Run
-  tab's **veil** box shows one pattern on every card (scenario `noImage` has two entries with no picture, `Systemd` has a logo). Save writes
-  `modules/wiki/WikiVeilStyle.qml`. A shader (`modules/wiki/shaders/`) is rebaked with `tools/dev/bake_shaders.sh wiki_veil`.
+  tab's **veil** box shows one pattern on every card (scenario `noImage` has two entries with no picture, `Systemd` has a logo). Its
+  values are those of `modules/wiki/WikiVeilStyle.qml`. A shader (`modules/wiki/shaders/`) is rebaked with `tools/dev/bake_shaders.sh wiki_veil`.
 - A family's name, glyph or hue: `modules/wiki/data/families.json`.
 - Proof: `tools/dev/smoke.sh mockups/wiki.qml`, `tools/dev/wiki_mockup.sh`, `tools/dev/mockup_panel_test.sh mockups/wiki.qml`, `tools/dev/config_loaders_probe.sh` (`wiki.jsonc`),
   `tools/dev/sheet_check.sh`; for the veils `tools/dev/wiki_veil_probe.sh` (with its ARMs) and `tools/dev/wiki_veil_sheet.sh` (every veil, light and dark, to PNG).

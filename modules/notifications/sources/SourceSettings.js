@@ -203,16 +203,15 @@ DEFAULTS.battery = {
     enabled: true,
     // Highest first or not (they are sorted): each level that the charge falls to, while discharging, replaces the
     // card of the one before (ONE key) until charging starts. `hibernate` puts the Hibernate button on the card
-    // (a dud until the machine can hibernate: see `hibernate` below). `timeoutMs` absent = the urgency's own.
+    // (once the machine can: see `hibernate` below). `timeoutMs` absent = the urgency's own.
     // 15 % is the OSD's (its battery card; the two would duplicate each other): a toast says it at 8 and 3 % -- add
     // { "pct": 15, "urgency": "normal" } to have both.
     levels: [
         { pct: 8, urgency: "critical", hibernate: true, timeoutMs: 60000, breakDnd: false },
         { pct: 3, urgency: "critical", hibernate: true, timeoutMs: -1, breakDnd: true }
     ],
-    // What the Hibernate button does: "dud" says it is not set up yet (the machine has no resume device), "systemctl"
-    // runs `systemctl hibernate`.
-    hibernate: "dud",
+    // What the Hibernate button runs: "power" what the power button's does (no button while it has none), "systemctl" `systemctl hibernate`.
+    hibernate: "power",
     // "Charged to 80 %": the pack reached its target (the charge limit, or 100). Off: the OSD's battery card says it.
     limitReached: false,
     // The discharge stays `factor` times above the usual (and at least `minW` watts) for `minutes`: a runaway
@@ -220,7 +219,7 @@ DEFAULTS.battery = {
     // `warmupMin` minutes of learning.
     fastDrain: { enabled: true, factor: 2, minW: 15, minutes: 5, tauMin: 30, warmupMin: 10 }
 };
-LIMITS["battery.hibernate"] = ["dud", "systemctl"];
+LIMITS["battery.hibernate"] = ["power", "systemctl"];
 LIMITS["battery.fastDrain.factor"] = [1.2, 20];
 LIMITS["battery.fastDrain.minW"] = [1, 300];
 LIMITS["battery.fastDrain.minutes"] = [1, 120];
@@ -269,8 +268,8 @@ DEFAULTS.usb = {
     mount: true,
     // Mount opens the drive too (false: it mounts it, and the card offers Open).
     openAfterMount: true,
-    // What Open runs, detached; `{path}` is the first mount point. The default is the Super+E window (yazi in kitty).
-    openCommand: ["kitty", "-o", "background_opacity=0.75", "--title", "yazi", "yazi", "{path}"],
+    // What Open runs, detached; `{path}` is the first mount point. []: the shell's own way to open a folder (NotificationSources.filesCommand).
+    openCommand: [],
     // A card when a drive vanishes while it was still mounted (its files may be damaged).
     unsafeWarn: true,
     // How long "can be removed" stays once the drive has gone, seconds (0: it goes with the drive).

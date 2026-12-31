@@ -2,17 +2,17 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
-import "../../common/theme"
 import "../../common/components"
 import "PanelWords.js" as Words
 
 // =============================================================================
-// VpnPanel.qml -- the globe's panel (ProtonVPN only). WHERE: pick a country, then a city, then a server with its load -- or ask for
+// VpnPanel.qml -- the globe's panel. Two sources share it: ProtonVPN (Where, Protection) and the VPNs NetworkManager holds itself (Saved, VpnSavedPage). Each has its
+// tabs only where it exists: with Proton alone there is no Saved, without Proton there is only Saved, and with neither the panel says how to get one. WHERE: pick a country, then a city, then a server with its load -- or ask for
 // the fastest, or a random one; the filters Secure Core / P2P / Tor narrow every list; a search field runs over the countries.
 // PROTECTION: NetShield (off / malware only / malware, ads and trackers), the kill switch (off / standard: the CLI has no more),
 // IPv6, a custom DNS server, and the auto-tunnel switch ("Tunnel on Public networks").
 //
-//   vm   an AerialService or an AerialMock (facts `proton`, `catalog`, `config`; intents vpnConnect, vpnDisconnect, vpnSet,
+//   vm   an AerialService or an AerialMock (facts `proton`, `vpn`, `catalog`, `config`; intents vpnConnect, vpnDisconnect, vpnSet,
 //        setAutoTunnel, refreshCatalog)
 //
 // Proton signed out (or not installed) is said plainly with the way out: `protonvpn signin` in a terminal. The catalogue is Proton's
@@ -38,10 +38,15 @@ PanelFrame {
     // nothing is known of the sign-in yet, because it is in a keyring that is still locked
     readonly property bool keyringLocked: panel.installed && panel.p.signedIn === "unknown" && panel.p.locked === true
     readonly property bool tunnelUp: !!panel.p && (panel.p.state === "up" || panel.p.state === "connecting")
-    readonly property bool wantsKeys: panel.page === "protection" || (panel.page === "where" && panel.selCountry === "")
+    readonly property var vpn: panel.vm ? panel.vm.vpn : null
+    readonly property bool hasSaved: !!panel.vpn && panel.vpn.saved.length > 0
+    // the tunnel that counts is one of the saved ones: the head speaks of it
+    readonly property bool savedCounts: !!panel.vpn && panel.vpn.tunnel.by !== "" && panel.vpn.tunnel.by !== "proton"
+    readonly property bool wantsKeys: panel.page === "saved" ? savedPage.asked : panel.page === "protection" || (panel.page === "where" && panel.selCountry === "")
 
-    title: "ProtonVPN"
-    subtitle: !panel.installed ? "ProtonVPN is not installed."
+    title: panel.installed && !panel.hasSaved ? "ProtonVPN" : "VPN"
+    subtitle: panel.savedCounts ? panel.vpn.tunnel.name + (panel.vpn.tunnel.state === "up" ? " is up" : panel.vpn.tunnel.state === "connecting" ? ": connecting" : ": disconnecting")
+        : !panel.installed ? (panel.hasSaved ? "No tunnel" : "No VPN is set up.")
         : panel.signedOut ? "Signed out."
         : panel.keyringLocked ? "The keyring is locked."
         : panel.p.signedIn === "unknown" ? "Asking ProtonVPN."
@@ -49,8 +54,21 @@ PanelFrame {
         : panel.p.state === "connecting" ? "Connecting"
         : panel.p.state === "disconnecting" ? "Disconnecting"
         : panel.p.state === "failed" ? "The tunnel could not be raised." : "No tunnel"
-    subtitleTone: !panel.installed || panel.p && panel.p.state === "failed" ? 3 : panel.p && panel.p.state === "up" ? 5 : 1
-    tabs: [{ id: "where", label: "Where" }, { id: "protection", label: "Protection" }]
+    subtitleTone: panel.savedCounts ? (panel.vpn.tunnel.state === "up" ? 5 : 1) : panel.p && panel.p.state === "failed" ? 3 : panel.p && panel.p.state === "up" ? 5 : 1
+    tabs: (panel.installed ? [{ id: "where", label: "Where" }, { id: "protection", label: "Protection" }] : panel.hasSaved ? [] : [{ id: "where", label: "Where" }])
+        .concat(panel.hasSaved ? [{ id: "saved", label: "Saved" }] : [])
+    onTabsChanged: {
+        if (!panel.tabs.some(t => t.id === panel.page))
+            panel.page = panel.tabs[0].id;
+    }
+    // a password is asked for: that page, whatever was open
+    readonly property bool _asked: savedPage.asked
+    on_AskedChanged: panel._showAsk()
+    Component.onCompleted: panel._showAsk()
+    function _showAsk(): void {
+        if (panel._asked)
+            panel.page = "saved";
+    }
 
 
     // Enter in the DNS field and the "Set DNS" button do the same: set it, then clear the field
@@ -123,6 +141,15 @@ PanelFrame {
     }
 
     // =====================================================================================================================================
+    VpnSavedPage {
+        id: savedPage
+        look: panel.look
+        vm: panel.vm
+        shown: panel.page === "saved"
+        onDismissed: panel.dismissed()
+    }
+
+    // =====================================================================================================================================
     PanelPage {
         look: panel.look
         pageId: "where"
@@ -132,11 +159,12 @@ PanelFrame {
             look: panel.look
             PText {
                 look: panel.look
-                tone: panel.signedOut ? 0 : 3
+                tone: panel.signedOut || !panel.installed ? 0 : 3
                 width: parent.width
                 wrapMode: Text.WordWrap
                 shown: !panel.ready
-                text: !panel.installed ? "The ProtonVPN command line tool is not installed on this machine."
+                text: !panel.installed ? "Save one in NetworkManager and it is listed here. A WireGuard file: nmcli connection import type wireguard file office.conf. An OpenVPN file: the same with "
+                    + "type openvpn and NetworkManager's plugin for it. ProtonVPN needs its command line tool, protonvpn."
                     : panel.signedOut ? "ProtonVPN is signed out. Open a terminal and run: protonvpn signin"
                     : panel.keyringLocked ? "ProtonVPN's sign-in is in the keyring, which is locked. It opens with your password at the lock screen."
                     : "Waiting for ProtonVPN to answer."
@@ -225,7 +253,6 @@ PanelFrame {
                 visible: panel.selCountry === ""
                 placeholder: "Search countries"
                 fontFamily: panel.look.fontFamily
-                surfaceColor: Theme.listBox
                 onEscaped: panel.dismissed()
             }
             PText {

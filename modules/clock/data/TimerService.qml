@@ -7,6 +7,8 @@ import Quickshell.Io
 import "../../common/notify"
 import "../../common/system"
 import "timers.js" as T
+import "pomo_history.js" as PH
+import "../../common/locale"
 
 // =============================================================================
 // TimerService.qml -- the clock's countdown, pomodoro, stopwatch and alarms.
@@ -58,6 +60,20 @@ Item {
     // The popup is open on the timers: they are being watched, so nothing
     // pops up (the sound still plays).
     property bool attended: false
+    // Written by the shell: the session is locked. A lock or suspend past a
+    // break's end counts as genuinely away so it never penalizes adherence.
+    property bool locked: false
+    property double _sleepAt: 0
+    property double _lastWallAt: 0
+
+    onLockedChanged: {
+        if (!svc.pomoHistory || !svc.pomoHistory.pendingBreak)
+            return;
+        if (svc.locked)
+            svc._updatePomoHistory(PH.recordAwayStart(svc.pomoHistory, svc.now()));
+        else
+            svc._updatePomoHistory(PH.recordAwayEnd(svc.pomoHistory, svc.now()));
+    }
 
     // ---- Settings (persisted) ------------------------------------------------
     // What a right-click on a duration puts back, and where each starts before the user has set it (clock.jsonc focusMin / shortMin /
@@ -76,11 +92,10 @@ Item {
     property real snoozeMs: 9 * 60000
     // The countdown's time in a new session (countdownMin, read as the shell starts).
     property real defaultCountdownMs: 5 * 60000
-    // Each kind's sound: a file name of the player's soundDir, a path ("~/" the home) or "none". One that is not there plays the
-    // default instead: the file is checked when the setting changes (`soundCheck`), never at the ring, where pw-play would exit at once
-    // and the loop retry it every 600 ms until `ringMaxMs`.
-    readonly property var defaultSounds: ({ countdown: "alarm-clock-elapsed.oga", pomodoro: "complete.oga", alarm: "alarm-clock-elapsed.oga" })
-    property var sounds: svc.defaultSounds
+    // Each kind's sound: a file name of the player's soundDir, a path ("~/" the home) or "none", what each is until the user names one. One
+    // that is not there is silent: the file is checked when the setting changes (`soundCheck`), never at the ring, where pw-play would exit at
+    // once and the loop retry it every 600 ms until `ringMaxMs`.
+    property var sounds: ({})
     // 0..1; below 0 the sound server's stream level
     property real volume: -1
     // do-not-disturb is on (the notifications' state), and whether the sounds play under it; the card is shown either way
@@ -121,6 +136,9 @@ Item {
     readonly property bool inProgress: T.inProgress(svc.countdown, svc.pomodoro, svc.stopwatch)
     // Bumped whenever the alarm list changes, for bindings that walk it.
     property int alarmSerial: 0
+    // Daily/historical Pomodoro sessions & break-adherence record (pomo-history.json).
+    property var pomoHistory: PH.empty()
+    property int pomoHistorySerial: 0
     readonly property alias alarms: alarmModel
     readonly property alias laps: lapModel
 
@@ -196,10 +214,30 @@ Item {
     // =========================================================================
     //  Pomodoro
     // =========================================================================
+    function _updatePomoHistory(next) {
+        svc.pomoHistory = next;
+        svc.pomoHistorySerial += 1;
+        svc._saveHistory();
+    }
+    function setPomoHistory(hist) {
+        svc.pomoHistory = PH.ingest(hist);
+        svc.pomoHistorySerial += 1;
+        svc._saveHistory();
+    }
+    function todayPomoSummary() {
+        void svc.pomoHistorySerial;
+        return PH.daySummary(svc.pomoHistory, PH.dateKey(svc.now()));
+    }
     function pomoStart() {
+        const before = svc.pomodoro;
+        const now = svc.now();
         svc._touch("pomodoro");
         svc._unring("pomodoro");
-        svc.pomodoro = T.pomoStart(svc.pomodoro, svc._cfg(), svc.now());
+        svc.pomodoro = T.pomoStart(svc.pomodoro, svc._cfg(), now);
+        if (svc.pomodoro.state === "running" && svc.pomodoro.phase === "focus"
+            && (before.state === "idle" || before.state === "waiting")) {
+            svc._updatePomoHistory(PH.recordFocusStarted(svc.pomoHistory, now));
+        }
         svc._changed();
     }
     function pomoPause() {
@@ -212,21 +250,87 @@ Item {
         svc._changed();
     }
     function pomoSkip() {
+        const before = svc.pomodoro;
+        const now = svc.now();
         svc._unring("pomodoro");
-        svc.pomodoro = T.pomoSkip(svc.pomodoro, svc._cfg(), svc.now());
+        svc.pomodoro = T.pomoSkip(svc.pomodoro, svc._cfg(), now);
+        if ((before.state === "running" || before.state === "paused")
+            && (before.phase === "short" || before.phase === "long")) {
+            svc._updatePomoHistory(PH.recordBreakDone(
+                svc.pomoHistory, now, before.phase, before.phaseMs, true, !!before.continueCycle));
+        }
         svc._changed();
     }
     function pomoReset() {
         svc._unring("pomodoro");
         svc.pomodoro = T.pomoFresh();
+        svc._updatePomoHistory(PH.clearPending(svc.pomoHistory));
         svc._changed();
     }
-    function pomoRemainingMs() {
+    function setPomoContinueCycle(on) {
         const p = svc.pomodoro;
-        if (p.state === "running") return Math.max(0, p.endsAt - svc.now());
-        if (p.state === "paused") return p.remainMs;
-        if (p.state === "waiting" && p.next) return T.phaseLength(svc._cfg(), p.next.phase);
-        return svc.focusMs;
+        if (p.state === "idle" || !!p.continueCycle === !!on)
+            return;
+        svc.pomodoro = Object.assign({}, p, { continueCycle: !!on });
+        svc._changed();
+    }
+    function pomoContinueCycle() {
+        const p = svc.pomodoro;
+        if (p.state === "idle") {
+            svc.pomoStart();
+            return;
+        }
+        if (p.state === "waiting" && p.next && p.next.phase === "long") {
+            svc.pomodoro = Object.assign({}, p, { continueCycle: true });
+            svc.pomoStart();
+            return;
+        }
+        if ((p.state === "running" || p.state === "paused") && p.phase === "long") {
+            svc._unring("pomodoro");
+            svc.setPomoContinueCycle(true);
+            return;
+        }
+        svc.pomoStart();
+    }
+    function pomoStopBlock() {
+        const before = svc.pomodoro;
+        const now = svc.now();
+        svc._unring("pomodoro");
+        const hadActiveBreak = (before.state === "running" || before.state === "paused")
+            && (before.phase === "short" || before.phase === "long");
+        svc.pomodoro = T.pomoFresh();
+        svc._updatePomoHistory(PH.recordBlockStopped(
+            svc.pomoHistory, now, hadActiveBreak, before.phase, before.phaseMs));
+        svc._changed();
+    }
+    function toggleBreakExcused(dateKey, idx) {
+        svc._updatePomoHistory(PH.toggleBreakExcused(svc.pomoHistory, dateKey, idx));
+    }
+    function noteSleepBegan() {
+        const now = svc.now();
+        svc._sleepAt = now;
+        if (svc.pomoHistory && svc.pomoHistory.pendingBreak)
+            svc._updatePomoHistory(PH.recordAwayStart(svc.pomoHistory, now));
+    }
+    function noteSleepResumed() {
+        const now = svc.now();
+        const sleepAt = svc._sleepAt;
+        svc._sleepAt = 0;
+        if (svc.pomoHistory && svc.pomoHistory.pendingBreak) {
+            let h = svc.pomoHistory;
+            if (h.pendingBreak.awaySince > 0)
+                h = PH.recordAwayEnd(h, now);
+            else if (sleepAt > 0 && now > sleepAt)
+                h = PH.recordAwaySpan(h, sleepAt, now);
+            if (svc.locked)
+                h = PH.recordAwayStart(h, now);
+            if (h !== svc.pomoHistory)
+                svc._updatePomoHistory(h);
+        }
+        svc.evaluate();
+    }
+    function pomoRemainingMs() {
+        return T.pomoRemaining(svc.pomodoro, svc._cfg(), svc.now());
     }
     onFocusMsChanged: svc._save()
     onShortMsChanged: svc._save()
@@ -353,7 +457,7 @@ Item {
         const r = Object.assign({}, svc.ringing);
         r[kind] = info;
         svc.ringing = r;
-        const play = svc._soundPlays[kind] ?? svc.defaultSounds[kind];
+        const play = svc._soundPlays[kind] ?? "none";
         if (svc.sound && !info.late && !info.missed && play !== "none" && (svc.soundUnderDnd || !svc.dnd))
             svc.sound.play(kind, play, { loop: loop, maxMs: svc.ringMaxMs, volume: svc.volume >= 0 ? svc.volume : undefined });
         if (svc.notifier && !svc.attended) {
@@ -405,17 +509,25 @@ Item {
     Connections {
         target: Sleep.watcher
         ignoreUnknownSignals: true
+        function onAboutToSleep() {
+            svc.noteSleepBegan();
+        }
         function onResumed() {
-            svc.evaluate();
+            svc.noteSleepResumed();
         }
     }
 
     function _hhmm(ms) {
-        return Qt.formatDateTime(new Date(ms), "HH:mm");
+        return Notation.text(ms, "HH:mm");
     }
     function _dur(ms) {
-        const m = Math.round(ms / 60000);
-        return m >= 60 ? (Math.floor(m / 60) + " h" + (m % 60 ? " " + (m % 60) + " min" : "")) : m + " min";
+        const s = Math.max(0, Math.round(ms / 1000));
+        if (s < 60)
+            return s + " s";
+        const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+        if (h > 0)
+            return h + " h" + (m > 0 ? " " + m + " min" : "");
+        return sec === 0 ? m + " min" : m + " min " + sec + " s";
     }
 
     Connections {
@@ -427,6 +539,8 @@ Item {
                 else svc.dismiss("countdown");
             } else if (key === "pomodoro") {
                 if (id === "start") svc.pomoStart();
+                else if (id === "continue") svc.pomoContinueCycle();
+                else if (id === "stop") svc.pomoStopBlock();
                 else svc.dismiss("pomodoro");
             } else if (key === "alarm") {
                 if (id === "snooze") svc.snooze();
@@ -440,6 +554,13 @@ Item {
     // =========================================================================
     function evaluate() {
         const now = svc.now();
+        // Catch an unannounced wall-clock suspend gap (real wall clock only;
+        // synthetic TimerClock jumps in tests/mockups are not suspends).
+        if (!svc.clock && svc._lastWallAt > 0 && now - svc._lastWallAt > 45000
+            && svc.pomoHistory && svc.pomoHistory.pendingBreak && !(svc.pomoHistory.pendingBreak.awaySince > 0)) {
+            svc._updatePomoHistory(PH.recordAwaySpan(svc.pomoHistory, svc._lastWallAt, now));
+        }
+        svc._lastWallAt = now;
         let dirty = false;
 
         const c = T.countdownAdvance(svc.countdown, now);
@@ -459,13 +580,27 @@ Item {
 
         const p = T.pomoAdvance(svc.pomodoro, svc._cfg(), now);
         if (p.ended.length > 0) {
+            const cfg = svc._cfg();
+            let hist = svc.pomoHistory;
             svc.pomodoro = p.p;
             dirty = true;
             for (let i = 0; i < p.ended.length; i++) {
                 const e = p.ended[i];
+                const dur = e.phaseMs > 0 ? e.phaseMs : T.phaseLength(cfg, e.phase);
+                if (e.phase === "focus") {
+                    const nx = T.nextPhase(e.phase, e.session);
+                    const nextKind = nx ? nx.phase : "";
+                    const nextLen = nx ? T.phaseLength(cfg, nx.phase) : 0;
+                    hist = PH.recordFocusDone(hist, e.at, dur, nextKind, nextLen, svc.locked);
+                } else {
+                    hist = PH.recordBreakDone(hist, e.at, e.phase, dur, false, !!e.continueCycle);
+                    if (e.next && e.next.phase === "focus" && T.autoStarts(cfg, e.next))
+                        hist = PH.recordFocusStarted(hist, e.at);
+                }
                 svc.finished("pomodoro", { phase: e.phase, session: e.session, at: e.at,
                                            late: now - e.at > svc.lateToleranceMs, piece: e.session });
             }
+            svc._updatePomoHistory(hist);
             const e = p.ended[p.ended.length - 1];
             const late = now - e.at > svc.lateToleranceMs;
             svc._ring("pomodoro", { phase: e.phase, session: e.session, late: late },
@@ -512,18 +647,39 @@ Item {
         const at = late ? " (" + svc._hhmm(e.at) + ")" : "";
         if (e.phase === "focus") {
             const nx = T.nextPhase(e.phase, e.session);
-            const brk = nx.phase === "long" ? "long break" : "break";
-            if (p.state === "waiting")
-                return { title: "Focus " + n + " of 4 done" + at, body: "Time for a " + svc._dur(T.phaseLength(svc._cfg(), nx.phase)) + " " + brk,
-                         actions: [{ id: "start", label: "Start " + brk }] };
-            return { title: "Focus " + n + " of 4 done" + at, body: svc._dur(T.phaseLength(svc._cfg(), nx.phase)) + " " + brk + " started", actions: [] };
+            const isLong = nx.phase === "long";
+            const brk = isLong ? "long break" : "break";
+            if (p.state === "waiting") {
+                const actions = isLong
+                    ? [{ id: "start", label: "Start break" }, { id: "continue", label: "Another cycle" }, { id: "stop", label: "Stop here" }]
+                    : [{ id: "start", label: "Start break" }, { id: "stop", label: "Stop here" }];
+                return { title: "Focus " + n + " of 4 done" + at,
+                         body: "Time for a " + svc._dur(T.phaseLength(svc._cfg(), nx.phase)) + " " + brk,
+                         actions: actions };
+            }
+            if (isLong) {
+                return { title: "Focus 4 of 4 done" + at,
+                         body: svc._dur(T.phaseLength(svc._cfg(), nx.phase)) + " long break — stops after",
+                         actions: [{ id: "continue", label: "Another cycle" }, { id: "stop", label: "Stop here" }] };
+            }
+            return { title: "Focus " + n + " of 4 done" + at,
+                     body: svc._dur(T.phaseLength(svc._cfg(), nx.phase)) + " " + brk + " started",
+                     actions: [{ id: "stop", label: "Stop here" }] };
         }
         if (e.phase === "short") {
             if (p.state === "waiting")
-                return { title: "Break over" + at, body: "Focus " + (n + 1) + " of 4 is next", actions: [{ id: "start", label: "Start focus" }] };
+                return { title: "Break over" + at, body: "Focus " + (n + 1) + " of 4 is next",
+                         actions: [{ id: "start", label: "Start focus" }, { id: "stop", label: "Stop here" }] };
             return { title: "Break over" + at, body: "Focus " + (n + 1) + " of 4 started", actions: [] };
         }
-        return { title: "Pomodoro complete" + at, body: "Four sessions done", actions: [] };
+        if (e.continueCycle) {
+            if (p.state === "waiting")
+                return { title: "Long break over" + at, body: "Focus 1 of 4 is next",
+                         actions: [{ id: "start", label: "Start focus" }, { id: "stop", label: "Stop here" }] };
+            return { title: "Long break over" + at, body: "New cycle — Focus 1 of 4 started", actions: [] };
+        }
+        return { title: "Pomodoro complete" + at, body: "Four sessions done",
+                 actions: [{ id: "continue", label: "Another cycle" }] };
     }
 
     // One ticker: to the nearest deadline, at most 15 s ahead. A far
@@ -602,12 +758,12 @@ Item {
     //  Disk
     // =========================================================================
     // ---- the sounds' files ---------------------------------------------------------------------------------------------------------
-    // kind -> what its ring plays: a file the check found, "none", or (missing) the default; until the first check answers, the defaults
+    // kind -> what its ring plays: a file the check found, or "none"; nothing until the first check answers
     property var _soundPlays: ({})
     readonly property var _soundAsked: {
         const out = {};
-        for (const k of Object.keys(svc.defaultSounds)) {
-            const v = String(svc.sounds && svc.sounds[k] !== undefined ? svc.sounds[k] : svc.defaultSounds[k]);
+        for (const k of ["countdown", "pomodoro", "alarm"]) {
+            const v = String(svc.sounds?.[k] ?? "none");
             out[k] = v === "none" ? "none" : v.indexOf("~/") === 0 ? (Quickshell.env("HOME") || "") + v.slice(1) : v;
         }
         return out;
@@ -658,9 +814,9 @@ Item {
             const seen = soundSeen.text.split("\n");
             const plays = Object.assign({}, soundCheck.plays);
             soundCheck.kinds.forEach((k, i) => {
-                plays[k] = seen[i] === "1" ? soundCheck.asked[k] : svc.defaultSounds[k];
+                plays[k] = seen[i] === "1" ? soundCheck.asked[k] : "none";
                 if (seen[i] !== "1")
-                    console.warn("TimerService: clock.jsonc timers.sounds." + k + " \"" + soundCheck.asked[k] + "\" is not there -- the default plays");
+                    console.warn("TimerService: clock.jsonc timers.sounds." + k + " \"" + soundCheck.asked[k] + "\" is not there -- it stays silent");
             });
             svc._soundPlays = plays;
             if (soundCheck.again) {
@@ -672,7 +828,9 @@ Item {
 
     property bool _loaded: false
     property string _selfWrite: ""
+    property string _selfHistWrite: ""
     readonly property string _path: svc.persist ? svc.stateDir + "/timers.json" : ""
+    readonly property string _histPath: svc.persist ? svc.stateDir + "/pomo-history.json" : ""
 
     function _serialize() {
         const al = [];
@@ -766,10 +924,51 @@ Item {
         watchChanges: false
     }
 
+    function _ingestHistory(txt) {
+        if (!txt || txt.length === 0 || txt === svc._selfHistWrite)
+            return;
+        try {
+            svc.pomoHistory = PH.ingest(JSON.parse(txt));
+            svc.pomoHistorySerial += 1;
+        } catch (e) {
+            return;
+        }
+    }
+    function _saveHistory() {
+        if (!svc.persist || svc._ingesting || !svc._loaded)
+            return;
+        histWriteTimer.restart();
+    }
+    function flushHistory() {
+        if (!svc.persist || !svc._loaded)
+            return;
+        histWriteTimer.stop();
+        const txt = JSON.stringify(svc.pomoHistory, null, 1);
+        if (txt === svc._selfHistWrite)
+            return;
+        svc._selfHistWrite = txt;
+        histFile.setText(txt);
+    }
+    Timer {
+        id: histWriteTimer
+        interval: 300
+        onTriggered: svc.flushHistory()
+    }
+    FileView {
+        id: histFile
+        path: svc._histPath
+        blockLoading: true
+        atomicWrites: true
+        printErrors: false
+        watchChanges: false
+    }
+
     Component.onCompleted: {
         Qt.callLater(svc._checkSounds);
-        if (svc.persist)
+        if (svc.persist) {
+            svc._ingestHistory(histFile.text());
             svc._ingest(file.text());
+        }
         // From here on, changes are saved.
         svc._loaded = true;
         svc._changed();
@@ -777,5 +976,7 @@ Item {
     Component.onDestruction: {
         if (writeTimer.running)
             svc.flush();
+        if (histWriteTimer.running)
+            svc.flushHistory();
     }
 }

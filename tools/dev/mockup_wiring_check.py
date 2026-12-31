@@ -24,10 +24,9 @@ reports the five ways that wiring goes wrong:
             control fights that binding (or silently destroys it). A literal
             the host writes is no clash: it is the effective default.
   DRIFT     the mockup's `val:` differs from what the module ships, so the
-            mockup does not show what the module ships. Not a fault -- it is
-            what "Save to mockup" left behind before Save wrote the module too
-            -- but worth seeing before a module is called finished. What the
-            module ships is read where Save writes it (tools/dev/mockup_promote.py):
+            mockup does not show what the module ships. Not a fault, but
+            worth seeing before a module is called finished. What the module
+            ships is read where a saved value lands (tools/dev/mockup_promote.py):
             a literal at the module's USE of a shared component wins over the
             declaration it sits on, and a knob of an object the mockup builds
             (`tun.popupWidth`) is read through the binding that feeds the

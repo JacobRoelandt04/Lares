@@ -567,9 +567,7 @@ MockupWindow {
     ]
 
     // THE WHOLE SHELL'S SCROLL FEEL (modules/common/scroll/ScrollFeel.qml). These rows write the singleton,
-    // so a change moves every scroller of this mockup at once -- and, once the values are copied into
-    // ScrollFeel.qml, every scroller of the shell. "Save to mockup" keeps them in this file's val: entries,
-    // which are only the panel's defaults; the shell reads ScrollFeel.qml.
+    // so a change moves every scroller of this mockup at once -- and, after a Save, every scroller of the shell.
     readonly property var scrollParams: [
         {
             label: "speed",

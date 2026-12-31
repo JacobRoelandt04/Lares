@@ -11,7 +11,7 @@ by hand.
 - No bar button. The popup grows from the slim bar at the bottom edge of the focused screen; it opens over a fullscreen window too, as a floating pill.
 - `Alt+Space` (the shell's global shortcut `launcher`) opens it with the keyboard already in it and closes it again. Opening by resting the pointer on the bottom bar belongs
   to the mockups; the shell has the shortcut only.
-- Opened over your file browser (the focused window is one of `keysFree`: kitty with `yazi` in its title) it takes no keys, so the browser keeps its arrows; click it for the
+- Opened over your file browser (the focused window is one of `keysFree`, say a terminal with `yazi` in its title) it takes no keys, so the browser keeps its arrows; click it for the
   keyboard. It is then still a drop target.
 - Size: one list, or N columns, always `rows` rows tall, so the popup never resizes while you type.
 - A one-line wiki teaser at its foot ("Today: <title>"): a click closes the launcher and opens the wiki card in the clock popup (`wiki.md`).
@@ -76,19 +76,19 @@ by hand.
 | `flourish` | the launch throw: `honey`, `syrup`, `dew`, `classic`, `off` (others play honey and log once) | `""` = honey |
 | `answers.enabled`, `kinds` | the quick answers, and which families answer (`answers.py` `--kinds`) | true, all ten |
 | `answers.takesEnter` | an answer takes the highlight, so Enter copies it; false: Enter takes the first app, Up reaches the answer | true |
-| `answers.homeCurrency`, `currencies` | what an amount is turned into when you name none, and the ones beside it | `EUR`, USD EUR GBP JPY CHF |
+| `answers.homeCurrency`, `currencies` | what an amount is turned into when you name none, and the ones beside it | null (the money of the country of the system's time zone, the euro where the ECB has no rate for it), USD EUR GBP JPY CHF |
 | `answers.history` | how many answered queries Up brings back | 20 |
-| `keysFree` | windows (a whole class and / or words of the title) that keep their keys while the launcher is open | kitty with `yazi` |
+| `keysFree` | windows (a whole class, or `terminal` for any terminal's, and / or words of the title) that keep their keys while the launcher is open | none |
 | `clickOutsideCloses` | a click outside closes it; else it only hands the keys to what was clicked | false |
 | `keepQuerySec` | seconds the query outlives a close (a launch ends it) | 0 |
 | `hidden` | desktop ids not listed | `[]` |
 
-The terminal a terminal app or script runs in is `lares.jsonc` `terminal` (`["kitty", "-e"]`; the command is added at its end). A change of an `answers` option
+The terminal a terminal app or script runs in is `lares.jsonc` `terminal` (else the system's own; the command is added at its end). A change of an `answers` option
 restarts the answers child.
 
 The throw is one parabola on one gravity: the row detaches, shoots up, hangs at its apex, falls into the bar and splashes; the presets differ in how thick the
 strand and how heavy the beads are. Everything else about look and motion (sizes, row height, icon size, the hover and open delays, the flourish's numbers) is
-`LauncherTune.qml`, tuned in `mockups/launcher.qml`; Save writes the module.
+`LauncherTune.qml`, tuned in `mockups/launcher.qml`; Save brings it to your shell.
 
 ## How it is built
 

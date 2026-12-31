@@ -77,7 +77,7 @@ layout(std140, binding = 0) uniform buf {
     vec4 bezelC;    // the glass border round the display (rgb), the glass's reflectivity
     vec4 accentC;   // spare (0); the field's stripes' pitch (px); how much of a ring's inward step its corner radius gives up (1: plain offsets); the busy light, 0..1
     vec4 tune;      // the display's glare, the strip's sharpness, how much of the room the frame's metal mirrors, the decor's presence (0 = none drawn)
-    vec4 filmA;     // the film printed under the glass: how high it stands over the plate (px), how dark its shadow on the plate is, how much longer the shadow runs in a ruled line's valley
+    vec4 filmA;     // the film printed under the glass: how high it stands over the plate (px), how dark its shadow on the plate is, how much longer the shadow runs in a ruled line's valley; how much further the body's ends are from its middle than in the textures (px)
     vec4 platA;     // what stands proud of the back, in the body's space: the plateau's centre x, y, half width, half height (px; 0: a flat back)
     vec4 platB;     // its corner radius, its height, its top edge's radius, how much further each lens stands (px)
     vec4 ringA;     // a lens: x, y, radius, its top edge's radius (px; radius 0: none)
@@ -308,8 +308,10 @@ vec3 hue(float h) {
 // `px` how wide a device pixel is on the glass (stage px).
 vec3 backFace(vec3 q, vec3 d, vec3 rw, vec3 nw, vec3 vw, vec3 rfl, float px) {
     vec2 bq = vec2(-q.x, q.y);                              // as the back is seen: x to the right
-    vec2 size = 2.0 * bodyA.zw;
-    vec2 uv = bq / size + 0.5;
+    // (a body longer or shorter than the one the textures were drawn for differs at its middle: each half is read from its own end)
+    vec2 size = 2.0 * vec2(bodyA.z, bodyA.w - filmA.w);
+    vec2 fit = vec2(0.0, bq.y < 0.0 ? filmA.w : -filmA.w);
+    vec2 uv = (bq + fit) / size + 0.5;
     // the eye's direction as the back is seen, and the ray's run under the glass per unit of depth; the depth is read
     // twice (where the ray enters, and where that first guess lands), so a deep thing's edge does not shear
     vec3 eb = vec3(d.x, -d.y, d.z);
@@ -317,7 +319,7 @@ vec3 backFace(vec3 q, vec3 d, vec3 rw, vec3 nw, vec3 vw, vec3 rfl, float px) {
     float deep = texture(decorRelief, uv).b;
     deep = 0.5 * (deep + texture(decorRelief, uv + run * deep).b);
     uv += run * deep;
-    bq = (uv - 0.5) * size;
+    bq = (uv - 0.5) * size - fit;
     vec3 c = texture(decorAlbedo, uv).rgb;
     vec4 rel = texture(decorRelief, uv);
     vec4 grn = texture(decorGrain, uv);
@@ -423,7 +425,7 @@ vec3 backFace(vec3 q, vec3 d, vec3 rw, vec3 nw, vec3 vw, vec3 rfl, float px) {
 // wide a device pixel is there (stage px).
 vec3 wallAt(vec3 q, vec3 n, vec3 rw, vec3 vw, float px) {
     float ends = step(bodyA.w - abs(q.y), bodyA.z - abs(q.x));      // 1: the top or the bottom wall is the nearer
-    float along = mix(q.y / (2.0 * bodyA.w), q.x / (2.0 * bodyA.z), ends) + 0.5;
+    float along = mix((q.y + (q.y < 0.0 ? filmA.w : -filmA.w)) / (2.0 * (bodyA.w - filmA.w)), q.x / (2.0 * bodyA.z), ends) + 0.5;
     float row = mix(q.x > 0.0 ? 0.0 : 1.0, q.y < 0.0 ? 2.0 : 3.0, ends);
     float across = clamp(0.5 - q.z / (2.0 * bodyB.x), 0.0, 1.0);
     vec2 uv = vec2(along * mix(1.0, frameA.x, ends), row * frameA.z + frameA.w + across * (frameA.y - 2.0 * frameA.w));
@@ -592,19 +594,32 @@ void main() {
     vec3 rfl = reflect(rw, nw);
     float grazing = max(abs(dot(n, d)), 0.12);
 
+    // the back, read for every pixel of a phone that shows it and not only where the ray met it: what the GPU takes for a texture's
+    // level is the step to the pixel beside, and a neighbour that went another way below has none (a dotted line round each camera).
+    float level = 0.0;
+    if (platB.y > 0.0 && n.z < 0.0) {
+        // the back of a body with a plateau has three levels: the back itself, the plateau's top, a lens's top
+        float down = -bodyB.x - q.z;
+        level = down > platB.y + 0.5 * platB.w ? platB.y + platB.w : (down > 0.5 * platB.y ? platB.y : 0.0);
+    }
+    vec3 flat0 = toWorld(vec3(0.0, 0.0, -1.0));
+    vec3 back = backC.rgb * (0.42 + 0.62 * lambert(flat0));     // (past its edge, seen from in front: a pixel or two of its plain colour)
+    if (o.z < bodyB.x) {            // (one answer for the whole picture: the eye is not in front of the screen)
+        // (a back with a plateau is three flat levels: the leaning normal at a wall's foot is no surface, and it glinted)
+        vec3 nb = n.z < -0.92 && platB.y <= 0.0 ? n : vec3(0.0, 0.0, -1.0);
+        vec3 nbw = toWorld(nb);
+        vec3 rb = reflect(rw, nbw);
+        if (tune.w > 0.5)
+            back = knee(backFace(o + d * ((-bodyB.x - level - o.z) / d.z), d, rw, nbw, vw, rb, px / max(abs(dot(nb, d)), 0.12)));
+    }
+
     vec4 col;
     if (abs(n.z) > 0.92) {
         // a face. The walk stopped half a pixel inside it; what is drawn ON the face (the display's outline, the
         // decor) is read where the ray meets the face itself, or everything on it sits a fraction of a pixel off
         // towards the picture's edges (the camera is a pinhole), and the display's straight edges are no longer
         // whole pixels.
-        float plane = sign(n.z) * bodyB.x;
-        if (platB.y > 0.0 && n.z < 0.0) {
-            // the back of a body with a plateau has three levels: the back itself, the plateau's top, a lens's top
-            float down = -bodyB.x - q.z;
-            plane -= down > platB.y + 0.5 * platB.w ? platB.y + platB.w : (down > 0.5 * platB.y ? platB.y : 0.0);
-        }
-        q = o + d * ((plane - o.z) / d.z);
+        q = o + d * ((sign(n.z) * bodyB.x - level - o.z) / d.z);
         // glass inside the frame's rim, and the dark seam the glass sits in
         float rimD = sdRound(q.xy, bodyA.zw - backA.x, max(bodyB.y - backA.x, 0.0));
         float glass = clamp(0.5 - rimD * grazing / px, 0.0, 1.0);
@@ -632,13 +647,17 @@ void main() {
             inside.rgb *= 1.0 - 0.8 * seam * (1.0 - hole);
             col = mix(vec4(rim * (1.0 - 0.8 * seam), 1.0), inside, glass);
         } else {
-            vec3 back = tune.w > 0.5 ? backFace(q, d, rw, nw, vw, rfl, foot)
-                                     : backC.rgb * (0.42 + 0.62 * lambert(nw)) + room(rfl, 0.0) * fresnel(dot(nw, vw), 0.05) * bezelC.a;
-            col = vec4(mix(rim, knee(back), glass) * (1.0 - 0.8 * seam), 1.0);
+            col = vec4(mix(rim, back, glass) * (1.0 - 0.8 * seam), 1.0);
         }
-    } else if (platB.y > 0.0 && q.z < -bodyB.x - 0.5 * px) {
-        // the plateau's own wall, or a lens's: the shell's metal, a little brighter than satin where it turns
-        col = vec4(knee(metal(frameC.rgb, frameC.a, nw, vw, rfl)), 1.0);
+    } else if (platB.y > 0.0 && q.z < -bodyB.x + px && sdRound(q.xy, bodyA.zw, bodyB.y) < -bodyB.z - px) {
+        // the plateau's own wall, or a lens's: the shell's metal, a little brighter than satin where it turns. Seen from straight above
+        // it is thinner than a pixel: the less it is turned to the eye, the more of its pixel is what lies beside it. And at its foot,
+        // where it meets the level below, there is no normal to read (half the wall's, half the level's: it glinted, dot by dot).
+        float down = -bodyB.x - q.z;
+        float foot = smoothstep(0.0, px, down) * smoothstep(0.5 * px, px, abs(down - platB.y));
+        float wall = smoothstep(0.10, 0.55, abs(dot(n, d))) * mix(1.0, foot, smoothstep(0.15, 0.50, abs(d.z)));     // (seen from the side, the foot is a line like any)
+        vec3 beside = down < 0.5 * platB.y ? back : knee(metal(frameC.rgb, frameC.a, flat0, vw, reflect(rw, flat0)));     // (a lens stands in its own ring)
+        col = vec4(mix(beside, knee(metal(frameC.rgb, frameC.a, nw, vw, rfl)), wall), 1.0);
     } else {
         col = vec4(knee(wallAt(q, n, rw, vw, px / grazing)), 1.0);
     }

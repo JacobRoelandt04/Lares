@@ -225,6 +225,8 @@ Item {
     property bool secondaryOpen: false
     property point secondaryAnchor: Qt.point(0, 0)
     property string secondarySide: root.detailSide
+    // the most a day's detail takes (WeatherDetail): on a small screen the popup leaves it that room (the engine's THE FIT)
+    readonly property size detailSize: Qt.size(420, 650)
     property bool secondaryOverhang: false
     property real secondaryInset: 0
     property var secondaryKey: null
@@ -459,7 +461,12 @@ Item {
     property var model: root.service ? root.service.model : null
     readonly property bool loading: root.service ? !!root.service.loading : false
     readonly property bool offline: root.service ? !!root.service.offline : false
-    readonly property var fmt: WM.format(root.service && root.service.config ? root.service.config.units : ({}))
+    readonly property var _units: root.service && root.service.config ? root.service.config.units : ({})
+    readonly property string _zone: root.model && root.model.zone ? root.model.zone : ""
+    readonly property var fmt: WM.format(root._units, root._zone)          // in the time of the place
+    function _timeHere(ms: real): string {                                  // on the reader's own clock
+        return WM.format(root._units, WM.zoneHere(ms)).time(ms);
+    }
     readonly property bool mini: root.viewMode === "mini"
     readonly property bool detailed: root.viewMode === "detailed"
 
@@ -781,7 +788,7 @@ Item {
         }
         // What the name stands for, said on hover. The place is the CURRENT location only with a geoclue fix; without
         // one it is the hometown (the saved location marked "home", else the town the first accepted fix named, else the
-        // default location) and the reason the fix is missing is told in the client's own words. The agent's question
+        // default location, else the time zone's city) and the reason the fix is missing is told in the client's own words. The agent's question
         // is the usual one: it asks, once per start, whether this client may see the location.
         readonly property string locationTip: {
             const loc = root.model ? root.model.location : null;
@@ -791,8 +798,10 @@ Item {
             if (loc.source === "geoclue" || loc.here)
                 return "Current location, from geoclue." + more;
             if (loc.reason)
-                return (loc.source === "home" ? "Home." : "Default location.") + " The current location has no fix yet:\n"
+                return (loc.source === "home" ? "Home." : loc.source === "zone" ? "Your time zone's city." : "Default location.") + " The current location has no fix yet:\n"
                     + loc.reason + "\nThe first fix after a start waits for an answer to the geoclue agent's question." + more;
+            if (loc.source === "zone")
+                return "Your time zone's city: weather.jsonc names no place." + more;
             return more.length > 0 ? more.slice(1) : "";
         }
         readonly property string note: {
@@ -801,9 +810,9 @@ Item {
             if (root.offline && !root.model)
                 return "offline, retrying";
             if (root.offline)
-                return "offline, from " + root.fmt.time(root.service ? root.service.fetchedAtMs : null);
+                return "offline, from " + root._timeHere(root.service ? root.service.fetchedAtMs : NaN);
             if (root.model)
-                return "updated " + root.fmt.time(root.model.fetchedAtMs);
+                return "updated " + root._timeHere(root.model.fetchedAtMs);
             return "";
         }
         readonly property real _tabW: root.tabWidth

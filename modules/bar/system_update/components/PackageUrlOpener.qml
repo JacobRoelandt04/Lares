@@ -26,6 +26,7 @@ import Quickshell.Io
 //
 //   official   https://archlinux.org/packages/?q=<name>   (search: needs no repo/arch)
 //   AUR        https://aur.archlinux.org/packages/<name>
+//   Flatpak, Snap, npm   direct store links by ID, no Arch lookup
 //
 // So `resolved` fires for the fallback too, with the fallback URL. `failed`
 // fires only when NOTHING could be opened: an empty name, or a desktop with
@@ -40,7 +41,7 @@ import Quickshell.Io
 // Usage:
 //   PackageUrlOpener { id: urlOpener }
 //   UpdateCategorySection {
-//       onOpenUrlRequested: (name, isAur) => urlOpener.open(name, isAur)
+//       onOpenUrlRequested: (name, isAur) => urlOpener.open(name, isAur, category)
 //       busyLink: urlOpener.busyName
 //   }
 // =============================================================================
@@ -65,10 +66,18 @@ Item {
     property string _busy: ""
     property bool _busyIsAur: false
 
-    function open(name, isAur) {
+    function open(name, isAur, category) {
         const n = (name || "").trim();
         if (n.length === 0) { opener.failed(n, "empty package name"); return; }
         if (opener._busy.length > 0) return;
+        const id = n.split("/").slice(1);
+        if (category === "flatpak" || category === "snap" || category === "npm") {
+            const url = category === "flatpak" ? "https://flathub.org/apps/search?q=" + encodeURIComponent(id[0] || n)
+                : category === "snap" ? "https://snapcraft.io/" + encodeURIComponent(id[0])
+                : "https://www.npmjs.com/package/" + id.map(encodeURIComponent).join("/");
+            opener._deliver(n, url);
+            return;
+        }
         opener._busy = n;
         opener._busyIsAur = !!isAur;
         // The name travels as `$1`, never interpolated into the script, so a

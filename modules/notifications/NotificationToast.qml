@@ -427,7 +427,6 @@ Item {
                         overlayItem: root._overlay
                         style: root.style
                         groups: root._groups
-                        surfaceColor: root.surfaceColor
                         newestAtBottom: root.newestAtBottom
                         sideFade: fade
                         onGone: uid => root._drop(uid)

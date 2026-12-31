@@ -236,7 +236,7 @@ BarGlyphButton {
         interval: Traffic.GAP_MS
         repeat: true
         triggeredOnStart: true
-        running: btn.sending && !Theme.crossfading
+        running: btn.sending && btn.visible && !Theme.crossfading
         onTriggered: btn.car(1)
     }
     // a cast: one car at a time from the phone, a whole device pixel a step, then a rest as long as half a crossing
@@ -248,7 +248,7 @@ BarGlyphButton {
         id: castRun
         interval: Math.round(1700 / btn._castSteps)
         repeat: true
-        running: btn.casting && btn.holdCastStep < 0 && !Theme.crossfading
+        running: btn.casting && btn.visible && btn.holdCastStep < 0 && !Theme.crossfading
         onTriggered: btn._castStep = btn._castStep >= Math.round(btn._castSteps * 1.5) ? 0 : btn._castStep + 1
     }
     onCastingChanged: {

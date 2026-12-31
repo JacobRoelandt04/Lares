@@ -25,8 +25,8 @@ Where things come out: notes and the LLM out of the left bar near its top; the l
 middle; the OSD out of the right bar's middle; the toasts from the top bar's right end. Every other popup grows out of the
 island under its button.
 
-**Keys** (global shortcuts of the app id `lares`, `modules/shell/ShortcutRouter.qml`, bound in your `keybinds.lua`;
-`lares binds` prints the lines and checks yours):
+**Keys** (global shortcuts of the app id `lares`, `modules/shell/ShortcutRouter.qml`). Which keys you use is your choice: `lares keys`
+lists everything that can have one and which are free. These are the ones Lares proposes:
 
 | Key | Does |
 |---|---|
@@ -34,6 +34,7 @@ island under its button.
 | Alt+V | the clipboard ([clipboard.md](clipboard.md)) |
 | Alt+Period | the emoji and symbol picker ([picker.md](picker.md)) |
 | Alt+N | the notes ([notes.md](notes.md)) |
+| Super+Alt+letter | the popup of a bar button: C clock, W weather, S stocks, M music, V sound, I network, P phone, D displays, B battery and processor, N notifications, A chat, T themes, U update |
 | Super+F2 | hides or shows all the bars on every screen |
 | Super+L | locks the session, through the power reel's own path (the same command as the reel's lock: [power.md](power.md)) |
 | Escape | closes the open popup; bound only while a popup is open (`modules/shell/EscapeBind.qml`), so Escape reaches the windows otherwise. What a popup is in the middle of goes first (an open menu, a rename, a confirm, a typed search); a popup's DETAIL (its side popup) goes with it on one press, or first with `"escape": "detail"` in lares.jsonc (`GooeyEngine.escapeDetailFirst`, the contents' `stepBack()`) |
@@ -60,9 +61,15 @@ below), `probe` and `census` (what the gates read).
 - **Go to another popup**: click another button while one is open. The popup travels to it, along the bar or round a corner onto
   the next bar, and changes content on the way. There is one popup at a time.
 - **Details**: some popups open a second popup from their side (a weather day, a stock, a tray submenu) and close it with themselves.
+  It opens on the side that has room.
+- **Small screens**: a popup that is larger than the screen is drawn smaller until it fits, its detail with it.
 - **Reels**: hover the power or the idle cell in the left island and a strip rolls out with its choices ([power.md](power.md), [idle.md](idle.md)).
 - **Hide the bars**: Super+F2. The windows take the room back; Super+F2 again brings the bars back. While the bars are hidden, and
-  over a fullscreen window, a popup opens as a free-floating pill instead of hanging from a bar.
+  over a fullscreen window, a popup opens as a free-floating pill instead of hanging from a bar; its details are joined to it as ever.
+- **Under a fullscreen window** the shell is out of reach: a popup that was open when the game or film went fullscreen stays open, but
+  clicks, the wheel, the keys and Escape are the window's, and the popup is there again when the fullscreen ends. Its key shows it over
+  the window. While a fullscreen window has the focus, Escape is its own even when a popup is open on another display. (A maximized window
+  is not fullscreen: the bars stay.)
 - **Swipe and scroll**: a two-finger sideways swipe across a popup switches its views or tabs where a module has them; every list
   scrolls with the same feel (a mouse notch glides, a touchpad follows the fingers and coasts).
 - **Toasts and the OSD** make way for each other and for the open popup ([notifications.md](notifications.md), [osd.md](osd.md)).
@@ -103,6 +110,11 @@ file to `~/.local/state/lares/config-backup/` and removes it. `--dry-run` shows 
 `shell.jsonc` that is a link, one that does not parse, and a `lares.jsonc` or `theme.jsonc` already beside what it would move; a second
 run has nothing to do. The shell follows the new files at once.
 
+**When a default changes.** An update may change a default, and a key your config does not set would follow it. `lares deploy` says when that is
+so, and **`lares config keep`** shows for each such key the line that keeps the value you had, as a diff of your own file: `yes` writes them,
+numbers (`1 3`) only those, `no` takes the new defaults, anything else leaves it for later. It works before the deploy and after it: the defaults
+you had stay on record (`~/.local/state/lares/tool/config-defaults/`) until you have answered.
+
 | Key | Meaning | Default |
 |---|---|---|
 | `topMode` | `"islands"` or `"continuous"` | `"islands"` |
@@ -110,8 +122,9 @@ run has nothing to do. The shell follows the new files at once.
 | `centre` | `"centred"` (centre island in the middle of the screen) or `"equal"` (both voids the same) | `"centred"` |
 | `zones` | the modules of each island, in order; a module left out returns to its own zone | the table above |
 | `islands` | fixed island lengths per output (`"eDP-1"`, `"default"`); a length left out follows the modules | `{}` |
-| `outlets` | where notes and the LLM open: a bar and a place along it, 0 .. 1 | left bar, 0 |
-| `scale` | `global` (the whole shell's size, 0.5 .. 4), `bar` and `popup` ratios, `popups` per popup, `pills`, `outputs` per output | 1.25, with silicon and aerial 1.35 and the LLM 1.1 |
+| `hidden` | the icons left out of the bar; the modules stay on | none |
+| `outlets` | where a popup opens: a bar and a place along it, 0 .. 1 | notes, chat: left bar, 0; launcher, clipboard, picker: the bottom's middle; ltop: its start; the rest under their buttons |
+| `scale` | `global` (the whole shell's size: `"auto"`, or a number 0.5 .. 4), `bar` and `popup` ratios, `popups` per popup, `pills`, `outputs` per output | automatic (Hyprland's scale of each monitor, lowered until the bar fits), with silicon and aerial 1.35 and the LLM 1.1 |
 | `shadow` | `mode` `"off"` or `"halo"`, `color`, `aura` | the halo, the aura on |
 | `border` | a ring just outside the surface: `false`, `true` (3 px), a width, or `{ width, color }` | `true` (3 px) |
 | `theme` | the theme button and the curtain ([theme.md](theme.md)) | the shell alone, no curtain |
@@ -134,11 +147,12 @@ run has nothing to do. The shell follows the new files at once.
 | `flourishes.hover`, `flourishes.key` | the bar glyphs' flourishes played by a hover, by the key that opens a module's popup (the OLED care's random ones are `oled`) | `true` |
 | `oled.shift`, `oled.shiftEveryS` | the pixel shift apart from the random flourishes, and its step | `true`, `240` |
 | `shadow.auraEvents` | which events light the aura (`llm`: the least seconds of an answer, or `false`) | all four |
-| `terminal` | the terminal a launcher app or script that wants one runs in | `["kitty", "-e"]` |
+| `terminal` | the terminal a launcher app or script that wants one runs in; the command is added at its end | the system's: `xdg-terminal-exec`, `$TERMINAL`, Debian's `x-terminal-emulator`, or the first one installed |
+| `files` | what opens a folder (a USB drive, a mounted phone); `{path}` is the folder | the system's own (`inode/directory`); with none, yazi or one like it in the terminal |
 | `recorders` | programs that count as a screen share while they run | `wf-recorder`, `wl-screenrec`, `wayvnc` |
 | `workarounds.mpdResumeSeek` | the player seeks back after mpd 0.24 skips on a resume | `true` |
 
-The outlets (`outlets.notes` / `.llm`): a slim bar (`"left"`, `"right"`, `"bottom"`) and a place along it, or `"top"`: under the module's own button.
+The outlets (`outlets.<popup>`): a slim bar (`"left"`, `"right"`, `"bottom"`) and a place along it, or `"top"`: under the module's own button.
 
 **What was refused** in any of these files is said: one toast per file as you save it (the line, the key, why; it goes when the file is right),
 and `lares config` prints the same for every file (`lares config set`: what you changed; `lares config find <word>`: the keys about it). VS Code
@@ -146,13 +160,15 @@ completes and explains every key (`.examples/schema/`, mapped by the repo's `.vs
 top of the file naming `../.examples/schema/<name>.schema.json`). The checks are one spec per file, `modules/common/config/specs/<name>.js`
 (`docs/contracts/shell.md`, "The config specs").
 
-Times and dates are written as `~/.config/quickshell/config/locale.jsonc` says (`timeFormat`, default `"HH:mm"`; `dateFormat`, default
-`"dddd d MMMM"`; example `.examples/locale.jsonc`), read by `modules/common/locale/LocaleConfig.qml`. Today only the LOCK follows it;
-the shell's own times (the bar clock, timers, calendar rows, relative times, stocks, notifications) are written 24 h in their own
-formats, so a 12 h `timeFormat` changes the lock alone.
+Times and dates are written as the system writes them (`LC_TIME`): 24 hours or am / pm, the sign between the figures, the day or the month
+first, the day a week starts on. `~/.config/quickshell/config/locale.jsonc` says otherwise: `timeFormat` ("HH:mm", "h:mm AP") and
+`dateFormat` ("dddd d MMMM"), Qt format strings. The lock prints both to the letter; everywhere else they decide the notation, and
+`Notation` (`modules/common/locale/`) writes it, so nothing writes a time by itself (`tools/dev/notation_cases.js` holds that). The bar's
+clock and the lock leave am / pm out. The words are English whatever the system's language. A tool whose words the shell shows (the
+launcher's answers, the session's question) uses the same rule from `tools/lib/notation.py`; what a command prints in a terminal stays 24 h.
 
 The layout's numbers (the gap between modules, the least void between islands, the window title's slot, the workspaces' groove,
-the halo's reach and softness) are constants, tuned in `mockups/shell.qml`; Save writes them into `modules/shell/ShellConfig.qml`.
+the halo's reach and softness) are constants, tuned in `mockups/shell.qml` (they are `modules/shell/ShellConfig.qml`'s); Save brings yours to your shell.
 The popup engine on its own is `mockups/bar.qml`.
 
 ## How it is built
@@ -161,6 +177,7 @@ The popup engine on its own is `mockups/bar.qml`.
 |---|---|
 | `shell.qml` | the entry: a stub (the pragmas, `LARES root file\|qs`) that creates `modules/shell/ShellMain.qml` from a `file:` URL, so Qt's QML disk cache serves every file (Quickshell's own `qs:` scheme is refused by it: 5 s of compiling at every start) |
 | `modules/shell/ShellMain.qml` | the shell's body: one ShellServices, the keys, one ShellScreen per output, the `shell` IPC target, the ready line |
+| `modules/shell/ShellUnseen.qml` | the body `lares doctor` loads instead (`LARES_UNSEEN`): the same frame on the mock services, in a plain window on Qt's offscreen platform. A `PanelWindow` cannot be made outside a compositor, so `ShellScreen` is what it does not try |
 | `modules/shell/ShellServices.qml` | everything there is one of, live or mock, and the glue between screens (which popup is open where, the focused screen) |
 | `modules/shell/ShellScreen.qml` | one screen's window (layer `lares-bar`): the first frame (the content held out of sight until the bar is whole), the theme crossfade, the reserve, the OSD's and the toasts' pills, the idle inhibitor |
 | `modules/shell/ShellFrame.qml` | one screen's content: the engine, the bars, every module and its owner |
@@ -173,11 +190,13 @@ The popup engine on its own is `mockups/bar.qml`.
 | `modules/shell/Theme*.qml` | the theme button, the theme switch and the curtain ([theme.md](theme.md)) |
 | `modules/shell/OledShift.qml` | the OLED care ([oledcare.md](oledcare.md)) |
 | `modules/shell/VolumeParity.qml` | the volume and microphone pill ([audio.md](audio.md)) |
+| `modules/shell/MachineCheck.qml` | the look at the machine at each start: the machine file, and the notification when the hardware is other |
 | `modules/shell/perf/` | the frame journal |
 | `modules/shell/cursor/` | `ShellCursor` (the `hoverCursor` setting) and `CursorCover` (the disabled area over each window that keeps the arrow while it is off) |
 | `modules/bar/gooey/` | the popup engine: `GooeyEngine.qml` (where every bar and popup is on each frame), `GooeyBody.qml` (one popup slot), `GooeyBar.qml`, `GooeyField.qml` + `shaders/` (draws them all as one surface), `GooeyGeometry.js` (the shape rules), `GooeyMask.qml` (where the window takes input) |
 | `modules/common/` | what every module shares: `components/`, `theme/`, `system/`, `icons/`, `locale/`, `scroll/` (KineticScroll + ScrollFeel; WheelArea + WheelHub + SideSwipe: the one wheel reader and the side buttons), `mockup/` (the mockup framework) |
-| `tools/shell/` | `lares` and its supervisor, `lares-config.py` (what `binds` reads of your config; the one-time `cleanup-marks`), the root steps' files ([tools.md](tools.md)) |
+| `tools/shell/` | `lares` and its supervisor, `lares-doctor.sh` / `.py`, `lares-config.py` (what `binds` reads of your config; the one-time `cleanup-marks`), the root steps' files ([tools.md](tools.md)) |
+| `tools/lib/machine.py` | what this machine is and what cannot work on it: the tools' one reader of the hardware (`doctor`, `init`), and of the machine file. Its facts are listed at its top |
 
 The engine has one popup slot that travels, a spare for a jump with no bar to travel along, a chain of child popups (details,
 submenus), the toasts' lane, the OSD slot and the reels' strip. A module talks to it through its owner (`<Module>BarOwner.qml`),
@@ -190,6 +209,10 @@ working tree, so an edit in progress never reaches the desktop. `tools/shell/lar
 
 - `lares deploy [REV]`: a snapshot of a commit (default `HEAD`) for the shell and for the lock, and the running shell restarted
   on it (stop, `current` moved, start). It never touches a config file. Refused while a package update runs (`--force`).
+  It says which installed helper is older than this Lares: a deploy never installs one, `lares setup` has the line for each.
+- `lares looks`: what you kept with Save in the mockups (`config/looks.json`, beside your settings), and whether the shell wears it. A deploy
+  lays the values over the copy it makes, so they survive every update. `looks apply` does that now (Save runs it), `looks drop MODULE...`
+  goes back to Lares's own look, `looks ship MODULE` turns the values into a commit, for who works on Lares.
 - `lares start`: what Hyprland's autostart runs at login -- the shell under its supervisor, which restarts it when it exits and,
   when it keeps crashing, says so once (Hyprland's own notification) and tries again less often.
 - **The watchdog** (supervisor, from the next login: a running supervisor keeps its old bytes): every 15 s it pings the shell over IPC; a
@@ -199,13 +222,35 @@ working tree, so an edit in progress never reaches the desktop. `tools/shell/lar
   limit) and says so through `hyprctl notify`. If it ever fires, send that folder. `lares log stalls` lists them, `lares log last` shows the
   previous shell's log tail (`~/.local/state/lares/shell-last.log`, written at every shell exit; the runtime log dies at reboot).
   The shell names the supervisor its Yama ptracer at start (`PR_SET_PTRACER`, fail-open, ~25 ms), so only the supervisor's own children (the stack dump) may trace it. Proof: `tools/dev/lares_watchdog_probe.sh` (ARMs nowatchdog, noresume, noptracer). The rise watch in `ShellScreen` no longer remaps on a missing frame
-  alone: it asks for a frame first, and a window remaps at most once per 10 s (`RemapRule.js`, `tools/dev/shell_remap_cases.js`).
+  alone: it asks for a frame first; a remap that brought no frame is not repeated for 10 s, and there are never more than three in 10 s (`RemapRule.js`, `tools/dev/shell_remap_cases.js`).
 - `lares restart`: the shell stopped and started again from its snapshot; Super+Shift+F12 runs it.
 - `lares binds`: the lines the shell needs in your Hyprland config and how yours compare (missing, stale, conflicting); writes
-  nothing. `lares setup` checks a whole machine the same way, the packages (`tools/shell/needs.tsv`), the portal drop-ins and the root steps
-  included (printed, never run); on a terminal every command to run or line to paste is in bold blue (the terminal's palette slot 4), and
-  piped or with `NO_COLOR` it is the plain text. A step that is done prints no text there: `lares setup R8 [R2 ...]` prints those
+  nothing. One line loads them all ("In your Hyprland config", below).
+- `lares doctor`: four questions about this machine; it changes nothing of yours, so it can run as often as you like. **Does the shell start**: it loads it unseen
+  for a few seconds, the deployed one or else the folder, and says what stops it (`module "QtMultimedia" is not installed`, with the file that asks
+  for it). **What is this machine**: model, cards, screens, battery, network, sleep. **What can each module do with it**: what can never work here,
+  and why. **What could still be set**: the rows of `lares setup` that are not done. Exit 1 when the shell does not start or Lares needs something.
+  `--report`: the same to paste into an issue, without your names, your home, this computer's name, addresses, serial numbers and ids
+  (`lares doctor --report | wl-copy`). `--json`: the two middle answers for a program.
+- **The machine file.** What the doctor finds is kept in `~/.local/state/lares/machine.json`, and the shell looks again at each start. Another
+  machine, another graphics card in it, a battery that came or went is one notification; a screen or a dock never is. It is no setting: delete it
+  and the next start makes a new one.
+- `lares setup` checks a whole machine the way `binds` checks your lines, the packages in the words of your distribution (`tools/shell/needs.tsv`), the portal drop-ins and the root steps
+  included (printed, not run). `TO DO` is what Lares needs and what is half done or in the way: these are counted, named at the end in the
+  order to do them, and the text of a root step among them follows. `-` is what is not set up yet: nothing is broken by it, it is not
+  counted, and `lares setup` exits 0 with any number of them; the row of a root step names the command that prints it. On a terminal every command to run or line to paste is in bold blue (the terminal's palette slot 4), and
+  piped or with `NO_COLOR` it is the plain text. `lares setup R8 [R2 ...]` prints those
   steps' commands and undo whatever the machine's state (a re-install, an undo). `lares init` writes what a new machine's hardware asks for, once ([new-machine.md](new-machine.md)).
+- `lares theme`: which programs follow the theme (`ask`, `add <program>`, `drop <program>`), and every other word of themectl ([theme.md](theme.md), "Which programs follow").
+- `lares setup --run [R<n> ...]` does the same list with you (`tools/shell/lares-setup-run.sh`): each row that is not ok carries the one thing that would
+  change it (`setup_act`), which is shown, asked and run; after a step that ran, everything is checked again. A new row in `lares setup` needs its
+  `setup_act`, or `--run` can only say that it is yours. Lines in your own files are written after a diff (`lares-config.py add`). It shares its
+  questions with `lares uninstall --run` (`lares-ask.sh`). The undo of a step and the removal of Timeshift are never run.
+- `lares uninstall [--run]`: what to delete to remove Lares, in order, from what is on the machine. It deletes nothing; with `--run` it shows each
+  step, asks, and does it ([uninstall.md](uninstall.md)).
+- `lares keys`: what can have a key, what has one, and a free key for the rest, as lines to paste; for a config with nothing of Lares yet, the basic
+  set (the launcher, the lock, the clipboard, the volume and brightness keys, those that are free) with the line that loads it. It reads your config and
+  Hyprland's own list of binds. A key of yours is never called wrong; writes nothing.
 - `lares net watch start [--for 15m|1h|8h|0] | stop | status | report [run]`: the network watch ([aerial.md](aerial.md) "The network watch"):
   `tools/aerial/lares-netwatch` of this tree, run as it is; it measures every layer of the connection for a while (a detached process) and
   says where a slowdown was.
@@ -220,12 +265,24 @@ working tree, so an edit in progress never reaches the desktop. `tools/shell/lar
 - The rest (`apply`, `oled`, `session`, `update-running`, `cleanup-marks`, `panorama-import`, `fallback`): `lares help` lists every
   command with its arguments; `session` is in [session.md](session.md), `oled` in [oledcare.md](oledcare.md).
 
-The lines your config holds for the shell (`lares binds` prints them with your paths):
+**In your Hyprland config**: one line at the end of `hyprland.lua` loads `tools/shell/lares.lua` of the deployed copy (`lares binds` prints it), and
+a table above it says your keys:
+
+```lua
+lares_keys = {
+    ["ALT + SPACE"] = "launcher",
+    ["SUPER + L"]   = "lock",
+}
+pcall(dofile, os.getenv("HOME") .. "/.local/state/lares/shell/current/tools/shell/lares.lua")
+```
+
+That file is the one place for what Lares needs of Hyprland: `lares binds` and `lares setup` read it too. A mistyped action shows in Hyprland's own
+bar of errors. The same lines written out in a config of your own are as good, and `lares binds` checks them:
 
 | File | Lines |
 |---|---|
 | `autostart.lua`, inside `hl.on("hyprland.start", ...)` | the lock's `lares-lock-session --boot` first (it locks an autologin's session; behind a greeter that asked for the password it does nothing), then `lares start`, `themectl apply` (when `theme.apply` is `"themectl"`), `lares-lock-warm --if-stale` |
-| `keybinds.lua` | the keys above, the OSD's keys, the dictation's four, and Super+Shift+F12 -> `lares restart` |
+| `keybinds.lua` | `hl.bind("ALT + SPACE", hl.dsp.global("lares:launcher"))` for each key you want; the volume, brightness and media keys take `{ locked = true }` |
 | `layerrules.lua` | `no_anim` for the shell's layer namespaces (`lares-bar`, `osd-pill`, `auth-pill`, `lares-curtain`, `toast-pill`) |
 | `environment.lua` | `QS_CONFIG_PATH` = the snapshot's `shell.qml`, so a bare `quickshell ipc ...` reaches the shell |
 | `hypridle.conf` | `lock_cmd` and `before_sleep_cmd` run the lock's `lares-lock-session`; `inhibit_sleep = 3` |
@@ -263,7 +320,7 @@ keep a stale environment for the whole session. The fix is the user's, in system
 `Requisite=graphical-session.target`, so a start request with no session up is refused (no process, no failed state, no
 start-limit) and one inside a session runs as before. `lares setup` checks it ("portals in a session") and prints the line.
 
-The folder opener: `xdg-open` of a folder falls to the first `inode/directory` registrant here (easytag), and xdg-utils' generic mode ignores `Terminal=true`, so yazi's own desktop file opens no window. `lares setup` (row "folders open in") prints one line that copies `tools/shell/applications/lares-yazi.desktop` (yazi in kitty, like Super+E) from the deployed snapshot into `~/.local/share/applications/` and makes it the default for `inode/directory`; lares never writes it itself. The drive card's Open does not use it (it runs `usb.openCommand`).
+The folder opener: `xdg-open` of a folder falls to the first `inode/directory` registrant here (easytag), and xdg-utils' generic mode ignores `Terminal=true`, so yazi's own desktop file opens no window. `lares setup` (row "folders open in") prints one line that copies `tools/shell/applications/lares-yazi.desktop` (yazi in kitty, like Super+E) from the deployed snapshot into `~/.local/share/applications/` and makes it the default for `inode/directory`; lares never writes it itself. Without a `files` in `lares.jsonc` the drive card's Open and a mounted phone use that default too (`tools/shell/lares-open`, which looks at each use; `lares-open which` says what it finds). A link goes to the system's own browser.
 
 ### The performance tour
 
@@ -337,8 +394,17 @@ mount (a read moves atime once a day); on a `noatime` mount the sweep skips the 
 ## How to change it
 
 - **Move a module** to another island or reorder one: edit `zones` in `~/.config/quickshell/config/lares.jsonc` and save.
-- **Make everything bigger or smaller**: `scale.global` (1.25 is 25 % bigger), then `lares restart`.
-- **A key, a layer rule, an autostart line**: `lares binds` prints the line; it goes in your Hyprland config by your hand.
+- **A bar without an icon**: put its id in `hidden`. The module stays on, its popup opens by its key (`lares keys`) and hangs from where the icon
+  would be. The clock (the workspaces), the window title (the tray) and the two reels cannot be hidden; `modules` switches a module off altogether.
+- **A popup somewhere else**: `outlets`, e.g. `"weather": { "bar": "right", "along": 0.5 }` for the middle of the right edge. Every popup can stand on
+  the left, right or bottom edge; `"top"` is under its own button.
+- **Change the shell size on one display** in Panorama with **Lares scale**. A quick choice overrides
+  the connector setting and is remembered by display identity. **Configured** clears it. An extended cast
+  without a specific connector setting defaults to **Auto fit**, which keeps room for the bar and at
+  least 960 design pixels of height where possible. Physical screens keep their configured size by default.
+  For a global preference, edit `scale.global` and run `lares restart`.
+- **A key**: a line of `lares_keys`, or a bind of your own. **A layer rule, a variable or a start line of the shell's**: `tools/shell/lares.lua`; for
+  a config that has them written out, `lares binds` prints the line.
 - **One island or three**: `topMode`.
 - **A layout number** (spacing, the title's slot, the halo): open `quickshell -p ~/.config/quickshell/mockups/shell.qml`, tune,
   Save. Then `tools/dev/smoke.sh mockups/shell.qml` and `node tools/dev/shell_layout_cases.js`.

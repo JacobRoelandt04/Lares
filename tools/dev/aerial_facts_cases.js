@@ -14,8 +14,8 @@ const ARMS = {
     nocoming: ['lineB: coming ? "connecting…" : [', 'lineB: [' ],
     // the dead-helper arms: each removes exactly one half of commit eef271f7 (3rd member "pill" patches AerialPill.js)
     nohelperword: ['helper.state === "failed" ? "Network helper not running"', 'false ? "Network helper not running"'],
-    helperlast: ['label.idle = label.docked ? "" : (helperWord !== "" ? helperWord : (air.on ? "airplane mode" : (wifi.present !== false && wifi.radioOn === false ? "Wi-Fi is off" : "")));',
-                 'label.idle = label.docked ? "" : (air.on ? "airplane mode" : (wifi.present !== false && wifi.radioOn === false ? "Wi-Fi is off" : (helperWord !== "" ? helperWord : "")));'],
+    helperlast: ['(helperWord !== "" ? helperWord : f.lacks', '(air.on ? "airplane mode" : helperWord !== "" ? helperWord : f.lacks'],
+    nomanager: ['f.lacks && f.lacks.manager ? "NetworkManager is not running" : ', ''],
     nohelperwarn: ['fault: helperFailed ? "warn" : netOn ? worst : "",', 'fault: netOn ? worst : "",', "pill"],
     helperhealthy: ['var helperFailed = !!f.helper && f.helper.state === "failed";', 'var helperFailed = !!f.helper;', "pill"],
     novia: ['    } else if (plugged) {\n        label = { docked: true, name: "Wired", lineA: jack.speedMbps ? jack.speedMbps + " Mb/s" : "", lineB: jack.ip4 || "", via: "", hint: false };\n        tunnelled = true;',
@@ -88,11 +88,16 @@ eq("label: the sub-line, parts", F.deviceSub(lb[0]), "L 74 · R 80 · case 100")
 eq("label: the sub-line, a kind", [F.deviceSub(lb[1]), F.deviceSub(lb[2])], ["mouse", "device"]);
 const WIFI = { active: { ssid: "Home-5G", band: "5", channel: 36, standard: "Wi-Fi 6", dbm: -54, rateMbps: 1201 } };
 const UP = { state: "up", server: { country: "NL", name: "NL#42" } };
-eq("label: tunnelled Wi-Fi", [lab({ wifi: WIFI, proton: UP }).vpn, lab({ wifi: WIFI, proton: UP }).via], [true, "via NL · NL#42"]);
+// the `vpn` fact as the service folds it from Proton's
+function tun(p) { return { tunnel: { state: p.state, by: "proton", name: p.server ? p.server.name : "", country: p.server ? p.server.country : "", full: true } }; }
+function office(full) { return { tunnel: { state: "up", by: "u", name: "Office", country: "", full: full } }; }
+eq("label: another VPN is named by its name", [lab({ wifi: WIFI, vpn: office(true) }).vpn, lab({ wifi: WIFI, vpn: office(true) }).via], [true, "via Office"]);
+eq("label: one for its own networks only is named, and the label stays as it was", [lab({ wifi: WIFI, vpn: office(false) }).vpn, lab({ wifi: WIFI, vpn: office(false) }).via], [false, "via Office"]);
+eq("label: tunnelled Wi-Fi", [lab({ wifi: WIFI, vpn: tun(UP) }).vpn, lab({ wifi: WIFI, vpn: tun(UP) }).via], [true, "via NL · NL#42"]);
 eq("label: no tunnel, no via", [lab({ wifi: WIFI }).vpn, lab({ wifi: WIFI }).via], [false, ""]);
-eq("label: a tunnel going up is not up", lab({ wifi: WIFI, proton: { state: "connecting", server: UP.server } }).vpn, false);
-eq("label: a tunnelled cable prints via too", lab({ wired: { jacks: [{ kind: "rj45", carrier: true, speedMbps: 1000 }] }, proton: UP }).via, "via NL · NL#42");
-eq("label: the own hotspot is not tunnelled, the plate still is", [lab({ hotspot: { active: true, ssid: "laptop" }, proton: UP }).via, lab({ hotspot: { active: true, ssid: "laptop" }, proton: UP }).vpn], ["", true]);
+eq("label: a tunnel going up is not up", lab({ wifi: WIFI, vpn: tun({ state: "connecting", server: UP.server }) }).vpn, false);
+eq("label: a tunnelled cable prints via too", lab({ wired: { jacks: [{ kind: "rj45", carrier: true, speedMbps: 1000 }] }, vpn: tun(UP) }).via, "via NL · NL#42");
+eq("label: the own hotspot is not tunnelled, the plate still is", [lab({ hotspot: { active: true, ssid: "laptop" }, vpn: tun(UP) }).via, lab({ hotspot: { active: true, ssid: "laptop" }, vpn: tun(UP) }).vpn], ["", true]);
 // ---- a network still coming up is on the label already (round 5: a dropped tag shrinks into the label at once): the second line says so. ARM=nocoming must FAIL.
 const COMING = { active: { key: "Home-5G", ssid: "Home-5G", band: "5", channel: 36, standard: "", dbm: 0, rateMbps: 0 }, networks: [{ key: "Home-5G", state: "connecting" }] };
 eq("label: a network coming up says so", [lab({ wifi: COMING }).docked, lab({ wifi: COMING }).lineB], [true, "connecting…"]);
@@ -105,6 +110,9 @@ eq("helper dead, no error text: the bare words", lab({ helper: { state: "failed"
 eq("helper dead outranks airplane mode and Wi-Fi off", [lab({ helper: DEAD, airplane: { on: true } }).idle.indexOf("Network helper not running"), lab({ helper: DEAD, wifi: { present: true, radioOn: false } }).idle.indexOf("Network helper not running")], [0, 0]);
 eq("helper healthy: no helper words", [lab({ helper: { state: "running" } }).idle, lab({}).idle, lab({ helper: { state: "starting" } }).idle], ["", "", ""]);
 eq("helper healthy keeps airplane's own word", lab({ helper: { state: "running" }, airplane: { on: true } }).idle, "airplane mode");
+// ---- another program runs the network: the board says so where it would ask for a drop. ARM=nomanager must FAIL.
+eq("no NetworkManager: the label says so", lab({ lacks: { manager: true, wifi: true, wired: true }, wifi: { present: false } }).idle, "NetworkManager is not running");
+eq("no Wi-Fi card: its own words", lab({ lacks: { wifi: true }, wifi: { present: false } }).idle, "no Wi-Fi card");
 eq("pill: a dead helper warns, with the net half off", [P.of({ helper: DEAD }).fault, P.of({ helper: DEAD }).helperFailed], ["warn", true]);
 eq("pill: a healthy helper does not warn", [P.of({ helper: { state: "running" } }).fault, P.of({ helper: { state: "running" } }).helperFailed, P.of({}).fault], ["", false, ""]);
 console.log("AERIAL_FACTS_CASES RESULT " + (bad ? "FAIL (" + bad + ")" : "PASS"));

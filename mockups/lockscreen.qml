@@ -119,18 +119,10 @@ MockupWindow {
         phase: "locked"
         lockedAt: Date.now() - 4 * 60000
     }
-    LocaleConfig {
-        id: locale
-    }
     BatteryData {
         id: mockBattery
-        polling: false
-        status: "Discharging"
-        percent: 82
-        energyNowWh: 41
-        energyFullWh: 50
-        energyFullDesignWh: 55
-        smoothedWatts: 9.4
+        live: false
+        Component.onCompleted: win.setBattery("82")
     }
     WeatherMock {
         id: mockWeather
@@ -189,7 +181,6 @@ MockupWindow {
         screentime: win.srcScreentime ? mockScreentime : null
         mpd: win.mediaMode === "vinyl" || win.mediaMode === "paused" ? mockMpd : null
         wikiService: win.mediaMode === "wiki" || win.mediaMode === "paused" ? mockWiki : null
-        locale: locale
         greetingName: win.greeting
         renderScale: win.zoom
     }
@@ -230,11 +221,10 @@ MockupWindow {
         win.srcBattery = kind !== "none";
         if (kind === "none")
             return;
-        const b = mockBattery;
-        b.status = kind === "charging" ? "Charging" : (kind === "full" ? "Full" : "Discharging");
-        b.percent = kind === "full" ? 100 : (kind === "charging" ? 45 : (kind === "14" ? 14 : Number(kind) || 82));
-        b.energyNowWh = b.energyFullWh * b.percent / 100;
-        b.smoothedWatts = kind === "full" ? 0 : 9.4;
+        const status = kind === "charging" ? "Charging" : (kind === "full" ? "Full" : "Discharging");
+        const pct = kind === "full" ? 100 : (kind === "charging" ? 45 : (Number(kind) || 82));
+        mockBattery.take({ present: true, status: status, pct: pct, cycles: 0, energyNowWh: pct / 2, energyFullWh: 50, energyFullDesignWh: 55,
+                           powerNowW: kind === "full" ? 0 : 9.4, voltageNowV: 15.4 }, status !== "Discharging", null);
     }
     function setMedia(m) {
         win.mediaMode = m === "none" ? "empty" : m;
@@ -547,7 +537,7 @@ MockupWindow {
             Label {
                 Layout.fillWidth: true
                 text: "size: " + demo.implicitWidth.toFixed(0) + " x " + demo.implicitHeight.toFixed(0)
-                    + "   dots cap: " + demo.field.cap + "   locale: " + locale.source
+                    + "   dots cap: " + demo.field.cap + "   locale: " + Notation.source
                 color: "#8A8A8C"
                 font.family: "Audiowide"
                 font.pixelSize: 13

@@ -7,6 +7,7 @@
 #                                 MODE light|dark, ANIMATIONS true|false,
 #                                 LOCK_REFRESH 60|120 = LOCK-1's refresh rate (default 60),
 #                                 AUTOSTART "cmd" run at hyprland.start,
+#                                 EXTRA_LUA "lines" at the end of its config,
 #                                 XRAY_STATIC true = the unsafe config, for ARMs,
 #                                 HOST=window: a nested WINDOW on the user's
 #                                 desktop instead of headless -- hands-on only)
@@ -112,11 +113,14 @@ egl_env() {
 base_env() {
     # The one environment every process of this env starts from.
     local bus; bus=$(cat "$B/bus.addr" 2>/dev/null)
-    echo HOME="$HOME" PATH="$PATH" USER="$USER" LANG="${LANG:-C.UTF-8}" \
+    echo HOME="$HOME" PATH="$PATH" USER="$USER" LANG="${LANG:-C.UTF-8}" LC_TIME="${LC_TIME:-C.UTF-8}" \
          XDG_RUNTIME_DIR="$B/rt" XDG_CONFIG_HOME="$B/cfg" XDG_STATE_HOME="$B/state" \
          XDG_CACHE_HOME="$B/cache" XDG_DATA_HOME="$B/data" \
          DBUS_SESSION_BUS_ADDRESS="$bus" LARES_TEST_BUS=1 LOCK_ENV_DIR="$B" $(egl_env)
 }
+
+# Up: started, and a process of it lives (a run that was cut off leaves its folder behind).
+is_up() { [ -e "$B/up" ] && [ -n "$(env_pids)" ]; }
 
 hypr_sig() { ls "$B/rt/hypr" 2>/dev/null | head -1; }
 
@@ -127,7 +131,7 @@ client_env() {
 }
 
 cmd_up() {
-    [ -e "$B/up" ] && die "$NAME is already up ($B); run down first"
+    is_up && die "$NAME is already up ($B); run down first"
     rm -rf "$B"
     mkdir -p "$B/rt" "$B/cfg/theme" "$B/state" "$B/cache" "$B/data" || die "mkdir"
     chmod 700 "$B/rt"
@@ -165,6 +169,7 @@ src = src.replace("@ANIMATIONS@", os.environ["ANIM"]).replace("@XRAY@", os.envir
 src = src.replace("@AUTOSTART@", os.environ["AUTO"])
 open(sys.argv[2], "w").write(src)
 PY
+    [ -z "${EXTRA_LUA:-}" ] || printf '%s\n' "$EXTRA_LUA" >> "$B/hyprland.lua"
 
     local i host_display=wl-host
     if [ "${HOST:-headless}" = window ]; then
@@ -258,7 +263,7 @@ cmd_down() {
 }
 
 cmd_run() {
-    [ -e "$B/up" ] || die "$NAME is not up"
+    is_up || die "$NAME is not up"
     # shellcheck disable=SC2046
     exec env -i $(client_env) "$@"
 }
@@ -284,7 +289,7 @@ case "${1:-}" in
     key) shift; args=(); for k in "$@"; do args+=(-k "$k"); done
          # shellcheck disable=SC2046
          env -i $(client_env) wtype "${args[@]}" ;;
-    status) [ -e "$B/up" ] && echo "LOCK_ENV $NAME up: $B" || echo "LOCK_ENV $NAME down"
+    status) is_up && echo "LOCK_ENV $NAME up: $B" || echo "LOCK_ENV $NAME down"
             env_pids | while read -r p; do echo "  $p $(tr '\0' ' ' < /proc/$p/cmdline | cut -c1-100)"; done ;;
     dir) echo "$B" ;;
     *) sed -n '2,14p' "$0"; exit 2 ;;

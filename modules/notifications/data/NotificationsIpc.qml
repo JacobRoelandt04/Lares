@@ -30,12 +30,12 @@ Scope {
             if (!s)
                 return "";
             if (mode === "on")
-                s.dnd = true;
+                s.setDnd(true);
             else if (mode === "off")
-                s.dnd = false;
+                s.setDnd(false);
             else if (mode === "toggle")
-                s.dnd = !s.dnd;
-            return s.dnd ? "on" : "off";
+                s.toggleDnd();
+            return s.dndActive ? "on" : "off";
         }
 
         function open(): void {

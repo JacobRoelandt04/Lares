@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "../../common/components"
+import "../../common/locale"
 import "../../common/components/JsonComments.js" as JsonComments
 
 // =============================================================================
@@ -17,7 +18,7 @@ import "../../common/components/JsonComments.js" as JsonComments
 //
 //   {
 //     "pollIntervalMs": 900000,           // optional — default 15min
-//     "weekStart": 1,                     // optional — 0=Sun, 1=Mon (default)
+//     "weekStart": 1,                     // optional — 0=Sun, 1=Mon; the default is the system's
 //     "calendars": [
 //       {
 //         "id":    "personal",
@@ -49,7 +50,7 @@ Item {
     readonly property bool available: entries.length > 0
     property var entries: []                 // [{id, name, color, url, pollIntervalMs, remind}]
     readonly property int defaultPollIntervalMs: 900000      // 15 min
-    readonly property int defaultWeekStart: 1                // Monday
+    readonly property int defaultWeekStart: Notation.firstDay   // the system's
     property int pollIntervalMs: root.defaultPollIntervalMs
     property int weekStart: root.defaultWeekStart
     property string lastError: ""

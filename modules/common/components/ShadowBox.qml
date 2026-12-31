@@ -6,7 +6,9 @@ import QtQuick
 // ShadowBox.qml
 //
 // A rounded box carved into its surface: a light bevel rim outside the edge,
-// an inset shadow inside it, a flat background within. Content goes inside.
+// an inset shadow inside it, a flat background within. The outside bevel
+// (or a raised box's drop shadow) fades to transparent over whatever is
+// behind the box, including another rim or a changing selection.
 //
 // Drawn by a fragment shader from a signed distance field (see
 // shaders/shadow_box.frag), not by a Canvas painting ~25 concentric rings,
@@ -53,7 +55,6 @@ Item {
     property real curveProfile: 1.0
 
     // Colors
-    property color surfaceColor: "#EAEDF5"       // Outside background
     property color bevelColor: "#EEF0F7"         // Outer peak of the bevel
     property color shadowColor: "#CED1D7"        // Deepest part of the shadow
     property color backgroundColor: "#E1E4EB"    // Inside main color
@@ -73,17 +74,6 @@ Item {
     // same strength in the world either. Progress tinting is a carved-box
     // thing and is ignored here.
     property bool raised: false
-
-    // Raised only: blend the drop shadow to TRANSPARENT instead of to
-    // `surfaceColor`. Alpha-compositing the same falloff over a ground that
-    // IS surfaceColor is the same arithmetic -- src*s + surface*(1-s)
-    // either way -- so a resting box is pixel-identical; the difference is
-    // that anything sliding BENEATH the box shows through the falloff
-    // instead of meeting an opaque surface-coloured apron (the sidebar's
-    // burger over the expanding "New chat" button is the case in point).
-    // Opt-in, because the opaque band is also what lets a raised box
-    // sit on a ground that is NOT surfaceColor without showing it.
-    property bool shadowToAlpha: false
 
     // Scale for density
     property real sizeScale: 1.0
@@ -349,7 +339,6 @@ Item {
         property real edgeAlpha: root._edgeAlpha
         property real falloff: root._falloff
 
-        property color surfaceColor: root.surfaceColor
         property color bevelColor: root.bevelColor
         property color shadowColor: root.shadowColor
         property color backgroundColor: root.backgroundColor
@@ -360,7 +349,6 @@ Item {
 
         property real hasProgress: root._hasProgress && !root.raised ? 1 : 0
         property real raised: root.raised ? 1 : 0
-        property real shadowToAlpha: root.shadowToAlpha ? 1 : 0
         property real boundaryX: root._boundaryX
         property real featherHalf: root._featherHalf
         property color progressColor: root.shadowProgressColor

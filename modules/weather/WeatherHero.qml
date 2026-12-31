@@ -315,7 +315,6 @@ Item {
         id: ground
         anchors.fill: parent
         baseRadius: hero._radius
-        surfaceColor: Theme.surface
         bevelColor: hero._cardBevelColor
         shadowColor: Theme.listBox
         backgroundColor: Theme.listBox
@@ -352,7 +351,6 @@ Item {
         id: card
         anchors.fill: parent
         baseRadius: hero._radius
-        surfaceColor: Theme.surface
         bevelColor: hero._cardBevelColor
         shadowColor: hero._insetColor
         backgroundColor: "transparent"
@@ -388,7 +386,7 @@ Item {
                 height: hero._g
                 readonly property var key: ({
                     metric: "conditions", dayIndex: 0,
-                    hourIndex: hero._cur && hero._cur.timeMs !== null ? WM.localParts(hero._cur.timeMs).hour : 0,
+                    hourIndex: hero._cur && hero._cur.timeMs !== null ? hero._F.parts(hero._cur.timeMs).hour : 0,
                     from: "hero"
                 })
                 GlyphFlourish {

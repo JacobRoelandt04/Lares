@@ -21,6 +21,8 @@
 #     fsfocused  the fullscreen hold is always the focused screen's                                        -> L13
 #     handlost   the quiet hours take back a switch by hand at every look                                  -> L14
 #     askflood   the flood rule collapses a question (the probe's fifth post in 10 s)                      -> L9
+#     dndactive  active holds do not surface as dndActive                                                  -> L16a
+#     nodismiss  setDnd(false) does not dismiss active overridable holds                                   -> L16a
 # Every anchor is ONE line (`read` takes one: a multi-line anchor arrives cut and patches something else).
 set -u
 export LARES_SLEEP_MONITOR=off
@@ -34,7 +36,7 @@ notif_reexec tools/dev/notif_live_probe.sh
 OUT="$SCRATCH/notif_live_probe"
 mkdir -p "$OUT"
 S=modules/notifications/data/NotificationService.qml
-ARMS="retoast manager limbo keep askheld anyfixed lockshare askflood rulebreak rulesilent noapp lanefocus fsfocused handlost"
+ARMS="retoast manager limbo keep askheld anyfixed lockshare askflood rulebreak rulesilent noapp lanefocus fsfocused handlost dndactive nodismiss"
 P=modules/notifications/data/NotifyPolicy.js
 HO=modules/notifications/data/NotificationHolds.qml
 
@@ -57,6 +59,9 @@ arm_of() {  # name -> file<TAB>from<TAB>to<TAB>needle
         lanefocus) printf '%s\t%s\t%s\t%s' "$HO" 'root.focusSource.displayFor(root._screenWord)' 'root.focusedScreen' "L13 the toasts" ;;
         fsfocused) printf '%s\t%s\t%s\t%s' "$HO" 'root.laneNamed ? root.focusSource.fullscreenOn(root.lane) : watch.fullscreen' 'watch.fullscreen' "L13 the toasts" ;;
         handlost) printf '%s\t%s\t%s\t%s' "$S" '        if (last && last.at > st.hoursAt) {' '        if (last) {' "L14 quiet hours" ;;
+        dndactive) printf '%s\t%s\t%s\t%s' "$S" '    readonly property bool dndActive: st.dnd || (holdsItem.reason !== "" && holdsItem.reason !== "locked")' \
+                     '    readonly property bool dndActive: st.dnd' "L16a screencast" ;;
+        nodismiss) printf '%s\t%s\t%s\t%s' "$S" '            holdsItem.dismissActive();' '            ;' "L16a screencast" ;;
         *) return 1 ;;
     esac
 }

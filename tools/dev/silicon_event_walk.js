@@ -99,8 +99,9 @@ function graph(G) {
             }
         }
     }
-    // the parts that join traces
-    const part = (list) => {
+    // the parts that join traces (a board without the graphics card has not got all of them)
+    const part = (all) => {
+        const list = all.filter(([n]) => byName[n]);
         const ids = list.map(([n, end]) => add(byName[n], end ? byName[n].len : 0));
         for (let i = 1; i < ids.length; i++) uni(ids[0], ids[i]);
     };
@@ -145,6 +146,7 @@ function walk(G, opt) {
     const push = (t, a0, dir, D0, node) => { stack.push({ t, a0, dir, D0, node }); };
     for (const [n, end, dir] of SOURCES) {
         const t = gr.byName[n];
+        if (!t) continue;
         push(t, end ? t.len : 0, dir, 0, -1);
     }
     while (stack.length) {

@@ -129,7 +129,7 @@ Item {
     property bool   complete: true
 
     // ---- Type ----
-    property string monoFamily: "Consolas"
+    property string monoFamily: Fonts.mono
     property int    fontPixelSize: 12
     property bool   bold: true
     property real   radius: 10
@@ -144,7 +144,6 @@ Item {
     property int    wrapIndentChars: 2
 
     // ---- Palette ----
-    property color surfaceColor: Theme.listBox       // the ground OUTSIDE the box
     property color backgroundColor: Theme.terminalBg
     property color bevelColor: Theme.bevel
     property color shadowColor: Theme.border
@@ -467,7 +466,6 @@ Item {
     ShadowBox {
         anchors.fill: parent
         baseRadius: root.radius
-        surfaceColor: root.surfaceColor
         backgroundColor: root.backgroundColor
         bevelColor: root.bevelColor
         shadowColor: root.shadowColor
@@ -499,13 +497,7 @@ Item {
         }
 
         // Inset from the right by the same `padding` the label is inset from
-        // the left, so the two are equidistant from the block's edges. Its
-        // shadow falls to TRANSPARENT (shadowToAlpha): a raised box's shadow
-        // otherwise carries an opaque band of its ground colour to the spread's
-        // full width, and with 3 px of lid above the button that band painted
-        // a header-coloured tab 3 px past the block's top edge and over its
-        // right bevel on every hover (measured). Blended to alpha the tail is
-        // at most 1 level outside the lid (measured on grabs).
+        // the left, so the two are equidistant from the block's edges.
         RaisedButton {
             id: _copyBtn
             anchors.right: parent.right
@@ -514,7 +506,6 @@ Item {
             height: 20
             minWidth: 26
             horizontalPadding: 6
-            shadowToAlpha: true
             // The copy mark, and for a moment after a click the check: one
             // glyph for another at one size in one face, so the button keeps
             // its width and nothing around it moves.
@@ -524,7 +515,6 @@ Item {
             bold: false
             opacity: root._hoverF
             enabled: root._hoverF > 0.01
-            surfaceColor: root.headerColor
             plateauColor: root.buttonPlateauColor
             plateauHoverColor: root.buttonPlateauHoverColor
             bevelColor: root.buttonBevelColor

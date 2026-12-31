@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Fixtures for the rescue tests: files the restore must keep as they are, and trees with every kind of file the restore must bring back
 # exactly (hardlinks, symlinks, device nodes, fifos, sparse files, xattrs, file capabilities, ACLs, ownership, setuid, odd names).
 set -e

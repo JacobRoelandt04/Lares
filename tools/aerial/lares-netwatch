@@ -49,6 +49,7 @@ import jsonc  # noqa: E402
 import netwatch_verdict as V  # noqa: E402
 from aeriallib import http_check  # noqa: E402
 
+os.environ["LC_ALL"] = "C"          # what the programs it starts say is read by its words ("time=", which is "Zeit=" on a German system)
 SC = float(os.environ.get("NETWATCH_TEST_SCALE") or 1)
 IV = {"link": 2 * SC, "gateway": 1 * SC, "dns": 5 * SC, "net": 5 * SC, "iw": 10 * SC, "http": 30 * SC}
 DNS_TIMEOUT = 2 * SC
@@ -257,7 +258,7 @@ class Nm:
 
 
 def wireless_signal(iface):
-    path = os.environ.get("NETWATCH_TEST_WIRELESS") or "/proc/net/wireless"
+    path = os.environ.get("NETWATCH_TEST_WIRELESS") or (os.environ.get("LARES_PROC_ROOT") or "/proc") + "/net/wireless"
     try:
         for line in open(path):
             if line.strip().startswith(iface + ":"):

@@ -23,8 +23,8 @@ import "../../common/components"
 // half-faded figures: the figures' slot ends where the tail's begins).
 //
 // The words come from the data layer (`vm.caption.<zone>` and its `*Error`): they are split at the first " · " into a head and a tail,
-// nothing else is parsed -- except that words with no " · " that are too wide to be a name (a sentence: "Power profiles need the
-// silicon helper ...") are the TAIL, muted, with no head. The words that were up stay up while their presence fades out: the head's and the
+// nothing else is parsed -- except that words with no " · " that are too wide to be a name (a sentence: "Power control is
+// unavailable: ...") are the TAIL, muted, with no head. The words that were up stay up while their presence fades out: the head's and the
 // tail's each (a tail that goes keeps its words until it is gone), and the whole plate's when the caption goes altogether.
 //
 // The arrows (ZoneChevron) are present only while the pointer is in the zone (`hovered`) and only where there is a step that way

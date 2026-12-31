@@ -44,7 +44,6 @@ Item {
     // ---- Palette (eva-light literals; the themed ones follow Theme) ----
     // The theme's button tokens (the same values in light mode): as eva-light literals, a host that set none drew a light plateau
     // with a white bevel in dark mode (the terminal's input row).
-    property color surfaceColor: Theme.headerBox       // what the button stands on
     property color plateauColor: Theme.buttonPlateau
     property color plateauHoverColor: Theme.buttonPlateauHover
     property color bevelColor: Theme.buttonBevel
@@ -67,10 +66,6 @@ Item {
     property real bevelWidth: 1.5
     property real shadowWidth: 5
     property real radius: 8
-    // The drop shadow blends to transparent instead of to surfaceColor --
-    // identical at rest on that surface, but whatever slides beneath the
-    // button shows through the falloff. See ShadowBox.shadowToAlpha.
-    property bool shadowToAlpha: false
     property real shadowEdgeAlpha: 0.9
     property int  pressMs: 90
     property int  hoverMs: 120
@@ -109,9 +104,7 @@ Item {
         id: box
         anchors.fill: parent
         raised: true
-        shadowToAlpha: btn.shadowToAlpha
         baseRadius: btn.radius
-        surfaceColor: btn.surfaceColor
         bevelColor: btn.accent && btn.enabled ? btn.accentBevelColor : btn.bevelColor
         shadowColor: btn.shadowColor
         // A disabled default answer drops its accent: a blue plateau with
@@ -124,10 +117,20 @@ Item {
         shadowEdgeAlpha: btn.shadowEdgeAlpha * (1 - btn._press * 0.6)
     }
 
+    // Place the label on the host's whole-pixel grid rather than through
+    // `anchors.centerIn`: anchoring rounds `(width - label) / 2` in local
+    // coordinates, which fights a moving or resizing button's `x` (a centred
+    // button oscillating across odd/even widths or a continuous resize jumps
+    // the label back and forth by 1 px every step). Including the immediate
+    // parent's offset covers thin wrappers such as UndoDrainButton whose
+    // outer item moves while the inner RaisedButton stays at x = 0.
+    readonly property real _hostX: btn.x + (btn.parent ? btn.parent.x : 0)
+    readonly property real _hostY: btn.y + (btn.parent ? btn.parent.y : 0)
+
     Text {
         id: label
-        anchors.centerIn: parent
-        anchors.verticalCenterOffset: btn._press * 1
+        x: Math.round(btn._hostX + (btn.width - label.implicitWidth) / 2) - btn._hostX
+        y: Math.round(btn._hostY + (btn.height - label.implicitHeight) / 2) - btn._hostY + btn._press * 1
         text: btn.text
         opacity: btn._labelFit
         color: !btn.enabled ? btn.faintTextColor

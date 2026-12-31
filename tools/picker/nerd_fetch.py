@@ -65,7 +65,7 @@ def load_ttfont(path):
     try:
         from fontTools.ttLib import TTFont
     except ImportError:
-        fail("python fontTools is missing (pacman -S python-fonttools)")
+        fail("python fontTools is missing (lares setup names the package)")
     try:
         return TTFont(path, lazy=True)
     except Exception as e:
@@ -234,7 +234,7 @@ def default_cache():
 def cmd_version(args):
     path = find_font(args.font)
     if not path:
-        fail("no Nerd Font is installed (Symbols Nerd Font: pacman -S ttf-nerd-fonts-symbols)")
+        fail('no Nerd Font is installed (nerdfonts.com, "Symbols Nerd Font")')
     font = load_ttfont(path)
     version, read = read_version(font)
     print(json.dumps({"status": "ok" if version else "error", "nerd": version, "read": read, "font": path,
@@ -244,7 +244,7 @@ def cmd_version(args):
 def cmd_ensure(args):
     path = find_font(args.font)
     if not path:
-        fail("no Nerd Font is installed (Symbols Nerd Font: pacman -S ttf-nerd-fonts-symbols)")
+        fail('no Nerd Font is installed (nerdfonts.com, "Symbols Nerd Font")')
     font = load_ttfont(path)
     version, read = read_version(font)
     if not version:

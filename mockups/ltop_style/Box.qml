@@ -24,7 +24,6 @@ Item {
         anchors.fill: parent
         anchors.topMargin: 7
         baseRadius: 10
-        surfaceColor: Theme.surface
         backgroundColor: Theme.listBox
         shadowColor: Theme.border
         bevelColor: Theme.bevel

@@ -24,9 +24,10 @@ import "../../../common/system"
 // attribute itself, and a SupervisedStream starts it again, with one warning per failing streak,
 // whatever else ends it.
 //
-// 4 stops on this laptop (asus::kbd_backlight, max 3): `stop` is the raw value,
-// `stops` is max + 1.
+// `stop` is the raw value, `stops` is max + 1.
 //
+// `device: "auto"` is the light the machine file has (Machine.keyboardLight): the first LED whose name says kbd_backlight (asus::, tpacpi::,
+// dell::, smc::, ... every driver has its own prefix).
 // `device: ""` is a machine with no keyboard light: no helper, no file read, adjust() does nothing.
 //
 // `live: false` runs no helper and writes nothing: simulateSet() seeds the
@@ -37,10 +38,14 @@ Item {
     id: root
 
     property bool live: true
-    property string device: "asus::kbd_backlight"
+    property string device: "auto"
     property string helperPath: RepoRoot.dir + "/tools/osd/sysfs_pollpri.py"
-    property string ledRoot: "/sys/class/leds"
+    property string ledRoot: SysRoot.sys + "/class/leds"
     property string python: "python3"
+    property alias brightnessctl: level.brightnessctl
+
+    // the LED in use ("" none)
+    readonly property string led: root.device === "auto" ? Machine.keyboardLight : root.device
 
     signal request(var req)
 
@@ -93,16 +98,16 @@ Item {
     SysfsLevel {
         id: level
         live: root.live
-        device: root.device
+        device: root.led
         sysfsRoot: root.ledRoot
     }
 
     SupervisedStream {
         id: watcher
-        enabled: root.live && root.device !== ""
+        enabled: root.live && root.led !== ""
         what: "OSD: the keyboard light's Fn-key watcher"
         command: ["setpriv", "--pdeathsig", "TERM", "--", root.python, root.helperPath,
-                  root.ledRoot + "/" + root.device + "/brightness_hw_changed"]
+                  root.ledRoot + "/" + root.led + "/brightness_hw_changed"]
         onLine: text => root._onHardware(text)
     }
 }

@@ -1,11 +1,12 @@
 .pragma library
 .import "../../../common/components/RelTime.js" as RelTime
+.import "../../../common/locale/Notation.js" as Notation
 
 // =============================================================================
 // SnapshotWords.js -- the snapshots page's and service's pure words and rules, with no Qt in it.
 //
 //   sizeText(bytes)                   "812 MB" / "1.1 GB" / "18 GB" (decimal, as the user writes it)
-//   whenText(ms, nowMs)               { text, nextMs }  "12 min ago" / "today 14:05" / "yesterday 17:21" / "Tue 14:05" / "17 Nov"
+//   whenText(ms, nowMs, style)        { text, nextMs }  "12 min ago" / "today 14:05" / "yesterday 17:21" / "Tue 14:05" / "17 Nov"
 //   rowFromRecord(rec, opts)          one record -> the page's row (docs/contracts/snapshots.md section 11)
 //   rowsFromList(list, opts)          newest first
 //   planLine(entry)                   the one line under Undo / Roll back, from the service's undoPlans[short]
@@ -33,11 +34,7 @@ function sizeText(bytes) {
     return s + " " + u[i]
 }
 
-function _p2(n) { return n < 10 ? "0" + n : String(n) }
-var _DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-var _MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-
-function whenText(ms, nowMs) {
+function whenText(ms, nowMs, style) {
     var age = nowMs - ms
     if (age < 3600000) {
         var r = RelTime.format(ms, nowMs, { justNow: "just now", suffix: " ago" })
@@ -45,32 +42,28 @@ function whenText(ms, nowMs) {
     }
     var d = new Date(ms), n = new Date(nowMs)
     var midnight = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1).getTime()
-    var hm = _p2(d.getHours()) + ":" + _p2(d.getMinutes())
+    var hm = Notation.text(d, "HH:mm", style)
     var dayStart = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime()
     if (ms >= dayStart) return { text: "today " + hm, nextMs: midnight }
     var yStart = new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1).getTime()
     if (ms >= yStart) return { text: "yesterday " + hm, nextMs: midnight }
     var sixStart = new Date(n.getFullYear(), n.getMonth(), n.getDate() - 5).getTime()
-    if (ms >= sixStart) return { text: _DAYS[d.getDay()] + " " + hm, nextMs: midnight }
-    var text = d.getDate() + " " + _MONTHS[d.getMonth()] + (d.getFullYear() !== n.getFullYear() ? " " + d.getFullYear() : "")
+    if (ms >= sixStart) return { text: Notation.text(d, "ddd HH:mm", style), nextMs: midnight }
+    var text = Notation.text(d, d.getFullYear() !== n.getFullYear() ? "d MMM yyyy" : "d MMM", style)
     return { text: text, nextMs: d.getFullYear() !== n.getFullYear() ? -1 : midnight }
 }
 
-function _dayText(ms) {
-    var d = new Date(ms)
-    return d.getDate() + " " + _MONTHS[d.getMonth()]
-}
-
-function _titleOf(rec) {
+function _titleOf(rec, style) {
+    var dayText = function (s) { return Notation.text(s * 1000, "d MMM", style) }
     var note = rec.note ? String(rec.note) : ""
     var count = rec.count | 0
     if (rec.reason === "update")
         return count === 1 ? "Before 1 package" : "Before " + count + " packages"
     if (rec.reason === "manual") return note ? "Manual: " + note : "Manual"
     // an undo's or rollback's note is the short of the target snapshot; undoneTime says when that one was taken
-    if (rec.reason === "undo") return rec.undoneTime > 0 ? "Before undoing the update of " + _dayText(rec.undoneTime * 1000) : "Before undoing an update"
-    if (rec.reason === "rollback") return rec.undoneTime > 0 ? "Before rolling back to " + _dayText(rec.undoneTime * 1000) : "Before rolling back"
-    if (rec.reason === "rescue") return "Before the restore of " + _dayText((rec.time || 0) * 1000)
+    if (rec.reason === "undo") return rec.undoneTime > 0 ? "Before undoing the update of " + dayText(rec.undoneTime) : "Before undoing an update"
+    if (rec.reason === "rollback") return rec.undoneTime > 0 ? "Before rolling back to " + dayText(rec.undoneTime) : "Before rolling back"
+    if (rec.reason === "rescue") return "Before the restore of " + dayText(rec.time || 0)
     return note ? note : "Snapshot"
 }
 
@@ -86,7 +79,7 @@ function _notable(rec) {
     return out
 }
 
-// opts: { offsite: [short...], runActive: bool, nowMs: number, backend: "restic" | "btrfs" }
+// opts: { offsite: [short...], runActive: bool, nowMs: number, backend: "restic" | "btrfs", style: Notation.style }
 function rowFromRecord(rec, opts) {
     var o = opts || {}
     var isBtrfs = o.backend === "btrfs"
@@ -94,7 +87,7 @@ function rowFromRecord(rec, opts) {
     var t = (rec.time || 0) * 1000
     var open = rec.state === "open"
     return {
-        short: String(rec.short), timeMs: t, title: _titleOf(rec), reason: String(rec.reason || ""),
+        short: String(rec.short), timeMs: t, title: _titleOf(rec, o.style), reason: String(rec.reason || ""),
         changed: rec.changed || [], notable: _notable(rec), count: rec.count | 0,
         state: String(rec.state || "done"), keep: rec.keep === true,
         important: rec.important === true || ((rec.critical || []).length > 0 && isBtrfs),
@@ -246,7 +239,7 @@ function offsiteLine(off, enabled, nowMs, onBattery, backend, opts) {
     if (o.state === "idle" && o.packWarning)
         return line("Proton Drive: " + String(o.packWarning), "warn")
     if (o.state === "idle" && o.lastOk > 0) {
-        var w = whenText(o.lastOk * 1000, nowMs)
+        var w = whenText(o.lastOk * 1000, nowMs, opts ? opts.style : null)
         return line("Proton Drive: up to date, " + w.text, "ok", "", -1, w.nextMs)
     }
     return line("Proton Drive: not copied yet", "")

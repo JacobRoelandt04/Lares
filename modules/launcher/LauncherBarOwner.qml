@@ -4,6 +4,7 @@ import QtQuick
 
 import "../common/popup"
 import "../common/system"
+import "../common/system/Terminals.js" as Terminals
 import "FlourishPresets.js" as Presets
 
 // =============================================================================
@@ -29,7 +30,7 @@ import "FlourishPresets.js" as Presets
 //     application). Escape (while it has the keys, or the shell's Escape bind), the shortcut again, a
 //     launch and the hover rules still close it.
 //   * opened over the user's file browser -- the focused window is one of launcher.jsonc's
-//     `keysFree`, kitty running yazi -- the launcher takes NO keys and holds no
+//     `keysFree`, a file manager in a terminal, say -- the launcher takes NO keys and holds no
 //     grab (`keysFree`): arrows, space and the rest stay with the browser, the launcher is a drop
 //     target, and a click ON it gives it the keyboard (on-demand). Asked once, when the shortcut is pressed
 //     (WindowUnder; `liveWindow`; no answer in 250 ms opens it normally). A hover-opened launcher is never keys-free: it never held the keys.
@@ -144,7 +145,7 @@ PopupOwner {
     }
     // the open a host calls (a mockup, the hover below): once the flourish's ball has merged into the bar
     function openWhenClear(byKey: bool): void {
-        if (!owner.engine || !owner.bar || !owner.ready || owner.popupMine)
+        if (!owner.engine || !owner.bar || !owner.ready || owner.popupUp)
             return;
         // Asked again while a reopen waits: a key's ask outranks a hover's (a hover's gives up if the pointer left the bar).
         if (owner._waiting !== "") {
@@ -261,7 +262,7 @@ PopupOwner {
         for (const free of owner._file.keysFree) {
             const cls = String(free["class"] || "").toLowerCase();
             const word = String(free.title || "").toLowerCase();
-            if ((cls !== "" || word !== "") && (cls === "" || inCls === cls) && (word === "" || inTitle.indexOf(word) >= 0))
+            if ((cls !== "" || word !== "") && (cls === "" || inCls === cls || cls === "terminal" && Terminals.has(inCls)) && (word === "" || inTitle.indexOf(word) >= 0))
                 return true;
         }
         return false;

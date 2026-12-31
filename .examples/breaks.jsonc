@@ -7,8 +7,8 @@
 //     ((span - idleGraceSec) / (pauseMin * 60 - idleGraceSec)) ^ rewindPower     of the full rail,
 // clamped to 0..1. A video does not count as input.
 {
-    // false = no nudge at all.
-    "enabled": true,
+    // true: the nudge is on.
+    "enabled": false,
     // Minutes of use until the rail is full. 1 .. 600.
     "durationMin": 50,
     // An idle span of this many minutes empties even a full rail (a shorter one rewinds part of it). 0.1 .. 120.
@@ -24,5 +24,8 @@
     "stepEaseMs": 700,
     // Minutes of use that are not drawn: the fill appears, easing in from the rail's start, once more than this is banked, and
     // eases back out when a rewind drops it under. 0 .. 90 % of durationMin.
-    "hiddenMin": 10
+    "hiddenMin": 10,
+    // true = while any pomodoro session is in progress (running, paused or waiting for the next phase), the break nudge hides away
+    // (easing out as an idle rewind does) and pauses until the pomodoro ends. false = it stays visible under the pomodoro's fills.
+    "hideOnPomodoro": true
 }

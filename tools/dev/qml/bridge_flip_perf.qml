@@ -27,7 +27,7 @@ Window {
     property string phase: ""
     property real turn: 0
 
-    width: Math.ceil(320 * root.factor)
+    width: Math.ceil(342 * root.factor)
     height: Math.ceil(664 * root.factor)
     visible: true
     color: Theme.surface
@@ -53,7 +53,7 @@ Window {
         hostHeight: root.height
         PhoneStage {
             id: stage
-            width: 320
+            width: 342
             height: 664
             skin: root.skin
             relight: false
@@ -69,7 +69,7 @@ Window {
                         spacing: 14
                         Repeater {
                             model: 6
-                            ShadowBox { width: 68; height: 68; raised: true; baseRadius: 14; surfaceColor: Theme.listBox }
+                            ShadowBox { width: 68; height: 68; raised: true; baseRadius: 14 }
                         }
                     }
                     Text {

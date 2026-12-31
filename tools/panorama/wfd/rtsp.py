@@ -12,11 +12,19 @@ import random
 import re
 from collections import namedtuple
 
-Mode = namedtuple("Mode", "bit width height fps level")
-# The CEA modes of wfd_video_formats this side makes: progressive, 16:9. `level`: H.264's, as (ffmpeg's name, the bit of the message)
-CEA = [Mode(5, 1280, 720, 30, ("3.1", 1)), Mode(6, 1280, 720, 60, ("3.2", 2)), Mode(7, 1920, 1080, 30, ("4.0", 4)), Mode(8, 1920, 1080, 60, ("4.2", 16)),
-       Mode(10, 1280, 720, 25, ("3.1", 1)), Mode(11, 1280, 720, 50, ("3.2", 2)), Mode(12, 1920, 1080, 25, ("4.0", 4)), Mode(13, 1920, 1080, 50, ("4.2", 16)),
-       Mode(15, 1280, 720, 24, ("3.1", 1)), Mode(16, 1920, 1080, 24, ("4.0", 4))]
+Mode = namedtuple("Mode", "bit width height fps level family", defaults=[0])
+# Progressive widescreen modes. Family 0, 1, 2 selects the CEA, VESA or handheld mask respectively.
+# The H.264 level is (ffmpeg name, WFD bit). Reserve 3.2 when offered so a change up to 20 Mbit/s needs no new pairing.
+L31, L32, L40, L42 = ("3.1", 1), ("3.2", 2), ("4.0", 4), ("4.2", 16)
+MODES = [
+    Mode(7, 1920, 1080, 30, L40), Mode(8, 1920, 1080, 60, L42), Mode(12, 1920, 1080, 25, L40),
+    Mode(13, 1920, 1080, 50, L42), Mode(16, 1920, 1080, 24, L40),
+    Mode(20, 1600, 900, 30, L40, 1), Mode(21, 1600, 900, 60, L42, 1),
+    Mode(12, 1366, 768, 30, L32, 1), Mode(13, 1366, 768, 60, L42, 1),
+    Mode(5, 1280, 720, 30, L31), Mode(6, 1280, 720, 60, L32), Mode(10, 1280, 720, 25, L31),
+    Mode(11, 1280, 720, 50, L32), Mode(15, 1280, 720, 24, L31),
+    Mode(8, 960, 540, 30, L31, 2), Mode(9, 960, 540, 60, L31, 2),
+]
 PLAIN = 1                     # the constrained baseline profile: every sink has it
 AAC = "AAC 00000001 00"       # 48 kHz, two channels
 METHODS = "org.wfa.wfd1.0, SETUP, TEARDOWN, PLAY, PAUSE, GET_PARAMETER, SET_PARAMETER"
@@ -26,20 +34,40 @@ TIMEOUT = 30                  # s, said in SETUP: M16 comes more often
 
 def modes_of(text):
     """The modes a sink takes by its wfd_video_formats: `native preferred {profile level CEA VESA HH ...}, {...}`."""
-    got = set()
+    got = {}
     for i, entry in enumerate(text.split(",")):
         f = entry.split()[0 if i else 2:]
         try:
-            if int(f[0], 16) & PLAIN:
-                got.update(m.bit for m in CEA if int(f[2], 16) >> m.bit & 1)
+            if not int(f[0], 16) & PLAIN:
+                continue
+            level = int(f[1], 16) & 31
         except (IndexError, ValueError):
             continue
-    return [m for m in CEA if m.bit in got]
+        for m in MODES:
+            try:
+                if level >= m.level[1] and int(f[2 + m.family], 16) & (1 << m.bit):
+                    got[m] = max(level, got.get(m, 0))
+            except (IndexError, ValueError):
+                continue
+    return [m._replace(level=L32) if m.level == L31 and got[m] >= 2 else m for m in MODES if m in got]
+
+
+def limit(mode):
+    """Baseline maximum bitrate in Mbit/s for the levels we use."""
+    return 14 if mode.level == L31 else 20
+
+
+def choices(modes):
+    """The picker can offer exactly what the TV and sender share. Each frame rate carries its bitrate limit."""
+    sizes = {}
+    for m in modes:
+        sizes.setdefault(f"{m.width}x{m.height}", {})[str(m.fps)] = limit(m)
+    return sizes
 
 
 def choose(modes, width, height, fps):
     """The sink's mode nearest to what is wanted: the picture's size first, then the frame rate (rather one it reaches than one above)."""
-    return min(modes, key=lambda m: (abs(m.height - height), m.fps > fps, abs(m.fps - fps)), default=None)
+    return min(modes, key=lambda m: (abs(m.height - height) + abs(m.width - width), m.fps > fps, abs(m.fps - fps)), default=None)
 
 
 class Dialogue:
@@ -49,7 +77,7 @@ class Dialogue:
         self.session = str(random.randint(10 ** 6, 10 ** 7 - 1))
         self.buf, self.out, self.events = b"", [], []
         self.seq, self.asked = 0, {}
-        self.mode, self.sink_port, self.sink_rtcp = None, 0, 0
+        self.modes, self.mode, self.sink_port, self.sink_rtcp = [], None, 0, 0
         self.told = False             # M3 went out
         self.quiet = False            # the TV wants no M16
 
@@ -85,7 +113,10 @@ class Dialogue:
 
     def formats(self):
         m = self.mode
-        return "%02x 00 %02x %02x %08x 00000000 00000000 00 0000 0000 00 none none" % (m.bit << 3, PLAIN, m.level[1], 1 << m.bit)
+        masks = [0, 0, 0]
+        masks[m.family] = 1 << m.bit
+        return "%02x 00 %02x %02x %08x %08x %08x 00 0000 0000 00 none none" % (
+            m.bit << 3 | m.family, PLAIN, m.level[1], *masks)
 
     # ---- in
     def feed(self, data):
@@ -132,7 +163,8 @@ class Dialogue:
         if not ports or not 0 < int(ports.group(1)) < 65536:
             return self._fail("the TV named no port for the picture")
         self.sink_port, self.sink_rtcp = int(ports.group(1)), int(ports.group(2))
-        self.mode = choose(modes_of(p.get("wfd_video_formats", "")), *self.want)
+        self.modes = modes_of(p.get("wfd_video_formats", ""))
+        self.mode = choose(self.modes, *self.want)
         if self.mode is None:
             return self._fail("the TV takes no picture this side can make")
         self.audio = self.audio and "AAC" in p.get("wfd_audio_codecs", "").upper()
@@ -157,7 +189,7 @@ class Dialogue:
             ports = re.search(r"client_port=(\d+)(?:-(\d+))?", msg["headers"].get("transport", ""))
             if ports:
                 self.sink_port, self.sink_rtcp = int(ports.group(1)), int(ports.group(2) or 0)
-            if self.mode is None or not self.sink_port:
+            if self.mode is None or not 0 < self.sink_port < 65536 or not 0 <= self.sink_rtcp < 65536:
                 self._answer(msg, status="455 Method Not Valid in This State")
                 return self._fail("the TV set up before it said what it takes")
             theirs = "%d-%d" % (self.sink_port, self.sink_rtcp) if self.sink_rtcp else str(self.sink_port)

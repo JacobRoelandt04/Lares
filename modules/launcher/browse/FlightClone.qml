@@ -98,7 +98,6 @@ Item {
             baseWidth: body.width
             baseHeight: body.height
             baseRadius: clone.tune ? clone.tune.wellRadius : 10
-            surfaceColor: "transparent"
             bevelColor: Theme.bevel
             shadowColor: Theme.border
             backgroundColor: Theme.panelSunk

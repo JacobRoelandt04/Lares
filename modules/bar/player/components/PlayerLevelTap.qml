@@ -87,11 +87,11 @@ Item {
     // Nothing runs until this is true. The popup being open is the gate.
     property bool active: false
 
-    // Which stream to listen to, as a token matched case-insensitively
-    // against the node's name, description and nickname. "mpd" matches
-    // "mpd.PipeWire"; see the header for why the application properties are
-    // not what is matched.
-    property string appToken: "mpd"
+    // Which stream to listen to, as words matched case-insensitively
+    // against the node's name, description and nickname, the best first. "mpd"
+    // matches "mpd.PipeWire"; see the header for why the application properties
+    // are not what is matched.
+    property var appTokens: ["mpd"]
     // A test seam: this stream NAME is the target, found or not -- a sandbox has no PipeWire graph to find one in.
     property string forceTarget: ""
 
@@ -188,10 +188,10 @@ Item {
             root._targetName = "";
             return;
         }
-        const token = root.appToken.toLowerCase();
         const nodes = Pipewire.nodes.values;
-        for (let i = 0; i < nodes.length; ++i) {
-            const n = nodes[i];
+        for (let i = 0; i < nodes.length * root.appTokens.length; ++i) {
+            const token = String(root.appTokens[Math.floor(i / nodes.length)]).toLowerCase();
+            const n = nodes[i % nodes.length];
             // NOT `&& !n.isSink`. Quickshell reports MPD's playback stream as
             // isStream=true AND isSink=true -- a stream that feeds a sink
             // lives under it in the graph -- so excluding sinks excludes the
@@ -201,7 +201,7 @@ Item {
                 continue;
             const name = n.name || "";
             const hay = (name + " " + (n.description || "") + " " + (n.nickname || "")).toLowerCase();
-            if (hay.indexOf(token) >= 0 && root._safeName(name)) {
+            if (hay.indexOf(token) >= 0 && name !== "") {
                 if (root._targetName !== name)
                     root._targetName = name;
                 return;
@@ -211,12 +211,8 @@ Item {
             root._targetName = "";
     }
 
-    // The name goes into a shell command, so it is only ever used when it is
-    // made of the characters a PipeWire node name is made of. Anything else
-    // is not quoted around -- it is refused.
-    function _safeName(n) {
-        return n.length > 0 && /^[A-Za-z0-9._:@+-]+$/.test(n);
-    }
+    // Another player on the record: its stream, not the one that was heard.
+    onAppTokensChanged: if (root.active) root._findTarget()
 
     on_TargetNameChanged: root._syncProc()
     onActiveChanged: {
@@ -263,9 +259,10 @@ Item {
         // hours (ppid 1, a PipeWire stream held).
         proc.command = [
             "setpriv", "--pdeathsig", "TERM", "--", "bash", "-c",
-            "exec setpriv --pdeathsig TERM -- pw-cat --record --target=" + root._targetName
-                + " --format=s16 --rate=8000 --channels=1 - 2>/dev/null"
-                + " | exec setpriv --pdeathsig TERM -- python3 " + root._scriptPath
+            // the stream's name is any program's word ("VLC media player (LibVLC 3.0.21)"): an argument, never part of the command
+            "exec setpriv --pdeathsig TERM -- pw-cat --record --target=\"$1\" --format=s16 --rate=8000 --channels=1 - 2>/dev/null"
+                + " | exec setpriv --pdeathsig TERM -- python3 \"$2\"",
+            "bash", root._targetName, root._scriptPath
         ];
         proc.running = true;
     }

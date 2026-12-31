@@ -4,7 +4,9 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
+import "../../../common/system"
 import "../../../common/theme"
+import "TerminalScreen.js" as Screen
 
 // =============================================================================
 // TerminalBackend.qml
@@ -17,14 +19,16 @@ import "../../../common/theme"
 //
 // This component has NO visual presence — it produces data. Wrap it in any
 // QML hierarchy that reads `linesModel`, `running`, `exitCode`, and calls
-// `start()`, `submit(text)`, `write(bytes)`, `sendInterrupt()`, `stop()`.
+// `start()`, `submit(text)`, `write(bytes)`, `stop()`.
 //
 // Scope is intentionally narrow:
 //   - SGR colors + bold/dim/italic/underline (16-color, 256-color, truecolor)
 //   - `\r` within a line = overwrite-from-column-0 (last fragment wins)
 //   - `\b` = backspace (drop last char of buffer)
-//   - All other escape sequences (cursor moves, clear-screen, alt-buffer,
-//     OSC, DCS, etc.) are recognised and silently stripped.
+//   - All other escape sequences (cursor moves, clear-screen, OSC, DCS, etc.)
+//     are recognised and silently stripped.
+//   - A program that takes the whole terminal (the alternate screen: an editor,
+//     a pager) gets a page of cells for as long as it has it (TerminalScreen.js).
 //   - Backslash-continuation, word wrap, scroll regions, mouse: out of scope.
 //
 // The design target is `yay -Syu` and sibling package-manager flows, which
@@ -123,6 +127,7 @@ Item {
     // should set its own `color` to this, so plain unstyled lines inherit it
     // without HTML markup on every span (smaller model, faster painting).
     property color defaultFg: Theme.terminalFg
+    property color defaultBg: Theme.terminalBg
 
     // Monospace font injected into the outer white-space:pre wrapper AND
     // honoured by the host TerminalView on its TextEdit delegate. Setting
@@ -133,7 +138,7 @@ Item {
     // closing brackets drift: space glyphs render narrower than `#` glyphs
     // in proportional fonts. Must be a single existing family name — QML
     // `font.family` does not parse CSS-style comma stacks.
-    property string fontFamily: "Consolas"
+    property string fontFamily: Fonts.mono
 
     // -------------------------------------------------------------------------
     // Output — read-only from consumer perspective.
@@ -156,7 +161,28 @@ Item {
     property bool passwordPrompt: false
     property string lastPrompt: ""
 
+    // ---- What the run waits for ----
+    //
+    // The questions the parser knows are answered in the popup's card. This is for all the others: "" while the run works,
+    // "line" when it reads a line of the terminal, "keys" when a program has the terminal to itself (an editor, a pager, a
+    // menu). The host then shows the terminal, and what is typed goes to `write()`. Only for an attached run.
+    property string waitsFor: ""
+    // The host shows the question that stands (the parser knows it, or sudo asks in the toast): nothing to look for.
+    property bool promptKnown: false
+    // A program has the whole terminal: its page, row by row as `linesModel`, and its cursor.
+    readonly property bool fullScreen: root._screen !== null || _released.running
+    property alias screenModel: _screenRows
+    property point screenCursor: Qt.point(0, 0)
+    property bool screenCursorShown: false
+    // Columns and rows of the view that shows the page. The run's terminal takes this size while a program has it to itself.
+    property size screenFit: Qt.size(0, 0)
+    // Stop was pressed: `stopping` while its effect is awaited, `stopAsked` for the rest of the run (how it ended).
+    property bool stopping: false
+    property bool stopAsked: false
+
     signal started()
+    // submit() answered the question that stood
+    signal answered()
     signal exited(int code, int status)
     signal lineAppended(string rawLine)  // raw text (no HTML, no ANSI)
     signal previewUpdated(string rawLine) // fires on every transient tail update
@@ -233,6 +259,9 @@ Item {
         root.awaitingInput = false;
         root.passwordPrompt = false;
         root.lastPrompt = "";
+        root.waitsFor = "";
+        root.stopping = false;
+        root.stopAsked = false;
 
         // script -q (quiet), -f (flush every write), -e (propagate exit
         // code), -c CMD. /dev/null = don't record to a typescript file.
@@ -266,17 +295,19 @@ Item {
     }
 
     function stop() {
-        // ATTACHED: the run is not ours to kill. The only thing that reaches
-        // it is 0x03 into the fifo -- script(1) hands it to the pty and the
-        // line discipline raises SIGINT on the foreground process group,
-        // which is the one signal path that reaches root-owned pacman.
-        // Killing the tail instead would just blind us to a run still going.
+        if (!_proc.running) return;
+        root.stopping = true;
+        root.stopAsked = true;
+        // ATTACHED: the run is not ours to kill, and killing the tail would
+        // just blind us to a run still going. The helper ends it the one way
+        // that reaches root-owned pacman (Ctrl-C through the fifo), hangs up
+        // on an editor, which reads Ctrl-C as a key, and refuses once
+        // packages are being changed.
         if (root.attached) {
-            if (!_proc.running) return;
-            root.write("\x03");
+            _stopProc.command = [root._ttyHelper, root.attachDir, "stop"];
+            _stopProc.running = true;
             return;
         }
-        if (!_proc.running) return;
         // QProcess.terminate sends SIGTERM to script(1), which doesn't
         // propagate it to the PTY children (sudo, yay, pacman). Send
         // Ctrl-C through the PTY first so the foreground process group
@@ -297,6 +328,21 @@ Item {
         onTriggered: {
             if (_proc.running) _proc.running = false;
         }
+    }
+
+    Process {
+        id: _stopProc
+        onExited: (code, status) => {
+            // refused: the run goes on to its own end
+            if (code !== 0) root.stopAsked = false;
+            _stopAgain.restart();
+        }
+    }
+    // Still running after this long: Stop can be pressed again.
+    Timer {
+        id: _stopAgain
+        interval: 4000
+        onTriggered: root.stopping = false
     }
 
     // Write raw bytes to child stdin (no terminator appended).
@@ -331,10 +377,9 @@ Item {
         // the process will refresh it.
         root.awaitingInput = false;
         root.passwordPrompt = false;
+        root.waitsFor = "";
+        root.answered();
     }
-
-    // Send Ctrl+C (ETX, 0x03) down the PTY so the child sees SIGINT.
-    function sendInterrupt() { root.write("\x03"); }
 
     function clear() {
         _lines.clear();
@@ -353,6 +398,143 @@ Item {
     // -------------------------------------------------------------------------
 
     ListModel { id: _lines }
+
+    // ---- What the run waits for: the look -------------------------------------
+    // The words cannot say it: a compiler's last line and a question's look alike. The terminal can (helpers/update-tty.sh), so
+    // a run that has printed nothing for a beat is looked at, and again less and less often while it stays silent: a long build
+    // is silent for minutes.
+    readonly property string _ttyHelper: RepoRoot.dir + "/helpers/update-tty.sh"
+    property bool _printed: false
+    property int _silentBeats: 0
+    onPromptKnownChanged: {
+        root._silentBeats = 0;
+        if (root.promptKnown && !root.fullScreen) root.waitsFor = "";
+    }
+    Timer {
+        interval: 1200
+        repeat: true
+        running: root.attached && root.running && !root.promptKnown && !root.fullScreen
+        onTriggered: {
+            const printed = root._printed;
+            root._printed = false;
+            root._silentBeats = printed ? 0 : root._silentBeats + 1;
+            const n = root._silentBeats;
+            if (printed ? root.waitsFor !== "" : ((n & (n - 1)) === 0 || n % 8 === 0))
+                _look.running = true;
+        }
+    }
+    Process {
+        id: _look
+        command: [root._ttyHelper, root.attachDir, "waits"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (!root.running || root.promptKnown || root.fullScreen) return;
+                const seen = text.trim();
+                // Root's program is in front (pacman): a last line that is left open and ends as a question does.
+                const last = root._previewing ? _lines.get(_lines.count - 1).raw : "";
+                root.waitsFor = seen !== "maybe" ? seen
+                    : /(:|\?|>|\([^()]*\)|\[[^\[\]#=-]*\])\s*$/.test(last) ? "line" : "";
+            }
+        }
+    }
+
+    // ---- The page of a full-screen program --------------------------------------
+    property var _screen: null
+    property string _heldEscape: ""
+    ListModel { id: _screenRows }
+    // The size the run's terminal has now.
+    property size _ttySize: Qt.size(root.ptyColumns, root.ptyRows)
+    function _enterScreen() {
+        _released.stop();
+        root._screen = Screen.create(root._ttySize.width, root._ttySize.height);
+        root._drawScreen();
+        if (root.attached) root.waitsFor = "keys";
+        _fit.restart();
+    }
+    // It left -- or it is about to come back: curses programs (nano) answer a new size by leaving and entering again. So the page
+    // stays up for a moment, and only then is the terminal given its own size back.
+    function _leaveScreen() {
+        root._screen = null;
+        root.screenCursorShown = false;
+        _released.restart();
+    }
+    Timer {
+        id: _released
+        interval: 300
+        onTriggered: root._releaseScreen()
+    }
+    function _releaseScreen() {
+        _released.stop();
+        root._screen = null;
+        _screenRows.clear();
+        root.waitsFor = "";
+        if (root._ttySize.width !== root.ptyColumns || root._ttySize.height !== root.ptyRows)
+            root._sizeTty(root.ptyColumns, root.ptyRows);
+    }
+    function _drawScreen() {
+        const s = root._screen;
+        if (!s) return;
+        while (_screenRows.count > s.rows) _screenRows.remove(_screenRows.count - 1);
+        for (let y = 0; y < s.rows; y++) {
+            if (!s.dirty[y]) continue;
+            const row = { html: root._segmentsToHtml(Screen.segments(s, y)) };
+            if (y < _screenRows.count) _screenRows.set(y, row); else _screenRows.append(row);
+        }
+        s.dirty = [];
+        root.screenCursor = Qt.point(s.x, s.y);
+        root.screenCursorShown = s.cursor;
+    }
+    // How the program wants its keys (TerminalView): arrows as ESC O A, a paste between marks.
+    function screenWants(what) {
+        return root._screen !== null && root._screen[what] === true;
+    }
+    function _sizeTty(cols, rows) {
+        root._ttySize = Qt.size(cols, rows);
+        if (!root.attached || !root.running) return;
+        Quickshell.execDetached([root._ttyHelper, root.attachDir, "size", String(cols), String(rows)]);
+    }
+    // The page takes the view's size, once the view has stopped changing its own: the page first, then the terminal, which tells the
+    // program to draw again.
+    onScreenFitChanged: if (root.fullScreen) _fit.restart()
+    Timer {
+        id: _fit
+        interval: 200
+        onTriggered: {
+            const s = root._screen, c = root.screenFit.width, r = root.screenFit.height;
+            if (!s || !root.attached || c < 20 || r < 5 || (c === s.cols && r === s.rows)) return;
+            Screen.resize(s, c, r);
+            root._drawScreen();
+            root._sizeTty(c, r);
+        }
+    }
+    // The stream, parted: the lines' share goes on to `_consumeText`, a full-screen program's to its page.
+    function _intake(chunk) {
+        chunk = root._heldEscape + chunk;
+        root._heldEscape = "";
+        while (chunk.length > 0) {
+            if (root._screen) {
+                chunk = Screen.feed(root._screen, chunk, root._applySgr);
+                if (root._screen.left) root._leaveScreen();
+                else Qt.callLater(root._drawScreen);
+                continue;
+            }
+            const enter = chunk.indexOf("\x1b[?") >= 0 ? chunk.match(/\x1b\[\?(?:1049|1047|47)h/) : null;
+            if (enter) {
+                if (enter.index > 0) root._consumeText(chunk.substring(0, enter.index));
+                root._enterScreen();
+                chunk = chunk.substring(enter.index + enter[0].length);
+                continue;
+            }
+            // cut in the middle of what may be that sequence
+            const cut = chunk.match(/\x1b(?:\[(?:\?[0-9]{0,4})?)?$/);
+            if (cut) {
+                root._heldEscape = cut[0];
+                chunk = chunk.substring(0, cut.index);
+            }
+            if (chunk.length > 0) root._consumeText(chunk);
+            return;
+        }
+    }
 
     // Short delay between a previous Process teardown and the queued
     // restart. See the onExited handler for the why.
@@ -488,7 +670,7 @@ Item {
     // a cursor move always replaces the whole row. Modelling columns would
     // mean a full cell buffer for no visible gain.
     // Set false to fall back to the newline-only intake, kept as an escape hatch.
-    property bool screenModel: true
+    property bool inPlaceRows: true
 
     // If set, onExited will re-invoke start() once the previous Process has
     // fully torn down. Lets callers blindly call start() without caring
@@ -506,6 +688,8 @@ Item {
         _previewLinger.stop();
         root._previewing = false;
         root._curRow = 0;
+        root._heldEscape = "";
+        root._releaseScreen();
     }
     Component.onCompleted: root._resetParseState()
 
@@ -554,6 +738,7 @@ Item {
             // without a final \n (shells printing a prompt, tools that
             // write a banner and die). We commit whatever's buffered so
             // users don't lose the final message.
+            root._releaseScreen();
             root._dropPreview();
             if (root._tailBuf.length > 0) {
                 root._commitLine(root._tailBuf);
@@ -570,6 +755,8 @@ Item {
             root.exitCode = code;
             root.awaitingInput = false;
             root.passwordPrompt = false;
+            root.waitsFor = "";
+            root.stopping = false;
             root.exited(code, status);
 
             // Re-fire if a restart was queued while we were shutting down.
@@ -610,9 +797,14 @@ Item {
             if (!root.attached) _logWriter.appendRaw(chunk);
         }
 
+        root._printed = true;
+        root._intake(chunk);
+    }
+
+    function _consumeText(chunk) {
         root._tailBuf += chunk;
 
-        if (root.screenModel) {
+        if (root.inPlaceRows) {
             // ONE pass over the buffer with an offset, and each touched row
             // rendered ONCE at the end.
             //
@@ -1277,7 +1469,7 @@ Item {
             const s = segs[i];
             let css = "";
             let fg = s.fg, bg = s.bg;
-            if (s.reverse) { const t = fg; fg = bg || root.defaultFg; bg = t; }
+            if (s.reverse) { const t = fg; fg = bg || root.defaultBg; bg = t || root.defaultFg; }
             if (fg) css += "color:" + fg + ";";
             if (bg) css += "background-color:" + bg + ";";
             if (s.bold) css += "font-weight:bold;";

@@ -279,7 +279,6 @@ Item {
             anchors.rightMargin: 6
             anchors.verticalCenter: parent.verticalCenter
             checked: !!face.row.on
-            surfaceColor: Theme.surface
             onToggled: o.picked(face.ri)
         }
         LtopFig {
@@ -384,9 +383,7 @@ Item {
             anchors.fill: parent
             visible: o._liftDraw > 0.01
             raised: true
-            shadowToAlpha: true
             baseRadius: 6
-            surfaceColor: Theme.surface
             backgroundColor: Theme.surface
             bevelColor: Theme.buttonBevel
             shadowColor: Theme.buttonShadow

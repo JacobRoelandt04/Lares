@@ -14,6 +14,7 @@
 #     latershift   Later on a closed ask answers it anyway                 -> "Later pressed again on the deferred ask changes nothing"
 #     anywhere     a card on screen anywhere makes it seen (before 11-12) -> "a card on screen elsewhere never makes its article seen"
 #     families     a subject switched off stays in the picks' config     -> "wiki.jsonc families"
+#     nomodel      a machine without a model asks as well                -> "without a model nothing is asked"
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 . tools/dev/result_lib.sh
@@ -26,6 +27,8 @@ case "${ARM:-}" in
     "") ;;
     bodystarts) NEEDLE="a body click opens the wiki on the tab and starts nothing"
                 ARMCMD="sed -i 's|            if (id !== \"process\" \&\& id !== \"later\") {|            if (id === \"never\") {|; s|            if (id === \"later\") {\$|            if (id === \"later\") {|' $S" ;;
+    nomodel)    NEEDLE="without a model nothing is asked"
+                ARMCMD="sed -i 's|            if (code !== 0) return;||' $S" ;;
     laterrepost) NEEDLE="Later is not re-posted at a restart"
                 ARMCMD="sed -i 's| \&\& !a.later \&\& n <= cfg.config.askAt| \&\& n <= cfg.config.askAt|' $S" ;;
     soon)       NEEDLE="the ask is silent before 24 h"

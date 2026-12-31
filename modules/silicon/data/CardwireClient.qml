@@ -30,6 +30,7 @@ import "../../common/system"
 //   mode / modes    its Mode u (0 Integrated, 1 Hybrid, 2 Manual, 3 Smart; -1 unknown) and AvailableModes
 //   config          { batteryAutoSwitch, batteryAutoSwitchMode, externalDisplayAutoSwitch, nvidiaBlock }
 //   dState          D0 | D1 | D2 | D3hot | D3cold, "" until read; from the signal or PowerState()
+//   gpuName         the dGPU's name as the daemon has it: it knows the card also while that is off the bus
 //   holders         who uses the dGPU (the `Lsof` of ITS nodes minus the plumbing); [] when
 //                   no nodes are known -- never a guess
 //   blocked         ids of apps blocked at least once (the daemon's log, then the live signal)
@@ -62,6 +63,7 @@ Item {
     readonly property var modes: root._modes
     readonly property var config: root._config
     readonly property string dState: root._dState
+    readonly property string gpuName: root._gpuName
     readonly property var holders: root._holders
     readonly property var blocked: root._blocked
     readonly property var policies: root._policies
@@ -193,6 +195,7 @@ Item {
     property var _modes: []
     property var _config: ({ batteryAutoSwitch: false, batteryAutoSwitchMode: 0, externalDisplayAutoSwitch: false, nvidiaBlock: false })
     property int _gpu: -1
+    property string _gpuName: ""
     property string _dState: ""
     property var _holders: []
     property var _blocked: []
@@ -406,6 +409,7 @@ Item {
                     }
                 }
                 root._set("_gpu", at);
+                root._set("_gpuName", at >= 0 ? String(devs[at].name) : "");
                 return null;
             },
             done: function () {}

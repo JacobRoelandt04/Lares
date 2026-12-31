@@ -81,7 +81,6 @@ MockupWindow {
             height: 26
             y: 7
             baseRadius: 13
-            surfaceColor: Theme.surface
             backgroundColor: Theme.panelSunk
             bevelColor: Theme.bevel
             shadowColor: Theme.border

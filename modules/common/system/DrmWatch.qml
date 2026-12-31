@@ -12,6 +12,9 @@ import "DrmRules.js" as R
 //   connectors        [{ name "DP-1", dir, card, type, index, driver, vendor, status, enabled, nvidia }]
 //                     (DrmRules.js has the record and the reasons)
 //   nvidiaHdmi        an HDMI-A connector of an NVIDIA card reads connected (silicon's `display.hdmi`)
+//   cardHdmi          the same of a machine whose one graphics chip is a card, whoever made it
+//   hdmiAsleep        Integrated mode switches the laptop's HDMI port off (DrmRules.hdmiAsleep). Which card has the port is the
+//                     machine file's to say (Machine.cards): the NVIDIA card's connectors are gone while the card is
 //   displayLinkUsb    a USB device of vendor 17e9 is present; displayLinkSince the instant it was
 //                     first seen (0 when absent)
 //   evdiLoaded        /sys/module/evdi exists
@@ -36,16 +39,19 @@ import "DrmRules.js" as R
 Item {
     id: root
 
-    property string drmRoot: "/sys/class/drm"
-    property string usbRoot: "/sys/bus/usb/devices"
-    property string evdiModule: "/sys/module/evdi"
+    property string drmRoot: SysRoot.sys + "/class/drm"
+    property string usbRoot: SysRoot.sys + "/bus/usb/devices"
+    property string evdiModule: SysRoot.sys + "/module/evdi"
     property string udevadm: "udevadm"
     property string systemctl: "systemctl"
+    property var cards: Machine.cards
     property int debounceMs: 300
     property int timeoutMs: 6000
 
     readonly property var connectors: root._connectors
     readonly property bool nvidiaHdmi: root._nvidiaHdmi
+    readonly property bool cardHdmi: R.cardHdmi(root._connectors)
+    readonly property bool hdmiAsleep: R.hdmiAsleep(root._connectors, root.cards)
     readonly property bool displayLinkUsb: root._usb
     readonly property real displayLinkSince: root._usbSince
     readonly property bool evdiLoaded: root._evdi

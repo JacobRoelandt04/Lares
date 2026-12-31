@@ -10,7 +10,7 @@ format = """
 [](fg:55 bg:54)\
 [](fg:56 bg:55)\
 [  ](fg:89 bg:56)\
-[   ](fg:90 bg:89)\
+[ {{systemGlyph}}  ](fg:90 bg:89)\
 [](fg:89 bg:56)\
 $directory\
 [](fg:56 bg:55)\

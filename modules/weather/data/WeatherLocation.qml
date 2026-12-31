@@ -45,9 +45,10 @@ import "../../common/system"
 //     fix is refreshed every refixMinutes. Geoclue is woken ~10 times a day when nothing works, not ~120.
 //   - a RESUME from suspend asks again once the network has had resumeDelayMs to come back (Sleep.watcher), quietly, from a fresh
 //     backoff: a laptop that moved is wherever it is now, and an ask made in the first seconds finds no network.
-//   - a failure the user CAN act on is said ONCE per session, never again (`noticeRaised`, `notice`): where-am-i is not installed
-//     (said at once), or geoclue keeps refusing -- no agent, or its configuration -- `refusalsToNotice` times in a row. The service
-//     hands it to the shell's notifier; this file posts nothing itself.
+//   - geoclue that is not installed is a choice, not a failure: `reason` says it in the popup, `lares doctor` names the package.
+//   - a failure the user CAN act on is said ONCE per session, never again (`noticeRaised`, `notice`): geoclue keeps refusing -- no
+//     agent, or its configuration -- `refusalsToNotice` times in a row. The service hands it to the shell's notifier; this file
+//     posts nothing itself.
 //
 // `reason` says why `available` is false, in the words the popup shows:
 //   "disabled in weather.jsonc"
@@ -191,8 +192,9 @@ Item {
         root._gotFix = false;
         if (!root.available)
             root.reason = "geoclue: waiting for a fix";
-        proc.command = ["sh", "-c", "[ -x \"$0\" ] || exit 127; exec \"$0\" -t \"$1\" -a 8",
-                        root._client, String(Math.max(1, Math.round(root.fixTimeoutMs / 1000)))];
+        // Arch keeps geoclue's demos in /usr/lib, the other distributions in /usr/libexec
+        proc.command = ["sh", "-c", "c=$0; [ -x \"$c\" ] || [ -n \"$2\" ] || c=/usr/libexec/${c#/usr/lib/}; [ -x \"$c\" ] || exit 127; exec \"$c\" -t \"$1\" -a 8",
+                        root._client, String(Math.max(1, Math.round(root.fixTimeoutMs / 1000))), root.client];
         proc.running = true;
         watchdog.restart();
     }
@@ -245,12 +247,11 @@ Item {
         watchdog.stop();
         const first = err ? err.trim().split("\n")[0] : "";
         const secs = Math.max(1, Math.round(root.fixTimeoutMs / 1000));
-        let refused = false, noAgent = false, missing = false;
+        let refused = false, noAgent = false;
         if (!root._gotFix) {
             if (root._timedOut) {
                 if (!root.available) root.reason = "geoclue: no answer within " + secs + " s";
             } else if (code === 127) {
-                missing = true;
                 if (!root.available) root.reason = "geoclue: where-am-i not found (" + root._client + ")";
             } else if (first && /denied|disallow|not allowed|refus|no agent for/i.test(err)) {
                 refused = true;
@@ -270,10 +271,7 @@ Item {
         } else {
             root.failures++;
             root.refusals = refused ? root.refusals + 1 : 0;
-            if (missing)
-                root._say("Weather: no current location",
-                          "geoclue's where-am-i is not installed (" + root._client + "), so the weather stays at your hometown. Install the geoclue package, or switch currentLocation off in weather.jsonc.");
-            else if (refused && root.refusals >= root.refusalsToNotice)
+            if (refused && root.refusals >= root.refusalsToNotice)
                 root._say("Weather: geoclue keeps refusing",
                           noAgent ? "No geoclue agent is running for your session, so the weather cannot learn where you are and stays at your hometown. Start geoclue's agent (lares.jsonc: geoclueAgent), or switch currentLocation off in weather.jsonc."
                                   : "geoclue refuses the weather's location request (see /etc/geoclue/conf.d), so it stays at your hometown. Allow where-am-i there, or switch currentLocation off in weather.jsonc.");

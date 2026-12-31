@@ -1,4 +1,5 @@
 #version 440
+#extension GL_GOOGLE_include_directive : enable
 
 // =============================================================================
 // veil_dimples.frag -- the lock veil "Dimple field": a pin-screen of tiny
@@ -79,6 +80,8 @@ layout(std140, binding = 0) uniform buf {
 vec4 over(vec4 acc, vec3 c, float a) {
     return vec4(c * a + acc.rgb * (1.0 - a), a + acc.a * (1.0 - a));
 }
+
+#include "veil_backdrop.glsl"
 
 void main() {
     // ---- the grid, in device pixels -----------------------------------------
@@ -179,5 +182,5 @@ void main() {
     // dither against banding: interleaved gradient noise (no transcendental)
     float dn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
     acc.rgb += dn * acc.a / 255.0;
-    fragColor = acc * qt_Opacity;
+    fragColor = overDesktop(acc, prp);
 }

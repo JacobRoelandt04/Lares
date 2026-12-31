@@ -48,7 +48,7 @@ SCRIPT_MASK = os.environ.get("LARES_STT_SCRIPT_MASK", "1") != "0"
 STUBS = os.environ.get("LARES_STT_STUBS") == "1"
 if STUBS:
     MODELS["stub-speaker"] = {"kind": "stub", "forceable": False, "autolang": True}
-PCI_ROOT = Path(os.environ.get("LARES_STT_PCI_ROOT", "/sys/bus/pci/devices"))
+PCI_ROOT = Path(os.environ.get("LARES_STT_PCI_ROOT") or os.path.join(os.environ.get("LARES_SYSFS_ROOT") or "/sys", "bus/pci/devices"))
 CUDA_OPTIONS = {"device_id": 0, "cudnn_conv_algo_search": "HEURISTIC", "arena_extend_strategy": "kSameAsRequested"}
 
 

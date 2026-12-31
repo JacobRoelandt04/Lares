@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:cap="urn:oasis:names:tc:emergency:cap:1.2">
+  <entry>
+    <cap:geocode>
+      <valueName>NUTS3</valueName>
+      <value>BG424</value>
+    </cap:geocode>
+    <cap:areaDesc>Smolyan</cap:areaDesc>
+    <cap:event>Heavy precipitation!</cap:event>
+    <cap:sent>2026-12-24T10:00:00+00:00</cap:sent>
+    <cap:expires>2026-12-26T06:00:00+00:00</cap:expires>
+    <cap:effective>2026-12-24T22:00:01+00:00</cap:effective>
+    <cap:onset>2026-12-24T22:00:01+00:00</cap:onset>
+    <cap:certainty>Likely</cap:certainty>
+    <cap:severity>Moderate</cap:severity>
+    <cap:urgency>Immediate</cap:urgency>
+    <cap:scope>Public</cap:scope>
+    <cap:message_type>Alert</cap:message_type>
+    <cap:status>Actual</cap:status>
+    <cap:identifier>2.49.0.0.100.0.BG.261224120000.241226114513Z1921</cap:identifier>
+    <title>Yellow Rain Warning issued for Bulgaria - Smolyan</title>
+  </entry>
+</feed>

@@ -141,6 +141,10 @@ SourceBase {
             src.host.state.put("update", Nudge.afterCheck(st, src.host.bootId, day, false));
             return;
         }
+        if (avail.archReady === false || avail.officialCount === 0) {
+            src._postNudge(day, 0);
+            return;
+        }
         src.host.exec.run(src.sizeCommand, (code, out) => {
             const bytes = code === 0 ? parseFloat(String(out).trim()) : NaN;
             src._postNudge(day, isFinite(bytes) ? bytes : 0);
@@ -244,7 +248,8 @@ SourceBase {
         const p = src.updates.parser;
         if (p.exitCode < 0)
             return;
-        if (!src._isUpdate) {
+        // (nor is one the user stopped news to them)
+        if (!src._isUpdate || p.phase === "STOPPED") {
             src.withdraw("run");
             return;
         }
@@ -289,7 +294,6 @@ SourceBase {
     // ====================================================================================================
     property string _askKey: ""            // the question on the card now (kind + words), "" none
     property string _answeredKey: ""       // the question answered from the card, until it has closed
-    property string _answeredPhase: ""
 
     function _popupChanged() {
         if (!src.active)
@@ -325,6 +329,7 @@ SourceBase {
         function onAwaitingInputChanged() { src._askSoon(); }
         function onLastPromptChanged() { src._askSoon(); }
         function onPasswordPromptChanged() { src._askSoon(); }
+        function onWaitsForChanged() { src._askSoon(); }
         function onRunningChanged() { src._askSoon(); }
     }
 
@@ -332,10 +337,14 @@ SourceBase {
     function _question() {
         const p = src.updates.parser;
         const b = src.updates.backend;
+        // The permission changes above Flatpak's question belong with the answer.
+        if (p.appStage === "flatpak" && (b.awaitingInput || p.awaitingUserInput))
+            return { kind: "terminal", title: "Review Flatpak changes", yesno: false };
         return Prompt.classify({
             parserKind: p.currentPromptKind, parserText: p.currentPromptText, parserDefault: p.currentPromptDefault,
-            phase: p.phase, answeredPhase: src._answeredPhase, running: b.running === true,
-            backendAwaiting: b.awaitingInput === true, backendPassword: b.passwordPrompt === true, backendLastPrompt: b.lastPrompt
+            phase: p.phase, answeredPhase: p.answeredPhase, running: b.running === true,
+            backendAwaiting: b.awaitingInput === true, backendPassword: b.passwordPrompt === true, backendLastPrompt: b.lastPrompt,
+            backendWaits: b.waitsFor, fullScreen: b.fullScreen === true
         });
     }
     function _askSync() {
@@ -366,6 +375,8 @@ SourceBase {
             body = parts.join(" · ");
         } else if (q.yesno && p.currentPromptContext && p.currentPromptContext.length > 0) {
             body = String(p.currentPromptContext[p.currentPromptContext.length - 1]);
+        } else if (q.kind === "terminal") {
+            body = src.updates.backend.fullScreen === true ? "a program is open in its terminal" : "it asks something in its terminal";
         } else if (!q.yesno) {
             body = "yay is waiting for your answer";
         }
@@ -391,7 +402,6 @@ SourceBase {
         const p = src.updates.parser;
         const b = src.updates.backend;
         src._answeredKey = q.kind + "|" + q.title;
-        src._answeredPhase = p.phase;
         if (q.kind === "pacman_proceed" && yes && p.phase === "AUR_INSTALL" && p.resetAurForInstall)
             p.resetAurForInstall();
         if (q.kind === "yay_skip_dep" && yes && p.skipContextPackages)

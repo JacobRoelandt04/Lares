@@ -59,7 +59,7 @@
      "type": "boolean",
      "default": true,
      "x-wants": "true or false",
-     "description": "What is asked: the official repositories, the AUR, flatpak. One that is false is never asked and never listed.\n\nTakes true or false. Default: true."
+     "description": "Arch checks. Turn both off to leave yay out of the run. A yay run always upgrades the whole system.\n\nTakes true or false. Default: true."
     },
     "aur": {
      "type": "boolean",
@@ -71,7 +71,19 @@
      "type": "boolean",
      "default": true,
      "x-wants": "true or false",
+     "description": "Include each installed manager in checks and updates.\n\nTakes true or false. Default: true."
+    },
+    "snap": {
+     "type": "boolean",
+     "default": true,
+     "x-wants": "true or false",
      "description": "Takes true or false. Default: true."
+    },
+    "npm": {
+     "type": "boolean",
+     "default": false,
+     "x-wants": "true or false",
+     "description": "Global npm packages only, under a writable directory you own in your home. Updates can run package scripts.\n\nTakes true or false. Default: false."
     }
    }
   },
@@ -117,7 +129,7 @@
      },
      "default": [],
      "x-wants": "a list of texts",
-     "description": "The categories whose lists are open when the popup opens: \"core\", \"extra\", \"multilib\", \"aur\", \"flatpak\" ..., or \"all\".\n\nTakes a list of texts. Default: []."
+     "description": "The categories whose lists are open when the popup opens: \"core\", \"extra\", \"multilib\", \"aur\", \"flatpak\", \"snap\", \"npm\" ..., or \"all\".\n\nTakes a list of texts. Default: []."
     }
    }
   },

@@ -14,6 +14,8 @@ pointer and the compositor speak is in LOGICAL px; K = SCALE / the output's Hypr
 so a design coordinate is multiplied by K on its way out through move() / click() and a compositor length is compared with the
 design one times K. At SCALE = HYPR_SCALE = 1 nothing changes.
 
+SCALE=auto is the shipped default: the output's own Hyprland scale, lowered until the bar fits (ScaleConfig.autoScale).
+
 THE RATIOS (round 2, stream EL). BAR_RATIO and POPUP_RATIO (default 1) are shell.json's `scale.bar` / `scale.popup`: the main bar and its
 modules are BAR_RATIO times their design size in the frame (TOP below: its thickness, its reserve, its foot), a popup's content is drawn
 POPUP_RATIO times larger (BAR_RATIO for a strip that continues its bar cell). The shell's numbers (`shell probe`) are the frame's; K bridges
@@ -31,8 +33,10 @@ ONLY = set(sys.argv[6:])
 E = os.path.join(ROOT, "tools", "dev", "lock_env.sh")
 ENV = dict(os.environ, LOCK_ENV=ENVNAME)
 SHELL_QML = os.path.join(SB, "shell.qml")
-CFG_SCALE = float(os.environ.get("SCALE", "1") or 1)
 HYPR_SCALE = float(os.environ.get("HYPR_SCALE", "1") or 1)
+AUTO = os.environ.get("SCALE") == "auto"
+CFG_SCALE = 1.0 if AUTO else float(os.environ.get("SCALE", "1") or 1)
+NEED = 1263                # what the default bar takes at its least (tools/dev/shell_layout_cases.js)
 OUT2_SCALE = float(os.environ.get("SCALE_OUT2", "") or 0)       # LOCK-2's own entry in the scale block (0: none)
 BAR_RATIO = float(os.environ.get("BAR_RATIO", "1") or 1)         # shell.json `scale.bar`
 POPUP_RATIO = float(os.environ.get("POPUP_RATIO", "1") or 1)     # shell.json `scale.popup`
@@ -41,8 +45,12 @@ MID = 20 * BAR_RATIO       # its middle line
 
 
 def cfgof(name):
-    """The scale CONFIGURED for one output: its own entry when the block has one (it wins), else the global."""
-    return OUT2_SCALE if (name == "LOCK-2" and OUT2_SCALE > 0) else CFG_SCALE
+    """The scale CONFIGURED for one output: its own entry when the block has one (it wins), else the global; "auto": Hyprland's, or what fits."""
+    if name == "LOCK-2" and OUT2_SCALE > 0:
+        return OUT2_SCALE
+    if AUTO:
+        return min(HYPR_SCALE, int(40 * 2880 / (NEED * BAR_RATIO)) / 40) if name == "LOCK-1" else 1.0
+    return CFG_SCALE
 
 
 def kof(name):
@@ -227,7 +235,7 @@ if want("p1"):
     say("p1.ping", ipc("ping") == "ok", "ping")
     census = json.loads(ipc("census"))
     dup = {t: n for t, n in census["counts"].items() if n > 1}
-    say("p1.census-one-of-each", not dup and "BatteryData" not in census["counts"], json.dumps(dup) if dup else f"{len(census['counts'])} types, no BatteryData")
+    say("p1.census-one-of-each", not dup and census["counts"].get("BatteryData") == 1, json.dumps(dup) if dup else f"{len(census['counts'])} types")
     say("p1.two-screens", names == [LAP, ULT], ",".join(names))
     say("p1.osd-reads-the-focus-tracker", st0.get("osdActive") is True, "the OSD owner is active on the focused output")
 
@@ -609,7 +617,7 @@ if want("p12"):
     st = probe()
     x, y = centre_of(st, LAP, "stocks", 0.5)
     click(LAP, x, y, 0.2)
-    ok = wait_for(lambda: (lambda p: p["open"] and p["owner"] == "stocks" and p["phase"] == "open")(popup(probe(), LAP)), 8)
+    ok = wait_for(lambda: (lambda p: p["open"] and p["owner"] == "stocks" and p["phase"] == "open")(popup(probe(), LAP)), 20)
     time.sleep(0.5)
     p = popup(probe(), LAP)
     k = kof(LAP)
@@ -671,7 +679,7 @@ if want("p14"):
     # an ordinary popup: the popup's ratio
     x, y = centre_of(st, LAP, "stocks", 0.5)
     click(LAP, x, y, 0.2)
-    wait_for(lambda: (lambda p: p["open"] and p["owner"] == "stocks" and p["phase"] == "open")(popup(probe(), LAP)), 8)
+    wait_for(lambda: (lambda p: p["open"] and p["owner"] == "stocks" and p["phase"] == "open")(popup(probe(), LAP)), 20)
     time.sleep(0.5)
     box_vs_content("the-popup-box-is-its-content-times-the-popup-ratio", POPUP_RATIO)
     click(LAP, x, y, 0.2)

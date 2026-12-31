@@ -14,7 +14,7 @@ import "popup/MuxFlow.js" as Flow
 // session:
 //
 //   Zen Browser stayed on the integrated GPU
-//   Smart mode only lets the apps you allow use the NVIDIA card.            [ Allow always ] [ Ignore ]
+//   Smart mode only lets the apps you allow use the dGPU.                   [ Allow always ] [ Ignore ]
 //
 //   Allow always  -> vm.setAppPolicy(id, true)
 //   Ignore        -> vm.ignoreApp(id): never asked again (the data layer persists it)

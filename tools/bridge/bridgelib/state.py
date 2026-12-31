@@ -33,7 +33,7 @@ import jsonc  # noqa: E402
 
 DEFAULTS = {
     "files": {"usbMount": "/mnt/android",
-              "open": ["kitty", "-o", "background_opacity=0.75", "--title", "yazi", "yazi", "{path}"],
+              "open": None,          # none: the shell's file manager (tools/lib/programs.py)
               "sendDir": "/sdcard/Download", "pickDir": "~"},
     "mirror": {"usb": {"maxSize": 0, "bitRate": "", "maxFps": 0},
                "wifi": {"maxSize": 1600, "bitRate": "6M", "maxFps": 60},
@@ -47,6 +47,7 @@ DEFAULTS = {
              "unlock": "start+touch", "keys": {"back": "Left", "home": "Down", "recents": "Right"}, "sleepAtEnd": True,
              "landscapePort": "right"},
     "relight": True,
+    "cable": True,
     "lookKey": "alt",
     "devices": {},
 }
@@ -75,7 +76,7 @@ class Paths:
         self.cache = env.get("LARES_BRIDGE_CACHE") or (self.state.rstrip("/") + "-cache" if env.get("LARES_BRIDGE_STATE") else
                                                          os.path.join(env.get("XDG_CACHE_HOME") or os.path.join(home, ".cache"),
                                                                       "lares", "bridge"))
-        self.sys_root = env.get("LARES_BRIDGE_SYS") or ""
+        self.sys_root = env.get("LARES_BRIDGE_SYS") or env.get("LARES_SYSFS_ROOT") or ""
         self.mountinfo = env.get("LARES_BRIDGE_MOUNTINFO") or "/proc/self/mountinfo"
         self.enotconn = [p for p in (env.get("LARES_BRIDGE_ENOTCONN") or "").split(",") if p]
         self.state_file = os.path.join(self.state, "state.json")
@@ -143,7 +144,7 @@ def clamp(user):
     a = a if isinstance(a, dict) else {}
     out = d
     out["files"]["usbMount"] = _str(f.get("usbMount"), d["files"]["usbMount"])
-    out["files"]["open"] = _strlist(f.get("open"), d["files"]["open"]) or list(d["files"]["open"])
+    out["files"]["open"] = _strlist(f.get("open"), []) or None
     out["files"]["sendDir"] = _str(f.get("sendDir"), d["files"]["sendDir"])
     for t in ("usb", "wifi"):
         s = m.get(t) if isinstance(m.get(t), dict) else {}
@@ -172,6 +173,7 @@ def clamp(user):
     # how long a Mirror's hold keeps the screen on without a touch (the phone's screen_off_timeout while the cast runs), minutes
     out["cast"]["holdMin"] = _real(ca.get("holdMin"), 30, 1, 240)
     out["relight"] = _bool(u.get("relight"), True)
+    out["cable"] = _bool(u.get("cable"), True)
     devs = {}
     if isinstance(u.get("devices"), dict):
         for k, v in u["devices"].items():

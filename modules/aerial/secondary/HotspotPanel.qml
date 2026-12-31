@@ -29,9 +29,11 @@ PanelFrame {
     readonly property bool active: !!panel.hs && panel.hs.active
     readonly property string missing: panel.hs ? panel.hs.missing : "device"
     readonly property bool wantsKeys: panel.page === "setup"
-    readonly property string _shownPw: pwBlock.text !== "" ? pwBlock.text : panel.secretText
-    readonly property string joinText: panel.hs && panel.hs.ssid !== "" && panel._shownPw !== ""
-        ? Qr.wifiString(nameBlock.text !== "" ? nameBlock.text : panel.hs.ssid, panel._shownPw, "wpa2", false) : ""
+    // the code of what is SAVED, never of what is being typed: that would join nothing yet, and grow the panel under the typing
+    readonly property string joinText: panel.hs && panel.hs.ssid !== "" && panel.secretText !== ""
+        ? Qr.wifiString(panel.hs.ssid, panel.secretText, "wpa2", false) : ""
+    // the join code is read by a phone: never cut
+    maxHeight: panel.joinText !== "" ? 900 : panel.look.maxHeight
 
     title: "Hotspot"
     subtitle: panel.missing === "dnsmasq" ? "Sharing needs dnsmasq."
@@ -61,7 +63,7 @@ PanelFrame {
     function _seed(): void {
         if (!panel.hs)
             return;
-        nameBlock.text = panel.hs.ssid;
+        nameBlock.text = panel.hs.ssid !== "" ? panel.hs.ssid : "Hotspot";
         panel.band = panel.hs.band !== "" ? panel.hs.band : "bg";
     }
     Component.onCompleted: {
@@ -73,7 +75,9 @@ PanelFrame {
     }
 
     // ---- a hotspot with no password would be OPEN: never silently. The panel offers a generated one (14 letters and digits, none that
-    // look alike: no 0 O 1 l I) and configures it BEFORE the hotspot starts; open only by the explicit, labelled button.
+    // look alike: no 0 O 1 l I) and configures it BEFORE the hotspot starts; open only by the explicit, labelled button. The same way makes
+    // the FIRST hotspot (`fresh`: none is saved yet), with a name on offer too.
+    readonly property bool fresh: !!panel.hs && panel.hs.uuid === ""
     readonly property bool noPassword: !!panel.hs && panel.hs.hasPassword === false && panel.missing === ""
     property bool _pendingStart: false
     property string suggested: ""
@@ -113,6 +117,7 @@ PanelFrame {
         const o = { ssid: nameBlock.text, band: panel.band };
         if (pwBlock.text !== "")
             o.password = pwBlock.text;
+        panel._clearSecret();
         panel.vm.configureHotspot(o);
     }
 
@@ -130,16 +135,17 @@ PanelFrame {
                 wrapMode: Text.WordWrap
                 shown: panel.missing !== ""
                 text: panel.missing === "dnsmasq"
-                    ? "Sharing needs dnsmasq, which is not installed. Install it with: sudo pacman -S dnsmasq"
+                    ? "Sharing needs dnsmasq, which is not installed. lares setup names the package."
                     : "This machine has no Wi-Fi card that can host a network."
             }
             PText {
                 look: panel.look
-                tone: 3
+                tone: panel.fresh ? 1 : 3
                 width: parent.width
                 wrapMode: Text.WordWrap
                 shown: panel.noPassword
-                text: "This hotspot has no password: anyone nearby could join. A password has been made for it; start with it, or choose it yourself below."
+                text: panel.fresh ? "A name and a password are ready below: start with them, or choose your own first."
+                    : "This hotspot has no password: anyone nearby could join. A password has been made for it; start with it, or choose it yourself below."
             }
             PText {
                 look: panel.look
@@ -154,7 +160,7 @@ PanelFrame {
                     objectName: "hotspotStart"
                     look: panel.look
                     accent: true
-                    text: panel.noPassword ? "Set a password and start" : "Start hotspot"
+                    text: panel.noPassword && !panel.fresh ? "Set a password and start" : "Start hotspot"
                     visible: panel.missing === "" && !panel.active
                     enabled: !!panel.hs && panel.hs.state !== "connecting" && !panel._pendingStart
                     onClicked: panel.startNow()
@@ -163,7 +169,7 @@ PanelFrame {
                     objectName: "hotspotStartOpen"
                     look: panel.look
                     text: "Start without a password (open)"
-                    visible: panel.noPassword && !panel.active
+                    visible: panel.noPassword && !panel.fresh && !panel.active
                     onClicked: if (panel.vm) panel.vm.startHotspot()
                 }
                 PanelButton {
@@ -181,7 +187,7 @@ PanelFrame {
                 id: nameBlock
                 look: panel.look
                 label: "Network name"
-                placeholder: "laptop"
+                placeholder: "Hotspot"
                 fieldObjectName: "hsName"
                 onAccepted: pwBlock.field.forceFocus()
             }
@@ -229,9 +235,14 @@ PanelFrame {
                     objectName: "hotspotReveal"
                     look: panel.look
                     text: "Show the code"
-                    visible: panel.secretText === "" && pwBlock.text === ""
+                    visible: panel.secretText === ""
                     enabled: !!panel.hs && panel.hs.hasPassword
                     onClicked: if (panel.vm && panel.hs) panel.vm.revealSecret(panel.hs.uuid)
+                }
+                CopyButton {
+                    objectName: "hotspotCopy"
+                    look: panel.look
+                    secret: panel.secretText
                 }
                 PanelButton {
                     look: panel.look
@@ -245,21 +256,13 @@ PanelFrame {
                 tone: 1
                 small: true
                 width: parent.width
-                // Reserved while no password is saved, so typing one does not move the panel; it goes once one is saved.
                 shown: !(panel.hs && panel.hs.hasPassword)
-                text: panel.secretText === "" && pwBlock.text === "" ? "Save a password first" : "\u00a0"
+                text: "Save a password first"
             }
-            Item {
-                width: parent.width
-                height: qr.visible ? qr.implicitHeight : 0
-                visible: qr.visible
-                QrView {
-                    id: qr
-                    objectName: "hotspotQr"
-                    x: Math.round((parent.width - width) / 2)
-                    text: panel.joinText
-                    maxSize: 188
-                }
+            QrView {
+                objectName: "hotspotQr"
+                text: panel.joinText
+                side: parent.width
             }
         }
     }

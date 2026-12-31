@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import "../theme"
 
 // =============================================================================
 // MockUpdateRun.qml
@@ -75,9 +76,15 @@ Item {
         property string command: ""
         property var linesModel: _lines
         property color defaultFg: "#5D5D5F"
-        property string fontFamily: "Consolas"
+        property string fontFamily: Fonts.mono
         property bool _previewing: false
+        property string waitsFor: ""
+        property bool stopping: false
         function start() { mock.start(); }
+        function stop() {
+            mock.stop();
+            _pp.phase = "STOPPED"; _pp.phaseLabel = "Update stopped";
+        }
         function submit(text) { mock.answerPrompt(text); }
     }
     ListModel { id: _lines }
@@ -93,6 +100,8 @@ Item {
         property string subPhase: ""
         property string subPhaseLabel: ""
         property string runKind: mock.undo ? "undo" : "update"
+        readonly property bool packagesTouched: _pp.subPhase === "L4_PREHOOKS" || _pp.installsDone > 0 || _pp.subPhase === "L5_CHANGES"
+        property string answeredPhase: ""
         property string snapshotState: ""
         property real snapshotProgress: -1
         property string snapshotCode: ""

@@ -434,7 +434,7 @@ function resolve(outs, dataIn) {
         if (!spec) {
             spec = defaultSpec();
             if (isCast(o.name)) {
-                spec.mode = CAST_MODE;
+                spec.mode = id === "cast:moonlight" ? "1280x720@60" : CAST_MODE;
                 spec.scale = 1;
             } else {
                 var pm = preferredMode(o), fm = fastestMode(o);
@@ -677,7 +677,7 @@ function diagnose(facts) {
         res.push({ id: "mode-failed", kind: "mode-failed", severity: "error", title: "The new settings did not take",
                    body: "The display reported something else (" + String(f.verdict).slice(7) + "); the old settings are back.",
                    command: "", action: "", output: "" });
-    if (f.gpuMode === "integrated")
+    if (f.gpuMode === "integrated" && drm.hdmiAsleep)
         res.push({ id: "hdmi-nvidia", kind: "hdmi-integrated", severity: "info", title: "HDMI is off",
                    body: "The HDMI port is wired to the NVIDIA card, which Integrated mode switches off.",
                    command: "", action: "", output: "" });

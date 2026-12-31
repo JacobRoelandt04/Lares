@@ -11,7 +11,7 @@ import QtQuick
 // `rects` is what the host hands the lock as `hints`: [x, y, w, h] in this
 // item's px. At most eight take part; a ninth and beyond are merged into the
 // eighth's bounding box (the fill only ever gets larger: it fails closed).
-// With `layer` on, this item is a texture provider (the lock's `still`).
+// Its layer also supplies the sharp input to DesktopBlur.
 // =============================================================================
 ShaderEffect {
     id: root
@@ -21,7 +21,6 @@ ShaderEffect {
     // grow every rectangle by this many px: shadows, antialiasing, a popup's
     // rounded corner that the hint rectangle does not follow
     property real pad: 6
-    property real grain: 0.1
 
     readonly property var _r: {
         const out = [];
@@ -57,11 +56,7 @@ ShaderEffect {
     property vector4d r6: root._v(6)
     property vector4d r7: root._v(7)
 
-    // The ROOT of this file: a literal path would resolve against the file that instantiates it, so the path is a Qt.resolvedUrl, and
-
-    // `source` is declared for Qt's built-in shader, which samples it and which the effect can hold before that binding lands.
-
+    // Qt's built-in shader samples this until the resolved URL is bound.
     property var source: null
-
     fragmentShader: Qt.resolvedUrl("../shaders/lock_inpaint.frag.qsb")
 }

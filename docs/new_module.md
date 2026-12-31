@@ -18,7 +18,7 @@ smallest complete example of a popup opened by a key; weather of one opened from
 
 1. `modules/shell/ShellServices.qml`: the service, its mock twin, its row in `flagRows` if screens write a flag into it, `focusedOwner`.
 2. `modules/shell/ShellFrame.qml`: the owner in its slot. `modules/shell/ShellLayout.js`: its id in `MODULES`, a default zone.
-3. A key: a row in `modules/shell/ShortcutRouter.qml`'s `keys`, and the line `lares binds` prints (`tools/shell/lares`).
+3. A key: a row in `modules/shell/ShortcutRouter.qml`'s `keys`, and the action of the same name in `tools/shell/lares.lua` (the tool probe holds the two together).
 4. A config: `modules/common/config/specs/<name>.js` and its line in `ConfigSpecs.js`, `.examples/<name>.jsonc`, then
    `node tools/dev/config_schema.js` for the schema.
 5. A row in `docs/README.md`, one in AGENTS.md only if every job must know it.

@@ -7,6 +7,7 @@ import Quickshell.Io
 import "../../common/popup"
 import "../../common/system"
 import "components"
+import "../../common/theme"
 
 // =============================================================================
 // LlmBarOwner.qml -- the LLM chat's owner (docs/contracts/popup_owner.md). The conversations, the turn in flight and the tool jobs are
@@ -54,7 +55,7 @@ PopupOwner {
     // The shell's faces: Audiowide for the chrome, Exo 2 for what is read and written, Consolas for code.
     property string fontFamily: "Audiowide"
     property string bodyFontFamily: "Exo 2"
-    property string monoFamily: "Consolas"
+    property string monoFamily: Fonts.mono
     // Where the chooser opens (llm.jsonc "attachFrom", then the last place a file was picked from), and the helper that runs it.
     property string attachDir: Quickshell.env("HOME") || "/"
     property string portalHelper: RepoRoot.dir + "/tools/notes/portal_pick.py"
@@ -78,6 +79,7 @@ PopupOwner {
         LlmPopup {
             id: content
             service: owner.llm ? owner.llm.service : null
+            keyOpened: owner.keyOpened
             sidebarOpen: owner._sidebarAtOpen
             onSidebarOpenChanged: owner.sidebarOpen = content.sidebarOpen
             fontFamily: owner.fontFamily

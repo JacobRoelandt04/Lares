@@ -4,6 +4,7 @@ import QtQuick
 
 import "../../common/theme"
 import "../../common/components"
+import "../../common/locale"
 
 // =============================================================================
 // StockMoveBody.qml -- a stock's day on a small chart, the card's rich body (sudden moves and the plain alerts).
@@ -51,7 +52,7 @@ Item {
     implicitHeight: root.chartHeight + root.labelGap + root.labelHeight
 
     function _hhmm(ms) {
-        return isFinite(ms) ? Qt.formatTime(new Date(ms), "HH:mm") : "";
+        return isFinite(ms) ? Notation.text(ms, "HH:mm") : "";
     }
 
     FontMetrics {

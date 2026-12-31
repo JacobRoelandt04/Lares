@@ -5,6 +5,8 @@ until a real capture replaces them, see the README there).
 """
 import re
 
+from castlib.wm import parse_wm
+
 _UNQUOTE = re.compile(r"\\([0-7]{3})")
 
 
@@ -256,16 +258,17 @@ def parse_ident(text):
 
 
 FACTS_SCRIPT = ("echo ==model; getprop ro.product.model; echo ==android; getprop ro.build.version.release; "
-                "echo ==battery; dumpsys battery; echo ==df; df -k /data; "
+                "echo ==battery; dumpsys battery; echo ==df; df -k /data; echo ==wm; wm size; "
                 "echo ==usb; dumpsys usb | grep screen_unlocked_functions; true")
 
 
 def parse_facts_blob(text):
-    """The answer of FACTS_SCRIPT -> {model, android, storageTotal, storageFree, batteryHealth, batteryTempC, usbUnlocked} (keys it could not read are left out;
-    usbUnlocked is "none" or the function the phone switches USB to at every unlock, see parse_usb_unlocked)."""
+    """The answer of FACTS_SCRIPT -> {model, android, storageTotal, storageFree, batteryHealth, batteryTempC, screen: {w, h} (its own pixels),
+    usbUnlocked} (keys it could not read are left out; usbUnlocked is "none" or the function the phone switches USB to at every unlock, see
+    parse_usb_unlocked)."""
     sec, cur = {}, None
     for line in str(text).splitlines():
-        if line.startswith("==") and line[2:].strip() in ("model", "android", "battery", "df", "usb"):
+        if line.startswith("==") and line[2:].strip() in ("model", "android", "battery", "df", "wm", "usb"):
             cur = line[2:].strip()
             sec[cur] = []
         elif cur:
@@ -284,6 +287,9 @@ def parse_facts_blob(text):
     d = parse_df("\n".join(sec.get("df", [])))
     if d:
         out["storageTotal"], out["storageFree"] = d["total"], d["free"]
+    w, h, _dens = parse_wm("\n".join(sec.get("wm", [])))
+    if w and h:
+        out["screen"] = {"w": w, "h": h}
     if "usb" in sec:
         out["usbUnlocked"] = parse_usb_unlocked("\n".join(sec["usb"]))
     return out

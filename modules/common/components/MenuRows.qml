@@ -446,7 +446,6 @@ Item {
             baseWidth: 14
             baseHeight: 14
             baseRadius: 4
-            surfaceColor: list.ground
             backgroundColor: Theme.panelSunk
             bevelColor: Theme.bevel
             shadowColor: Theme.border

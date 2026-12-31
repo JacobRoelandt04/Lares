@@ -826,7 +826,6 @@ Item {
         id: card
         anchors.fill: parent
         baseRadius: list._radius
-        surfaceColor: Theme.surface
         bevelColor: list._cardBevelColor
         shadowColor: Theme.border
         backgroundColor: Theme.listBox
@@ -873,7 +872,6 @@ Item {
                     width: list._rowW
                     height: list.rowHeight - 2 * list.rowGroundGap
                     baseRadius: list.rowRadius
-                    surfaceColor: "transparent"
                     bevelColor: list._cardBevelColor
                     shadowColor: Theme.border
                     backgroundColor: Theme.headerBox
@@ -1111,7 +1109,6 @@ Item {
                             height: list.grooveHeight
                             visible: width > 0.5
                             baseRadius: list.grooveHeight / 2
-                            surfaceColor: "transparent"
                             bevelColor: list._carveBevel
                             shadowColor: list._carveShadow
                             backgroundColor: list._carveFill
@@ -1144,9 +1141,7 @@ Item {
                             height: list.segmentHeight
                             visible: width > 0.5
                             raised: true
-                            shadowToAlpha: true
                             baseRadius: list.segmentHeight / 2
-                            surfaceColor: Theme.panelSunk
                             bevelColor: Theme.buttonBevel
                             shadowColor: Theme.buttonShadow
                             backgroundColor: Mix.c(segment.c0, segment.c1, 0.5)
@@ -1239,7 +1234,6 @@ Item {
                                     height: list.grooveHeight
                                     visible: aqSeg.index > 0 && width > 0.5
                                     baseRadius: list.grooveHeight / 2
-                                    surfaceColor: "transparent"
                                     bevelColor: list._carveBevel
                                     shadowColor: list._carveShadow
                                     backgroundColor: list._carveFill
@@ -1255,9 +1249,7 @@ Item {
                                     height: list.segmentHeight
                                     visible: aqSeg.index > 0 && width > 0.5
                                     raised: true
-                                    shadowToAlpha: true
                                     baseRadius: list.segmentHeight / 2
-                                    surfaceColor: Theme.panelSunk
                                     bevelColor: Theme.buttonBevel
                                     shadowColor: Theme.buttonShadow
                                     backgroundColor: c

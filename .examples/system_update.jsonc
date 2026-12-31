@@ -22,10 +22,14 @@
         "everyMin": 15,
         // Opening the popup checks again when the last check is at least this many minutes old. Default 5; 0 .. 1440.
         "staleMin": 5,
-        // What is asked: the official repositories, the AUR, flatpak. One that is false is never asked and never listed.
+        // Arch checks. Turn both off to leave yay out of the run. A yay run always upgrades the whole system.
         "official": true,
         "aur": true,
-        "flatpak": true
+        // Include each installed manager in checks and updates.
+        "flatpak": true,
+        "snap": true,
+        // Global npm packages only, under a writable directory you own in your home. Updates can run package scripts.
+        "npm": false
     },
 
     // The view the popup opens on when no update runs: "quiet" | "normal" | "verbose", or "last" (the one you left). While an update runs, and until
@@ -35,7 +39,7 @@
     "list": {
         // This many packages of one repository with a common prefix become one group (qemu-*). 0: no groups. Default 3; 0, 2 .. 20.
         "groupMin": 3,
-        // The categories whose lists are open when the popup opens: "core", "extra", "multilib", "aur", "flatpak" ..., or "all".
+        // The categories whose lists are open when the popup opens: "core", "extra", "multilib", "aur", "flatpak", "snap", "npm" ..., or "all".
         "open": []
     },
 

@@ -5,6 +5,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 
+import "DictationText.js" as T
+
 // =============================================================================
 // DictationShortcuts.qml -- the dictation's four keys, Hyprland global shortcuts of the appid "lares" (registered once per
 // shell: ShellServices builds one, beside OsdShortcuts). Each press toggles a take (DictationService.toggleMode); any of them stops
@@ -12,12 +14,13 @@ import Quickshell.Hyprland
 //
 //   dictate          fn+F10 (XF86Launch5, the laptop's microphone key)   into the focused field, English or Dutch detected
 //                                                                        (dictation.language forces one)
-//   dictate-nl       Shift + fn+F10                                      the same in Dutch, no detection (dictation.altLanguage)
+//   dictate-nl       Shift + fn+F10                                      the same in one language, no detection (dictation.altLanguage;
+//                                                                        the name is from when that was Dutch for everybody)
 //   dictate-source   Ctrl + fn+F10 (round 5)                             the focused window's sound, transcribed (a caption card,
 //                                                                        the transcript on the clipboard at the stop)
 //   dictate-ask      Alt + fn+F10 (round 5)                              a spoken question for the local model (LlmService.voiceAsk)
 //
-// THE BINDS (tools/shell/lares BINDS_TABLE; lines of the user's keybinds.lua, which `lares binds` prints and checks):
+// THE BINDS (the actions `dictate...` of tools/shell/lares.lua, or lines of a config of one's own):
 //   hl.bind("XF86Launch5", hl.dsp.global("lares:dictate"))
 //   hl.bind("SHIFT + XF86Launch5", hl.dsp.global("lares:dictate-nl"))
 //   hl.bind("CTRL + XF86Launch5", hl.dsp.global("lares:dictate-source"))
@@ -45,7 +48,7 @@ Scope {
             s.toggleMode(name === "dictate-source" ? "source" : "ask", "");
             return;
         }
-        const lang = name === "dictate-nl" ? s.config.altLanguage : s.config.language === "auto" ? "" : s.config.language;
+        const lang = name === "dictate-nl" ? T.secondLanguage(s.config.altLanguage, Qt.locale().uiLanguages) : s.config.language === "auto" ? "" : s.config.language;
         if (s.config.key === "hold")
             s.holdPress(lang);
         else
@@ -69,7 +72,7 @@ Scope {
             GlobalShortcut {
                 appid: "lares"
                 name: "dictate-nl"
-                description: "Dictation in Dutch: start or stop"
+                description: "Dictation in one language (dictation.altLanguage): start or stop"
                 onPressed: root.press("dictate-nl")
                 onReleased: root.release()
             }

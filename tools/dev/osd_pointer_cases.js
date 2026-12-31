@@ -35,7 +35,7 @@ ck("fullscreen \"keys\": the keys, a media key's track, a capture, the dictation
     ["track", "network", "vpn", "bluetooth", "battery", "power", "btLow"].map(k => K.byUser(S(k, { source: "external" }))))
 ) === JSON.stringify([true, true, true, true, true, false, false, false, false, false, false, false]), 0);
 const dflt = K.mergeConfig({});
-ck("the new keys' defaults", dflt.screen === "focused" && dflt.fullscreen === "pill" && dflt.brightness.target === "pointer" && dflt.media.keys === "mpd"
+ck("the new keys' defaults", dflt.screen === "focused" && dflt.fullscreen === "pill" && dflt.brightness.target === "pointer" && dflt.media.keys === "auto"
     && dflt.capture.click === "edit" && dflt.capture.editCommand.length === 0 && dflt.kinds.track.events === undefined, dflt);
 const bad = K.mergeConfig({ screen: 5, fullscreen: "no", brightness: { target: "x" }, media: { keys: 1 }, capture: { openCommand: [], editCommand: [""], name: "a/b.png", click: 0 }, kinds: { track: { events: "key" }, theme: { events: ["key"] } } });
 ck("a bad value is the default", JSON.stringify(bad) === JSON.stringify(dflt), bad);

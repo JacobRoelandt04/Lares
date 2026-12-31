@@ -40,8 +40,8 @@ files.
 
 ## 2. Service (SiliconService and SiliconMock: identical members, over SiliconViewModel)
 
-Facts (plain objects, NO colours): `cpu {profile, profiles[], epp, eppChoices[], turbo,
-governor, governors[], maxPerfPct, pl1W, pl2W, capFloorW, capCeilW{pl1,pl2}, tweaked, heldBy,
+Facts (plain objects, NO colours): `cpu {present, why, profile, profiles[], epp, eppChoices[], turbo,
+governor, governors[], maxPerfPct, pl1W, pl2W, capFloorW{pl1,pl2}, capCeilW{pl1,pl2}, tweaked, heldBy,
 clockMHz, loadPct, tempC}`, `cores [{kind:"P"|"E"|"LPE", load}]` (16), `igpu {busy}`,
 `gpu {mode, modes[], dState, awake, util, tempC, watts, vramUsedMB, vramTotalMB, holders[],
 blockedApps[], policies[], config{batteryAutoSwitch, batteryAutoSwitchMode,
@@ -50,11 +50,17 @@ deadlineUptimeMs, bootId, bootWindowS, promptWindowS, afterMode}}` (stage 6: `ig
 `ignored`; the windows are the helper's constants, mirrored; round 2: `mux.afterMode`, the STEP -- 0 Integrated, 1 Smart,
 2 Hybrid, or null -- wanted once a way back from dGPU-only has restarted, applied through cardwire ONCE and forgotten),
 `battery {pct, status, ac, wattsReal, wattsNormalised, minutesLeft, minutesToFull, toLimit,
-conditionPct, cycles, lastFullMs, limitOn}`, `helper {installed, ok, why}`,
+conditionPct, cycles, lastFullMs, limitOn}`, `helper {installed, ok, why}` (`cpu` is of whoever sets the profile, the helper or
+power-profiles-daemon: `cpu.present` says that one does, `cpu.why` why not. `helper` is the helper alone, for what only it can do),
 `caption {cpu, gpu, battery, cpuError, gpuError}`,
 `memory {totalKiB, availableKiB, usedFraction}` (round 2: `/proc/meminfo` at the stats cadence, MemTotal and MemAvailable only --
 round 3 dropped the swap with its module; null while unknown),
-`display {hdmi}` (round 4, D1: true while an external display is connected to the NVIDIA card's HDMI-A connector, and ONLY that one -- see below).
+`graphics` (where the machine's ONE graphics chip is: "processor", "card"; "" two of them, or not known. The board is drawn after it: docs/silicon.md, "One graphics
+chip". With "card", `gpu.lone` is true, the card is awake and in dGPU-only's step, and `gpu.steps` is empty; `gpu.present` stays "cardwire is there"),
+`names {cpu, gpu, board}` (what the board prints on its parts, "" is not known; Machine),
+`lacks {battery, limit, profiles, gpu}` (what this machine can never do, each true or not there; Machine.lacks: no words, no hand and no click for it, and its part of
+the bar's pill is not there),
+`display {hdmi}` (round 4, D1: true while an external display is connected to the NVIDIA card's HDMI-A connector, and ONLY that one -- see below; with `graphics` "card" to any HDMI-A connector of a card on the bus, `DrmRules.cardHdmi`).
 In dGPU-only wiring the arrows offer all four steps: stepping left queues the way back and remembers
 the step asked for (`afterMode`: the LAST step asked, section 14), stepping back to dGPU-only cancels it.
 
@@ -94,7 +100,8 @@ prechecks, mux, boot}}`. (`prechecks.mux`: for dGPU-only the NVIDIA checks -- th
 loaded, a DKMS module for every installed kernel -- and, for both directions since stage 6, `silicon-mux.service`
 active; write paths never read /proc/driver/nvidia.) Privileged (pkexec, or the stage-0 transport fallback):
 `apply profile= epp= turbo= governor= max_perf_pct= pl1_w= pl2_w=` (any subset; fixed order
-profile → governor → EPP → turbo → max_perf → caps; caps on both RAPL zones keeping PL1 ≤ PL2),
+profile → governor → EPP → turbo → max_perf → caps; caps on both RAPL zones keeping PL1 ≤ PL2,
+or on asus-armoury's two limits on an AMD laptop),
 `set-charge-limit 80|100`, `set-boot <apply-args>`, `mux-request dgpu|hybrid`, `mux-cancel`,
 `mux-prompt-shown`, `mux-confirm`. systemd-only (refused when `PKEXEC_UID` is set):
 `boot-apply`, `mux-apply` (at shutdown), `mux-guard` (no resume unit: stage 0 found nothing that
@@ -106,13 +113,14 @@ Transport: **pkexec** — stage 0 showed polkit treats the shell's processes (ki
 `status.paths.dgpu {pci, card, render, nvidia}` resolved from `/sys/bus/pci/devices/<pci>/drm/`
 at every call. `status.mux {stored, wiringNow, pending}`: `stored` is what `gpu_mux_mode` shows
 (the firmware's STORED setting — after a write, the pending one), `wiringNow` is read from which
-panel connector is connected (`eDP` on the Intel card = hybrid, on the NVIDIA card = dgpu).
+panel connector is connected (`eDP` on the processor's own graphics, Intel or AMD = hybrid, on the NVIDIA card = dgpu).
 
 ## 4. Config (`silicon.json`, read-only to the shell, hot reload; `//` comments allowed)
 
 `profiles.{quiet,balanced,performance}.{epp, turbo, governor, maxPerfPct, pl1W, pl2W}`
 (null = keep the firmware's value); seeds: quiet power/false/powersave, balanced
-balance_power/true/powersave, performance performance/true/powersave. `idle.{calmAfterMs,
+balance_power/true/powersave, performance performance/true/powersave (`powersave` becomes a governor that
+follows the load where the kernel lists its generic ones: `SiliconModel.profileGovernor`). `idle.{calmAfterMs,
 haltAfterMs, statsHaltedMs, batteryHaltedMs}`, `overhead.{wPerCpuSec, wPerGpuSec}`,
 `sounds.{latch, dip, plug}` (volume 0..1) and `sounds.variant.{latch, dip, plug, plug_out}` (the take, `"a"` | `"b"` | `"c"`;
 round 2's defaults latch a, dip a, plug c, plug_out a -- the user's picks; a bad value is one warning and the default);
@@ -140,6 +148,8 @@ notification.
   pack; labels; anchors; the CPU zone, the square the package turns in; `PKG.lift`, how far a
   profile change raises it). Nobody hard-codes a coordinate elsewhere. A point that rides on the
   package (the beam's graphics tile) is placed by `IsoCamera.pkgPoint(G, p, turn, lift)`.
+- `SoloGeometry.js` is the board of `graphics` "processor", MADE from it: what both boards have is written once, in the first. `SiliconScene.solo` picks the
+  geometry, the mask and the packs (`silicon_solo_*`); `WIDTH`, `MASK` and `HOLOS` are the geometry's own.
 - Shaders are ASSEMBLED: `node tools/dev/silicon_shader_gen.js [names]` builds
   `modules/silicon/shaders/<name>` from `src/<name>.in` + the geometry (`// @@GEOM`) + includes
   (`// @@INCLUDE x.glsl`); `--check` fails when stale. Ownership by file: `silicon_board.frag.in`,
@@ -373,8 +383,8 @@ keep took ends the prompt and `wayBackFailed` is told as a notice (`MuxFlow.wayB
   "Hybrid is on" (the helper's read-back of asus-armoury answered with the old value; see docs/silicon.md, "How to change it").
 - Battery `stalled` (PowerMath, 2026-11-06): status Charging with under 0.5 W flowing for 30 s, on a pack more than 2 points under its
   target (`acpi`: "charging at zero rate"). `facts.battery.stalled`; the caption reads "Plugged in · no charge is reaching the pack";
-  `SiliconBatteryAdapter.chargeStalled` carries it to readers outside the popup (BatteryNotifier runs its low-charge levels on it).
-- A zone without its daemon (CPU: `!vm.helper.ok`; GPU: `!vm.gpu.present`) never powers on: its
+  `BatteryData.chargeStalled` carries it to readers outside the popup (BatteryNotifier runs its low-charge levels on it).
+- A zone without its daemon (CPU: `!vm.cpu.present`; GPU: `!vm.gpu.present`) never powers on: its
   hologram and its sparks stay off (W1). While `vm.gpu.mux.pending` the GPU hologram pulses (W1).
 - Idle: the clock follows `vm.idleState` -- alive 16 ms, calm 33 ms, halt STOPPED on a clean frame (no
   frozen mid-flight sparks); hover or a change of target or fact wakes it with a ramp; the figures keep
@@ -505,7 +515,7 @@ with the charger out clearing it). The logs show no silicon write out of the ord
 limits; a MUX request and cancel, which write only the helper's record), so the cause is not established. What silicon asks
 of the firmware was cut anyway, measured by read latency (`silicon_ec_cost.sh` documents why the EC's GPE counter does
 not count transactions on this platform):
-- kernel-cached, free (~0.15 ms): platform_profile, EPP, governor, no_turbo, max_perf_pct, the charge limit.
+- kernel-cached, free (~0.15 ms): platform_profile, EPP, governor, no_turbo (AMD: cpufreq/boost), max_perf_pct, the charge limit.
 - ACPI into the EC: the battery's uevent (`_BST`, ~3.1 ms), the mains flag (~0.1 ms), the MUX's `gpu_mux_mode` (an ASUS WMI
   call, ~0.6 ms). RAPL limits are the CPU's registers, never the EC.
 - `SiliconService._cad.status` (counted in beats since round 8, below): the helper's whole status (a process, a fresh walk, the MUX through the firmware) once a
@@ -513,6 +523,9 @@ not count transactions on this platform):
   (`refresh()`), after silicon's own writes (their replies carry it) and when a knob moved: `SysfsPoller.knobsRead(key)` reads
   the kernel-cached knobs with every battery poll, under the sysfs root the status names, and `_onKnobs` asks for a status
   when the key changes. `statusRuns` counts the runs (an instrument for the probe).
+- The battery has ONE reader in the shell, `modules/common/system/BatteryData.qml` (ShellServices.battery), used with silicon switched off
+  too. With silicon on it is `paced`: `SiliconService._readBattery()` asks it on the beat. Nothing else reads a pack's uevent; who wants
+  to know is handed this (`tools/dev/battery_reader_probe.sh`).
 - The battery stays at 1 beat (1 Hz alive) while the popup is open and alive (the live watts; `power_now` itself moves at 1 Hz).
 - Gates: `tools/dev/silicon_service_probe.sh` `status-quiet` (an open popup with nothing changing: at most one run in 8 s) and
   `status-on-knob` (an outside profile change applied within 5 s through one status), ARMs `statuspoll` and `noknobs`.

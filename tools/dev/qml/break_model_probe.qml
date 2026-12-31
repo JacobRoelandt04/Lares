@@ -47,7 +47,7 @@ Window {
             onFilled: filledN++
         }
     }
-    function mk() { mc.t = 1e12; return mkC.createObject(win); }
+    function mk(props) { mc.t = 1e12; return mkC.createObject(win, props || {}); }
     function adv(s) { mc.t += s * 1000; }
     function cr(m) { return m.creditAt(mc.t); }
     readonly property real curve180: 3000 * (1 - Math.pow((180 - 30) / (300 - 30), 2))   // 3 min of a 5 min pause, power 2: 0.3086 rewound
@@ -130,6 +130,58 @@ Window {
         m.armed = false;
         win.ok("disarmed: nothing drawn, nothing armed", m.fills.length === 0 && m.nextWakeMs === 0);
         m.destroy();
+
+        // suppressed (pomodoro override): eases out like an idle rewind, stops accruing, honors real idle spans, eases back in when cleared
+        m = win.mk(); m.seek(0.7); win.adv(1);
+        m.suppressed = true;
+        const sf = m.fills[0];
+        win.ok("suppressed: eases back to start with OutCubic and stops timer",
+               m.fills.length === 1 && win.near(sf.to0, 0.7, 1e-6) && sf.to1 === 0 && sf.ease === "outCubic" && sf.t1 - sf.t0 === 700
+               && m.drawnAt(sf.t0 + 350) > 0.01 && m.drawnAt(sf.t0 + 350) < 0.69 && m.drawnAt(sf.t0 + 700) === 0 && m.nextWakeMs === 0);
+        win.adv(600);
+        win.ok("suppressed: settles before pausing and does not accrue while suppressed", win.near(win.cr(m), 2101, 0.01) && m.nextWakeMs === 0 && m.drawnAt(mc.t) === 0, win.cr(m).toFixed(1));
+        // an idle span during suppression still rewinds banked credit without taking back unaccrued grace
+        win.adv(30); m.idle = true; win.adv(150); m.idle = false;
+        const afterIdle = 2101 - (3000 - win.curve180);
+        win.ok("suppressed: idle span still rewinds credit and stays hidden",
+               win.near(win.cr(m), afterIdle, 0.5) && m.drawnAt(mc.t) === 0 && m.nextWakeMs === 0, win.cr(m).toFixed(1) + " vs " + afterIdle.toFixed(1));
+        m.suppressed = false;
+        const rf = m.fills[0];
+        win.ok("suppressed cleared: eases remaining credit back in and re-arms",
+               m.fills.length === 1 && rf.to0 === 0 && win.near(rf.to1, afterIdle / 3000, 1e-3) && rf.ease === "outCubic" && m.nextWakeMs > 0);
+        win.adv(1);
+        // a full idle while suppressed leaves nothing to ease back in
+        m.suppressed = true; win.adv(30); m.idle = true; win.adv(270); m.idle = false; m.suppressed = false;
+        win.ok("suppressed + full idle: stays hidden when cleared and re-arms", win.cr(m) === 0 && m.drawnAt(mc.t) === 0 && m.nextWakeMs === 60000);
+        m.destroy();
+
+        // suppressed from birth: no timer, no accruing until cleared
+        m = win.mk({ suppressed: true });
+        win.adv(600);
+        win.ok("suppressed at start: nothing drawn, nothing accrued, no timer", m.fills.length === 0 && win.cr(m) === 0 && m.nextWakeMs === 0);
+        m.suppressed = false;
+        win.adv(10);
+        win.ok("suppressed at start cleared: begins accruing and arms beat", win.near(win.cr(m), 10, 0.01) && m.nextWakeMs === 60000);
+        m.destroy();
+
+        // suppressed while full: hides `full` without re-bursting when cleared without an idle break
+        m = win.mk(); m.seek(1); win.adv(0.7); m._onBeat();
+        m.suppressed = true;
+        win.ok("suppressed when full: full clears and head eases out", !m.full && m.fills[0].to1 === 0 && m.nextWakeMs === 0);
+        win.adv(1); m.suppressed = false; win.adv(1);
+        win.ok("suppressed when full cleared: returns without a duplicate burst", m.full && m.filledN === 1 && win.near(m.drawnAt(mc.t), 1, 1e-6), "filledN=" + m.filledN);
+        m.destroy();
+
+        // BreakClock config: hideOnPomodoro defaults true and is read hot via apply()
+        BreakClock.live = false;
+        BreakClock.apply({});
+        BreakClock.pomodoroActive = true;
+        win.ok("BreakClock: hideOnPomodoro defaults true and suppresses on pomodoro", BreakClock.hideOnPomodoro === true && BreakClock.suppressed === true);
+        BreakClock.apply({ hideOnPomodoro: false });
+        win.ok("BreakClock: hideOnPomodoro false keeps nudge active under pomodoro", BreakClock.hideOnPomodoro === false && BreakClock.suppressed === false);
+        BreakClock.apply({});
+        BreakClock.pomodoroActive = false;
+        win.ok("BreakClock: pomodoro idle clears suppression", BreakClock.suppressed === false);
     }
 
     // ---- the rail in real time ----

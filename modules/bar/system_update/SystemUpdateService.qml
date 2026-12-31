@@ -50,7 +50,7 @@ import "../../common/config/ConfigSpecs.js" as Specs
 //              report as they change.
 //
 // `live` is the safety switch. LIVE: startUpdate() starts the real detached run
-// (helpers/update-run.sh, `yay -Syu --sudoloop`), the available updates are the
+// (helpers/update-run.sh, yay and/or the selected app managers), the available updates are the
 // machine's own, and a run still going when the shell starts is reattached.
 // NOT live (the default): startUpdate() REPLAYS a captured transcript through the
 // same backend and parser (tools/system_update/replay_yay_log.sh), and the available updates are
@@ -305,6 +305,8 @@ Item {
     // The popup asks "a fresh check, please" every time it is shown idle, and the
     // host's `popupOpen` says the same: either way one refresh, and none while a
     // run is its own state or a check is already out.
+    property bool archAllowed: true
+    readonly property bool available: root.running || attachPoll.running || availableUpdates.hasSource
     function refreshIfStale() {
         if (root.running || availableUpdates.refreshing)
             return;
@@ -338,6 +340,8 @@ Item {
         scrollbackMax: 5000
         useTTY: true
         clearOnStart: true
+        promptKnown: updateParser.awaitingUserInput || askpassServer.request !== null
+                     || (terminalBackend.awaitingInput && !terminalBackend.passwordPrompt)
     }
     PackageUpdateParser {
         id: updateParser
@@ -348,6 +352,7 @@ Item {
         id: runProgress
         parser: updateParser
         running: terminalBackend.running
+        waitsFor: terminalBackend.waitsFor
         snapshots: root.snapshots
     }
     SystemUpdateLogger {
@@ -368,6 +373,13 @@ Item {
         officialEnabled: root.settings.check.official
         aurEnabled: root.settings.check.aur
         flatpakEnabled: root.settings.check.flatpak
+        snapEnabled: root.settings.check.snap
+        npmEnabled: root.settings.check.npm
+        archAllowed: root.archAllowed
+        onRequestChanged: {
+            if (root._started && root.live && !root.running)
+                Qt.callLater(availableUpdates.refresh);
+        }
         groupMin: root.settings.list.groupMin
     }
     PackageUrlOpener { id: urlOpener }
@@ -491,7 +503,8 @@ Item {
     // running. Until then there is nothing to attach to.
     function _attachWhenReady(runId) {
         const m = root._readMarker();
-        if (!m || m.runId !== runId || m.state !== "running" || !m.pid) return false;
+        // A short command can finish before the first poll. Replay its transcript and exit file too.
+        if (!m || m.runId !== runId || !m.pid || (m.state !== "running" && m.state !== "finished")) return false;
         terminalBackend.attach(m.runDir, m.pid);
         return true;
     }
@@ -559,9 +572,34 @@ Item {
     // The update. LIVE: the real thing, detached. Otherwise a replay. `withoutSnapshot`: the user answered a
     // failed snapshot with "Update without it": the skip token is laid before the run starts and taken back
     // when it ends.
+    // null means no request. A queued click keeps its snapshot choice.
+    property var _runAfterCheck: null
+    Connections {
+        target: availableUpdates
+        function onRefreshFinished() {
+            if (root._runAfterCheck !== null) {
+                const withoutSnapshot = root._runAfterCheck;
+                root._runAfterCheck = null;
+                root.startUpdate(withoutSnapshot);
+            }
+        }
+    }
     function startUpdate(withoutSnapshot) {
         if (root.live) {
-            root._startReal(root.runCommand, "update", withoutSnapshot === true);
+            const a = availableUpdates;
+            // A second look is already collecting the new list. Use its result,
+            // including newly disabled sources, before building the command.
+            if (!a.mockMode && (a.refreshing || !a.checkedSettings)) {
+                root._runAfterCheck = withoutSnapshot === true;
+                a.refresh();
+                return;
+            }
+            const apps = a.pendingApps;
+            if (!a.archReady && apps.length === 0) {
+                a.refresh();
+                return;
+            }
+            root._startReal(a.archReady ? root.runCommand : "", "update", withoutSnapshot === true && a.archReady, apps);
         } else {
             root.runKind = "update";
             root.startReplay();
@@ -608,7 +646,7 @@ Item {
     // THE ONLY PLACE A REAL RUN STARTS. Guarded by `live`, and by there being
     // no run already: a second supervisor on top of a going one would be two yays
     // fighting for pacman's lock.
-    function _startReal(command, kind, withoutSnapshot) {
+    function _startReal(command, kind, withoutSnapshot, apps) {
         if (!root.live)
             return;
         if (root.running || attachPoll.running || root._runInProgress()) {
@@ -641,7 +679,9 @@ Item {
         // so by the time yay comes back to install the AUR packages the
         // ticket is stale and it asks for the password again, long after the
         // user has stopped watching: the run ends exit=1 with `aur 0/8`.
-        const args = ["--kind", kind, runDir, command];
+        const args = ["--kind", kind];
+        if (apps && apps.length > 0) args.push("--apps", apps.join(","));
+        args.push(runDir, command);
         if (withoutSnapshot && root.skipTokenPath.length > 0) {
             const dir = root.skipTokenPath.substring(0, root.skipTokenPath.lastIndexOf("/"));
             Quickshell.execDetached(["sh", "-c", 'mkdir -p -- "$1" && : > "$2" && shift 2 && exec setsid "$@"',
@@ -709,11 +749,13 @@ Item {
     // outstanding so the icon and the idle panel have something to show.
     // Deferred a turn so every part above has completed (a parent's
     // Component.onCompleted can run before its children's).
+    property bool _started: false
     function _start() {
         root._applyConfig(configFile.text());
         root._refreshLastSuccess();
         if (!root.autoStart)
             return;
+        root._started = true;
         if (root.live && root.reattachIfRunning())
             return;
         // No run, so no token of a run can still be wanted (the hook ignores one after 2 h; this is the tidy).

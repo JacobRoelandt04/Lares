@@ -405,22 +405,28 @@
         "light": {
             "gtkTheme": [
                 "catppuccin-latte-mauve-standard+default",
-                "XFCE_Colour_Lite_Purple"
+                "Adwaita"
             ],
             "iconTheme": "Papirus-Light",
             "fastfetchLogo": "archlogo_catppuccin_light.png",
             "btopTheme": "catppuccin-latte.theme",
-            "vscodeTheme": "Catppuccin Latte"
+            "vscodeTheme": [
+                "Catppuccin Latte",
+                "Light Modern"
+            ]
         },
         "dark": {
             "gtkTheme": [
                 "catppuccin-macchiato-mauve-standard+default",
-                "XFCE_Colour_Dark_Purple"
+                "Adwaita-dark"
             ],
             "iconTheme": "Papirus-Dark",
             "fastfetchLogo": "archlogo_catppuccin_dark.png",
             "btopTheme": "catppuccin-macchiato.theme",
-            "vscodeTheme": "Catppuccin Macchiato"
+            "vscodeTheme": [
+                "Catppuccin Macchiato",
+                "Dark Modern"
+            ]
         }
     }
 }

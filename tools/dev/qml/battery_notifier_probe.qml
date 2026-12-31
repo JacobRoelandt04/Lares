@@ -50,9 +50,8 @@ Item {
         property real powerNowW: 10
         property bool isDischarging: bat.status === "Discharging"
         property int targetPercent: 100
-        property var silicon: null
         signal reading
-        signal eventFullyCharged
+        signal batteryEvent(string kind)
         function set(pct, status, stalled) {
             bat.percent = pct;
             bat.status = status;
@@ -68,8 +67,10 @@ Item {
         function settingsOf(id) { return Settings.defaults()[id]; }
         function register(s) {}
         function unregister(s) {}
+        function canOpen(what) { return true; }
         function open(what) {}
-        function run(argv) {}
+        property var ran: []
+        function run(argv) { stubHost.ran = argv; }
         property var exec: ({ run: (argv, then) => {} })
         property var state: ({ get: k => ({}), put: (k, v) => {} })
     }
@@ -78,6 +79,7 @@ Item {
         id: notifier
         host: stubHost
         battery: bat
+        hibernateCommand: ["systemctl", "suspend-then-hibernate"]
     }
     DiskNotifier {
         id: disk
@@ -108,8 +110,19 @@ Item {
         root.check("quiet-above", levelPosts().length === 0, "20 % posts nothing");
         bat.set(2, "Discharging", false);
         root.check("discharging-posts", levelPosts().length === 1 && /critical/i.test(levelPosts()[0].title), JSON.stringify(levelPosts().map(p => p.title)));
+        root.check("hibernate-there", levelPosts()[0].actions.length === 1 && levelPosts()[0].resident === true, JSON.stringify(levelPosts()[0].actions));
+        levelPosts()[0].actions[0].run();
+        root.check("hibernate-runs", stubHost.ran.join(" ") === "systemctl suspend-then-hibernate", JSON.stringify(stubHost.ran));
         bat.set(50, "Charging", false);
         root.check("charging-withdraws", root.withdrawn.indexOf("battery/level") >= 0, JSON.stringify(root.withdrawn));
+        // the power button has no Hibernate: neither has the card, and it goes when it is clicked, as any card does
+        root.posts = [];
+        const had = notifier.hibernateCommand;
+        notifier.hibernateCommand = [];
+        bat.set(2, "Discharging", false);
+        root.check("hibernate-gone", levelPosts().length === 1 && levelPosts()[0].actions.length === 0 && levelPosts()[0].resident === false, JSON.stringify(levelPosts().map(p => p.actions)));
+        notifier.hibernateCommand = had;
+        bat.set(50, "Charging", false);
         // the fact: Charging, stalled, 2 % -> the same card
         root.posts = [];
         root.withdrawn = [];

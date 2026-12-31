@@ -22,6 +22,9 @@ import os
 import shlex
 
 from . import classify
+from . import state  # noqa: F401  (puts tools/lib on the path)
+
+import programs  # noqa: E402
 
 ELECTRONISH_MS = 30000
 
@@ -84,11 +87,11 @@ def _order(w):
 
 
 def _terminal_launch(app, clean, rules, cfg, why_unclean, claude="resume"):
-    """(argv, pending) for a kitty window."""
+    """(argv, pending) for a terminal's window."""
     term = app["terminal"]
-    kitty = (app.get("argv") or ["kitty"])[0]
+    argv0 = (app.get("argv") or ["kitty"])[0]
     cwd = term.get("cwd") or ""
-    base = [kitty] + (["--directory", cwd] if cwd and os.path.isdir(cwd) else [])
+    cwd = cwd if os.path.isdir(cwd) else ""
     opts, program = list(term.get("opts") or []), list(term.get("program") or [])
     if term.get("shell") and "--hold" in opts:
         # `kitty --hold <program>` whose program is over: it ran, and kitty put a shell in its place. A command that has
@@ -105,17 +108,17 @@ def _terminal_launch(app, clean, rules, cfg, why_unclean, claude="resume"):
         if ok and claude == "type" and root and os.path.basename(root[0]) == "claude":
             ok, why = False, "session.jsonc types it"
         if ok or not program:
-            return base + opts + program, None
+            return programs.join(argv0, cwd, opts, program), None
         # The line typed is what RAN (`kitty --title yazi sh -c yazi`: sh exec'd yazi, so `yazi`), and the window keeps the
         # options it was started with (its title, its opacity: the user's window rules match on them).
         opts = [o for o in opts if o != "--hold"]
-        return base + opts, {"mode": "type", "command": shlex.join(root or program), "reason": why}
+        return programs.join(argv0, cwd, opts, []), {"mode": "type", "command": shlex.join(root or program), "reason": why}
     pending = None
     if term.get("job"):
         v = classify.classify(term["job"], rules, cfg, clean, why_unclean, claude)
         if v["mode"] in ("run", "type"):
             pending = v
-    return base + opts + program, pending
+    return programs.join(argv0, cwd, opts, program), pending
 
 
 def build(snap, live, rules, cfg, clean=True, why_unclean="the last session did not end cleanly", reuse=None,
@@ -239,7 +242,7 @@ def match_reuse(snap, live_snap, rules):
     """Which open window stands for which window of a preset (pure; `live_snap` is a capture of the desktop as it is).
 
     {preset window id: the open window}, every open window used once, the preset's windows taken in reading order:
-      a terminal (kitty by its process)  the same directory AND the same running program (or both at a prompt) -- what a
+      a terminal (by its process)        the same directory AND the same running program (or both at a prompt) -- what a
                                          terminal runs cannot be changed from outside, so another one is not reused;
       a window with a `folder` (VS Code) the same class and the same folder;
       a self-restoring app (a browser)   the same class, paired by exact title first, then by order;

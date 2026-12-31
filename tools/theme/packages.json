@@ -20,6 +20,18 @@
     "catppuccin-macchiato-blue-standard+default": { "repo": "aur", "pkg": "catppuccin-gtk-theme-macchiato", "note": "Macchiato in its blue accent: the nearest ground to Night Owl's and to Tokyo Night Storm's (themes_coverage.md, 2026-11-08)" },
     "Paper": { "vscode": "a5hk.paper", "note": "a VS Code theme: the Paper palette, light" },
     "Rosé Pine Dawn": { "vscode": "mvllow.rose-pine", "note": "a VS Code theme; the extension brings Moon too" },
-    "Rosé Pine Moon": { "vscode": "mvllow.rose-pine" }
+    "Rosé Pine Moon": { "vscode": "mvllow.rose-pine" },
+    "Eva Light Bold": { "vscode": "fisheva.eva-theme" },
+    "Eva Dark Bold": { "vscode": "fisheva.eva-theme" },
+    "Everforest Pro Light": { "vscode": "andreilucaci.everforest-pro" },
+    "Gruvbox Dark Medium": { "vscode": "jdinhlife.gruvbox" },
+    "Monokai Pro Light": { "vscode": "monokai.theme-monokai-pro-vscode" },
+    "Monokai Pro": { "vscode": "monokai.theme-monokai-pro-vscode" },
+    "Tokyo Night Light": { "vscode": "enkia.tokyo-night" },
+    "Tokyo Night Storm": { "vscode": "enkia.tokyo-night" },
+    "Catppuccin Latte": { "vscode": "catppuccin.catppuccin-vsc" },
+    "Catppuccin Macchiato": { "vscode": "catppuccin.catppuccin-vsc" },
+    "Night Owl Light": { "vscode": "sdras.night-owl" },
+    "Night Owl": { "vscode": "sdras.night-owl" }
   }
 }

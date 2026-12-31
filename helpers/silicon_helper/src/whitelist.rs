@@ -4,7 +4,9 @@
 //!
 //! Deliberately absent: RAPL subzones (`intel-rapl:0:N`), `constraint_2_*` (PL4, the peak
 //! power), every `time_window`/`enabled`/`energy` file, `intel_pstate/status`, every cpufreq
-//! file but the governor and the EPP, and every asus-nb-wmi file but `gpu_mux_mode`.
+//! file but the governor, the EPP and the one `boost` for all, every asus-nb-wmi file but
+//! `gpu_mux_mode`, and every asus-armoury attribute but that one and the first two power limits
+//! (`ppt_pl3_fppt` is the peak, the `nv_*` are the graphics card's).
 //!
 //! The two floors of the interaction boost (`boost.rs`) have classes of their own: intel_pstate's
 //! `min_perf_pct` and the Intel GPU's minimum frequency (`gt_min_freq_mhz`, or the per-GT
@@ -24,6 +26,8 @@ pub enum Class {
     Profile,
     /// `constraint_0` / `constraint_1` of a package zone (PL1 / PL2 -- never PL4).
     Rapl,
+    /// asus-armoury's `ppt_pl1_spl` / `ppt_pl2_sppt` (PL1 / PL2 in whole watts -- never the third, the peak).
+    Ppt,
     ChargeLimit,
     Mux,
     /// intel_pstate's `min_perf_pct`: the boost's CPU floor, never a profile knob.
@@ -47,7 +51,9 @@ pub fn classify(rel: &[&str]) -> Option<Class> {
         {
             Some(Class::Epp)
         }
-        ["devices", "system", "cpu", "intel_pstate", "no_turbo"] => Some(Class::Turbo),
+        ["devices", "system", "cpu", "intel_pstate", "no_turbo"] | ["devices", "system", "cpu", "cpufreq", "boost"] => {
+            Some(Class::Turbo)
+        }
         ["devices", "system", "cpu", "intel_pstate", "max_perf_pct"] => Some(Class::MaxPerf),
         ["firmware", "acpi", "platform_profile"] => Some(Class::Profile),
         ["devices", .., handler, "profile"] if is_prefixed_number(handler, "platform-profile-") => Some(Class::Profile),
@@ -73,6 +79,9 @@ pub fn classify(rel: &[&str]) -> Option<Class> {
         ["devices", "virtual", "firmware-attributes", "asus-armoury", "attributes", "gpu_mux_mode", "current_value"] => {
             Some(Class::Mux)
         }
+        ["devices", "virtual", "firmware-attributes", "asus-armoury", "attributes", "ppt_pl1_spl" | "ppt_pl2_sppt", "current_value"] => {
+            Some(Class::Ppt)
+        }
         _ => None,
     }
 }
@@ -94,6 +103,9 @@ mod tests {
             ("devices/system/cpu/cpufreq/policy21/scaling_governor", Governor),
             ("devices/system/cpu/cpufreq/policy7/energy_performance_preference", Epp),
             ("devices/system/cpu/intel_pstate/no_turbo", Turbo),
+            ("devices/system/cpu/cpufreq/boost", Turbo),
+            ("devices/virtual/firmware-attributes/asus-armoury/attributes/ppt_pl1_spl/current_value", Ppt),
+            ("devices/virtual/firmware-attributes/asus-armoury/attributes/ppt_pl2_sppt/current_value", Ppt),
             ("devices/system/cpu/intel_pstate/max_perf_pct", MaxPerf),
             ("firmware/acpi/platform_profile", Profile),
             ("devices/platform/asus-nb-wmi/platform-profile/platform-profile-0/profile", Profile),
@@ -134,7 +146,8 @@ mod tests {
             "devices/virtual/powercap/intel-rapl/intel-rapl:1/constraint_0_power_limit_uw",
             "devices/virtual/powercap/intel-rapl-mmio/intel-rapl:0/constraint_0_power_limit_uw",
             "devices/virtual/powercap/intel-rapl/intel-rapl-mmio:0/constraint_0_power_limit_uw",
-            // cpufreq, but not the two knobs
+            // cpufreq, but not its knobs
+            "devices/system/cpu/cpufreq/policy0/boost",
             "devices/system/cpu/cpufreq/policy0/scaling_max_freq",
             "devices/system/cpu/cpufreq/policy0/scaling_min_freq",
             "devices/system/cpu/cpufreq/policy0/scaling_available_governors",
@@ -167,7 +180,9 @@ mod tests {
             "devices/platform/asus-nb-wmi/cpufv",
             "devices/virtual/firmware-attributes/asus-armoury/attributes/gpu_mux_mode/possible_values",
             "devices/virtual/firmware-attributes/asus-armoury/attributes/pending_reboot",
-            "devices/virtual/firmware-attributes/asus-armoury/attributes/ppt_pl1_spl/current_value",
+            "devices/virtual/firmware-attributes/asus-armoury/attributes/ppt_pl1_spl/default_value",
+            "devices/virtual/firmware-attributes/asus-armoury/attributes/ppt_pl3_fppt/current_value",
+            "devices/virtual/firmware-attributes/other/attributes/ppt_pl1_spl/current_value",
             "devices/virtual/firmware-attributes/asus-armoury/attributes/nv_tgp/current_value",
             "devices/virtual/firmware-attributes/other/attributes/gpu_mux_mode/current_value",
             // the GPU: only the render GT's minimum
@@ -184,7 +199,6 @@ mod tests {
             "power/state",
             "kernel/mm/transparent_hugepage/enabled",
             "class/power_supply/BAT0/charge_control_end_threshold",
-            "devices/system/cpu/cpufreq/boost",
             "",
         ];
         for path in refused {

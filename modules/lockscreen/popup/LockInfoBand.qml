@@ -28,9 +28,9 @@ import "../../screentime/data/ScreentimeModel.js" as STM
 // not up keeps a place where it would stand, so it fades out where it was.
 //
 //   battery   a small carved battery, "82%", and what is left ("3h 5m left",
-//             "45m to full", "Full") in the shell's one duration format (the
-//             screentime module's DUR, `STM.fmt`). `battery` is a BatteryData (or
-//             a mock of it); no status (no battery on this machine) = no cell
+//             "45m to full", "Full", "Plugged in") in the shell's one duration format (the
+//             screentime module's DUR, `STM.fmt`). `battery` is a BatteryData;
+//             no status (no battery on this machine) = no cell
 //   weather   the carved WeatherGlyph, the temperature in the weather module's
 //             own units, the condition in its own words. `weather` is the
 //             WeatherService (or its mock): its `model.current` and
@@ -151,6 +151,9 @@ Item {
         const t = b.estimatedTimeSec;
         if (b.isCharging)
             return t > 0 ? STM.fmt(t) + " to full" : "Charging";
+        // (on the mains and neither charging nor full: a pack resting at a threshold of the firmware's own)
+        if (b.plugged && !b.isDischarging)
+            return "Plugged in";
         return t > 0 ? STM.fmt(t) + " left" : "On battery";
     }
     readonly property var _fmt: WM.format(root.weather && root.weather.config ? root.weather.config.units : ({}))
@@ -237,7 +240,6 @@ Item {
     ShadowBox {
         anchors.fill: parent
         baseRadius: root.radius
-        surfaceColor: Theme.surface
         backgroundColor: Theme.listBox
         bevelColor: Theme.bevel
         shadowColor: Theme.border
@@ -301,10 +303,10 @@ Item {
         slot: root._layout.battery
 
         readonly property real percent: root.hasBattery ? root.battery.percent : 0
-        // the pack the charge limit leaves (the adapter's; a BatteryData has none): the cell fills to it and its lines stand in proportion, as the bar's track
+        // the pack the charge limit leaves: the cell fills to it and its lines stand in proportion, as the bar's track
         readonly property real target: root.hasBattery && root.battery.targetPercent > 0 ? root.battery.targetPercent : 100
         readonly property color fill: {
-            if (batteryCell.percent <= Math.round(0.15 * batteryCell.target))
+            if (root.hasBattery && batteryCell.percent <= root.battery.lowLine)
                 return Theme.batteryLow;
             if (batteryCell.percent >= 0.95 * batteryCell.target || (root.hasBattery && root.battery.isCharging))
                 return Theme.batteryCharge;
@@ -320,7 +322,6 @@ Item {
                 width: root.batteryWidth
                 height: root.batteryHeight
                 baseRadius: 4
-                surfaceColor: Theme.listBox
                 backgroundColor: Theme.listBox
                 bevelColor: Theme.bevel
                 shadowColor: Theme.border

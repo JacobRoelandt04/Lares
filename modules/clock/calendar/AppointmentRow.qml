@@ -5,6 +5,7 @@ import "../../common/components/Mix.js" as Mix
 import "../../common/theme"
 import QtQuick.Shapes
 import "../../common/components" as Common
+import "../../common/locale"
 import ".."
 import "EventIn.js" as EventIn
 
@@ -196,17 +197,19 @@ Item {
 
     // Hidden width-metric for time text — every row uses this so anchor X's
     // are identical across rows regardless of digit kerning.
+    // An instant that is written as wide as any ("11:59 pm" is not).
+    readonly property var _widest: new Date(2026, 8, 30, Notation.style.h12 ? 22 : 23, 59)
     Text {
         id: timeMetric
         visible: false
-        text: "23:59"
+        text: row._fmtTime(row._widest)
         font.pixelSize: row._metaSize
         font.family: row.fontFamily
     }
     Text {
         id: dateTimeMetric
         visible: false
-        text: "30 Sep 23:59"
+        text: row._fmtDateTime(row._widest)
         font.pixelSize: row._metaSize
         font.family: row.fontFamily
     }
@@ -637,14 +640,10 @@ Item {
     // Formatters
     // ======================================================================
     function _fmtTime(d) {
-        if (!d) return "";
-        let h = d.getHours(), m = d.getMinutes();
-        return (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m;
+        return d ? Notation.text(d, "HH:mm") : "";
     }
     function _fmtDateTime(d) {
-        if (!d) return "";
-        let months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-        return d.getDate() + " " + months[d.getMonth()] + " " + _fmtTime(d);
+        return d ? Notation.text(d, "d MMM HH:mm") : "";
     }
     function _fmtDuration(start, end) {
         if (!start || !end) return "";

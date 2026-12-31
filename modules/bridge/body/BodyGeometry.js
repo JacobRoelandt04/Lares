@@ -17,6 +17,7 @@
 // no transform at all, while the phone rests, and under the SAME projection (faceMatrix) while it turns.
 //
 //   skin(name)                 a skin's table; an unknown name is `generic`
+//   fitted(name, aspect)       the same for a phone whose screen is that much longer than wide: a skin with `fits` takes its height
 //   layout(skin, W, H, rs, o)  everything in STAGE px for a stage of W x H at `rs` device px per stage px: the body's
 //                              box, the display, the back's sheet (all with their edges on whole device pixels), the
 //                              centre, the half extents, the px-per-mm of each axis, the camera. `o.quarter` (0..3, Android's
@@ -160,12 +161,11 @@ var SKINS = {
         bezel: [0.022, 0.023, 0.028],
         accent: [0.86, 0.10, 0.12]      // the slider key's red
     },
-    // Any other device: a current flagship drawn from what its maker publishes (iPhone 18 Pro in Glacier, the 17 Pro's
-    // body: 150.0 x 71.9 x 8.75 mm, a one-piece aluminium shell, a camera PLATEAU across the head that stands proud of
-    // the back, three lenses proud of the plateau, a glass panel let into the back below it). No maker's mark is drawn:
-    // this skin stands for every phone that has none of its own. The plateau's and the lenses' heights are a forum's
-    // caliper figures (2.55 and 1.88 mm), not the maker's.
-    "generic": {
+    // A current flagship drawn from what its maker publishes (iPhone 18 Pro in Glacier, the 17 Pro's body: 150.0 x 71.9 x 8.75 mm, a
+    // one-piece aluminium shell, a camera PLATEAU across the head that stands proud of the back, three lenses proud of the plateau, a
+    // glass panel let into the back below it). No maker's mark is drawn. Chosen by `devices.<name>.skin`. The plateau's and the lenses'
+    // heights are a forum's caliper figures (2.55 and 1.88 mm), not the maker's.
+    "iphone-18-pro": {
         w: 71.9, h: 150.0, t: 8.75,
         corner: 10.6,
         edge: 1.6,
@@ -211,11 +211,81 @@ var SKINS = {
         backBase: [0.66, 0.74, 0.82],
         bezel: [0.022, 0.023, 0.028],
         accent: [0.70, 0.76, 0.82]
+    },
+    // Any other phone: nobody's in particular. An aluminium frame round frosted glass, the volume keys over the power key at the
+    // right, a pill with two cameras, the lamp beside it. `fits`: it takes its height from the phone's own screen (fitted(), below),
+    // between these two shapes (height over width: 16:9, and a little past 22:9); the numbers here are a 20:9 screen's. So what lies
+    // in its upper half stands in the upper half of the SHORTEST body too (62 mm from the head), and round the middle there is
+    // nothing: that is where a longer or a shorter body differs from the one the textures were drawn for.
+    "generic": {
+        w: 71.5, h: 154.0, t: 8.3,
+        fits: [16 / 9, 2.45],
+        corner: 9.6,
+        edge: 0.9,
+        display: { w: 67.5, h: 150.0, r: 7.6 },
+        lip: 0.85,
+        slit: { w: 11.0, h: 0.3 },
+        sheet: { x0: -30.3, y0: -28.0, x1: 30.3, y1: 71.6, r: 5.0 },
+        keyProud: 0.4,
+        back: {
+            kind: "plain",
+            plateau: { x0: -30.35, y0: -71.6, x1: -10.75, y1: -34.8, r: 9.8, h: 1.3, edge: 1.0 },
+            ringH: 0.7, ringEdge: 0.6,
+            lenses: [
+                { x: -20.55, y: -61.8, r: 7.3, glass: 6.3 },
+                { x: -20.55, y: -44.6, r: 7.3, glass: 6.3 }
+            ],
+            flash: { x: -4.6, y: -61.8, r: 1.9 },
+            mic: { x: -4.6, y: -56.2, r: 0.4 },
+            screws: []
+        },
+        keys: [
+            { id: "volume", press: ["volup", "voldown"], side: 1, y0: -50.0, y1: -33.0, kind: KEY_PILL, hz: 1.15 },
+            { id: "power", side: 1, y0: -26.5, y1: -16.5, kind: KEY_PILL, hz: 1.15 }
+        ],
+        walls: {
+            right: [{ kind: "antenna", at: -62.0 }, { kind: "rocker", a: -50.0, b: -33.0, hz: 1.15 }, { kind: "rocker", a: -26.5, b: -16.5, hz: 1.15 },
+                    { kind: "antenna", at: 62.0 }],
+            left: [{ kind: "antenna", at: -62.0 }, { kind: "antenna", at: 62.0 }],
+            top: [{ kind: "antenna", at: -21.0 }, { kind: "mic", at: 12.0 }, { kind: "antenna", at: 21.0 }],
+            bottom: [{ kind: "sim", a: -25.0, b: -11.5 }, { kind: "usb", at: 0.0, w: 9.0 }, { kind: "mic", at: 8.6 }, { kind: "grille", a: 12.5, b: 23.5, n: 5 }]
+        },
+        port: { x: 0, w: 9.0 },
+        frame: [0.52, 0.54, 0.57],
+        backBase: [0.37, 0.40, 0.44],
+        bezel: [0.022, 0.023, 0.028],
+        accent: [0.52, 0.54, 0.57]
     }
 };
 
+// The longest body the stage has room for at its own px per mm (the REDMAGIC's): a longer one is drawn smaller, whole.
+var LONGEST = 163.42;
+
 function skin(name) {
     return SKINS[name] || SKINS["generic"];
+}
+
+// The skin for a phone whose screen is `aspect` times as long as it is wide (0: not known yet). One with `fits` grows or shrinks at its
+// middle: what stands in its upper half keeps its way from the head, what stands in its lower half its way from the foot. `drawnH` is
+// the height its textures were drawn for: the shader reads them by the same rule (layout()'s `fit`).
+function fitted(name, aspect) {
+    const sk = skin(name);
+    if (!sk.fits || !(aspect > 0))
+        return sk;
+    const d = (sk.display.w * Math.max(sk.fits[0], Math.min(sk.fits[1], aspect)) - sk.display.h) / 2;
+    if (Math.abs(d) < 0.02)
+        return sk;
+    const out = JSON.parse(JSON.stringify(sk));
+    const moved = o => {
+        for (const k of ["y", "y0", "y1"])
+            if (o[k] !== undefined)
+                o[k] += o[k] < 0 ? -d : d;
+    };
+    out.drawnH = sk.h;
+    out.h += 2 * d;
+    out.display.h += 2 * d;
+    [out.sheet, out.back.plateau].concat(out.back.lenses, out.keys).forEach(moved);
+    return out;
 }
 
 // The whole table as JSON: what tools/bridge/make_decor.py reads (through node).
@@ -299,6 +369,8 @@ function layout(sk, W, H, rs, o) {
         plateau: PT ? [-(PT.x0 + PT.x1) / 2 * sx, (PT.y0 + PT.y1) / 2 * sy, (PT.x1 - PT.x0) / 2 * sx, (PT.y1 - PT.y0) / 2 * sy] : [0, 0, 0, 0],
         plateauB: PT ? [PT.r * ppm, PT.h * ppm, PT.edge * ppm, (sk.back.ringH || 0) * ppm] : [0, 0, 0, 0],
         rings: [0, 1, 2].map(i => PT && sk.back.lenses[i] ? [-sk.back.lenses[i].x * sx, sk.back.lenses[i].y * sy, sk.back.lenses[i].r * ppm, (sk.back.ringEdge || 0) * ppm] : [0, 0, 0, 0]),
+        // how much further its ends are from its middle than in the textures, px (0: drawn for this very height)
+        fit: sk.drawnH ? (sk.h - sk.drawnH) / 2 * sy : 0,
         camDist: o.camDist
     };
 }
@@ -335,6 +407,11 @@ function rollOf(quarter) {
 // cos / sin of a quarter's roll, exact
 var _QC = [1, 0, -1, 0];
 var _QS = [0, -1, 0, 1];
+
+function rollTrig(quarter) {
+    const q = ((quarter % 4) + 4) % 4;
+    return { c: _QC[q], s: _QS[q] };
+}
 
 // The axes of a body at rest on a face, rolled by a quarter: returned, not computed.
 function restBasis(face, quarter) {
@@ -441,9 +518,10 @@ function _key(sk, id) {
 }
 
 // The hit zones. A key seen front-on is a bump a pixel or two proud of the frame, so its zone is a band beside the
-// frame, at least `minPx` tall; on the back face the keys stand on the other side.
-function zones(sk, lay, face) {
-    const out = _uprightZones(sk, lay, face);
+// frame, at least `minPx` tall; on the back face the keys stand on the other side. When `cableHidden` is true, the
+// cable zone shrinks to the USB-C port region so a click there brings the hidden cable back.
+function zones(sk, lay, face, cableHidden) {
+    const out = _uprightZones(sk, lay, face, cableHidden === true);
     // a rolled body: each zone turned about the centre with it (seen from the back the roll runs the other way: the turn is
     // about the screen's vertical, after the roll), and the tips' side with them
     const q = lay.quarter || 0;
@@ -459,7 +537,7 @@ function zones(sk, lay, face) {
     return out;
 }
 
-function _uprightZones(sk, lay, face) {
+function _uprightZones(sk, lay, face, cableHidden) {
     const out = {};
     const side = face === "back" ? -1 : 1;
     const reach = 16, inside = 5, minPx = 20;
@@ -486,7 +564,16 @@ function _uprightZones(sk, lay, face) {
     const pw = _key(sk, "power");
     if (pw)
         out.power = band(pw.y0, pw.y1, pw.side);
-    const pwid = Math.max(sk.port.w * lay.sx + 16, 44);
-    out.cable = { x: lay.cx + sk.port.x * lay.sx * side - pwid / 2, y: lay.cy + lay.halfH - 4, w: pwid, h: 30 };
+    const portX = lay.cx + sk.port.x * lay.sx * side;
+    if (cableHidden) {
+        // hidden by click: keep only the USB-C port region clickable to bring the cable back
+        const pwid = Math.max(sk.port.w * lay.sx + 16, 48);
+        out.cable = { x: portX - pwid / 2, y: lay.cy + lay.halfH - 4, w: pwid, h: 28 };
+    } else {
+        // visible 90-degree cable: elbow right cap (+6.5 mm) leftward along the aluminum sleeve, silicone guard and braided cord
+        const x0 = Math.max(12, portX - 36.0 * lay.sx);
+        const x1 = portX + 6.5 * lay.sx;
+        out.cable = { x: x0, y: lay.cy + lay.halfH - 2, w: Math.max(48, x1 - x0), h: 28 };
+    }
     return out;
 }

@@ -96,7 +96,7 @@
    },
    "default": {},
    "x-wants": "an object",
-   "description": "What an item runs instead of its own command, as a list: { \"sleep\": [\"systemctl\", \"suspend\"], \"poweroff\": [\"systemctl\", \"poweroff\"],\n\"reboot\": [\"systemctl\", \"reboot\"], \"logout\": [\"hyprctl\", \"dispatch\", \"hl.dsp.exit()\"] } is what they run now. \"hibernate\" runs nothing (it\nsays so in a notification) until it has a command here: [\"systemctl\", \"hibernate\"], [\"systemctl\", \"suspend-then-hibernate\"]. \"lock\" is\nthe lock's own and cannot be changed. With session restore on, the session is still saved first for poweroff, reboot and logout.\n\nDefault: {}."
+   "description": "What an item runs instead of its own command, as a list: { \"sleep\": [\"systemctl\", \"suspend\"], \"poweroff\": [\"systemctl\", \"poweroff\"],\n\"reboot\": [\"systemctl\", \"reboot\"], \"logout\": [\"hyprctl\", \"dispatch\", \"hl.dsp.exit()\"] } is what they run now. \"hibernate\" is not\non the reel until it has a command here: [\"systemctl\", \"hibernate\"], [\"systemctl\", \"suspend-then-hibernate\"]. \"lock\" is\nthe lock's own and cannot be changed. With session restore on, the session is still saved first for poweroff, reboot and logout.\n\nDefault: {}."
   },
   "waitForFlourish": {
    "type": "boolean",

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # install.sh -- install (or remove) silicon's root helper. The user runs it with sudo.
 #
-#   cargo build --release            (as yourself; this script never runs cargo, never as root)
+#   ../get.sh silicon_helper         (as yourself: GitHub's build of these sources, else cargo's)
 #   sudo ./install.sh                install
 #   sudo ./install.sh --uninstall    remove exactly what install put there, and nothing else
 #   ./install.sh --dry-run           say what would happen, for the current user; changes
@@ -55,7 +55,7 @@ usage() {
     cat <<'USAGE'
 install.sh -- install (or remove) silicon's root helper. The user runs it with sudo.
 
-  cargo build --release              (as yourself; this script never runs cargo, never as root)
+  ../get.sh silicon_helper           (as yourself: GitHub's build of these sources, else cargo's)
   sudo ./install.sh                  install
   sudo ./install.sh --uninstall      remove exactly what install put there, and nothing else
   ./install.sh --dry-run             say what would happen, for the current user; changes nothing,
@@ -138,12 +138,12 @@ uninstall() {
 # ---- install -------------------------------------------------------------------------------
 install_all() {
     say "silicon-helper: install for user $TARGET_USER (dry run: $DRY)"
-    [[ -f $BIN_SRC && -x $BIN_SRC ]] || die "$BIN_SRC is missing: build it first, as yourself:  (cd '$HERE' && cargo build --release)"
+    [[ -f $BIN_SRC && -x $BIN_SRC ]] || die "$BIN_SRC is missing: get it first, as yourself:  '${HERE%/*}/get.sh' silicon_helper"
     [[ "$(head -c 4 -- "$BIN_SRC")" == $'\x7f'ELF ]] || die "$BIN_SRC is not an ELF executable"
     # a build older than its sources is not this tree's helper (2026-11-07: an Oct 7 build was installed over the Nov 6 fix)
     local newer
     newer=$(find "$HERE/src" "$HERE/Cargo.toml" "$HERE/Cargo.lock" -type f -newer "$BIN_SRC" -print -quit 2> /dev/null || true)
-    [[ -z $newer ]] || die "$BIN_SRC is older than $newer: rebuild it first, as yourself:  (cd '$HERE' && cargo build --release)"
+    [[ -z $newer ]] || die "$BIN_SRC is older than $newer: get it again first, as yourself:  '${HERE%/*}/get.sh' silicon_helper"
     local f
     for f in "$POLICY_SRC" "$RULE_SRC" "$HERE/units/silicon-boot.service" "$HERE/units/silicon-mux.service" "$HERE/units/silicon-mux-guard.service"; do
         [[ -f $f ]] || die "$f is missing"

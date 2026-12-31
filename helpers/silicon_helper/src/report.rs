@@ -5,7 +5,7 @@ use std::path::Path;
 
 use crate::fsx::watts_text;
 use crate::json::Json;
-use crate::machine::{Machine, Zone, ZoneKind, CAP_FLOOR_UW};
+use crate::machine::{Machine, Zone, ZoneKind};
 use crate::plan::Entry;
 use crate::state::Wiring;
 
@@ -26,18 +26,16 @@ fn zone_json(zones: &[Zone], kind: ZoneKind) -> Json {
         .map_or(Json::Null, |z| Json::obj([("pl1W", watts(z.pl1_uw)), ("pl2W", watts(z.pl2_uw))]))
 }
 
+fn pair(p1: u64, p2: u64) -> Json {
+    Json::obj([("pl1", watts(p1)), ("pl2", watts(p2))])
+}
+
+/// `zones` is RAPL's; asus-armoury's limits have none, which is how a reader tells the two apart.
 fn caps_value(m: &Machine) -> Json {
-    match m.effective_caps() {
-        None => Json::Null,
-        Some((pl1, pl2)) => Json::obj([
-            ("pl1W", watts(pl1)),
-            ("pl2W", watts(pl2)),
-            (
-                "zones",
-                Json::obj([("msr", zone_json(&m.zones, ZoneKind::Msr)), ("mmio", zone_json(&m.zones, ZoneKind::Mmio))]),
-            ),
-        ]),
-    }
+    let Some((pl1, pl2)) = m.effective_caps() else { return Json::Null };
+    let zones = Json::obj([("msr", zone_json(&m.zones, ZoneKind::Msr)), ("mmio", zone_json(&m.zones, ZoneKind::Mmio))]);
+    let zones = if m.ppt.is_some() { Json::Null } else { zones };
+    Json::obj([("pl1W", watts(pl1)), ("pl2W", watts(pl2)), ("zones", zones)])
 }
 
 pub fn status_json(m: &Machine) -> Json {
@@ -55,7 +53,7 @@ pub fn status_json(m: &Machine) -> Json {
     let values = Json::obj([
         ("profile", Json::opt_str(m.profile.as_ref().map(|p| p.value.as_str()))),
         ("epp", Json::opt_str(m.epp.as_ref().map(|p| p.value.as_str()))),
-        ("turbo", m.turbo.as_ref().map_or(Json::Null, |(_, on)| Json::Bool(*on))),
+        ("turbo", m.turbo.as_ref().map_or(Json::Null, |t| Json::Bool(t.on))),
         ("governor", Json::opt_str(m.governor.as_ref().map(|p| p.value.as_str()))),
         ("maxPerfPct", m.max_perf.as_ref().map_or(Json::Null, |mp| Json::Int(i64::from(mp.value)))),
         ("caps", caps_value(m)),
@@ -69,8 +67,8 @@ pub fn status_json(m: &Machine) -> Json {
         ("governors", Json::strs(m.governor.as_ref().map_or(&empty, |p| &p.choices))),
     ]);
     let limits = Json::obj([
-        ("capFloorW", watts(CAP_FLOOR_UW)),
-        ("capCeilW", m.ceilings().map_or(Json::Null, |(p1, p2)| Json::obj([("pl1", watts(p1)), ("pl2", watts(p2))]))),
+        ("capFloorW", if m.ppt.is_some() { pair(m.floors().0, m.floors().1) } else { watts(m.floors().0) }),
+        ("capCeilW", m.ceilings().map_or(Json::Null, |(p1, p2)| pair(p1, p2))),
         (
             "maxPerfPct",
             m.max_perf

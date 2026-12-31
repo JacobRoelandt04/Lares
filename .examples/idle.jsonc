@@ -24,18 +24,19 @@
     // With an external output connected: seconds with the focus on another output until the laptop panel dims (to dimLevel).
     // 1 .. 86400; 0 = never.
     "awayAfter": 300,
-    // The laptop panel: the output whose name starts with this.
-    "panel": "eDP",
-    // Your own brightness script: soft gives the brightness back through its --resume. ~ is your home.
-    "script": "~/.config/hypr/scripts/brightness.sh",
-    // Where that script keeps the brightness it saved: soft writes the full raw value there before it dims, so --resume
-    // restores it exactly.
-    "stateFile": "/tmp/idle_backlight_value",
+    // The laptop's own panel. "": the shell finds it (the output named eDP-, LVDS- or DSI-). Else the output whose name starts with this.
+    "panel": "",
+    // Your own brightness script, if you have one: soft then gives the brightness back through its --resume ("~/.config/hypr/scripts/brightness.sh",
+    // say; ~ is your home). "" or a file that is not there: the shell does that itself.
+    "script": "",
+    // Where the brightness is kept while the panel is dimmed: soft writes the full raw value there before it dims. "": a file of the shell's
+    // own, gone at the next start. With a "script" of yours: that script's own file, so its --resume restores it exactly.
+    "stateFile": "",
     // The program soft reads and sets the brightness with.
     "brightnessctl": "brightnessctl",
-    // The panel's backlight is found by the shell (the GPU that drives the eDP: intel_backlight in Hybrid, nvidia_0 in dGPU-only).
-    // Does raw 0 turn that panel BLACK? The shell's table says yes for the raw intel one and no for nvidia_0; where it is no, the lid
-    // closed and the sleep fade write the lowest value and also draw black over the panel. Name a device to override the table.
+    // The panel's backlight is found by the shell (the one of the GPU that drives the panel, else the firmware's; ls /sys/class/backlight shows them).
+    // Does its 0 turn the panel BLACK? The shell knows that of intel_backlight only. Where it is not known, the lid closed and the sleep fade
+    // write 0 and also draw black over the panel, and the brightness keys stop above 0. Name a device to say it yourself: { "amdgpu_bl1": true }.
     "zeroIsBlack": {},
 
     // HARD IDLE, LID CLOSED: the panel goes to 0 with the lid. Seconds it takes to climb back to its old brightness when the lid

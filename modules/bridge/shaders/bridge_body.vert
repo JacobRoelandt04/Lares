@@ -49,7 +49,7 @@ layout(std140, binding = 0) uniform buf {
     vec4 bezelC;    // the glass border round the display (rgb), the glass's reflectivity
     vec4 accentC;   // spare (0); the field's stripes' pitch (px); how much of a ring's inward step its corner radius gives up (1: plain offsets); the busy light, 0..1
     vec4 tune;      // the display's glare, the strip's sharpness, how much of the room the frame's metal mirrors, the decor's presence (0 = none drawn)
-    vec4 filmA;     // the film printed under the glass: how high it stands over the plate (px), how dark its shadow on the plate is, how much longer the shadow runs in a ruled line's valley
+    vec4 filmA;     // the film printed under the glass: how high it stands over the plate (px), how dark its shadow on the plate is, how much longer the shadow runs in a ruled line's valley; how much further the body's ends are from its middle than in the textures (px)
     vec4 platA;     // what stands proud of the back, in the body's space: the plateau's centre x, y, half width, half height (px; 0: a flat back)
     vec4 platB;     // its corner radius, its height, its top edge's radius, how much further each lens stands (px)
     vec4 ringA;     // a lens: x, y, radius, its top edge's radius (px; radius 0: none)

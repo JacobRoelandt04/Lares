@@ -155,10 +155,11 @@ Item {
     property int listCoverCount: 4
     property int listCoverProbe: 12
 
-    // What a directory's cover file may be called, in MPD's own order
-    // (`albumart` looks for exactly these three). The first one a directory
+    // What a directory's cover file may be called: MPD's own three first
+    // (`albumart` looks for exactly these), then the names other players and
+    // rippers write. The first one a directory
     // actually holds is the one its songs point at.
-    property var coverNames: ["cover.jpg", "cover.png", "cover.webp"]
+    property var coverNames: ["cover.jpg", "cover.png", "cover.webp", "folder.jpg", "front.jpg"]
     // Ask the daemon which directories have one. Off, every song of a
     // cover-less directory carries a url to a file that is not there, and
     // every Image pointed at it warns; the cost of it being on is one command
@@ -401,6 +402,11 @@ Item {
     // this is on, anything added to the queue is shuffled in.
     readonly property bool shuffleMode: root._shuffleMode
     readonly property bool libraryLoaded: root._libraryLoaded
+    // Monotonic revision bumped ONLY when the library or playlists actually reload
+    // (initial load, rescan, database/stored_playlist change), never on cover-art
+    // reseats (`_reseatDerived`). Panels watch this to invalidate fetched song/album
+    // caches without refetching every open group whenever a thumbnail finishes.
+    readonly property int libraryRevision: root._libraryRevision
 
     // ---- Signals ------------------------------------------------------------
     // A different song is current. The property change signals cover every
@@ -822,6 +828,12 @@ Item {
     function playGenre(name) {
         root.songsOfGenre(name, songs => root._queueSongs(songs, true, true));
     }
+    function playNextGenre(name) {
+        root.songsOfGenre(name, songs => root.playNextSongs(songs));
+    }
+    function playNextPlaylist(name) {
+        root.songsOfPlaylist(name, songs => root.playNextSongs(songs));
+    }
 
     // MPD's `rescan`, not `update`: `update` skips files whose timestamp has
     // not moved, and the reason to press this button is that the database is
@@ -1019,7 +1031,8 @@ Item {
             const fmts = ({});
             const order = [];
             let label = "";
-            let genre = "";
+            const gSeen = ({});
+            const gList = [];
             let year = 0;
             for (let i = 0; i < songs.length; i++) {
                 const so = songs[i];
@@ -1027,7 +1040,13 @@ Item {
                 discs[so.disc || 1] = true;
                 const y = root._yearOf(so.date);
                 if (y > 0 && (year === 0 || y < year)) year = y;
-                if (!genre && so.genre) genre = so.genre;
+                const rawG = so._rec && so._rec.Genre !== undefined ? so._rec.Genre : (so.genre || "");
+                const gArr = Array.isArray(rawG) ? rawG : (rawG ? [rawG] : []);
+                for (let gi = 0; gi < gArr.length; gi++) {
+                    const gStr = String(gArr[gi] || "").trim();
+                    const gf = root._foldGenre(gStr);
+                    if (gf && !gSeen[gf]) { gSeen[gf] = true; gList.push(gStr); }
+                }
                 if (!label && so._rec && so._rec.Label) label = root._client.joined(so._rec.Label);
                 // `Format` is in a database record only once the file has been decoded; the extension is always there.
                 const fx = Fidelity.classify(so.format, 0, so.file);
@@ -1036,7 +1055,7 @@ Item {
                 delete so._rec;
             }
             if (cb) cb({ songs: songs, duration: dur, discs: Object.keys(discs).length, year: year,
-                         genre: genre, label: label, formats: order, mixed: order.length > 1 });
+                         genre: gList.join(", "), genres: gList, label: label, formats: order, mixed: order.length > 1 });
         }, "track", true);
     }
 
@@ -1056,6 +1075,9 @@ Item {
     }
     function playNextAlbum(albumArtist, album) {
         root.songsOfAlbum(albumArtist, album, songs => root.playNextSongs(songs));
+    }
+    function appendArtist(name) {
+        root.songsOfArtist(name, songs => root._queueSongs(songs, false, false));
     }
     function playArtist(name) {
         root.songsOfArtist(name, songs => root._queueSongs(songs, true, true));
@@ -1271,9 +1293,9 @@ Item {
     // library, and the record has to know its own length before then. -1 while
     // the question is out. A plain map -- nothing binds to it.
     property var _dirSongs: ({})
-    // The same key -> the album's main genre, and the folded genre table the
-    // display spelling and the counts are read out of.
-    property var _albumGenre: ({})
+    // The same key -> all canonical genres carried by the album, and the folded
+    // genre table the display spelling and the counts are read out of.
+    property var _albumGenres: ({})
     property var _genreFold: ({})
     property var _genreOrder: []
     // albumsOfGenre() calls made before the shelf existed.
@@ -1281,6 +1303,7 @@ Item {
     property bool _updating: false
     property bool _libraryLoading: false
     property bool _libraryLoaded: false
+    property int _libraryRevision: 0
     // Somebody has asked for the library at least once. Recorded rather than
     // inferred from `_albums.length`, a proxy that gets two cases wrong: a
     // `loadLibrary()` issued before the daemon is up (the login order — the
@@ -1403,6 +1426,34 @@ Item {
     }
     function _sendAll(cmds, cb) {
         if (root._client) root._client.sendAll(cmds, cb || null);
+    }
+    // Split large command lists across bounded batches so high album/directory
+    // counts never exceed MPD's max_command_list_size / max_output_buffer_size
+    // or trip commandTimeoutMs. When `keepPartial` is true, a chunk that ACKs
+    // still pads its slot count and continues to subsequent chunks.
+    function _sendChunked(cmds, chunkSize, cb, keepPartial) {
+        const list = cmds || [];
+        if (list.length === 0) { if (cb) cb(true, []); return; }
+        if (!root._client) { if (cb) cb(false, []); return; }
+        const step = Math.max(1, chunkSize || 80);
+        if (list.length <= step) { root._client.sendAll(list, cb || null); return; }
+        const all = [];
+        let allOk = true;
+        let at = 0;
+        function next() {
+            if (at >= list.length) { if (cb) cb(allOk, all); return; }
+            const slice = list.slice(at, at + step);
+            at += slice.length;
+            root._client.sendAll(slice, (ok, gs) => {
+                if (!ok) allOk = false;
+                const got = gs || [];
+                for (let i = 0; i < slice.length; i++)
+                    all.push(i < got.length ? got[i] : []);
+                if (!ok && !keepPartial) { if (cb) cb(false, all); return; }
+                next();
+            });
+        }
+        next();
     }
     function _q(arg) { return root._client ? root._client.quote(arg) : '""'; }
     function _fv(v) { return root._client ? root._client.filterValue(v) : String(v); }
@@ -2166,12 +2217,13 @@ Item {
         root._genreFold = byFold;
         root._genreOrder = foldOrder;
 
-        // Which genre each album is. `list genre … group albumartist group
-        // album` emits the group values as they change and then the item, so
-        // the same context walk as above reads it — and the FIRST genre listed
-        // for an album is its main one, which is the only one for every album
-        // in this library.
+        // Every genre each album carries. `list genre … group albumartist group
+        // album` emits the group values as they change and then every genre the
+        // album holds — an album often carries several (e.g. "Alternative Rock"
+        // and "Shoegaze"), and keeping only the first left any genre that only
+        // appeared second with albumCount 0 and an empty expansion.
         const gmap = ({});
+        const gseen = ({});
         const gctx = ({});
         const glines = groups[2] || [];
         for (let m = 0; m < glines.length; m++) {
@@ -2181,9 +2233,13 @@ Item {
             if (ks[0] !== "Genre") { gctx[ks[0]] = kv2[ks[0]]; continue; }
             if (!kv2.Genre) continue;
             const akey = (gctx.AlbumArtist || "") + "\u0000" + (gctx.Album || "");
-            if (gmap[akey] === undefined) gmap[akey] = kv2.Genre;
+            const fold = root._foldGenre(kv2.Genre);
+            if (!fold) continue;
+            const canon = root._genreFold[fold] ? root._genreFold[fold].name : kv2.Genre;
+            if (gmap[akey] === undefined) { gmap[akey] = []; gseen[akey] = ({}); }
+            if (!gseen[akey][fold]) { gseen[akey][fold] = true; gmap[akey].push(canon); }
         }
-        root._albumGenre = gmap;
+        root._albumGenres = gmap;
 
         if (pending.length === 0) {
             // No albums at all — a machine with no `Albums/` directory. The
@@ -2199,6 +2255,7 @@ Item {
             root._albumCounts = ({});
             root._libraryLoading = false;
             root._libraryLoaded = true;
+            root._libraryRevision++;
             root._flushGenreWaiters();
             return;
         }
@@ -2209,7 +2266,9 @@ Item {
             cmds.push("count " + f);
             cmds.push("find " + f + " window 0:1");
         }
-        root._sendAll(cmds, (ok2, groups2) => root._libraryPhase2(ok2, groups2));
+        // 80 commands (40 albums) per round trip so large libraries stay well
+        // inside MPD's command list and output buffer ceilings.
+        root._sendChunked(cmds, 80, (ok2, groups2) => root._libraryPhase2(ok2, groups2), false);
     }
 
     function _libraryPhase2(ok, groups) {
@@ -2228,7 +2287,9 @@ Item {
             // and a sort by length read, without opening the album.
             list[i].duration = root._num(cnt.playtime, 0);
             const akey = list[i].albumArtist + "\u0000" + list[i].album;
-            list[i].genre = root._albumGenre[akey] || "";
+            const gList = root._albumGenres[akey] ? root._albumGenres[akey].slice() : [];
+            list[i].genres = gList;
+            list[i].genre = gList.length > 0 ? gList[0] : "";
             // Keyed the way a SONG keys its album, and filled from the list
             // BEFORE the double credits are merged — so a song crediting
             // either artist finds the same total. This is what tells a
@@ -2261,10 +2322,16 @@ Item {
             a.albums++;
             a.songs += list[k].songCount;
             a.duration += list[k].duration || 0;
-            // An artist's genre is the one they have the most SONGS of, not
-            // the most albums of: two EPs do not outweigh a double album.
-            const gf = root._foldGenre(list[k].genre);
-            if (gf) a.genres[gf] = (a.genres[gf] || 0) + list[k].songCount;
+            // An artist's genre is the one they have the most SONGS of, tallied
+            // over every genre each album carries (two EPs do not outweigh a
+            // double album, and a shared genre across all of their albums beats
+            // an alphabetically earlier secondary tag).
+            const ags = list[k].genres && list[k].genres.length > 0
+                ? list[k].genres : (list[k].genre ? [list[k].genre] : []);
+            for (let gi = 0; gi < ags.length; gi++) {
+                const gf = root._foldGenre(ags[gi]);
+                if (gf) a.genres[gf] = (a.genres[gf] || 0) + list[k].songCount;
+            }
         }
         const arts = [];
         for (let m = 0; m < order.length; m++) {
@@ -2312,7 +2379,15 @@ Item {
             } else {
                 const t = merged[seen[key]];
                 if (t.albumArtists.indexOf(row.albumArtist) < 0) t.albumArtists.push(row.albumArtist);
-                if (!t.genre && row.genre) t.genre = row.genre;
+                const tgs = t.genres || (t.genres = []);
+                const tSeen = ({});
+                for (let gi = 0; gi < tgs.length; gi++) tSeen[root._foldGenre(tgs[gi])] = true;
+                const rgs = row.genres || [];
+                for (let gi2 = 0; gi2 < rgs.length; gi2++) {
+                    const gf2 = root._foldGenre(rgs[gi2]);
+                    if (gf2 && !tSeen[gf2]) { tSeen[gf2] = true; tgs.push(rgs[gi2]); }
+                }
+                if (!t.genre && tgs.length > 0) t.genre = tgs[0];
             }
         }
         merged.sort((x, y) => {
@@ -2326,7 +2401,7 @@ Item {
 
         // How many ALBUMS a genre has, which is the count its header shows: a
         // genre opens into albums, not straight into songs.
-        // Counted on the merged shelf, so the album with two credits is one.
+        // Counted on the merged shelf across every genre each album carries.
         const gs = [];
         for (let g = 0; g < root._genreOrder.length; g++) {
             const e = root._genreFold[root._genreOrder[g]];
@@ -2334,14 +2409,23 @@ Item {
             gs.push(e);
         }
         for (let a2 = 0; a2 < merged.length; a2++) {
-            const e2 = root._genreFold[root._foldGenre(merged[a2].genre)];
-            if (e2) e2.albumCount++;
+            const mgs = merged[a2].genres && merged[a2].genres.length > 0
+                ? merged[a2].genres : (merged[a2].genre ? [merged[a2].genre] : []);
+            const counted = ({});
+            for (let g2 = 0; g2 < mgs.length; g2++) {
+                const fold2 = root._foldGenre(mgs[g2]);
+                if (!fold2 || counted[fold2]) continue;
+                counted[fold2] = true;
+                const e2 = root._genreFold[fold2];
+                if (e2) e2.albumCount++;
+            }
         }
         gs.sort((x, y) => root._byName(x.name, y.name));
         root._genres = gs;
 
         root._libraryLoading = false;
         root._libraryLoaded = true;
+        root._libraryRevision++;
         root._flushGenreWaiters();
     }
 
@@ -2358,8 +2442,16 @@ Item {
         const fold = root._foldGenre(name);
         const al = root._albums || [];
         const out = [];
-        for (let i = 0; i < al.length; i++)
-            if (root._foldGenre(al[i].genre) === fold) out.push(al[i]);
+        for (let i = 0; i < al.length; i++) {
+            const gs = al[i].genres;
+            if (gs && gs.length > 0) {
+                for (let j = 0; j < gs.length; j++) {
+                    if (root._foldGenre(gs[j]) === fold) { out.push(al[i]); break; }
+                }
+            } else if (root._foldGenre(al[i].genre) === fold) {
+                out.push(al[i]);
+            }
+        }
         return out;
     }
 
@@ -2414,7 +2506,7 @@ Item {
         const cmds = [];
         for (let d = 0; d < dirs.length; d++)
             cmds.push("listfiles " + root._q(dirs[d]));
-        root._sendAll(cmds, (ok, gs) => root._coverFiles(dirs, gs || []));
+        root._sendChunked(cmds, 48, (ok, gs) => root._coverFiles(dirs, gs || []), true);
     }
 
     function _coverFiles(dirs, groups) {
@@ -2715,6 +2807,7 @@ Item {
         storedRows.sort((x, y) => root._byName(x.name, y.name));
 
         root._playlists = out.concat(dirRows, storedRows);
+        root._libraryRevision++;
         root._countPlaylistDirs();
         root._scanListCovers();
     }

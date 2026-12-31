@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell.Io
+import "../../common/locale/Names.js" as Names
 import "WeatherModel.js" as WM
 import "PlaceMerge.js" as PM
 
@@ -9,7 +10,7 @@ import "PlaceMerge.js" as PM
 // WeatherService.qml -- the one object the weather popup takes.
 //
 // Owns the config (WeatherConfig), the position (WeatherLocation), the two
-// sources (OpenMeteoSource, KmiSource) and the per-location caches, and hands
+// sources (OpenMeteoSource, KmiSource, WarningsSource) and the per-location caches, and hands
 // the popup ONE `model` built by WeatherModel.normalise. It lives OUTSIDE the
 // popup: thePopup's host recreates its content, and a fetch cadence must not
 // restart with it.
@@ -28,8 +29,12 @@ import "PlaceMerge.js" as PM
 // with the tick it expected: a jump of more than five minutes (suspend, a
 // corrected clock) refreshes, because every cadence timer slept through it.
 // Europe/Brussels' date is computed here once per tick (EU DST rule; nothing
-// reads the machine's zone) and handed to both sources as `todayKey`: KMI's
-// key is md5'd over it, IRCEL's WMS is asked for it and the two days after.
+// reads the machine's zone) and handed to the two Belgian services as
+// `todayKey`: KMI's key is md5'd over it, IRCEL's WMS is asked for it and the
+// two days after. What the popup shows is in the place's own time (the model's
+// `zone`), and KMI is asked only for a place whose forecast says it lies in the
+// zone Europe/Brussels, which is Belgium; the warnings of every other place are
+// WarningsSource's, as are Belgium's with KMI switched off.
 //
 // Locations. `locations` = "current location" first when
 // config.currentLocation.enabled (its name is the fix's, "Current location"
@@ -38,7 +43,8 @@ import "PlaceMerge.js" as PM
 // reason from WeatherLocation): the saved location marked "home": true, else
 // the town the shell learned (WeatherHome: the first accepted fix names it),
 // else -- nobody has told it where home is yet -- the config's default
-// location (source "config"). A fix that does not come ("no fix" is a normal
+// location (source "config"), else, with no location in the config, the city of
+// the system's time zone (source "zone"). A fix that does not come ("no fix" is a normal
 // answer: the geoclue agent asks per client) leaves the hometown up; a fix far
 // from it is followed and never replaces it. `popupOpen` makes KMI
 // refetch every refreshMinutes.nowcastWhileOpen (the radar sequence moves).
@@ -65,6 +71,7 @@ Item {
         if (root.place === null) return;
         openMeteo.refresh();
         kmi.refresh();
+        official.refresh();
     }
     function selectLocation(i) {
         const n = root.locations.length;
@@ -91,12 +98,12 @@ Item {
     // How long the client may run before it is asked again (a probe shortens it).
     property int locationFixTimeoutMs: 20000
     property int locationGraceMs: 5000
-    // The ONE thing about the current location the user can act on (geoclue's client missing, or refusing again and again), said
+    // The ONE thing about the current location the user can act on (it refuses again and again), said
     // once per session (WeatherLocation): `locationNotice(title, body)`, and posted through `notifier` (a DesktopNotifier the shell
     // hands in; none = nothing is posted). Every other failure of geoclue is quiet.
     property var notifier: null
     signal locationNotice(string title, string body)
-    // The hometown now: the marked saved location, else the learned one, else null (the default location stands in).
+    // The hometown now: the marked saved location, else the learned one, else null (the default location stands in, or the time zone's city).
     readonly property var homePlace: cfg.homeLocation || home.record
 
     // ---- Parts -------------------------------------------------------------
@@ -206,7 +213,8 @@ Item {
 
     KmiSource {
         id: kmi
-        wanted: cfg.sources.kmi.enabled
+        wanted: cfg.sources.kmi.enabled && root._belgian
+        onSettledChanged: if (kmi.settled && root._forecast !== null) root._endSwitch()
         active: cfg.dirReady
         everyMs: cfg.refreshMinutes.kmi * 60000
         todayKey: root.todayKey
@@ -220,16 +228,27 @@ Item {
         onFailed: error => { root.lastError = error; root._rebuild(); }
     }
 
+    WarningsSource {
+        id: official
+        wanted: cfg.sources.warnings.enabled && cfg.dirReady && !kmi.wanted
+        zone: root._forecast !== null ? String(root._forecast.timezone || "") : ""
+        cacheDir: cfg.cacheDir
+        everyMs: cfg.refreshMinutes.warnings * 60000
+        onWarningsChanged: root._rebuild()
+        onLastErrorChanged: if (official.lastError !== "") root.lastError = official.lastError
+    }
+
     // ---- The place being served ----------------------------------------------
     // null until the config and the cache directory are ready; while the only
-    // entries are queries still resolving, null too (no Brussels fetch that
+    // entries are queries still resolving, null too (no fetch of a stand-in that
     // the answer would replace seconds later).
     readonly property var place: {
         if (!cfg.ready || !home.settled || cfg.homePending) return null;
         const cur = cfg.currentLocation.enabled;
         const saved = cfg.locations;
         if (saved.length === 0 && cfg.resolving) return null;
-        const dflt = saved[cfg.defaultIndex] || saved[0] || cfg.defaultLocation;
+        const dflt = saved[cfg.defaultIndex] || saved[0] || cfg.zonePlace;
+        const dfltSource = saved.length > 0 ? "config" : "zone";
         // Where the current location stands in while it has no fix: the hometown, else the default.
         const away = root.homePlace || dflt;
         const merged = cur ? root._mergeIdx : -1;
@@ -243,13 +262,14 @@ Item {
             if (geo.available)
                 return { name: geo.name, lat: geo.lat, lon: geo.lon, elevation: geo.elevation,
                          source: "geoclue", reason: "", slug: root.slugAt("current", geo.lat, geo.lon) };
+            if (!away)
+                return null;
             return { name: away.name, lat: away.lat, lon: away.lon, elevation: away.elevation,
-                     source: root.homePlace ? "home" : "config", reason: geo.reason,
+                     source: root.homePlace ? "home" : dfltSource, reason: geo.reason,
                      slug: root.homePlace ? root.slugAt("home", away.lat, away.lon) : root.slugOf(away.name) };
         }
         const l = root._others(saved, merged)[root.locationIndex - (cur ? 1 : 0)] || (cfg.homeLocation || dflt);
-        return { name: l.name, lat: l.lat, lon: l.lon, elevation: l.elevation,
-                 source: "config", reason: "", slug: root.slugOf(l.name) };
+        return l ? { name: l.name, lat: l.lat, lon: l.lon, elevation: l.elevation, source: dfltSource, reason: "", slug: root.slugOf(l.name) } : null;
     }
     readonly property string placeKey:
         root.place === null ? "" : root.place.slug + "@" + root.place.lat + "," + root.place.lon + "," + root.place.elevation
@@ -264,8 +284,7 @@ Item {
         return kind + "-" + Number(lat).toFixed(2) + "_" + Number(lon).toFixed(2);
     }
     function slugOf(name) {
-        const s = String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-        return s === "" ? "place" : s;
+        return Names.words(name).join("-") || "place";
     }
 
     // The saved places the link cycles after the slot: all of them, but the one the slot has taken in.
@@ -306,6 +325,7 @@ Item {
     // ---- Caches (forecast, air quality) --------------------------------------
     property int _gen: 0
     property var _forecast: null
+    readonly property bool _belgian: root._forecast !== null && root._forecast.timezone === "Europe/Brussels"
     property var _aq: null
     property real _forecastSavedMs: 0
     property real _aqSavedMs: 0
@@ -377,6 +397,7 @@ Item {
         if (p === null) { root._rebuild(); return; }
         openMeteo.lat = p.lat; openMeteo.lon = p.lon; openMeteo.elevation = p.elevation;
         kmi.lat = p.lat; kmi.lon = p.lon;
+        official.lat = p.lat; official.lon = p.lon;
         root._fcView = cacheComp.createObject(root, { path: root.cacheDir + "/" + p.slug + "-forecast.json", kind: "forecast", gen: root._gen });
         root._aqView = cacheComp.createObject(root, { path: root.cacheDir + "/" + p.slug + "-aq.json", kind: "aq", gen: root._gen });
         root._rebuild();
@@ -398,7 +419,8 @@ Item {
             root._aqSavedMs = obj.savedAtMs;
             openMeteo.scheduleAirQuality(obj.savedAtMs + openMeteo.airQualityEveryMs - now);
         }
-        if (cv.kind === "forecast") root._switching = false;
+        // (a Belgian place's picture waits for KMI's cache, the read this one has just started)
+        if (cv.kind === "forecast" && kmi.settled) root._switching = false;
         root._dataSerial++;
         root._recomputeStale();
         root._rebuild();
@@ -450,8 +472,8 @@ Item {
 
     function _rebuildNow() {
         const p = root.place;
+        if (p !== null && root._switching) return;          // the old place's picture stays up
         if (p === null || root._forecast === null) {
-            if (p !== null && root._switching) return;      // the old place's picture stays up (_switching)
             if (root.model !== null) { root.model = null; root.updated(); }
             return;
         }
@@ -460,7 +482,7 @@ Item {
         let m = null;
         try {
             m = WM.normalise({
-                forecast: root._forecast, airQuality: root._aq, kmi: kmiIn,
+                forecast: root._forecast, airQuality: root._aq, kmi: kmiIn, warnings: official.warnings,
                 config: cfg, nowMs: Date.now(), location: loc, fetchedAtMs: root.fetchedAtMs
             });
         } catch (e) {
@@ -521,11 +543,11 @@ Item {
         id: nowcastTimer
         interval: cfg.refreshMinutes.nowcastWhileOpen * 60000
         repeat: true
-        running: root.popupOpen && cfg.sources.kmi.enabled && root.place !== null
+        running: root.popupOpen && kmi.place !== ""
         onTriggered: kmi.refresh()
     }
     onPopupOpenChanged: {
-        if (root.popupOpen && root.place !== null
+        if (root.popupOpen && kmi.place !== ""
                 && Date.now() - kmi.fetchedAtMs > cfg.refreshMinutes.nowcastWhileOpen * 60000)
             kmi.refresh();
     }

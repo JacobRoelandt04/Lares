@@ -30,7 +30,7 @@ Item {
         (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/quickshell/config/idle.jsonc"
 
     readonly property var raw: root._raw
-    readonly property var settings: Cfg.parse(root._raw, Quickshell.env("HOME") || "")
+    readonly property var settings: Cfg.parse(root._raw, Quickshell.env("HOME") || "", Quickshell.env("XDG_RUNTIME_DIR") || "")
     readonly property string lastError: root._lastError
     readonly property bool present: root._present
     // Bumps on every change of `raw`.

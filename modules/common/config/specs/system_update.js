@@ -13,7 +13,9 @@ var SPEC = {
         staleMin: ["num", 5, 0, 1440],
         official: ["bool", true],
         aur: ["bool", true],
-        flatpak: ["bool", true]
+        flatpak: ["bool", true],
+        snap: ["bool", true],
+        npm: ["bool", false]
     },
     view: ["word", "quiet", ["quiet", "normal", "verbose", "last"]],
     list: {

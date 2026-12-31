@@ -12,7 +12,6 @@ RaisedButton {
     height: 28
     minWidth: 0
     horizontalPadding: 12
-    surfaceColor: Theme.surface
     plateauColor: Theme.buttonPlateau
     plateauHoverColor: Theme.buttonPlateauHover
     bevelColor: Theme.buttonBevel

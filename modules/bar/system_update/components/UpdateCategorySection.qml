@@ -547,7 +547,6 @@ Item {
         compactLayout: section.compactLayout
         boxRadius: section.headerBoxRadius
         boxColor: section.headerBoxColor
-        boxSurfaceColor: section.headerBoxSurfaceColor
         boxBevelColor: section.headerBoxBevelColor
         boxShadowColor: section.headerBoxShadowColor
         firstInList: section.firstInList

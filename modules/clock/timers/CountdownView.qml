@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
+import "../../common/theme"
 import "format.js" as Fmt
 import ".."
 
@@ -36,7 +37,9 @@ TimerView {
             delegate: TimerButton {
                 id: chip
                 required property real modelData
+                readonly property bool isActive: view.settable && !!view.c && view.c.setMs === chip.modelData
                 text: Fmt.preset(chip.modelData)
+                textColor: chip.isActive ? Theme.accent : Theme.textPrimary
                 minWidth: 64
                 horizontalPadding: 8
                 enabled: view.settable

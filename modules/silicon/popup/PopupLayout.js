@@ -42,12 +42,14 @@ function inRegion(polys, x, y) {
 // rects: { cpu: {x, y, w, h}, gpu: {x, y, w, h} } -- the two name plates, which belong to their zones
 function zoneRegions(G, cam, rects) {
     var Z = G.ZONE, e = Z.half + PAD_MM, C = G.CARD, p = PAD_MM;
-    var cardTop = C.rest + C.pcb + 3;
     var cpu = [
         _footprint(cam, Z.cx - e, Z.cz - e, Z.cx + e, Z.cz + e, 0),
         _rect(Cam.holoRect(G.ANCHORS.cpuHolo, cam, Cam.HOLO.w, Cam.HOLO.base, Cam.HOLO.h, 10), 0),
         _rect(rects.cpu, 8)
     ];
+    if (!C)
+        return { cpu: cpu, gpu: [] };                 // the board without a card has the one zone
+    var cardTop = C.rest + C.pcb + 3;
     var gpu = [
         _footprint(cam, C.x0 - p, C.z0 - p, C.x1 + p, C.z1 + p, 0),
         _footprint(cam, C.x0 - p, C.z0 - p, C.x1 + p, C.z1 + p, cardTop),
@@ -83,6 +85,8 @@ function partAnchor(G, cam, intent) {
         return anchorPx(G, cam, "cpuHolo");
     if (intent === "gpu") {
         var C = G.CARD;
+        if (!C)
+            return anchorPx(G, cam, "igpuTile");      // no card: the graphics are a tile of the package
         return _proj(cam, [(C.x0 + C.x1) / 2, C.rest + C.pcb, (C.z0 + C.z1) / 2]);
     }
     var D = G.DIP;
@@ -123,6 +127,8 @@ function _planeRegion(G, cam, name, lensMm) {
 }
 
 function holoRegions(G, cam) {
+    if (!G.CARD)
+        return { cpu: _planeRegion(G, cam, "cpuHolo", G.LENS.cpu), gpu: [], ghost: [] };
     var b = Cam.ghostBox(G, 0), pts = [];
     [b.x0, b.x1].forEach(function (x) {
         [b.y0, b.y1].forEach(function (y) {
@@ -143,7 +149,7 @@ function holoIntentAt(G, cam, x, y, presence) {
         return "tuning";
     if ((pr.gpu === undefined ? 1 : pr.gpu) > 0.5 && inRegion(R.gpu, x, y))
         return "gpu";
-    if ((pr.beam === undefined ? 0 : pr.beam) > 0.5 && inPoly(R.ghost, x, y))
+    if ((pr.beam === undefined ? 0 : pr.beam) > 0.5 && R.ghost.length > 0 && inPoly(R.ghost, x, y))
         return "gpu";
     return "";
 }

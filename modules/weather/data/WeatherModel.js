@@ -1,11 +1,12 @@
 .pragma library
+.import "../../common/locale/Notation.js" as Notation
 .import "WeatherScales.js" as Scales
 
 // =============================================================================
-// WeatherModel.js -- the normaliser. Three raw responses in, ONE model out.
+// WeatherModel.js -- the normaliser. The sources' raw responses in, ONE model out.
 //
-//     WM.normalise({ forecast, airQuality, kmi, config, nowMs, location }) -> model
-//     WM.format(units)                          -> F, the formatter (F.temp(v) -> "18°" ...)
+//     WM.normalise({ forecast, airQuality, kmi, warnings, config, nowMs, location }) -> model
+//     WM.format(units [, zone])                 -> F, the formatter (F.temp(v) -> "18°" ...)
 //     WM.conditionText(kind, intensity, night [, shower, code]) -> "Light rain"
 //     WM.parseLocal("2026-09-16T19:00", 7200)   -> epoch ms
 //     WM.parseWarnings(kmiWarningList)          -> [ { level, type, title, text, fromMs, toMs } ]
@@ -15,16 +16,20 @@
 // that can be missing is null -- never NaN, never undefined.
 //
 // TIME. Open-Meteo answers with naive local ISO strings in the requested zone
-// (Europe/Brussels) and labels ALL of them at the one `utc_offset_seconds` it
+// (the place's own) and labels ALL of them at the one `utc_offset_seconds` it
 // reports, the offset at the request's instant (a winter request labels July at
 // +1; measured). That offset, kept in the raw response, turns a label into an
 // instant (`normalise`), so a 16-day window that crosses a DST change stays
 // right on both sides and a cached response stays right when it is read again.
-// Everything the model SHOWS is the Brussels rule (EU DST: last Sunday of March
-// 01:00 UTC to last Sunday of October 01:00 UTC) applied to the instant: the
-// date an hour belongs to, its clock hour, the weekday. The rule also parses
-// the timestamps that carry no offset (KMI). Nothing here reads the machine's
-// timezone: no `new Date(iso)` of a naive string, no getHours(). Only
+// Everything the model SHOWS is the PLACE'S ZONE applied to the instant: the
+// date an hour belongs to, its clock hour, the weekday. `model.zone` names it:
+// "" is Europe/Brussels, by its rule (EU DST: last Sunday of March 01:00 UTC to
+// last Sunday of October 01:00 UTC), which also parses the timestamps that
+// carry no offset (KMI); any other is "<from ms>:<offset s> ...", the offsets
+// of the forecast's days (OpenMeteoSource asks the system for them and puts
+// them in the response as `zone_offsets`). A formatter has its zone; a day of
+// the model carries it too. Nothing here reads the machine's timezone, but for
+// `zoneHere`: no `new Date(iso)` of a naive string, no getHours(). Only
 // `Date.UTC` arithmetic. (tools/dev/dst_audit_cases.js holds this.)
 //
 // Pure JS: no Qt, no console. WeatherScales.js supplies every band.
@@ -124,7 +129,7 @@ var DASH = "–";     // the "no figure" glyph, an en dash
 var HOUR_MS = 3600000;
 var DAY_MS = 86400000;
 
-// Default units (weather.jsonc's `units`), Belgian conventions.
+// What a caller names no unit for; the shell's own defaults are WeatherConfig's.
 var DEFAULT_UNITS = {
     temperature: "c", wind: "bft", speed: "kmh", pressure: "hpa", precipitation: "mm",
     distance: "km", airQuality: "ugm3", co: "mgm3", clock: "24h", date: "dd/MM"
@@ -208,7 +213,7 @@ function round1(v) {
 }
 
 // -----------------------------------------------------------------------------
-// Time: Europe/Brussels, by rule
+// Time: the place's zone
 // -----------------------------------------------------------------------------
 
 function _lastSundayUtc(year, month0) {
@@ -227,19 +232,42 @@ function brusselsOffset(utcMs) {
     return (utcMs >= start && utcMs < end) ? 7200 : 3600;
 }
 
-// The Brussels offset for a naive LOCAL wall time: evaluate the rule at the
-// instant assuming winter time; the transition hour itself is the only
-// ambiguity and Open-Meteo skips or repeats it anyway.
-function _brusselsOffsetForLocal(localAsUtcMs) {
-    return brusselsOffset(localAsUtcMs - 3600000);
+var _zones = {};           // a zone's text -> [[from ms, offset s], ...], oldest first
+function _zoneSteps(zone) {
+    if (!_zones[zone])
+        _zones[zone] = zone.split(" ").map(function (s) { return s.split(":").map(Number); });
+    return _zones[zone];
+}
+
+// The UTC offset in SECONDS of a zone at a UTC instant. Before the zone's first step its first offset stands.
+function offsetAt(ms, zone) {
+    if (!zone)
+        return brusselsOffset(ms);
+    const steps = _zoneSteps(zone);
+    let off = steps[0][1];
+    for (let i = 1; i < steps.length && ms >= steps[i][0]; i++)
+        off = steps[i][1];
+    return off;
+}
+
+// The offset for a naive LOCAL wall time: evaluate the zone at the instant assuming winter time; the transition hour
+// itself is the only ambiguity (the repeated hour is its later reading) and Open-Meteo skips or repeats it anyway.
+function _offsetForLocal(localAsUtcMs, zone) {
+    const winter = zone ? Math.min.apply(null, _zoneSteps(zone).map(function (s) { return s[1]; })) : 3600;
+    return offsetAt(localAsUtcMs - winter * 1000, zone);
+}
+
+// The machine's own zone around an instant: what the reader's clock says, for "updated 14:03".
+function zoneHere(ms) {
+    return "0:" + (-60 * new Date(ms).getTimezoneOffset());
 }
 
 var ISO_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?\s*(Z|[+-]\d{2}:?\d{2})?$/;
 
 // Parse an ISO timestamp to epoch ms. An explicit offset in the string wins;
-// else `utcOffsetSeconds` when it is a number; else the Brussels rule.
+// else `utcOffsetSeconds` when it is a number; else the zone's ("" or none: Brussels).
 // Returns null for anything unparsable (a missing figure is null, not NaN).
-function parseLocal(iso, utcOffsetSeconds) {
+function parseLocal(iso, utcOffsetSeconds, zone) {
     if (typeof iso !== "string")
         return null;
     const m = ISO_RE.exec(iso.trim());
@@ -262,14 +290,14 @@ function parseLocal(iso, utcOffsetSeconds) {
     } else if (typeof utcOffsetSeconds === "number" && isFinite(utcOffsetSeconds)) {
         off = utcOffsetSeconds;
     } else {
-        off = _brusselsOffsetForLocal(wall);
+        off = _offsetForLocal(wall, zone);
     }
     return wall - off * 1000;
 }
 
-// Local (Brussels) wall-clock parts of an epoch ms.
-function localParts(ms) {
-    const off = brusselsOffset(ms);
+// Wall-clock parts of an epoch ms in a zone.
+function localParts(ms, zone) {
+    const off = offsetAt(ms, zone);
     const d = new Date(ms + off * 1000);
     return {
         year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate(),
@@ -279,10 +307,10 @@ function localParts(ms) {
 }
 
 // "YYYY-MM-DD" of the local date an instant falls on.
-function dateKey(ms) {
+function dateKey(ms, zone) {
     if (typeof ms !== "number" || !isFinite(ms))
         return null;
-    const p = localParts(ms);
+    const p = localParts(ms, zone);
     return p.year + "-" + pad2(p.month) + "-" + pad2(p.day);
 }
 
@@ -571,24 +599,25 @@ function normalise(opts) {
     const kmi = opts.kmi || null;
     const config = opts.config || {};
     const units = Object.assign({}, DEFAULT_UNITS, config.units || {});
-    const F = format(units);
-    const aqIndex = (config.aqIndex || config.aqiIndex) === "belaqi" ? "belaqi" : "eaqi";
+    const belgian = !(forecast && forecast.timezone && forecast.timezone !== "Europe/Brussels");
+    const aqIndex = belgian && (config.aqIndex || config.aqiIndex) === "belaqi" ? "belaqi" : "eaqi";
     const nowMs = (typeof opts.nowMs === "number" && isFinite(opts.nowMs)) ? opts.nowMs : Date.now();
     const loc = opts.location || {};
 
     // Naive local strings. Open-Meteo labels EVERY timestamp of a response at the ONE offset it reports
     // (`utc_offset_seconds`, the zone's offset at the REQUEST instant: measured against the live API, a request made
     // in winter labels July at +1), so that offset -- carried in the raw response, hence right for a cached one too --
-    // is what turns a label into an instant; the Brussels rule would shift every hour past a change inside the window.
+    // is what turns a label into an instant; the zone's rule would shift every hour past a change inside the window.
     // A response without the figure (a fixture, KMI) falls back to the rule. What the model SHOWS (day, hour, weekday)
-    // is the Brussels rule on the instant, and an hour's day is the day of its instant, not of its label.
-    const brussels = !(forecast && forecast.timezone && forecast.timezone !== "Europe/Brussels");
+    // is the zone at the instant, and an hour's day is the day of its instant, not of its label.
     const offsetOf = function (resp) { return resp ? num(resp.utc_offset_seconds) : null; };
     const tzOff = offsetOf(forecast);
     const P = function (iso) { return parseLocal(iso, tzOff); };
     const aqOff = offsetOf(airQuality) !== null ? offsetOf(airQuality) : tzOff;
     const PA = function (iso) { return parseLocal(iso, aqOff); };
-    const midnight = function (key) { return brussels ? parseLocal(key + "T00:00", null) : P(key + "T00:00"); };
+    const zone = belgian ? "" : (forecast.zone_offsets || "0:" + (tzOff || 0));
+    const midnight = function (key) { return parseLocal(key + "T00:00", null, zone); };
+    const F = format(units, zone);
 
     const model = {
         location: {
@@ -610,10 +639,13 @@ function normalise(opts) {
         current: null,
         hourly: [],
         daily: [],
-        warnings: kmi && kmi.for ? parseWarnings(kmi.for.warning) : [],
+        // KMI's in Belgium, WarningsSource's (this shape already) elsewhere; one that is over goes, however old the answer is
+        warnings: (kmi && kmi.for ? parseWarnings(kmi.for.warning) : opts.warnings || [])
+            .filter(function (w) { return w.toMs === null || w.toMs > nowMs; }),
         nowcast: kmi ? parseNowcast(kmi.animation, nowMs) : [],
         pollenNote: kmi ? parsePollenSvg(kmi.pollenSvg) : null,
-        aqIndex: aqIndex
+        aqIndex: aqIndex,
+        zone: zone
     };
 
     if (!forecast || !forecast.hourly || !Array.isArray(forecast.hourly.time))
@@ -675,7 +707,7 @@ function normalise(opts) {
     for (let i = 0; i < nH; i++) {
         const iso = strAt(H.time, i);
         const ms = P(iso);
-        const key = iso ? (brussels && ms !== null ? dateKey(ms) : iso.slice(0, 10)) : null;
+        const key = ms !== null ? dateKey(ms, zone) : null;
         times.push(ms);
         keys.push(key);
         const k = kindOfWmo(at(H.weather_code, i));
@@ -772,7 +804,7 @@ function normalise(opts) {
     model.current = cur;
 
     // --- daily ------------------------------------------------------------------
-    const todayKey = dateKey(nowMs);
+    const todayKey = dateKey(nowMs, zone);
 
     // TODAY'S EARLIER HOURS (feedback/weather.md "Data prior to last fetch should be kept"): the current day is
     // kept as a whole, not thrown out at the latest fetch. `hourly` starts at the current hour, so a
@@ -932,6 +964,7 @@ function normalise(opts) {
 
         model.daily.push({
             dateMs: dateMs,
+            zone: zone,
             hours: { total: dateIdx.length, data: dataHours },
             complete: dateIdx.length > 0 && dataHours >= dateIdx.length,
             weekday: F.weekday(dateMs),
@@ -1003,7 +1036,7 @@ function _adaptiveSmall(v) {
     return Math.abs(v) < 1 ? _fixed(v, 2) : _adaptive(v);
 }
 
-function format(units) {
+function format(units, zone) {
     const u = Object.assign({}, DEFAULT_UNITS, units || {});
     const ok = function (v) { return typeof v === "number" && isFinite(v); };
 
@@ -1081,34 +1114,29 @@ function format(units) {
     const percent = function (v) { return ok(v) ? _fixed(v, 0) : DASH; };
 
     const twelve = u.clock === "12h";
+    const own = u.style || Notation.DEFAULT;
+    const style = { h12: twelve, lead: !twelve && own.lead, sep: own.sep, monthFirst: own.monthFirst };
     const time = function (ms) {
         if (!ok(ms)) return DASH;
-        const p = localParts(ms);
-        if (!twelve)
-            return pad2(p.hour) + ":" + pad2(p.minute);
-        const h12 = p.hour % 12 === 0 ? 12 : p.hour % 12;
-        const suffix = p.hour < 12 ? " am" : " pm";
-        return h12 + (p.minute === 0 ? "" : ":" + pad2(p.minute)) + suffix;
+        const p = localParts(ms, zone);
+        const s = Notation.clock(p.hour, p.minute, style);
+        return twelve && p.minute === 0 ? s.replace(style.sep + "00", "") : s;
     };
-    const hour = function (ms) {
-        if (!ok(ms)) return DASH;
-        const p = localParts(ms);
-        if (!twelve)
-            return pad2(p.hour);
-        const h12 = p.hour % 12 === 0 ? 12 : p.hour % 12;
-        return h12 + (p.hour < 12 ? "am" : "pm");
+    const hourOfDay = function (h) {
+        return Notation.hour(h, style);
     };
+    const hour = function (ms) { return ok(ms) ? hourOfDay(localParts(ms, zone).hour) : DASH; };
     const date = function (ms) {
         if (!ok(ms)) return DASH;
-        const p = localParts(ms);
+        const p = localParts(ms, zone);
         switch (u.date) {
         case "MM/dd": return pad2(p.month) + "/" + pad2(p.day);
-        case "d MMM": return p.day + " " + MONTHS_SHORT[p.month - 1];
+        case "d MMM": return Notation.day(p.day, p.month - 1, style);
         default: return pad2(p.day) + "/" + pad2(p.month);
         }
     };
-    const weekday = function (ms) { return ok(ms) ? WEEKDAYS_SHORT[localParts(ms).weekday] : DASH; };
-    const weekdayLong = function (ms) { return ok(ms) ? WEEKDAYS_LONG[localParts(ms).weekday] : DASH; };
+    const weekday = function (ms) { return ok(ms) ? WEEKDAYS_SHORT[localParts(ms, zone).weekday] : DASH; };
+    const weekdayLong = function (ms) { return ok(ms) ? WEEKDAYS_LONG[localParts(ms, zone).weekday] : DASH; };
     const duration = function (s) {
         if (!ok(s)) return DASH;
         const total = Math.round(s / 60);
@@ -1117,6 +1145,7 @@ function format(units) {
 
     return {
         units: u,
+        parts: function (ms) { return localParts(ms, zone); },
         temp: temp, tempUnit: function () { return u.temperature === "f" ? "°F" : "°C"; },
         tempDelta: tempDelta,
         speed: speed, speedUnit: speedUnit,
@@ -1126,7 +1155,7 @@ function format(units) {
         distance: distance, distanceUnit: distanceUnit,
         conc: conc, concUnit: concUnit,
         percent: percent,
-        time: time, hour: hour, date: date, weekday: weekday, weekdayLong: weekdayLong,
+        time: time, hour: hour, hourOfDay: hourOfDay, date: date, weekday: weekday, weekdayLong: weekdayLong,
         duration: duration
     };
 }

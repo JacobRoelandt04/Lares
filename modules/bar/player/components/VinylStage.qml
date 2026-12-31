@@ -194,7 +194,7 @@ Item {
     // Whether the record's label actually has its art on it. Forwarded from the
     // disc so a check can assert the TEXTURE, not just the path: a white label
     // can sit under a correct `albumArt`.
-    readonly property bool labelReady: disc.labelReady
+    readonly property bool labelReady: discFace.labelReady
 
     // The record as DRAWN, not the box it is drawn in. A sleeve sized to the
     // box instead of to the record would be a third bigger than the thing it
@@ -216,7 +216,7 @@ Item {
     // The pinhole camera the record is drawn with sits `camDistFrac` radii in
     // front of the platter, so a record `h` px up is drawn this much bigger.
     function perspAt(h) {
-        const cz = disc.discRadius * disc.camDistFrac;
+        const cz = discFace.discRadius * discFace.camDistFrac;
         return cz / Math.max(1, cz - h);
     }
 
@@ -224,7 +224,7 @@ Item {
     // pixels the sleeve's own cut wanders by, since that ragged edge is drawn
     // inside the item's bounds and a record flush with them would show through
     // it.
-    readonly property real sleeveSize: root.recordDiameter * root.perspAt(root.putAwayLift) * root.sleeveOversize + sleeve.edgeWear * 0.6
+    readonly property real sleeveSize: root.recordDiameter * root.perspAt(root.putAwayLift) * root.sleeveOversize + sleeveFace.edgeWear * 0.6
 
     // Where the sleeve comes to rest at the end, to the RIGHT of the record --
     // the record is flung into it, so it must be beside the record and still
@@ -1333,10 +1333,10 @@ Item {
     // The record's own material, the sleeve's wear and the platter's dressing
     // are theirs, not the stage's: a panel that wants to tune them reaches
     // them through these rather than through fifty pass-through properties.
-    readonly property alias disc: disc
+    readonly property alias disc: discFace
     // The platter, so a panel can reach its own knobs one hop rather than two.
     readonly property alias platter: platter
-    readonly property alias sleeve: sleeve
+    readonly property alias sleeve: sleeveFace
     readonly property alias turntable: platter
 
     // The platter, and the spindle the record is dropped onto.
@@ -1350,7 +1350,7 @@ Item {
     // spindle needs the two numbers the pin is drawn from.
     readonly property real pinLength: root.recordDiameter * root.pinLengthFrac
     // Measured from the HOLE, so the pin fits through it by construction.
-    readonly property real pinRadius: disc.discRadius * disc.holeFrac * 0.82
+    readonly property real pinRadius: discFace.discRadius * discFace.holeFrac * 0.82
     // The pin cannot be seen through the record's hole while the sleeve is
     // over the middle of the stage: it would be drawn on top of the card.
     readonly property bool _sleeveOverCentre: root.sleeveOpacity > 0.01 && Math.abs(root.sleeveX) < root.sleeveSize * 0.5
@@ -1359,7 +1359,6 @@ Item {
     // own (the drop-in rule), so the one thing it cannot know is the colour
     // behind it, and the bevel outside a carved edge needs it. The card the
     // record sits in is a list box, which is why that is the default.
-    property color platterSurfaceColor: Theme.listBox
 
     Turntable {
         id: platter
@@ -1371,11 +1370,10 @@ Item {
         pinLength: root.pinLength
         pinRadius: root.pinRadius
         recordHeightPx: root.discHeight
-        surfaceColor: root.platterSurfaceColor
     }
 
     VinylDisc {
-        id: disc
+        id: discFace
         // THE DISC'S ITEM IS THE WHOLE STAGE, not a box the size of the record.
         // A shader cannot put a pixel outside its own item, so everything the
         // record throws past its own silhouette would be cut off at the edge of
@@ -1450,11 +1448,10 @@ Item {
         pinLength: root.pinLength
         pinRadius: root.pinRadius
         recordHeightPx: root.discHeight
-        surfaceColor: root.platterSurfaceColor
     }
 
     VinylSleeve {
-        id: sleeve
+        id: sleeveFace
         anchors.centerIn: parent
         // sleeveX/sleeveY are measured from the RECORD's centre -- the sleeve
         // is the thing the record goes into, so that is the point they are both
@@ -1464,7 +1461,7 @@ Item {
         // The same key light the record uses. Two objects in one scene that
         // disagree about where the lamp is read as a collage, and the sleeve
         // and the record are on screen together for the whole arrival.
-        lightDir: disc.lightDir0
+        lightDir: discFace.lightDir0
         // A sleeve is a shade bigger than the RECORD it holds, and big enough
         // to hide it completely until it moves.
         width: root.sleeveSize
@@ -1473,8 +1470,8 @@ Item {
         albumArt: root.sleeveArt !== "" ? root.sleeveArt : root.albumArt
         transform: [
             Rotation {
-                origin.x: sleeve.width / 2
-                origin.y: sleeve.height / 2
+                origin.x: sleeveFace.width / 2
+                origin.y: sleeveFace.height / 2
                 angle: root.sleeveRot
             },
             Translate {

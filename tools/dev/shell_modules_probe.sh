@@ -14,7 +14,7 @@
 #     hot         a running shell follows the file                    -> "a running shell does not follow the file"
 #     keyopens    the key of a switched-off module is answered        -> "its key opens nothing"
 #     idleholds   the idle module is off and a cause still holds the inhibitor -> "idle: nothing is held"
-# The cases: none (no file: everything is there), desk (what a desktop without a battery switches off), all (every module), bad (names and
+# The cases: none (no file: everything is there), desk (a desktop without a battery, and what it switches off), all (every module), bad (names and
 # values that are no switch: said, nothing is switched off). A case's log may hold no warning the `none` case has not.
 set -u
 cd "$(dirname "$0")/../.." || exit 1
@@ -56,21 +56,22 @@ arm_apply() {
     case $1 in
         stillbuilt) patch modules/shell/ShellServices.qml '!services.moduleOn("silicon") ? null : services.mock ? siliconMock : siliconLive' 'services.mock ? siliconMock : siliconLive' ;;
         blocker) patch modules/shell/ShellServices.qml 'services._up("silicon", services.silicon)' '!!services.silicon' ;;
-        leak) patch modules/shell/ModuleSlot.qml 'visible: slot.host.moduleOn(slot.moduleId)' 'visible: true' ;;
-        nozone) patch modules/shell/ShellLayout.js 'd.zones[z] = d.zones[z].filter(id => off[id] !== true);' 'd.zones[z] = d.zones[z].slice();' ;;
+        leak) patch modules/shell/ModuleSlot.qml 'visible: slot.host.slotShown(slot.moduleId)' 'visible: true' ;;
+        nozone) patch modules/shell/ShellLayout.js '(!off || off[id] !== true)' 'true' ;;
         hot) patch modules/shell/ShellConfig.qml 'readonly property var modulesOff: root.live ? root._startModules.off : ' 'readonly property var modulesOff: ' ;;
-        keyopens) patch modules/shell/ShortcutRouter.qml 'if (root.services.moduleOn && !root.services.moduleOn(key))' 'if (false)' ;;
+        keyopens) patch modules/shell/ShortcutRouter.qml 'if (root.services.moduleOn && !root.services.moduleOn(row.module || key))' 'if (false)' ;;
         idleholds) patch modules/idle/IdleService.qml 'readonly property string mode: root.present ? AutoRules.higher(root.selectedMode, AutoRules.up(autoLayer.mode, root.offered)) : "off"' 'readonly property string mode: AutoRules.higher(root.selectedMode, AutoRules.up(autoLayer.mode, root.offered))' ;;
         *) echo "$NAME RESULT FAIL (no such ARM: $1)"; exit 3 ;;
     esac
 }
 
 run_case() {   # run_case <name> <modules json or "">: the log is $D/<name>.log
-    local priv=$D/$1
+    local priv=$D/$1 rt=${XDG_RUNTIME_DIR:-$D}/$1      # (a runtime dir each: quickshells that start at once race for its links)
+    mkdir -p -m 700 "$rt"
     mkdir -p "$priv/config/theme" "$priv/state/lares-shell-mock/config" "$priv/cache"
     printf '{"theme":"eva","mode":"light"}\n' > "$priv/config/theme/state.json"
     [ -z "$2" ] || printf '// a comment, as a user writes one\n{ "modules": %s }\n' "$2" > "$priv/state/lares-shell-mock/config/shell.jsonc"
-    env -u WAYLAND_DISPLAY XDG_STATE_HOME="$priv/state" XDG_CONFIG_HOME="$priv/config" XDG_CACHE_HOME="$priv/cache" SHELL_SERVICES=mock QT_QPA_PLATFORM=offscreen \
+    env -u WAYLAND_DISPLAY XDG_RUNTIME_DIR="$rt" SHELL_BATTERY="${3:-}" XDG_STATE_HOME="$priv/state" XDG_CONFIG_HOME="$priv/config" XDG_CACHE_HOME="$priv/cache" SHELL_SERVICES=mock QT_QPA_PLATFORM=offscreen \
         QT_QPA_PLATFORMTHEME= QT_QUICK_BACKEND=rhi QT_LOGGING_RULES="qt.qpa.services.warning=false" \
         timeout 60 quickshell -p tools/dev/qml/shell_modules_probe.qml > "$D/$1.log" 2>&1
 }
@@ -116,8 +117,9 @@ for case in cases:
     for m in f["modules"]:
         on = m not in off
         if m in f["shown"]:
-            check(case, "%s: it stands in its zone" % m if on else "%s: it stands in no zone" % m, (m in f["placed"]) == on)
-            check(case, "%s: its button is shown" % m if on else "%s: its button is not shown" % m, f["shown"][m] == on)
+            seen = on or (m == "silicon" and case != "desk")        # a machine with a battery keeps silicon's place, for the battery alone
+            check(case, "%s: it stands in its zone" % m if seen else "%s: it stands in no zone" % m, (m in f["placed"]) == seen)
+            check(case, "%s: its button is shown" % m if seen else "%s: its button is not shown" % m, f["shown"][m] == seen)
         if m in f["built"]:
             check(case, "%s: its service is built" % m if on else "%s: its service is not built" % m, f["built"][m] == on)
     for m in FIXED:
@@ -134,11 +136,15 @@ for case in cases:
     check(case, "a running shell does not follow the file", h is not None and h["off"] == f["off"] and h["placed"].keys() == f["placed"].keys() and h["built"] == f["built"] and h["shown"] == f["shown"])
     if case not in ("none",):
         check(case, "the hot part of the same file is followed", h is not None and h["font"] == "Inter")
-    for m in ("notes", "clipboard", "picker", "ltop"):
-        if m in off:
-            check(case, "%s: its key opens nothing" % m, k is not None and k[m] is False)
-        elif k is not None and base["KEYS"] is not None:
-            check(case, "%s: its key works as it did" % m, k[m] == base["KEYS"][m])
+    if k is None:
+        check(case, "the keys were pressed", False)
+        continue
+    check(case, "every popup has a name a key can have", k.pop("unnamed") == [], str(r["KEYS"]))
+    for m in k:
+        if {"audio": "volume"}.get(m, m) in off:
+            check(case, "%s: its key opens nothing" % m, k[m] is False)
+        else:
+            check(case, "%s: its key opens it" % m, k[m] is True)
     new = sorted(w for w in warn - base_warn if not (case == "bad" and "ShellConfig: shell.jsonc: modules" in w))
     check(case, "no warning of its own", not new, "; ".join(new)[:400])
     if case == "bad":
@@ -163,7 +169,7 @@ if [ "${ARM:-}" = all ]; then
     echo "$NAME ARMS FAIL"; exit 1
 fi
 [ -z "${ARM:-}" ] || arm_apply "$ARM"
-run_case none ""; run_case desk "$desk"; run_case all "$all"; run_case bad "$bad"
+run_case none "" & run_case desk "$desk" none & run_case all "$all" & run_case bad "$bad" & wait      # each has its own folders
 cases="none desk all bad"
 if [ -n "${EACH:-}" ]; then
     for m in power idle theme notes llm weather stocks player volume aerial bridge panorama silicon update clipboard picker wiki screentime; do

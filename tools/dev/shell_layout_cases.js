@@ -19,6 +19,9 @@
 //   ARM=roundreserve  the room is rounded down (a ring of 3.75 px under the window's border)
 //   ARM=notcentred   the centre island is not centred
 //   ARM=nofit        the lengths are not made to fit a narrow screen
+//   ARM=stayscentred the centre island keeps the middle where that lays it over the right one
+//   ARM=measured     the room the bar needs follows a module's measured width, so the automatic scale would move with it
+//   ARM=overfit      an automatic scale is Hyprland's own on a screen the bar does not fit on (ScaleConfig.autoScale)
 //   ARM=noflex       the title's slot does not take the island's remainder
 //   ARM=dupmodule    a module listed twice stands twice
 //   ARM=hidespan     the side bars keep their shown span while the bars hide (they detach from the top and bottom bars)
@@ -37,6 +40,8 @@
 //   ARM=modany       any falsy or odd value switches a module off (only an exact false may)
 //   ARM=modpicker    the picker stays when the clipboard it pastes through is off
 //   ARM=modzone      a switched-off module keeps its place in the zones
+//   ARM=keepicon     a hidden icon keeps its place in the zones
+//   ARM=noseam       the popup of a hidden icon hangs from the island's start, wherever the icon would be
 //   ARM=barsnone     bars.outputs may leave no display with bars
 //   ARM=barsnot      a "!" name is not left out
 //   ARM=wsother      a workspace that is on another screen keeps its dot here (workspaces.jsonc scope "screen")
@@ -73,7 +78,9 @@ const ARMS = {
     wsother: ['    return ids.filter(id => !list.some(w => w.id === id && w.screen !== "" && w.screen !== screen));', '    return ids;'],
     modany: ['else if (v[k] === false)', 'else if (v[k] !== true)'],
     modpicker: ['    if (r.off.clipboard)\n        r.off.picker = true;\n', ''],
-    modzone: ['d.zones[z] = d.zones[z].filter(id => off[id] !== true);', 'd.zones[z] = d.zones[z].slice();'],
+    keepicon: ['d.hidden.indexOf(id) < 0 && ', ''],
+    noseam: ['            return { zone: z, x: placed[list[k]].x };', '            return { zone: z, x: 0 };'],
+    modzone: ['(!off || off[id] !== true)', 'true'],
     boxgap: ['return cfg.inkGap - inkOf(a)[1] - inkOf(b)[0];', 'return cfg.inkGap;'],
     inkpad: ['function padBefore(cfg, id) {\n    return cfg.inkGap - inkOf(id)[0];', 'function padBefore(cfg, id) {\n    return cfg.inkGap;'],
     slimmask: ['out.push(_bar("right", "right", top, H - top - slim, slim, 0, false));', 'out.push(_bar("right", "right", top, H - top - slim, slim, 0, true));'],
@@ -81,8 +88,10 @@ const ARMS = {
     slimnoreserve: ['out[e] = px(slim + w);', 'out[e] = 0;'],
     roundreserve: ['const px = v => Math.ceil(v * kk - 1e-6);', 'const px = v => Math.floor(v * kk + 1e-6);'],
     slimreserve: ['out.push(_bar("bottom", "bottom", 0, W, slim, 0, false));', 'out.push(_bar("bottom", "bottom", 0, W, slim, SLIM, false));'],
-    notcentred: ['const x = Math.round((W - L.centre) / 2);\n    return { x: x, voidLeft', 'const x = Math.round((W - L.centre) / 2) + 40;\n    return { x: x, voidLeft'],
-    nofit: ['    let d = _deficit(cfg, L, W);\n    // The centre', '    let d = 0;\n    // The centre'],
+    notcentred: ['Math.round((W - L.centre) / 2)));', 'Math.round((W - L.centre) / 2) + 40));'],
+    nofit: ['    d = L.left + L.centre + L.right + 2 * cfg.minVoid - W;\n', '    d = 0;\n'],
+    stayscentred: ['Math.max(L.left + cfg.minVoid, Math.min(W - L.right - cfg.minVoid - L.centre, Math.round((W - L.centre) / 2)))', 'Math.round((W - L.centre) / 2)'],
+    measured: ['const L = _wanted(cfg, name, null);\n    return ZONES.reduce((sum, z) => sum + _least(cfg, z, L, null)', 'const m = { stocks: 200 }, L = _wanted(cfg, name, m);\n    return ZONES.reduce((sum, z) => sum + _least(cfg, z, L, m)'],
     noflex: ['flexW = Math.max(flexMin(cfg, flex, widths), inner - fixed);', 'flexW = widthOf(flex, widths, cfg);'],
     dupmodule: ['if (typeof id === "string" && NOMINAL[id] !== undefined && !seen[id]) {', 'if (typeof id === "string" && NOMINAL[id] !== undefined) {'],
     hidespan: ['out.push(_bar("right", "right", top, H - top - slim, slim, 0, false));', 'out.push(_bar("right", "right", TOP, H - TOP - SLIM, slim, 0, false));'],
@@ -97,6 +106,23 @@ const ARMS = {
     oledcorner: ['            b.rawLen = Math.max(0, b.rawLen + s);', '            b.rawPos += s;'],
 };
 
+// The one that patches ScaleConfig.js.
+const SCALE_ARMS = {
+    overfit: ['Math.min(Math.round(out.scale * 120) / 120, fits)', 'Math.round(out.scale * 120) / 120']
+};
+function loadScale(arm) {
+    let src = fs.readFileSync(path.join(__dirname, "..", "..", "modules", "shell", "scale", "ScaleConfig.js"), "utf8").replace(/^\.pragma.*$/m, "");
+    if (SCALE_ARMS[arm]) {
+        const [a, b] = SCALE_ARMS[arm];
+        if (src.split(a).length !== 2) { console.log("ARM " + arm + ": anchor not unique"); process.exit(2); }
+        src = src.replace(a, b);
+    }
+    const ctx = {};
+    vm.createContext(ctx);
+    vm.runInContext(src + "\nthis.SC = { parse, popupMap, configured, choice };", ctx);
+    return ctx.SC;
+}
+
 function load(arm) {
     let src = fs.readFileSync(SRC, "utf8").replace(/^\.pragma.*$/m, "");
     if (arm && ARMS[arm]) {
@@ -106,7 +132,7 @@ function load(arm) {
     }
     const ctx = {};
     vm.createContext(ctx);
-    vm.runInContext(src + "\nthis.S = { barOutputs, workspacesOn, workspacesKept, TRAFFIC_REACH, INK, gapBetween, padBefore, padAfter, TOP, SLIM, HIDDEN, ZONES, ZONE_DEFAULTS, FLEX, TITLE_MIN, workspacesWidth, workspacesMin, flexMin, NOMINAL, defaults, merge, zoneOf, widthOf, naturalLength, lengthsFor, centreAt, bars, thicknessAt, barOfZone, place, fits, budget, maskRects, lengthsAt, sameLengths, maskUnion, windowReserve, MODULES, modulesOf };", ctx);
+    vm.runInContext(src + "\nthis.S = { barOutputs, workspacesOn, workspacesKept, TRAFFIC_REACH, INK, gapBetween, padBefore, padAfter, TOP, SLIM, HIDDEN, ZONES, ZONE_DEFAULTS, FLEX, TITLE_MIN, workspacesWidth, workspacesMin, flexMin, NOMINAL, defaults, merge, zoneOf, widthOf, naturalLength, lengthsFor, needed, centreAt, bars, thicknessAt, barOfZone, place, fits, budget, maskRects, lengthsAt, sameLengths, maskUnion, windowReserve, MODULES, modulesOf, seamOf, HIDEABLE };", ctx);
     // the shell's merge always has ShellConfig's constants; a case that tries others passes its own
     const C = constants(arm), merge0 = ctx.S.merge, defaults0 = ctx.S.defaults;
     ctx.S.merge = (o, c, off) => merge0(o, c || C, off);
@@ -159,13 +185,35 @@ function run(arm) {
     eq("config: `presets` is in no zone, no width table", [S.zoneOf(cfg, "presets"), S.NOMINAL.presets, S.INK.presets], ["", undefined, undefined]);
     {
         // scale.popups: `network` (and `network.detail`) is aerial's too, unless the file names aerial; aerial's default is the board's 1.35
-        const sc = {}; vm.createContext(sc);
-        vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "..", "modules", "shell", "scale", "ScaleConfig.js"), "utf8").replace(/^\.pragma.*$/m, "") + "\nthis.SC = { parse, popupMap };", sc);
-        const pm = raw => sc.SC.popupMap(sc.SC.parse(raw), "");
+        const SC = loadScale(arm);
+        const pm = raw => SC.popupMap(SC.parse(raw), "");
         eq("scale: aerial is read at the board's 1.35 by default", pm({}).aerial, 1.35);
         eq("scale: the old `network` entry is aerial's", [pm({ scale: { popups: { network: 1.1, "network.detail": 1.2 } } }).aerial, pm({ scale: { popups: { network: 1.1, "network.detail": 1.2 } } })["aerial.detail"], pm({ scale: { popups: { network: 1.1 } } }).network], [1.1, 1.2, undefined]);
         eq("scale: a file naming aerial wins over `network`", pm({ scale: { popups: { network: 1.1, aerial: 1.5 } } }).aerial, 1.5);
-        eq("scale: an output's `network` entry is aerial's", sc.SC.popupMap(sc.SC.parse({ scale: { outputs: { "eDP-1": { popups: { network: 1.3 } } } } }), "eDP-1").aerial, 1.3);
+        eq("scale: an output's `network` entry is aerial's", SC.popupMap(SC.parse({ scale: { outputs: { "eDP-1": { popups: { network: 1.3 } } } } }), "eDP-1").aerial, 1.3);
+
+        // THE AUTOMATIC SCALE: Hyprland's own, lowered until the bar fits. `need`: what the default bar takes at its least.
+        const need = S.needed(cfg, "X");
+        eq("scale: the default bar fits in 1263 px, whatever its modules measure", need, 1263);
+        const auto = (w, scale, raw, kind) => SC.configured(SC.parse(raw || {}), "X", kind || "frame", { width: w, scale: scale, need: need });
+        eq("scale: automatic is Hyprland's own where the bar fits", [auto(2880, 1.25), auto(3840, 2), auto(2560, 1.6), auto(1920, 1), auto(1366, 1)], [1.25, 2, 1.6, 1, 1]);
+        eq("scale: hyprctl's two decimals are the window's 120ths (1.33 is 4/3)", [auto(2560, 1.33), auto(1920, 1.07)], [160 / 120, 128 / 120]);
+        eq("scale: lowered where it does not, in steps that keep a 40 px bar on whole pixels", [auto(1080, 1), auto(1920, 2), auto(2160, 2)], [0.85, 1.5, 1.7]);
+        ok("scale: and then it fits", [[1080, 1], [1920, 2], [2160, 2], [1366, 1.5], [1280, 1.25]].every(([w, s]) => w / auto(w, s) >= need));
+        eq("scale: the bar's own ratio counts", auto(1366, 1, { scale: { bar: 1.25 } }), 0.85);
+        eq("scale: a number is that number, on any output", [auto(1080, 1, { scale: { global: 1.25 } }), auto(3840, 2, { scale: { outputs: { X: { global: 1.5 } } } })], [1.25, 1.5]);
+        eq("scale: one output can go back to automatic", auto(1920, 1, { scale: { global: 1.25, outputs: { X: { global: "auto" } } } }), 1);
+        const fixed = SC.parse({ scale: { global: 1.25, outputs: { special: { global: 0.875 } } } });
+        const small = { width: 1280, height: 720, scale: 1, need, cast: true };
+        const frame = (out, name = "X") => SC.configured(fixed, name, "frame", out);
+        eq("scale: fit a cast without shrinking the laptop or ignoring its own connector setting",
+            [frame(small), frame({ ...small, height: 1080, width: 1920 }), frame({ ...small, cast: false }), frame(small, "special")],
+            [0.75, 1, 1.25, 0.875]);
+        const choices = { first: 0.625, second: "auto", damaged: "huge" };
+        eq("scale: a reused output gets only its own choice",
+            ["first", "second", "damaged", "absent"].map(id => frame({ ...small, quick: SC.choice(choices, id) })), [0.625, 0.75, 0.75, 0.75]);
+        eq("scale: what is neither is automatic", [SC.parse({ scale: { global: "big" } }).global, SC.parse({}).global], ["auto", "auto"]);
+        eq("scale: a popup's and a pill's follow it", [auto(2880, 1.25, { scale: { popup: 1.2 } }, "popup"), auto(2880, 1.25, { scale: { pills: { osd: 2 } } }, "pill:osd")], [1.5, 2.5]);
     }
     eq("config: `network` and `aerial` together are one module", (m => [].concat(m.zones.left, m.zones.centre, m.zones.right).filter(x => x === "aerial").length)(S.merge({ zones: { right: ["network", "aerial"] } })), 1);
     {
@@ -181,7 +229,37 @@ function run(arm) {
     {
         const m = S.merge({ islands: { "eDP-1": { left: 700.4, centre: 0, right: "x", bogus: 9 }, "default": { left: 800, centre: 600, right: 500 }, "bad": 5 } });
         eq("config: island lengths are positive integers per zone; nothing else", m.islands, { "eDP-1": { left: 700 }, "default": { left: 800, centre: 600, right: 500 } });
-        eq("config: outlets default to the left bar's top (ltop: the bottom bar's start)", cfg.outlets, { notes: { bar: "left", along: 0 }, llm: { bar: "left", along: 0 }, ltop: { bar: "bottom", along: 0 } });
+        eq("config: outlets default to the left bar's top for the notes and the chat, the bottom bar for what has no button, and nothing for the rest", cfg.outlets,
+            { notes: { bar: "left", along: 0 }, llm: { bar: "left", along: 0 }, ltop: { bar: "bottom", along: 0 },
+              launcher: { bar: "bottom", along: 0.5 }, clipboard: { bar: "bottom", along: 0.5 }, picker: { bar: "bottom", along: 0.5 } });
+        {
+            const o = S.merge({ outlets: { weather: { bar: "right", along: 2 }, picker: { bar: "top", along: 0 }, bogus: { bar: "left" }, clock: { along: 1 } } }).outlets;
+            eq("config: any popup can be put on a slim bar; one without a button never under it, a stranger or a place without a bar is nothing",
+                [o.weather, o.picker, o.bogus, o.clock], [{ bar: "right", along: 1 }, { bar: "bottom", along: 0.5 }, undefined, undefined]);
+        }
+        {
+            // THE HIDDEN ICONS: out of the zones, in `order`; the seam is where the icon would be
+            const hid = (list, zones, off) => S.merge({ hidden: list, zones: zones }, null, off);
+            const h = hid(["weather", "stocks", "network", "clock", "windowtray", "bogus", 7]);
+            eq("hidden: the named icons are in no zone, the clock and the title stay", [h.zones.centre, h.zones.right.indexOf("aerial"), h.zones.left.indexOf("windowtray") >= 0, h.hidden],
+                [["clock"], -1, true, ["weather", "stocks", "aerial"]]);
+            eq("hidden: the order keeps them", h.order, cfg.zones);
+            const at = (c, id) => {
+                const L = S.lengthsFor(c, "x", 2880, {}), p = {};
+                for (const z of S.ZONES)
+                    for (const m of S.place(c.zones[z], {}, L[z], { cfg: c, flex: S.FLEX[z] }))
+                        p[m.id] = m;
+                return [S.seamOf(c, id, p), p];
+            };
+            let [s, p] = at(h, "weather");
+            eq("hidden: the seam of the first of an island is where the next one begins", s, { zone: "centre", x: p.clock.x });
+            [s, p] = at(h, "stocks");
+            eq("hidden: of the last, where the one before it ends", s, { zone: "centre", x: p.clock.x + p.clock.width });
+            const none = hid(S.HIDEABLE.concat([]));
+            [s, p] = at(none, "silicon");
+            eq("hidden: an island with nothing left: the end of the nearest one", [none.zones.right, s], [[], { zone: "centre", x: p.clock.x + p.clock.width }]);
+            eq("hidden: a module that is switched off as well is off", hid(["stocks"], undefined, { weather: true }).zones.centre, ["clock"]);
+        }
     }
 
     // ---- the bars: 2880 x 1620 (the laptop), islands --------------------------
@@ -300,6 +378,15 @@ function run(arm) {
         eq("groove: the user's scale 0.9 and pitch 30 fit 2 * 30 + 64 + 90", S.workspacesWidth(cfg), 214);
         eq("groove: E2's fitted width at scale 0.75, pitch 64 is 2 * 64 + 64 + 75", S.workspacesWidth(S.merge({}, S.K({ workspacesScale: 0.75, workspacesPitch: 64 }))), 267);
         eq("groove: the three scales of the sheet (pitch 64)", [0.6, 0.75, 0.9].map(k => S.workspacesWidth(S.merge({}, S.K({ workspacesScale: k, workspacesPitch: 64 })))), [252, 267, 282]);
+        {
+            // the special workspace's mark: its room is the clock's module's, the groove keeps its own, and both move on the lengths' clock
+            const m = { mark: 18 }, a = S.lengthsFor(cfg, "X", W, {}), b = S.lengthsFor(cfg, "X", W, m);
+            const slot = L => S.place(cfg.zones.centre, { mark: L.mark || 0 }, L.centre, { cfg: cfg, flex: "clock" }).find(p => p.id === "clock").width - (L.mark || 0);
+            eq("mark: the centre island is longer by it, the others are not", [b.left - a.left, b.centre - a.centre, b.right - a.right, a.mark, b.mark], [0, 18, 0, undefined, 18]);
+            eq("mark: the groove is as wide on every step of the way, there and back", [0, 0.1, 0.33, 0.5, 0.77, 1].map(t => [slot(S.lengthsAt(a, b, t)), slot(S.lengthsAt(b, a, t))]),
+                [0, 1, 2, 3, 4, 5].map(() => [slot(a), slot(a)]));
+            eq("mark: a mark that comes is a move", [S.sameLengths(a, b), S.sameLengths(b, S.lengthsFor(cfg, "X", W, m))], [false, true]);
+        }
         eq("groove: a width wins; under 100 it is the fitted one", [S.workspacesWidth(S.merge({}, S.K({ workspacesWidth: 300 }))), S.workspacesWidth(S.merge({}, S.K({ workspacesWidth: 40 })))], [300, 214]);
         eq("groove: the least is pitch 32", S.workspacesMin(cfg), 218);
         eq("groove: scale and pitch are clamped", [S.merge({}, S.K({ workspacesScale: 9 })).workspacesScale, S.merge({}, S.K({ workspacesScale: 0 })).workspacesScale, S.merge({}, S.K({ workspacesPitch: 1 })).workspacesPitch], [1, 0.4, 24]);
@@ -311,16 +398,17 @@ function run(arm) {
             d, { left: 900, centre: S.naturalLength(m, "centre", {}), right: S.naturalLength(m, "right", {}) });
         ok("lengths: the natural ones fit 2880 with the voids to spare", S.centreAt(cfg, W, L).voidLeft >= 100, JSON.stringify(L));
     }
-    for (const [w, label] of [[2880, "2880"], [3440, "3440"], [1920, "1920"], [1366, "1366"], [1024, "1024"]]) {
+    for (const [w, label] of [[2880, "2880"], [3440, "3440"], [1920, "1920"], [1366, "1366"], [1263, "1263"], [1024, "1024"]]) {
         const l = S.lengthsFor(cfg, "X", w, {});
         const c = S.centreAt(cfg, w, l);
         ok("fit " + label + ": the voids are at least minVoid", c.voidLeft >= cfg.minVoid - 1 && c.voidRight >= cfg.minVoid - 1, JSON.stringify([l, c]));
         ok("fit " + label + ": islands do not overlap", l.left <= c.x && c.x + l.centre <= w - l.right);
+        if (w >= S.needed(cfg, "X"))
+            ok("fit " + label + ": no button is squeezed", l.right === S.naturalLength(cfg, "right", {}) && l.left >= S.naturalLength(cfg, "left", {}) - cfg.titleSlot + S.TITLE_MIN,
+               JSON.stringify(l));
     }
     {
         // a groove with room to give (the sheet's 0.75 and pitch 64: 267 px, the least 203); at the user's 214 it is at its least already.
-        // 1440, not 1366: with the panorama glyph the right island is 476 px, and a centred centre island leaves its half of a 1366 screen
-        // 7 px short of it plus minVoid -- no flex module stands on that side, so 1366 takes the last-resort squeeze (the fit checks above)
         const roomy = S.merge({}, S.K({ workspacesScale: 0.75, workspacesPitch: 64 }));
         const wide = S.lengthsFor(roomy, "X", 3440, {});
         const narrow = S.lengthsFor(roomy, "X", 1440, {});
@@ -498,7 +586,7 @@ function run(arm) {
             // is config_spec_check.js's. The layout's constants are ShellConfig.qml's, not the file's.
             const consts = ["inkGap", "minVoid", "titleSlot", "workspacesScale", "workspacesPitch", "workspacesWidth", "joint"];
             eq("example: names every top-level key of the defaults that is the file's",
-               Object.keys(S.defaults()).filter(k => consts.indexOf(k) < 0 && ex[k] === undefined), []);
+               Object.keys(S.defaults()).filter(k => k !== "order").filter(k => consts.indexOf(k) < 0 && ex[k] === undefined), []);
             eq("example: names every module once, each at its default (on)", [Object.keys(ex.modules).slice().sort(), Object.keys(ex.modules).every(k => ex.modules[k] === true)],
                [S.MODULES.slice().sort(), true]);
             eq("example: its modules switch nothing off", S.modulesOf(ex.modules), { off: {}, problems: [] });
@@ -550,7 +638,7 @@ if (!arms) {
 let allRed = clean.bad === 0;
 if (!allRed) console.log("the clean run is not green");
 const realLog = console.log;
-for (const a of Object.keys(ARMS).concat(Object.keys(QML_ARMS))) {
+for (const a of Object.keys(ARMS).concat(Object.keys(QML_ARMS), Object.keys(SCALE_ARMS))) {
     const lines = [];
     console.log = (s) => lines.push(s);
     const r = run(a);

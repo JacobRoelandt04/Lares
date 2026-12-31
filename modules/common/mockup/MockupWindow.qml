@@ -15,14 +15,14 @@ import "../system"
 //   - Left : the content, on a stage that follows its implicit size, zoomable.
 //   - Right: the control panel. One tab per tabDef; sliders and hex colour
 //            fields write straight into the live content; a * marks a value
-//            that differs from the mockup file's `val:` default; "Save to
-//            mockup" writes the tweaks back into those defaults; the
-//            Profiles tab keeps whole sets as JSON for switching between.
+//            that differs from the saved one (the mockup file's `val:` until
+//            a Save); Save keeps the tweaks beside the config and the shell
+//            follows; the Profiles tab keeps whole sets as JSON for switching.
 //
 // A mockup file is `MockupWindow { ... }` and provides (docs/
 // mockup_framework.md has the full contract):
 //   moduleId    profiles directory name; also the mockup's file name: mockups/<moduleId>.qml.
-//   mockupFile  absolute path of the mockup file, for "Save to mockup" (only when it is not that).
+//   mockupFile  absolute path of the mockup file (only when it is not that).
 //   content     the drop-in item. Sized by its implicitWidth/implicitHeight.
 //   lists       ({ listId: entries }) -- every key is the NAME of a plain
 //               `readonly property var <listId>: [ ... ]` on the mockup.
@@ -32,7 +32,7 @@ import "../system"
 //               module's own colours.
 //   fileBackedLists  ({listId: "<file>"}) lists whose values the mockup keeps
 //               in a file of the module's own (a config it writes as the rows
-//               move): out of Save to mockup, in Reset and the profiles.
+//               move): out of Save, in Reset and the profiles.
 //   fitContent  the window opens wide enough for the content at its zoom
 //               beside the panel, and the caption warns while it is cut.
 //   tabDefs     [{ name, lists, subs: [{name, lists, groups}], page }]
@@ -48,13 +48,15 @@ import "../system"
 //   PANEL_LIST_TABS=1        print "PANEL_TABS <key>=<name> ..." and quit.
 //   PANEL_TEST=1             self-test of marks, profiles and save; logs
 //                            PANEL_TEST lines, ends with PANEL_TEST RESULT.
-//   PANEL_MOCKUP_PATH        save to this file instead of mockupFile.
+//   MOCKUP_LOOKS             the saved values are read from and kept in this
+//                            file instead of config/looks.json; the running
+//                            shell is then not asked to follow.
 //   PANEL_PROFILE_DIR        profiles here instead of the module's directory
 //                            (<repo>/mockup_profiles/<moduleId>).
 //   MOCKUP_REPO              the config tree the mockup's files belong to,
-//                            when it runs from a COPY: Save to mockup and the
-//                            profiles write there, not into the copy the next
-//                            sync puts back. tools/dev/sandbox.sh exports it (the
+//                            when it runs from a COPY: the profiles are
+//                            written there, not into the copy the next sync
+//                            puts back. tools/dev/sandbox.sh exports it (the
 //                            config it copies) unless the caller set it; set
 //                            empty, every write stays in the copy.
 //   MOCKUP_STAGE_ORIGIN=1    after MOCKUP_STAGE_ORIGIN_MS (2500), print where the
@@ -67,7 +69,7 @@ import "../system"
 //                            PANEL_SAVE_KEEP=1 stays up after it (a GRAB then shows the strip).
 //   MOCKUP_PLAN=1            ask tools/dev/mockup_promote.py what Save would do with each
 //                            row even in a scripted mode (a grab never asks).
-//   MOCKUP_LARES=<path>   the program Save runs to commit the module's files
+//   MOCKUP_LARES=<path>   the program Save asks the shell to follow through
 //                            (default <repo>/tools/shell/lares; a probe's stub).
 //   MOCKUP_RUNNING=1         after MOCKUP_RUNNING_MS (4000), print the QML
 //                            type chain of every object in the window whose
@@ -106,8 +108,8 @@ Window {
     property var themedLists: []
     // ({listId: "<file name>"}): lists whose values live in a file of the
     // module's own, which the mockup writes as their rows move (a config the
-    // service reads). Their `val:` is the code's default, so Save to mockup
-    // leaves them out -- a saved val would be overridden by the file at the
+    // service reads). Their `val:` is the code's default, so Save
+    // leaves them out -- a saved value would be overridden by the file at the
     // next launch, or override it -- and the name is what their tips cite.
     property var fileBackedLists: ({})
     // The window's first size fits the content at its zoom beside the panel,
@@ -136,11 +138,10 @@ Window {
     property int panelWidth: 440
 
     // ---- Where the mockup's own files are -------------------------------
-    // The config tree Save to mockup and the profiles write into. From the
-    // config itself that is RepoRoot.dir; from a COPY (tools/dev/sandbox.sh rsyncs the
-    // tree with --delete on every call) it is the tree the copy was made of,
-    // named by MOCKUP_REPO -- a save into the copy reported success and was
-    // gone at the next launch (R2E P1.1).
+    // The config tree the profiles are written into. From the config itself
+    // that is RepoRoot.dir; from a COPY (tools/dev/sandbox.sh rsyncs the tree
+    // with --delete on every call) it is the tree the copy was made of, named
+    // by MOCKUP_REPO: a write into the copy is gone at the next launch.
     function _norm(p) {
         return String(p || "").replace(/\/+/g, "/").replace(/\/$/, "");
     }
@@ -152,34 +153,27 @@ Window {
         const s = root._norm(p);
         return root.fromCopy && s.indexOf(here + "/") === 0 ? root.repoDir + s.substring(here.length) : s;
     }
-    // Where a save and the profiles go when no PANEL_* env redirects them:
-    // what the self-test reports, and what the user's run writes.
-    readonly property string saveTarget: root.inRepo(root.mockupFile)
-    // The mockup's path inside the repo ("" when it is not in it): the module side of Save reads the
-    // mockup's lists by it (tools/dev/mockup_promote.py).
+    // The mockup's own file in that tree, and its path inside it ("" when it is not in it): Save and the
+    // plan read the mockup's lists by it (tools/dev/mockup_promote.py).
+    readonly property string repoFile: root.inRepo(root.mockupFile)
     readonly property string mockupRel: {
-        const t = root._norm(root.saveTarget);
+        const t = root._norm(root.repoFile);
         const r = root.repoDir;
         return t.indexOf(r + "/") === 0 ? t.substring(r.length + 1) : "";
     }
-    // WHY SAVE DOES NOT WRITE THE MODULE FROM HERE ("" = it does). The module's files are the repo's:
-    // a mockup run from a COPY of the config (tools/dev/sandbox.sh) must not write them -- its Save keeps
-    // writing the mockup's own val: there, as it always has -- and a save redirected to a scratch file
-    // (PANEL_MOCKUP_PATH) is a test. The panel's self-test plans the module and writes none of it.
-    readonly property string moduleBlock: {
-        if (root.mockupRel === "")
-            return "the mockup file is not inside the config tree (" + root.repoDir + ")";
-        if (root.fromCopy)
-            return "this mockup runs from a copy of the config (tools/dev/sandbox.sh): the module's files are the repo's, and Save writes them only from the config itself";
-        if ((Quickshell.env("PANEL_MOCKUP_PATH") || "") !== "" && !root.selfTest)
-            return "the save is redirected (PANEL_MOCKUP_PATH): a test, not the real mockup";
-        return "";
-    }
-    // Ask tools/dev/mockup_promote.py what Save would do with each row (the per-row notes and switches): for an
-    // interactive session only. A scripted mode -- a grab, a render, a list of tabs, a probe -- never asks, so
-    // its panel is exactly what it was; MOCKUP_PLAN=1 asks anyway (the panel's probe).
-    readonly property bool wantPlan: (Quickshell.env("MOCKUP_PLAN") || "") === "1"
-        || (root.grabPath === "" && !root.selfTest && !root.listTabsOnly && !root.runningProbe && !root.originProbe)
+    // Where Save keeps the values: beside the user's config, wherever the mockup runs from.
+    readonly property string looksEnv: Quickshell.env("MOCKUP_LOOKS") || ""
+    readonly property string looksFile: root.looksEnv !== "" ? root.looksEnv
+        : (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/quickshell/config/looks.json"
+    // Why Save does not ask the deployed shell to follow from here ("" = it does).
+    readonly property string shellBlock: root.looksEnv !== "" ? "the values are kept in a file of their own (MOCKUP_LOOKS)"
+        : root.fromCopy ? "this mockup runs from a copy of the config: `lares looks apply` brings them to the shell" : ""
+    // A person at the panel, not a script: a grab, a render, a list of tabs, a probe, or a run no screen shows.
+    readonly property bool interactive: root.grabPath === "" && root.sheetGrabPath === "" && root.saveTestJson === "" && !root.selfTest && !root.listTabsOnly
+        && !root.runningProbe && !root.originProbe && Quickshell.env("QT_QPA_PLATFORM") !== "offscreen"
+    // Ask tools/dev/mockup_promote.py what Save would do with each row (the per-row notes and switches).
+    // MOCKUP_PLAN=1 asks in a scripted run too (the panel's probe).
+    readonly property bool wantPlan: root.interactive || (Quickshell.env("MOCKUP_PLAN") || "") === "1"
     readonly property string defaultProfileDir: root.inRepo(RepoRoot.dir + "/mockup_profiles/" + root.moduleId)
     // THE DERIVED default.json FROM A COPY is this launch's vals -- read from
     // the COPY's file -- written into the REPO's profile directory. So it is
@@ -198,7 +192,7 @@ Window {
     }
     FileView {
         id: repoFileView
-        path: root.fromCopy ? root.saveTarget : ""
+        path: root.fromCopy ? root.repoFile : ""
         blockAllReads: true
         printErrors: false
     }
@@ -264,11 +258,10 @@ Window {
         registry: registry
         repoDir: root.repoDir
         mockupRel: root.mockupRel
-        moduleId: root.moduleId
-        moduleBlock: root.moduleBlock
-        moduleDry: root.selfTest
+        looksFile: root.looksFile
+        shellBlock: root.shellBlock
         lares: Quickshell.env("MOCKUP_LARES") || ""
-        mockupFile: Quickshell.env("PANEL_MOCKUP_PATH") || root.saveTarget
+        mockupFile: root.repoFile
         // Beside the mockup in the REPO: for the user, running from the real
         // config, that is the same directory; a copy run by tools/dev/sandbox.sh
         // writes the real ones (MOCKUP_REPO; set empty, the copy's -- and
@@ -328,7 +321,9 @@ Window {
         // (registry.applyDefaults).
         registry.applyDefaults(registry.listIds, true);
         store.writeDefault = root._mayWriteDefault();
-        store.refreshProfiles();
+        store.refreshProfiles();        // writes the derived default.json: the val: entries, before yours go over them
+        if (root.interactive || root.looksEnv !== "")
+            store.loadLooks();
         Quickshell.execDetached(["mkdir", "-p", root.viewStateDir]);
         root._restoreZoom();
         if (root.sheetGrabPath !== "")
@@ -707,8 +702,7 @@ Window {
 
     // PANEL_SAVE_TEST=<json {listId: {prop: value}}>: the values go in through the registry (the path the
     // panel's own controls take), then Save is pressed and what it did is printed, then the window quits
-    // (tools/dev/mockup_promote_probe.sh: a Save from a mockup run from a scratch copy writes the module and
-    // calls the stub lares). PANEL_SAVE_SHARED=list.prop,... turns those rows' "shared default" switches
+    // (tools/dev/mockup_promote_probe.sh, over a scratch copy, a scratch config and a stub lares). PANEL_SAVE_SHARED=list.prop,... turns those rows' "shared default" switches
     // on first. The values are applied a moment after load, so the framework's own defaults are in.
     readonly property string saveTestJson: Quickshell.env("PANEL_SAVE_TEST") || ""
     Timer {
@@ -725,7 +719,7 @@ Window {
             }
             registry.applyValues(changes);
             console.log("PANEL_SAVE_TEST modified=" + registry.modifiedCount(registry.defaultsRev, registry.savedIds(), null)
-                        + " saveable=" + panel.saveableTotal + " moduleBlock=" + JSON.stringify(store.moduleBlock));
+                        + " saveable=" + panel.saveableTotal + " shellBlock=" + JSON.stringify(store.shellBlock));
             for (const k of (Quickshell.env("PANEL_SAVE_SHARED") || "").split(",")) {
                 if (k === "")
                     continue;
@@ -784,8 +778,8 @@ Window {
     // and the save (tools/dev/mockup_panel_test.sh). Nudges the first entry of
     // the first and last numeric list and of the first and last colour
     // list, plus the first boolean row the mockup has, then checks every
-    // count along the way and logs PANEL_TEST RESULT PASS or FAIL. Point PANEL_MOCKUP_PATH and PANEL_PROFILE_DIR at
-    // scratch copies first; the save really rewrites the file it is given.
+    // count along the way and logs PANEL_TEST RESULT PASS or FAIL. Point MOCKUP_LOOKS and PANEL_PROFILE_DIR at
+    // scratch files first; the save really writes the file it is given.
     // Themed lists are out of it entirely -- see _testIds.
     property var _test: ({ picks: [], fails: [] })
     function _testExpect(cond, what) {
@@ -821,7 +815,7 @@ Window {
         // And the first BOOLEAN row anywhere, which the four lists above
         // reach only if one happens to be their first entry. A switch takes
         // a different path through every step this test walks -- the mark,
-        // the profile, the `val: true` a save writes -- so a run that never
+        // the profile, the `true` a save writes -- so a run that never
         // touched one proved nothing about any of it.
         for (const id of nums) {
             const e = registry.entries(id).find(x => registry.isBoolEntry(x));
@@ -830,10 +824,9 @@ Window {
                 break;
             }
         }
-        // And one row of a FILE-BACKED list, if the mockup has one: Save to
-        // mockup must leave it out -- still modified, its val: unchanged -- or
-        // the save writes a default the module's own file overrules at the
-        // next launch (R2E P1.2).
+        // And one row of a FILE-BACKED list, if the mockup has one: Save must
+        // leave it out -- still modified, its default unchanged -- or it keeps
+        // a value the module's own file overrules at the next launch.
         const fb = ids.find(id => registry.isFileBacked(id));
         if (fb && !picks.some(p => p.id === fb))
             picks.push(root._testPick(fb, registry.entries(fb)[0]));
@@ -852,10 +845,10 @@ Window {
         registry.applyValues(vals);
         const marked = root.allTabs.filter(t => registry.modifiedCount(registry.defaultsRev, root._testTabLists(t), null) > 0).map(t => t.name);
         const n = registry.modifiedCount(registry.defaultsRev, root._testIds(), null);
-        // Where the button and the profiles write WITHOUT this test's
-        // PANEL_* redirection -- tools/dev/mockup_panel_test.sh checks that these
-        // are the real tree's (under version control), not a sandbox copy's.
-        console.log("PANEL_TEST mockupFile=" + root.saveTarget);
+        // The mockup's file and the profiles' folder WITHOUT this test's
+        // redirection: tools/dev/mockup_panel_test.sh checks that these are the
+        // real tree's (under version control), not a sandbox copy's.
+        console.log("PANEL_TEST mockupFile=" + root.repoFile);
         console.log("PANEL_TEST profileDir=" + root.defaultProfileDir);
         console.log("PANEL_TEST modified=" + n + " tabsMarked=" + marked.join(",") + " picks=" + picks.map(p => p.id + "." + p.prop + "=" + p.value).join(","));
         root._testExpect(picks.length > 0, "no lists to test");
@@ -904,7 +897,7 @@ Window {
         for (const p of picks)
             root._testExpect(registry.liveValue(p.id, p.e) === p.value, "after load " + p.id + "." + p.prop + " is " + registry.liveValue(p.id, p.e) + ", expected " + p.value);
         store.saveToMockup();
-        // Save plans the module before it writes the mockup: seconds, not a fixed pause. Wait for it.
+        // Save plans every row before it writes: seconds, not a fixed pause. Wait for it.
         root._testSaveTicks = 0;
         testSaveWait.start();
     }
@@ -930,17 +923,16 @@ Window {
     function _testStep3() {
         const picks = root._test.picks;
         console.log("PANEL_TEST save: " + store.saveStatus.replace(/\n/g, " | "));
-        // A mockup whose every list is FILE-BACKED (test_shell: lares.jsonc) has nothing Save may write: it says so and changes nothing -- no module
-        // line, no new defaults, every pick still modified (the file keeps them). Otherwise the module side planned and reported (or blocked, with its
-        // reason) -- and wrote nothing of the module.
+        // A mockup whose every list is FILE-BACKED (lares.jsonc keeps the shell's own) has nothing Save may keep: it says so and changes nothing.
         const nothing = picks.every(p => registry.isFileBacked(p.id));
         if (nothing)
             root._testExpect(store.saveStatus.indexOf("nothing to save") === 0 && store.saveStatus.indexOf("FAILED") < 0,
                              "every pick is file-backed, and Save did not say there is nothing to save: " + store.saveStatus.replace(/\n/g, " | "));
         else
-            root._testExpect(store.saveStatus.indexOf("module") >= 0 && store.saveStatus.indexOf("FAILED") < 0,
-                             "the module side of Save printed no 'module' line, or failed: " + store.saveStatus.replace(/\n/g, " | "));
-        root._testExpect(store.saveStatus.indexOf("commit:") < 0, "the self-test committed something");
+            root._testExpect(store.saveStatus.indexOf("looks: ") >= 0 && store.saveStatus.indexOf("FAILED") < 0,
+                             "Save printed no 'looks' line, or failed: " + store.saveStatus.replace(/\n/g, " | "));
+        // (picks that only the mockup shows leave the shell nothing to follow, and Save says no word of it)
+        root._testExpect(!/^shell: (?!not asked)/m.test(store.saveStatus), "the self-test asked the running shell to follow");
         const n = registry.modifiedCount(registry.defaultsRev, root._testIds(), null);
         // A file-backed pick is not saved: it stays modified with its old val.
         const kept = picks.filter(p => registry.isFileBacked(p.id));

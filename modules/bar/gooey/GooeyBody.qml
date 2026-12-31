@@ -169,6 +169,9 @@ Item {
     // the slide clock from `spanFrom` to the target, so nothing teleports when
     // the content asks for a different one.
     property real anchorOffset: 0
+    // The side its content asked for (`edge` is the one it is on: THE FIT), and the anchor itself, from the parent's corner.
+    property string wantEdge: ""
+    property point anchorPoint: Qt.point(0, 0)
     property var spanFrom: null
     property var spanLast: null
     property bool overhang: false
@@ -255,8 +258,10 @@ Item {
             return 1;
         const id = String(body.contentOwner !== "" ? body.contentOwner : body.ownerId).split("/")[0];
         const v = e.popupScales[body.isChild ? id + ".detail" : id];
-        return typeof v === "number" && v > 0 ? v / e.popupRatio : 1;
+        return (typeof v === "number" && v > 0 ? v / e.popupRatio : 1) * body.fit;
     }
+    // THE FIT (GooeyEngine): how much smaller than its ratio says this popup is drawn, so that it goes into the screen. 1 where it does.
+    property real fit: 1
     readonly property bool clipActive: body.clipOn && body.width > 1 && body.height > 1
     // Whether the cut is really a layer this frame, for the probe that
     // proves a layered content still receives its clicks.

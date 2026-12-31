@@ -23,7 +23,7 @@
  { "name": "pattern", "file": "calendars", "text": ["{ \"calendars\": [ { \"url\": \"x\", \"color\": \"blue\" } ] }"],
    "want": ["line 1: calendars[0].color is \"blue\", must be a text like #89b4fa"] },
  { "name": "argv", "file": "bridge", "text": ["{ \"files\": { \"open\": \"yazi\" } }"],
-   "want": ["line 1: files.open is \"yazi\", must be a command as a list of texts, like [\"kitty\", \"-e\", \"yazi\"]"] },
+   "want": ["line 1: files.open is \"yazi\", must be a command as a list of texts, like [\"kitty\", \"-e\", \"yazi\"] or null"] },
  { "name": "null ok", "file": "silicon", "text": ["{ \"defaultProfile\": null, \"profiles\": { \"quiet\": { \"epp\": null } } }"], "want": [] },
  { "name": "null not ok", "file": "breaks", "text": ["{ \"stepSec\": null }"], "want": ["line 1: stepSec is null, must be a number 1 .. 3600"] },
  { "name": "twice", "file": "breaks", "text": ["{", "  \"stepSec\": 30,", "  \"stepSec\": 60", "}"], "want": ["line 3: stepSec is given twice (the first on line 2 does not count)"] },

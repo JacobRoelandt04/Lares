@@ -854,7 +854,6 @@ Item {
                 baseWidth: well.width
                 baseHeight: well.height
                 baseRadius: grid.tune ? grid.tune.wellRadius : 10
-                surfaceColor: "transparent"
                 bevelColor: Theme.bevel
                 shadowColor: Theme.border
                 backgroundColor: Theme.panelSunk
@@ -1452,8 +1451,6 @@ Item {
                     baseHeight: height
                     baseRadius: grid.tune ? grid.tune.wellRadius : 10
                     raised: true
-                    shadowToAlpha: true
-                    surfaceColor: Theme.surface
                     bevelColor: Theme.buttonBevel
                     shadowColor: Theme.buttonShadow
                     backgroundColor: Theme.buttonPlateau
@@ -1476,8 +1473,6 @@ Item {
                     baseHeight: height
                     baseRadius: grid.tune ? grid.tune.wellRadius : 10
                     raised: true
-                    shadowToAlpha: true
-                    surfaceColor: Theme.surface
                     bevelColor: Theme.buttonBevel
                     shadowColor: Theme.buttonShadow
                     backgroundColor: Theme.buttonPlateau
@@ -2072,6 +2067,16 @@ Item {
             grid.typed(event.text);
             grid.engaged();
             event.accepted = true;
+        }
+    }
+    readonly property bool hasKeys: grid.activeFocus || composed.activeFocus
+    KeySink {
+        id: composed
+        onTyped: text => {
+            if (grid.frozen)
+                return;
+            grid.typed(text);
+            grid.engaged();
         }
     }
 }

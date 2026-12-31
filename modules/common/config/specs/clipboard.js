@@ -19,7 +19,7 @@ var SPEC = {
         threshold: ["num", 0.5, 0, null]
     },
     ignoreApps: ["list", [], ["text", undefined]],
-    sealApps: ["list", ["Proton Pass", "proton-pass"], ["text", undefined]],
+    sealApps: ["list", ["org.keepassxc.KeePassXC", "KeePassXC", "Bitwarden", "com.bitwarden.desktop", "1Password", "Proton Pass", "proton-pass", "Enpass", "org.gnome.World.Secrets"], ["text", undefined]],
     pasteKeys: {
         "default": ["text", "CTRL,V", KEYS],
         classes: ["map", {

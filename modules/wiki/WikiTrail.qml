@@ -56,8 +56,6 @@ RaisedButton {
     radius: chip.style.chipRadius
     shadowWidth: chip.style.buttonShadow
     bevelWidth: chip.style.buttonBevel
-    shadowToAlpha: true
-    surfaceColor: Theme.listBox
     plateauColor: Theme.buttonPlateau
     plateauHoverColor: Theme.buttonPlateauHover
     bevelColor: Theme.buttonBevel

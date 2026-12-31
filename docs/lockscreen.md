@@ -21,9 +21,9 @@ session is never left on Hyprland's "compositor is locked" screen: if the lock f
   replaced one) first puts a black cover over every screen (`BootCover.qml`) and asks only once Hyprland shows the cover (lists it
   as mapped: a frame the GPU has not finished is not on screen yet); its own first
   frame is plain black, and the veil is built after that, so Hyprland's sad-face "lockdead" screen can never come in between
-  however long the veil's shaders take. Every veil then draws its whole floor in its first frame (relief, keycaps, dimples,
-  louvres always did; paper's bed, gooey's ground and dials' sand used to be laid in by a front) and only the detail forms on it.
-  Nothing shows through a boot veil: the wallpaper first appears through the unlock's fade.
+  however long the veil's shaders take. As soon as the veil starts rising, the whole screen is backed by the blurred
+  theme wallpaper. Its colours show through the same material as on later locks. The live desktop stays hidden until
+  authentication, then appears wherever the veil clears.
 - **The veils draw the shell only where the shell says it is**: before the shell has sent its bar and popup (a boot, or a regular
   lock before the popup opens) no veil draws a guessed silhouette (paper drew a "T" and its shadow; dials centred its rings round
   an empty hub where the popup would be); paper's shadow of the shell comes in over 0.6 s when the bar arrives and follows the
@@ -66,7 +66,7 @@ session is never left on Hyprland's "compositor is locked" screen: if the lock f
 
 | Name | What it is (`modules/lockscreen/veil/`) |
 |---|---|
-| `relief` | a low carved landscape of dune ridges lit by the real sun or moon for the time and place (`VeilRelief.qml`) |
+| `relief` | a low carved landscape of dune ridges lit by the real sun or moon for the time and place: `weather.jsonc`'s, else roughly where the clock's zone is (`VeilRelief.qml`) |
 | `gooey` | blobs of the bar's own material welling up and joining like the bar and its popups (`VeilGooey.qml`) |
 | `dimples` | a pin-screen of tiny carved wells following slow travelling waves (`VeilDimples.qml`) |
 | `paper` | four sheets of the material cut along soft contour lines, drifting over each other (`VeilPaper.qml`) |
@@ -78,8 +78,16 @@ session is never left on Hyprland's "compositor is locked" screen: if the lock f
 
 - **Authentication**: PAM through the `lares-lock` service (`modules/lockscreen/lock/AuthController.qml`), password and face in
   parallel; `tools/lockscreen/howdy-reap` frees the camera when a face scan is given up.
-- **The desktop under the veil**: a still of the screen, blurred, with the shell's own surfaces painted out
-  (`DesktopLayer.qml`, `DesktopBlur.qml`, `DesktopInpaint.qml` in `modules/lockscreen/lock/`). The still is checked before it is shown
+- **At boot**, `BootBackdrop.qml` uses the wallpaper that `themectl` picked for the current theme and mode.
+  `modules/common/theme/ThemeWallpaper.qml` follows a fresh pick during startup. The theme surface fills the screen
+  while the picture loads or if none is available. The lock never captures running applications at boot.
+- **On later locks the desktop under the veil** is a still with the shell's own surfaces painted out
+  (`DesktopLayer.qml`, `DesktopBlur.qml`, `DesktopInpaint.qml` in `modules/lockscreen/lock/`). Each veil blurs the still
+  where its material arrives, including the gaps between keys and slats. Uncovered areas stay sharp during the entrance.
+  At full coverage a smooth Gaussian blur keeps the shapes and colours of the windows while obscuring ordinary text.
+  On successful authentication the lock asks Hyprland to draw the live desktop again. Once Hyprland confirms,
+  the retreating veil reveals the real windows, including the area the popup covered.
+  Use `obscure` for windows that should be covered throughout. The still is checked before it is shown
   (`PictureProbe`, shared with the sleep veil): a copy that came out empty -- all transparent or all black, which would be a black
   screen under the rising veil and again under the unlock -- is taken again with a fresh capture, up to three times, each one logged
   `LARESLOCK fact desktop <screen>: S0 empty (<n>)`; after that the lock has no still: the veil rises over the live desktop and the
@@ -101,8 +109,8 @@ the lock uses.
 | `veil` / `veils` | one veil by name, or `"random"` over the list | `"random"`, all seven |
 | `idleSeconds` | seconds without input before the veil stills | 30 |
 | `fps` / `batteryFpsRatio` | the veil's frame rate; on battery it is `fps` x this | 60 / 0.5 |
-| `blurInMs` / `veilRiseMs` | the desktop's blur-in, then the veil's rise | 250 / 1200 |
-| `unlockHoldMs` / `unlockMs` | after a good unlock, hold, then fade to the desktop | 600 / 400 |
+| `blurInMs` / `veilRiseMs` | time to reach full blur under the veil, capped at the rise time / time for the veil to rise | 250 / 1200 |
+| `unlockHoldMs` / `unlockMs` | after authentication, time for the veil to clear, then time to fade what remains | 600 / 400 |
 | `face` | `"auto"` (use howdy when set up), `"on"` (say what is missing), `"off"` | `"auto"` |
 | `keyringPassword` | no face until the password has opened the keyring this boot | `true` |
 | `faceRearmCooldownMs` | pause between two face scans | 5000 |
@@ -118,7 +126,7 @@ the lock uses.
 | `obscure` | windows covered while locked: a list of `{ "class": regex, "title": regex }` | `[]` (the example's two apply while there is no file) |
 
 The popup's look is tuned in `mockups/lockscreen.qml`; the veils in `mockups/lockveil.qml` (one tab per veil, `VEIL=<name>` at
-launch). Save writes the module.
+launch). Save brings it to your shell.
 
 ## How it is built
 
@@ -153,6 +161,18 @@ name's `qs-lock` / `qs-lock-face` until then: `lares setup` prints the root step
 - After a suspend Hyprland does not hand the keyboard back to the lock surface; the lock gets it back by moving the pointer to
   another output and back (a short-lived headless output on a one-screen machine).
 
+## Traps
+
+- The screenshot includes the shell's popup. Rebuilding the area from its edges works under a blur, but showing
+  those pixels directly leaves a rectangle as the popup closes. Keep the masked image for the material and let
+  Hyprland show the live desktop underneath. The blur probe uses a striped page and a separate copy with a popup
+  so it can tell the two apart.
+- After authentication, Quickshell's `locked` and `secure` can both be false while Hyprland still holds the lock.
+  Closing the Wayland connection then can lose the release request. Keep it open until `hyprctl -j locked` reports
+  `false`. Only then print `LARESLOCK unlocked`. If confirmation fails, the supervisor replaces the locker.
+  `tools/dev/lock_supervisor_probe.sh` pauses the compositor at release and separately drops a request.
+  `ARM=earlyquit` restores the old 200 ms exit and fails S12.
+
 ## How to change it
 
 - **Which veils, how fast, how long the unlock fades**: edit `~/.config/quickshell/config/lockscreen.jsonc`; it applies at the next lock.
@@ -161,11 +181,17 @@ name's `qs-lock` / `qs-lock-face` until then: `lares setup` prints the root step
 - **The popup's layout**: `mockups/lockscreen.qml`, Save; then `tools/dev/smoke.sh mockups/lockscreen.qml`.
 - **The supervisor or the way the lock starts**: `tools/lockscreen/`; gate `tools/dev/lock_supervisor_probe.sh` (runs in a nested
   Hyprland).
+- **The blur under the veils** is checked by `tools/dev/lock_env/probes/veil_blur_probe.sh` (offscreen, `MODE=light` or
+  `dark`). `ARM=ghost` shows the popup's old fill, `ARM=early` uncovers the desktop before xray is ready, and
+  `ARM=stale` accepts a moving popup. `ARM=global` restores the early full-screen blur and `ARM=bare` takes the
+  blur out of the moving material. The probe compares all seven boot veils with later locks over the same picture
+  while locked, partway through the clear and at its end. `ARM=opaque` puts the solid boot veil back.
 - **The desktop's still and its check**: `tools/dev/sleep_lockenv_film.sh` films a real lock under the sleep fade, several sleeps in
   one process; `ARM=emptys0` empties the still (the check finds it, the veil rises over the live desktop), `ARM=emptys0,nos0check` takes
   the check out (black: check L fails). `tools/dev/picture_probe.sh` holds the check itself (offscreen).
 - **The boot**: `tools/dev/lock_boot_film.sh` films it in the nested Hyprland, every veil (`floor`) and the shell's arrival
-  (`ontime`, `late`, `never`, `fail`), with the compositor kept busy as a real boot's is; `ARM=` puts one fault back (its header).
+  (`ontime`, `late`, `never`, `fail`), with the compositor kept busy as a real boot's is. The `floor` test uses distinct
+  pictures for the theme and the live session so it can check both the tint and the cover. `ARM=` puts one fault back (its header).
   The paper veil's shell silhouette: `tools/dev/lock_env/probes/paper_shell_probe.sh` (offscreen); the dials veil's place and its
   arrival: `tools/dev/lock_env/probes/dials_shell_probe.sh` (offscreen; `ARM=guess|noease|nocut` puts one fault back).
 

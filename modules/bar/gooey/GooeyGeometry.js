@@ -9,7 +9,7 @@
 // lines two bodies share, and the tiles the field is drawn in. It is pure apart
 // from `state`, which it returns updated: how far each join has settled.
 //
-// A BODY (input): { id, x0, y0, x1, y1, rx, ry (or r), radii, mobile, stick, parent, peer, host, square, free, join }
+// A BODY (input): { id, x0, y0, x1, y1, rx, ry (or r), radii, mobile, stick, parent, peer, host, square, free, adrift, join }
 //   rx, ry   its free-corner radii (a popup's surface tension, a bar's radius)
 //   radii    [tl, tr, br, bl], per corner: a number (a circular corner) or
 //            [rx, ry]. Replaces rx/ry for that body (the RADIUS OVERRIDE: a round
@@ -21,6 +21,9 @@
 //            droplets): no snapping, no joins, no fillets, no seams, no flares,
 //            and it caps no channel. It is drawn as its own box and corners; its
 //            only relation is the field's smooth group (GooeyField.smoothMask).
+//   adrift   the name of a chain that floats (a popup with no bar to hang from, and its details: GooeyEngine, THE FLOATING POPUP): every
+//            body of it says the same one. Within the chain everything is as ever -- a detail is joined to its popup, one of its own to it --
+//            and with everything outside it, the bars first, it is as a `free` body is.
 //   square   [tl, tr, br, bl] corners drawn SQUARE (a bar's corners on the
 //            screen's edge: a bar is never rounded on
 //            a side flush with the screen). A free corner whose neighbour
@@ -735,7 +738,7 @@ function facingCaps(joins, R, sideStretch) {
 // the bar's own faces count -- a popup resting 12..50 px short of a wall is the
 // engine's to place flush (THE WALL), so this never has to guess at a gap.
 function wallWeight(H, Gb, axis, n, reach) {
-    if (!Gb.wallJoin || H.mobile || Gb.parent || H.free || Gb.free)
+    if (!Gb.wallJoin || H.mobile || Gb.parent || strangers(H, Gb))
         return 0;
     const hostAxis = (Gb.wallJoin === "top" || Gb.wallJoin === "bottom") ? "y" : "x";
     if (axis === hostAxis)
@@ -938,13 +941,18 @@ function voidOwner(Ub, axis, g, gA) {
         return false;
     return (bHi(Ub, axis) - bLo(Ub, axis)) >= (aHi(Ub, axis) - aLo(Ub, axis));
 }
+// Two bodies that may have nothing to do with each other, however near they come: one of them is related to nothing, or they are not of the
+// same drifting chain (`adrift`, header).
+function strangers(A, B) {
+    return A.free || B.free || A.adrift !== B.adrift;
+}
 // Host and guest, by kind. A bar hosts everything; a popup only its own
 // child. A bar and another bar, or a bar and a child (a wide child clamped
 // against a side bar), relate only where they touch: nothing snaps, flares,
 // stretches or settles between them. A body that names another as its peer
 // is related to it once, with that one in the host's seat (PEERS).
 function hosts(H, Gb) {
-    if (H.free || Gb.free)
+    if (strangers(H, Gb))
         return false;
     // THE SKY (header): it hosts the bars that carry its box, and nothing else; nothing else is hosted by it.
     if (H.sky)
@@ -962,8 +970,8 @@ function hosts(H, Gb) {
 function presenceSpan(body) {
     return body.mobile ? PRESENCE : BAR_PRESENCE;
 }
-function presence(body) {
-    return smoothstep(0, presenceSpan(body), Math.min(body.box.x1 - body.box.x0, body.box.y1 - body.box.y0)) * body.join;
+function presence(body, join) {
+    return smoothstep(0, presenceSpan(body), Math.min(body.box.x1 - body.box.x0, body.box.y1 - body.box.y0)) * join;
 }
 // (1b, in fieldShape) A child's drawn end, `u` into its parent, when the parent's face is drawn moved by M (hostU: where the bar
 // clamps it).
@@ -1110,13 +1118,13 @@ function fieldShape(src, params, state, dtMs) {
     return fieldShapeWith(src, params, state, dtMs,
         smoothstep, clamp01, lerp, peerWeight, touchWeight, quarterPiece, sJoint, endCorner, facingCaps, wallWeight,
         wallFoot, aLo, aHi, bLo, bHi, capEnd, cornerOf, skyOut, spanGap, ordered, aExtent, solidSpan, seamThins,
-        thicknessAt, overrideRadius, cornerFree, freshClaim, skyKeyOf, voidOwner, hosts, presenceSpan, presence, followU,
+        thicknessAt, overrideRadius, cornerFree, freshClaim, skyKeyOf, voidOwner, strangers, hosts, presenceSpan, presence, followU,
         spanOverlap, freeAlong, limitRadius, limitVoid, shapeCorner, solidDepth, flareSolid, joinedAt, isPeer, tiles);
 }
 function fieldShapeWith(src, params, state, dtMs,
     smoothstep, clamp01, lerp, peerWeight, touchWeight, quarterPiece, sJoint, endCorner, facingCaps, wallWeight,
     wallFoot, aLo, aHi, bLo, bHi, capEnd, cornerOf, skyOut, spanGap, ordered, aExtent, solidSpan, seamThins,
-    thicknessAt, overrideRadius, cornerFree, freshClaim, skyKeyOf, voidOwner, hosts, presenceSpan, presence, followU,
+    thicknessAt, overrideRadius, cornerFree, freshClaim, skyKeyOf, voidOwner, strangers, hosts, presenceSpan, presence, followU,
     spanOverlap, freeAlong, limitRadius, limitVoid, shapeCorner, solidDepth, flareSolid, joinedAt, isPeer, tiles) {
     const R = Math.max(0, params.blendRadius);
     const attachD = Math.max(0, params.attachDistance);
@@ -1212,7 +1220,9 @@ function fieldShapeWith(src, params, state, dtMs,
             // THE ATTRACTION LETS GO AT REST (the void, 2b): 1 attracted, 0 let go; the engine's clock.
             attract: s.attract === undefined ? 1 : clamp01(s.attract),
             free: s.free === true,
-            // How far this body's joins are in, 0 .. 1 (1 unless it says otherwise): a body that stops being free comes to its bar by this, not in one frame (THE WAY HOME, GooeyEngine).
+            adrift: s.adrift ? String(s.adrift) : "",
+            // How far this body's joins with the bars are in, 0 .. 1 (1 unless it says otherwise): one that is no longer adrift comes to its bar by this, not in one frame
+            // (THE WAY HOME, GooeyEngine). Its join with its own parent is no part of that: it was there all along.
             join: s.join === undefined ? 1 : clamp01(s.join),
             sky: s.isSky === true,
             skyKey: s.isSky === true ? String(s.id).slice(4) : (s.skyBox ? skyKeyOf(s.skyBox) : "")
@@ -1323,7 +1333,7 @@ function fieldShapeWith(src, params, state, dtMs,
     // A child that meets a bar its chain does not hang from -- the clock's wiki card reaching under the next island -- is attached to
     // that bar as a primary is: pulled to its face and joined to it by the same weights, so it (dis)connects through the whole motion.
     function crossBar(H, Gb) {
-        return !!Gb.parent && !H.mobile && !H.sky && !H.free && rootHost(Gb) !== "" && rootHost(Gb) !== H.id;
+        return !!Gb.parent && !H.mobile && !H.sky && !strangers(H, Gb) && rootHost(Gb) !== "" && rootHost(Gb) !== H.id;
     }
 
     // ---- 1. Snapping, on the real boxes -------------------------------------
@@ -1354,7 +1364,7 @@ function fieldShapeWith(src, params, state, dtMs,
     for (let i = 0; i < bodies.length; i++) {
         for (let j = 0; j < bodies.length; j++) {
             const H = bodies[i], Gb = bodies[j];
-            if (i === j || H.mobile || H.sky || !Gb.mobile || (Gb.parent && !crossBar(H, Gb)) || H.free || Gb.free)
+            if (i === j || H.mobile || H.sky || !Gb.mobile || (Gb.parent && !crossBar(H, Gb)) || strangers(H, Gb))
                 continue;
             for (let ai = 0; ai < 2; ai++) {
                 const axis = ai === 0 ? "y" : "x";
@@ -1383,7 +1393,7 @@ function fieldShapeWith(src, params, state, dtMs,
                         // host's end but lands on its corner is taken back to the
                         // corner's tangent, which unwraps as the corner squares.
                         const rkey = (n > 0 ? H.id + "|" + Gb.id : Gb.id + "|" + H.id) + "|" + axis;
-                        const wEnd = clamp01(settledWeight(prevRel, rkey, attachWeight(Math.max(0, g)) * presence(Gb)));
+                        const wEnd = clamp01(settledWeight(prevRel, rkey, attachWeight(Math.max(0, g)) * presence(Gb, Gb.join)));
                         const gSpan = bHi(Gb.box, axis) - bLo(Gb.box, axis);
                         // ...and only where the guest is AGAINST this host's face:
                         // one letting go of it, or held against another bar a span
@@ -1519,7 +1529,7 @@ function fieldShapeWith(src, params, state, dtMs,
     function channelCapped(U, D, axis, bEnd, side, a0, a1) {
         const lo = Math.min(a0, a1), hi = Math.max(a0, a1);
         for (const X of bodies) {
-            if (X === U || X === D || X.free)
+            if (X === U || X === D || strangers(X, U))
                 continue;
             const x = X.drawn;
             if (!(x.x1 - x.x0 > EPS && x.y1 - x.y0 > EPS))
@@ -1554,7 +1564,8 @@ function fieldShapeWith(src, params, state, dtMs,
             // Two immobile bodies are related once (the lower index hosts) -- the sky, last of all, hosts its bars.
             if (!H.mobile && !Gb.mobile && i > j && !H.sky)
                 continue;
-            const pG = presence(Gb);
+            const join = Gb.parent === H.id ? 1 : Gb.join;
+            const pG = presence(Gb, join);
             const snapped = !H.mobile && Gb.mobile && (!Gb.parent || crossBar(H, Gb));
             for (let ai = 0; ai < 2; ai++) {
                 const axis = ai === 0 ? "y" : "x";
@@ -1597,14 +1608,14 @@ function fieldShapeWith(src, params, state, dtMs,
                         // 20 px where the first one's is 17) would be drawn whole the frame the child crossed the face. A child's touch is
                         // weighted by how far the two overlap along it, over PRESENCE px.
                         target = gA <= 0 ? Math.max(touchWeight(g), Gb.parent ? touchWeight(realG) : 0)
-                                           * (Gb.mobile ? smoothstep(0, PRESENCE, Math.min(u1, d1) - Math.max(u0, d0)) : 1) : 0;
+                                           * (Gb.mobile ? smoothstep(0, PRESENCE, Math.min(u1, d1) - Math.max(u0, d0)) : 1) * join : 0;
                     else if (g <= snapD && gA <= snapD)
-                        target = (snapped ? attachWeight(Math.max(0, realG)) : (1 - smoothstep(0, attachD, Math.max(0, g)))) * Gb.join;
+                        target = (snapped ? attachWeight(Math.max(0, realG)) : (1 - smoothstep(0, attachD, Math.max(0, g)))) * join;
                     if (target <= 0 && (peer || prevRel[key] === undefined))
                         continue;
                     // Peers: one weight for both, the contact weight times the
                     // presence of the smaller of the two, never settling.
-                    const wP = peer ? target * Math.min(presence(H), pG) : 0;
+                    const wP = peer ? target * Math.min(presence(H, H.join), pG) : 0;
                     const wH = peer ? wP : settle(nextRel, prevRel, key, target * pG);
                     // The guest's own pieces follow its box at once, but they still
                     // come in with how much guest there is ALONG this bar: a popup
@@ -1615,7 +1626,7 @@ function fieldShapeWith(src, params, state, dtMs,
                     // corner and has no presence to wait for -- so the relation is not
                     // skipped for want of one (a 0.02 px popup drew none: the corner came
                     // in at 0.05 px of height, a shift of that much).
-                    const wallW = snapped ? wallWeight(H, Gb, axis, n, 2 * snapD) * Gb.join : 0;
+                    const wallW = snapped ? wallWeight(H, Gb, axis, n, 2 * snapD) * join : 0;
                     if (wH <= 1e-4 && wG <= 1e-4 && !(wallW > 0 && target > 0))
                         continue;
                     // Joins -- fillets AND the corners they replace -- only near
@@ -1832,7 +1843,7 @@ function fieldShapeWith(src, params, state, dtMs,
     function channelCap(U, D, axis, bEnd, side, a0, a1) {
         const lo = Math.min(a0, a1), hi = Math.max(a0, a1);
         for (const X of bodies) {
-            if (X === U || X === D || X.free)
+            if (X === U || X === D || strangers(X, U))
                 continue;
             const x = X.drawn;
             if (!(x.x1 - x.x0 > EPS && x.y1 - x.y0 > EPS))
@@ -1857,7 +1868,7 @@ function fieldShapeWith(src, params, state, dtMs,
             for (let j = 0; j < bodies.length; j++) {
                 const X = bodies[i], Gb = bodies[j];
                 // The guest moves; the face it closes on is a bar's or its host's.
-                if (i === j || !Gb.mobile || X.free || Gb.free || isPeer(X, Gb) || !hosts(X, Gb))
+                if (i === j || !Gb.mobile || isPeer(X, Gb) || !hosts(X, Gb))
                     continue;
                 for (let ai = 0; ai < 2; ai++) {
                     const axis = ai === 0 ? "y" : "x";

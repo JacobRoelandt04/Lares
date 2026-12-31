@@ -23,7 +23,7 @@ import "../scene/CloudPlace.js" as CP
 //
 // WHAT A CLICK DOES (L1): the board's own parts the owner answers (screw, DIPs, scan, beacon, pads: AerialBarOwner._answer) and the popup answers the rest ITSELF -- the
 // parts and holograms that have a detail panel open it beside the scene through the engine's secondary contract (`AerialSecondary`, stream P's panels), the rates display
-// asks and runs the speed test (two clicks). ONE slot, with a precedence: a Bluetooth pairing question (the service's `bt.prompt`: the device's panel opens by itself) wins
+// asks and runs the speed test (two clicks). ONE slot, with a precedence: a question (the service's `bt.prompt`, then its `vpn.prompt`: the device's panel or the VPN panel opens by itself) wins
 // over a pending password (a secured stranger dropped on the label, held by the DragController) which wins over a browse (a click on a part). A second click on the part
 // that opened the panel closes it; Escape goes ONE step a press (`handleEscape`: the panel's own first -- the saved list's search clears --, then the panel, then the popup:
 // navigate OR close, never both). The detail opens on the LEFT of the popup (`look.secondarySide` "start") and joins along its long edge as stocks' detail does. The fields
@@ -57,9 +57,9 @@ PopupStage {
     property bool entranceEnabled: true
     property bool soundsEnabled: true
     property string fontFamily: "Inter"
-    // where the secondary opens (config aerial.jsonc look.secondarySide: "start" the left of a horizontal bar's popup (the default) | "end" | "far"): the side the user asked for;
-    // `secondarySide` is the one the engine reads, the same unless the screen has no room for the panel on that side
-    property string sidePreference: root.service && root.service.config && root.service.config.look && root.service.config.look.secondarySide ? String(root.service.config.look.secondarySide) : "start"
+    // where the secondary opens (config aerial.jsonc look.secondarySide): "start" the left of a horizontal bar's popup (the default) | "end" | "far". Without room
+    // there the engine takes another side (its THE FIT).
+    property string secondarySide: root.service && root.service.config && root.service.config.look && root.service.config.look.secondarySide ? String(root.service.config.look.secondarySide) : "start"
     property int haltAfterMs: 30000
     property int armMs: 5000                    // the speed test's second click must come within this
     property var oldMap: null
@@ -79,7 +79,7 @@ PopupStage {
         if (!s)
             return null;
         const dep = s.serial;
-        return { wifi: s.wifi, bt: s.bt, wired: s.wired, hotspot: s.hotspot, proton: s.proton, health: s.health, rates: s.rates, usage: s.usage, speed: s.speed, airplane: s.airplane, helper: s.helper, config: s.config, dep: dep };
+        return { wifi: s.wifi, card: s.card, lacks: s.lacks, bt: s.bt, wired: s.wired, hotspot: s.hotspot, vpn: s.vpn, health: s.health, rates: s.rates, usage: s.usage, speed: s.speed, airplane: s.airplane, helper: s.helper, config: s.config, dep: dep };
     }
     property real nowMs: Date.now()
     Timer {
@@ -166,8 +166,8 @@ PopupStage {
         const s = root.service;
         if (!s)
             return "";
-        const w = s.wifi, b = s.bt, h = s.hotspot, p = s.proton;
-        return [root._activeKey, h && h.active ? "hs" : "", p ? p.state : "", s.airplane && s.airplane.on ? "air" : "",
+        const w = s.wifi, b = s.bt, h = s.hotspot, t = s.vpn.tunnel;
+        return [root._activeKey, h && h.active ? "hs" : "", t.by + t.state, s.vpn.prompt ? "ask" : "", s.airplane && s.airplane.on ? "air" : "",
                 b && b.devices ? b.devices.map(d => d.address + (d.connected ? "+" : "") + (d.pairing ? "p" : "")).join(",") : "", b && b.prompt ? "prompt" : "",
                 w ? w.radioOn : "", b ? b.powered : ""].join("|");
     }
@@ -364,6 +364,7 @@ PopupStage {
         renderScale: root.renderScale * root.stageScale
         catalog: root.service ? root.service.catalog : null
         proton: root.service ? root.service.proton : null
+        vpn: root.service ? root.service.vpn : null
         // (airplane: the globe dims with everything else -- no tunnel without a link -- but stays, its panel is still a click away)
         power: root.power * root.globeP * (1 - 0.6 * boardScene.airplaneT)
         halted: root._still
@@ -380,7 +381,7 @@ PopupStage {
         id: input
         anchors.fill: boardScene
         pickPart: (x, y) => boardScene.pickPart(x, y)
-        intentFor: (part, x, y) => Layout.intentFor(boardScene.geo, part)
+        intentFor: (part, x, y) => root._offered(Layout.intentFor(boardScene.geo, part))
         anchorFor: intent => {
             const p = Layout.anchorPoint(boardScene.geo, intent, boardScene.pickState());
             if (!p)
@@ -512,6 +513,16 @@ PopupStage {
     // ======================================================================================
     // The clicks, the secondary and the speed test
     // ======================================================================================
+    // An intent that has something to work on here: a part that needs a card, an adapter or a socket this machine has none of is a picture ("").
+    function _offered(intent: string): string {
+        const s = root.service, l = s && s.lacks ? s.lacks : {};
+        const wifi = !l.wifi || s.wifi.present === true, bt = !l.bluetooth || s.bt.present === true;
+        const here = intent === "dip.wifi" || intent === "mem" ? wifi
+            : intent === "dip.bt" || intent === "bt.scan" || intent === "beacon" ? bt
+            : intent === "screw" ? wifi || bt
+            : intent !== "jack" || !l.wired || s.wired.jacks.length > 0;
+        return here ? intent : "";
+    }
     // A click on a part / hologram, in the stage's design px. The owner answers the board's own switches (it hears `partActivated` for every intent); the popup answers
     // the rest: a panel, or the speed test.
     function _clicked(intent: string, at: point): void {
@@ -524,9 +535,9 @@ PopupStage {
         // A COUNTRY'S LIGHT on the globe connects there (Proton's own pick of a server for it); the country the tunnel already runs through opens the VPN panel instead
         if (intent.indexOf("country:") === 0) {
             const code = intent.slice(8), s = root.service, p = s ? s.proton : null;
-            // THE "FASTEST" LIGHT IS A TOGGLE (round 5): while the tunnel up is the one it raised (the facts' `fastest`), its click takes the tunnel down -- it does not
+            // THE "FASTEST" LIGHT IS A TOGGLE (round 5): while the tunnel up is the one it raised (the globe's `fastestLit`), its click takes the tunnel down -- it does not
             // go looking for another fastest server. Any other time it raises one (also over a tunnel through a chosen country: that is a switch).
-            if (code === "fastest" && s && p && p.state === "up" && p.fastest === true) {
+            if (code === "fastest" && s && globeLayer.fastestLit) {
                 root.partActivated(intent, at);
                 if (root._pendingKey !== "")
                     root._dropPending();
@@ -677,12 +688,9 @@ PopupStage {
     property point secondaryAnchor: Qt.point(0, 0)
     property real secondaryAnchorAt: 0.5
     property real secondaryWidthFrom: 0.5
-    // THE DETAIL JOINS ALONG ITS LONG EDGE as stocks' does: the side the screen has room for, centred on the clicked part's y (anchor point 0.5, clamped to the popup's
+    // THE DETAIL JOINS ALONG ITS LONG EDGE as stocks' does: centred on the clicked part's y (anchor point 0.5, clamped to the popup's
     // edge span by the engine), overhanging the popup's ends only when it is taller than the popup (its NATURAL height, which the engine cannot move), a flush join (inset 0)
-    property string _sideNow: "start"
-    readonly property string secondarySide: root._sideNow
     property real _detailH: 0
-    readonly property real detailWidth: 360                 // PanelStyle.panelWidth, design px: what the side is judged by before the panel exists
     readonly property bool _detailLonger: root._detailH > root.implicitHeight + 0.5
     readonly property bool secondaryOverhang: root._detailLonger
     readonly property real secondaryInset: 0
@@ -691,7 +699,9 @@ PopupStage {
     property string _promptMuted: ""
     function _promptRaw(): string {
         const s = root.service;
-        return s && s.bt && s.bt.prompt && s.bt.prompt.address ? "bt:" + s.bt.prompt.address + "#" + (s.bt.prompt.rid !== undefined ? s.bt.prompt.rid : "") : "";
+        if (s && s.bt && s.bt.prompt && s.bt.prompt.address)
+            return "bt:" + s.bt.prompt.address + "#" + (s.bt.prompt.rid !== undefined ? s.bt.prompt.rid : "");
+        return s && s.vpn && s.vpn.prompt ? "vpn#" + s.vpn.prompt.rid : "";
     }
     function _promptKey(): string {
         const r = root._promptRaw();
@@ -702,21 +712,6 @@ PopupStage {
             return "";
         const pk = root._promptKey();
         return pk !== "" ? pk : (root._pendingKey !== "" ? root._pendingKey : root._panelKey);
-    }
-    // the side the panel has room on: the preferred one unless the screen's edge is nearer than the panel is wide there (then the other, when it has more). Read at the OPEN
-    // only (a panel that stands does not hop sides when the popup moves)
-    function _fitSide(pref: string): string {
-        if (pref !== "start" && pref !== "end")
-            return pref;
-        const win = root.Window.window;
-        if (!win || !(win.width > 0))
-            return pref;
-        const x0 = root.mapToItem(null, 0, 0).x;
-        const left = x0, right = win.width - (x0 + root.implicitWidth);
-        const need = root.detailWidth * root.stageScale;
-        if (pref === "start")
-            return left >= need || left >= right ? "start" : "end";
-        return right >= need || right >= left ? "end" : "start";
     }
     function _publishSecondary(): void {
         const due = root._dueKey();
@@ -732,10 +727,8 @@ PopupStage {
             at = due === root._pendingKey ? root._pendingAnchor : root._panelAnchor;
         // (in the CONTENT's units, which the engine reads: the design px of the stage, times its scale)
         root.secondaryAnchor = Qt.point(at.x * root.stageScale, at.y * root.stageScale);
-        if (!root.secondaryOpen) {
-            root._sideNow = root._fitSide(root.sidePreference);
+        if (!root.secondaryOpen)
             root._detailH = 0;
-        }
         root.secondaryAnchorAt = 0.5;
         root.secondaryWidthFrom = root.defaultWidthFrom;
         root.secondaryKey = due;
@@ -744,7 +737,6 @@ PopupStage {
     property real defaultWidthFrom: 0.5
     on_PanelKeyChanged: root._publishSecondary()
     on_PendingKeyChanged: root._publishSecondary()
-    onSidePreferenceChanged: if (!root.secondaryOpen) root._sideNow = root.sidePreference
     onImplicitWidthChanged: root._publishSecondary()
     Connections {
         target: root.service

@@ -4,8 +4,10 @@ import QtQuick
 import "../../../common/theme"
 import "../../../common/scroll"
 import "../../../common/components"
+import "../../../common/locale"
 import "../../../common/components/Mix.js" as Mix
 import "../../../audio/airplay"
+import "PlayerFormat.js" as Fmt
 
 // =============================================================================
 // PlayerData.qml
@@ -186,6 +188,9 @@ Item {
     // ======================================================================
     // A timed line was clicked: seek there.
     signal seekRequested(real seconds)
+    // Clicking the artist or album in the header jumps to their library page.
+    signal artistClicked()
+    signal albumClicked()
 
     // ======================================================================
     // WHAT THE READER FOUND (published for a probe and for a host that wants
@@ -210,6 +215,12 @@ Item {
     // literal: both ends are themed, so a theme switch carries it.
     readonly property color _lyricPast: Mix.c(root.faintColor, root.listBoxColor, root.pastDim)
     readonly property string _file: root.subject && root.subject.file ? String(root.subject.file) : ""
+    on_FileChanged: {
+        root._followSuspendedUntil = 0;
+        followAnim.stop();
+        kinetic.stop();
+        listFlick.contentY = 0;
+    }
     readonly property string _path: {
         if (root._file.length === 0)
             return "";
@@ -566,7 +577,6 @@ Item {
         id: box
         anchors.fill: parent
         baseRadius: root.containerRadius
-        surfaceColor: root.surfaceColor
         bevelColor: root.bevelColor
         shadowColor: root.borderColor
         backgroundColor: root.listBoxColor
@@ -811,7 +821,6 @@ Item {
             // container's number is the host's, not the row scale's.
             baseRadius: root.containerRadius / root._s
             sizeScale: root._s
-            surfaceColor: root.listBoxColor
             backgroundColor: root.headerBoxColor
             bevelColor: root.headerBoxBevelColor
             shadowColor: root.headerBoxShadowColor
@@ -843,22 +852,82 @@ Item {
             font.family: root.fontFamily
             font.pixelSize: root.labelSize * root._s
         }
-        Text {
+        Item {
             id: headSub
             x: head._pad
             y: headTitle.y + fmHead.height
             width: head.width - head._pad * 2
-            elide: Text.ElideRight
-            text: {
-                if (!root.subject)
-                    return "";
-                const a = root.subject.artist ? String(root.subject.artist) : "";
-                const b = root.subject.album ? String(root.subject.album) : "";
-                return a.length > 0 && b.length > 0 ? a + " · " + b : a + b;
+            height: fmSub.height
+            clip: true
+
+            readonly property string _artist: root.subject && root.subject.artist ? String(root.subject.artist) : ""
+            readonly property string _album: root.subject && root.subject.album ? String(root.subject.album) : ""
+            readonly property bool _both: headSub._artist.length > 0 && headSub._album.length > 0
+            readonly property real _sepW: {
+                void fmSub.font;
+                return headSub._both ? fmSub.advanceWidth(" · ") : 0;
             }
-            color: root.mutedColor
-            font.family: root.fontFamily
-            font.pixelSize: root.subtitleSize * root._s
+            readonly property real _artistMaxW: headSub._both
+                ? Math.min(artistText.implicitWidth, Math.max(0, headSub.width * 0.55))
+                : Math.min(artistText.implicitWidth, headSub.width)
+
+            property real _artistHov: artistArea.containsMouse ? 1 : 0
+            Behavior on _artistHov { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+            property real _albumHov: albumArea.containsMouse ? 1 : 0
+            Behavior on _albumHov { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+
+            Text {
+                id: artistText
+                objectName: "playerDataArtistLink"
+                visible: headSub._artist.length > 0
+                x: 0
+                y: 0
+                width: headSub._artistMaxW
+                elide: Text.ElideRight
+                text: headSub._artist
+                color: Mix.c(root.mutedColor, root.accentColor, headSub._artistHov)
+                font.family: root.fontFamily
+                font.pixelSize: root.subtitleSize * root._s
+                MouseArea {
+                    id: artistArea
+                    anchors.fill: parent
+                    enabled: headSub._artist.length > 0
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.artistClicked()
+                }
+            }
+            Text {
+                id: sepText
+                visible: headSub._both
+                x: artistText.width
+                y: 0
+                text: " · "
+                color: root.faintColor
+                font.family: root.fontFamily
+                font.pixelSize: root.subtitleSize * root._s
+            }
+            Text {
+                id: albumText
+                objectName: "playerDataAlbumLink"
+                visible: headSub._album.length > 0
+                x: headSub._both ? artistText.width + headSub._sepW : 0
+                y: 0
+                width: Math.max(0, headSub.width - albumText.x)
+                elide: Text.ElideRight
+                text: headSub._album
+                color: Mix.c(root.mutedColor, root.accentColor, headSub._albumHov)
+                font.family: root.fontFamily
+                font.pixelSize: root.subtitleSize * root._s
+                MouseArea {
+                    id: albumArea
+                    anchors.fill: parent
+                    enabled: headSub._album.length > 0
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.albumClicked()
+                }
+            }
         }
 
         Row {
@@ -871,7 +940,7 @@ Item {
             FactCell {
                 width: factRow.width / 4
                 label: "Released"
-                value: root._factDate
+                value: Fmt.dateText(root._factDate, Notation.style)
             }
             FactCell {
                 width: factRow.width / 4
@@ -1053,6 +1122,8 @@ Item {
             id: tagValue
             x: tagRow.width * root.tagLabelShare
             width: tagRow.width - x - root._textLeft
+            wrapMode: Text.Wrap
+            maximumLineCount: 3
             elide: Text.ElideRight
             text: tagRow.value
             color: root.mutedColor

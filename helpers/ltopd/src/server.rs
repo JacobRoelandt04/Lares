@@ -1,22 +1,31 @@
 // The daemon's loop: one beat clock, a unix socket of JSON lines, clients checked by SO_PEERCRED.
 //
-//   client -> ltopd   {"cmd":"watch","procs":true}     the per-process scan runs while any client watches
-//                     {"cmd":"history"}                -> {"t":"history","len":N,"series":{name:[...]}}
+//   client -> ltopd   {"cmd":"quiet","draws":["cpu.user"]}   the second protocol: no tick comes by itself, only at the client's `rate`
+//                                                      and when it asks for one; each brings the history's rows it has not had. `draws`:
+//                                                      which of the series that cost a reading of their own its graphs draw
+//                     {"cmd":"tick"}                   a tick now
+//                     {"cmd":"rate","ms":2000}         ticks this often: 250, 500, or so many whole beats; 0: none. A faster one's first
+//                                                      tick comes at once
+//                     {"cmd":"watch","procs":true,"cols":["gpu","net","io"],"sensors":true}   what the ticks are for: the processes and
+//                                                      what their columns need (no `cols`: all of it), every sensor
+//                     {"cmd":"open","on":true}         ltop is open on this client (dropped with the client): while any client is open
+//                                                      the GPUs are read whenever the guard allows; with none, a dGPU is let go at once
+//                                                      unless it is busy
+//                     {"cmd":"gpuWatch","busyPct":30,"windowS":60,"resumeS":10}   the watch rule's numbers (config/ltop.jsonc
+//                                                      `gpuWatch`, clamped to its spec; the last one sent wins)
 //                     {"cmd":"detail","pid":N}         -> {"t":"detail",...}
 //                     {"cmd":"signal","pid":N,"sig":15,"id":"x"[,"password":"..."]}  -> {"t":"signal",...}
-//                     {"cmd":"rate","ms":250}           beats this often while the client asks (250, 500 or the
-//                                                      beat; 0 takes the ask back); history stays one a whole beat
-//                     {"cmd":"open","on":true}         ltop is open on this client (dropped with the client): while
-//                                                      any client is open the GPUs are read whenever the guard allows;
-//                                                      with none, a dGPU is let go at once unless it is busy
-//                     {"cmd":"gpuWatch","busyPct":30,"windowS":60,"resumeS":10}   the watch rule's numbers
-//                                                      (config/ltop.jsonc `gpuWatch`, clamped to its spec; these
-//                                                      defaults until a client sends one; the last one sent wins)
-//   ltopd -> client   {"t":"hello",...} at connect, {"t":"tick",...} every beat
+//   ltopd -> client   {"t":"hello",...} at connect, {"t":"tick",...}
+//
+// A client that never says `quiet` (a shell from before it) gets a tick a beat with that beat's row in it, every process's row, and the
+// whole history when it asks (`history`).
 //
 // The contract is docs/contracts/ltop.md. A client that does not read is dropped once 8 MiB wait for it.
-use crate::collect::Collector;
+use crate::collect::{Collector, Look, Pace};
+use crate::exclude::{self, Rule};
+use crate::history::Drawn;
 use crate::signal;
+use crate::tasks::Ask;
 use crate::util::mono_ms;
 use serde_json::{json, Value};
 use std::os::fd::RawFd;
@@ -33,9 +42,38 @@ struct Client {
     uid: u32,
     inbuf: Vec<u8>,
     out: Vec<u8>,
-    procs: bool,
-    rate: u64,
+    /// It speaks the second protocol, and what its graphs draw.
+    quiet: bool,
+    draws: Vec<String>,
+    /// A tick comes by itself this often, ms (`on_ladder`); 0: only when it asks.
+    every: u64,
+    /// Whole beats since its last tick.
+    since: u64,
+    /// It gets a tick now.
+    asked: bool,
+    sensors: bool,
+    procs: Option<Ask>,
     open: bool,
+    /// Traffic exclusion rules asked for by this client (aerial).
+    exclude: Option<Vec<Rule>>,
+    /// The rows of the history it has had.
+    have: u64,
+}
+
+impl Client {
+    /// Whether ticks come to it by themselves.
+    fn follows(&self) -> bool {
+        self.every > 0
+    }
+
+    /// Whether one of them is due on this beat.
+    fn due(&self, pace: Pace, beat_ms: u64) -> bool {
+        match pace {
+            Pace::Whole => self.follows() && self.since * beat_ms >= self.every,
+            Pace::Sub => (1..beat_ms).contains(&self.every),
+            Pace::Again => false,
+        }
+    }
 }
 
 pub struct Opts {
@@ -84,9 +122,68 @@ pub fn activated() -> Option<RawFd> {
 }
 
 fn send(c: &mut Client, v: &Value) {
-    let mut s = serde_json::to_vec(v).unwrap_or_default();
-    s.push(b'\n');
-    c.out.extend_from_slice(&s);
+    let _ = serde_json::to_writer(&mut c.out, v);
+    c.out.push(b'\n');
+}
+
+/// The wake-up may come this much late while ltop is closed: it then falls together with another of the machine's, and an idle core is not
+/// woken for ltopd alone. (Rates are counted over the time that went by.)
+const SLACK_NS: libc::c_ulong = 50_000_000;
+
+/// The daemon as the clients want it now: said again when one of them says something, comes or goes. Gives the rate of the sub-beats, None
+/// without a client that wants them.
+fn settle(col: &mut Collector, clients: &[Client]) -> Option<u64> {
+    let open = clients.iter().any(|c| c.open);
+    col.set_open(open);
+    unsafe { libc::prctl(libc::PR_SET_TIMERSLACK, if open { 50_000 } else { SLACK_NS }, 0, 0, 0) };
+    col.follow(look_of(clients.iter().filter(|c| c.follows())).and_then(|l| l.procs));
+    if clients.iter().any(|c| !c.quiet) {
+        col.draw(Drawn::default());
+    } else if !clients.is_empty() {
+        col.draw(Drawn(Some(clients.iter().flat_map(|c| c.draws.iter().cloned()).collect())));
+    }
+    let mut rules: Vec<Rule> = Vec::new();
+    for c in clients {
+        if let Some(rs) = &c.exclude {
+            for r in rs {
+                if rules.len() >= crate::bpf::EXCL_MAX_RULES {
+                    break;
+                }
+                if !rules.contains(r) {
+                    rules.push(r.clone());
+                }
+            }
+        }
+    }
+    col.set_exclude(rules, mono_ms());
+    clients.iter().map(|c| c.every).filter(|ms| (1..col.beat_ms).contains(ms)).min()
+}
+
+/// What a tick for these clients holds.
+fn look_of<'a>(clients: impl Iterator<Item = &'a Client>) -> Option<Look> {
+    clients.fold(None, |l, c| {
+        let l: Look = l.unwrap_or_default();
+        let procs = match (l.procs, c.procs) {
+            (Some(a), Some(b)) => Some(Ask { io: a.io || b.io, net: a.net || b.net, fds: a.fds || b.fds }),
+            (a, b) => a.or(b),
+        };
+        Some(Look { sensors: l.sensors || c.sensors || !c.quiet, procs, every_row: l.every_row || !c.quiet })
+    })
+}
+
+/// A tick for a client: the beat's line, and the rows of the history it has not had.
+fn deliver(col: &Collector, c: &mut Client, line: &[u8], whole: bool) {
+    c.out.extend_from_slice(line);
+    if c.quiet {
+        c.out.extend_from_slice(b",\"past\":{");
+        col.history.past(c.have, &mut c.out);
+        c.out.push(b'}');
+        c.have = col.history.n();
+    } else if whole {
+        c.out.extend_from_slice(b",\"h\":");
+        col.history.last(&mut c.out);
+    }
+    c.out.extend_from_slice(b"}\n");
 }
 
 pub fn run(col: &mut Collector, o: Opts) -> i32 {
@@ -101,38 +198,41 @@ pub fn run(col: &mut Collector, o: Opts) -> i32 {
         libc::fcntl(o.listen_fd, libc::F_SETFD, libc::FD_CLOEXEC);
     }
     let mut clients: Vec<Client> = Vec::new();
-    let start = mono_ms();
-    let mut next = start;
-    // The whole beats' grid; a faster rate asked by a client puts sub-beats on it, whole beats stay where they were.
-    let mut next_whole = start;
+    let mut rate = settle(col, &clients);
+    // The whole beats' grid; a rate under the beat puts sub-beats on it, whole beats stay where they were.
+    let mut next_whole = mono_ms();
+    let mut next = next_whole;
     while !STOP.load(Ordering::SeqCst) {
         let now = mono_ms();
-        if now >= next {
-            let watching = clients.iter().any(|c| c.procs);
-            if let Some(b) = col.bpf.as_mut() {
-                b.set_attached(watching);
+        let whole = now >= next_whole;
+        if now >= next || clients.iter().any(|c| c.asked) {
+            let pace = if whole {
+                Pace::Whole
+            } else if now >= next {
+                Pace::Sub
+            } else {
+                Pace::Again
+            };
+            for c in &mut clients {
+                c.since += whole as u64;
+                c.asked |= c.due(pace, o.beat_ms);
             }
-            let whole = now >= next_whole;
-            col.set_open(clients.iter().any(|c| c.open));
-            let tick = col.beat_at(now, watching, !clients.is_empty(), whole);
-            if !clients.is_empty() {
-                let mut line = serde_json::to_vec(&tick).unwrap_or_default();
-                line.push(b'\n');
-                for c in clients.iter_mut() {
-                    c.out.extend_from_slice(&line);
-                }
+            // a process's row goes out once, when it changed: with one who watches them all who do get the tick
+            if clients.iter().any(|c| c.asked && c.procs.is_some()) {
+                clients.iter_mut().for_each(|c| c.asked |= c.procs.is_some());
             }
-            if col.tick % 30 == 0 {
-                if let Some(b) = col.bpf.as_mut() {
-                    let r = col.roots.clone();
-                    b.forget(&|pid| r.proc_path(&pid.to_string()).exists());
+            let look = look_of(clients.iter().filter(|c| c.asked));
+            if let Some(line) = col.beat(now, pace, look.as_ref()) {
+                for c in clients.iter_mut().filter(|c| c.asked) {
+                    deliver(col, c, &line, whole);
+                    (c.asked, c.since) = (false, 0);
                 }
             }
             // The next beat on the grid (a late beat does not shift the ones after it).
             while next_whole <= now {
                 next_whole += o.beat_ms;
             }
-            next = next_beat(now, next_whole, effective_rate(o.beat_ms, &clients));
+            next = next_beat(now, next_whole, rate);
         }
         let mut pfds = vec![libc::pollfd { fd: o.listen_fd, events: libc::POLLIN, revents: 0 }];
         for c in &clients {
@@ -149,17 +249,41 @@ pub fn run(col: &mut Collector, o: Opts) -> i32 {
         }
         // The clients polled this turn (one accepted below gets its slot on the next turn).
         let polled = clients.len();
+        let mut changed = false;
         if pfds[0].revents & libc::POLLIN != 0 {
             loop {
-                let fd = unsafe { libc::accept4(o.listen_fd, std::ptr::null_mut(), std::ptr::null_mut(), libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK) };
+                let fd = unsafe {
+                    libc::accept4(
+                        o.listen_fd,
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                        libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK,
+                    )
+                };
                 if fd < 0 {
                     break;
                 }
                 match peer_uid(fd) {
                     Some(uid) if uid == 0 || o.allow.contains(&uid) => {
-                        let mut c = Client { fd, uid, inbuf: Vec::new(), out: Vec::new(), procs: false, rate: 0, open: false };
+                        let mut c = Client {
+                            fd,
+                            uid,
+                            inbuf: Vec::new(),
+                            out: Vec::new(),
+                            quiet: false,
+                            draws: Vec::new(),
+                            every: o.beat_ms,
+                            since: 0,
+                            asked: false,
+                            sensors: false,
+                            procs: None,
+                            open: false,
+                            exclude: None,
+                            have: 0,
+                        };
                         send(&mut c, &col.hello());
                         clients.push(c);
+                        changed = true;
                     }
                     _ => unsafe {
                         libc::close(fd);
@@ -168,6 +292,7 @@ pub fn run(col: &mut Collector, o: Opts) -> i32 {
             }
         }
         let mut dead = Vec::new();
+        let mut excl_reply = Vec::new();
         for (i, c) in clients.iter_mut().enumerate().take(polled) {
             let re = pfds[i + 1].revents;
             if re & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 && re & libc::POLLIN == 0 {
@@ -189,7 +314,10 @@ pub fn run(col: &mut Collector, o: Opts) -> i32 {
                 while let Some(nl) = c.inbuf.iter().position(|b| *b == b'\n') {
                     let line: Vec<u8> = c.inbuf.drain(..=nl).collect();
                     if let Ok(v) = serde_json::from_slice::<Value>(&line) {
-                        handle(col, c, &v);
+                        if handle(col, c, &v) {
+                            excl_reply.push(i);
+                        }
+                        changed = true;
                     }
                 }
             }
@@ -208,38 +336,81 @@ pub fn run(col: &mut Collector, o: Opts) -> i32 {
         }
         dead.sort_unstable();
         dead.dedup();
+        changed |= !dead.is_empty();
         for i in dead.into_iter().rev() {
             unsafe { libc::close(clients[i].fd) };
             clients.remove(i);
+            excl_reply.retain(|&j| j != i);
+            for j in &mut excl_reply {
+                if *j > i {
+                    *j -= 1;
+                }
+            }
         }
-        // A new ask (or a client gone with its ask) moves the next beat: sooner, never past the whole beat.
-        let want = next_beat(mono_ms(), next_whole, effective_rate(o.beat_ms, &clients));
-        if want < next {
-            next = want;
+        if changed {
+            rate = settle(col, &clients);
+            // A new ask (or a client gone with its ask) moves the next beat: sooner, never past the whole beat.
+            next = next.min(next_beat(mono_ms(), next_whole, rate));
+        }
+        if !excl_reply.is_empty() {
+            excl_reply.sort_unstable();
+            excl_reply.dedup();
+            let snap = col.exclude_snapshot();
+            for i in excl_reply {
+                send(&mut clients[i], &snap);
+            }
         }
     }
     0
 }
 
-fn handle(col: &mut Collector, c: &mut Client, v: &Value) {
+/// Returns true when the client wants an `exclude` snapshot sent once `settle` has applied any new rules.
+fn handle(col: &mut Collector, c: &mut Client, v: &Value) -> bool {
+    let words =
+        |v: &Value| v.as_array().map(|a| a.iter().filter_map(|w| w.as_str().map(String::from)).collect::<Vec<_>>());
     match v["cmd"].as_str() {
+        Some("quiet") => {
+            if !std::mem::replace(&mut c.quiet, true) {
+                c.every = 0;
+            }
+            c.draws = words(&v["draws"]).unwrap_or_default();
+        }
+        Some("tick") => c.asked = true,
+        Some("rate") => {
+            let was = std::mem::replace(&mut c.every, on_ladder(col.beat_ms, v["ms"].as_u64().unwrap_or(0)));
+            if c.quiet {
+                c.asked |= c.follows() && (was == 0 || c.every < was);
+            } else {
+                // the first protocol has a tick a beat at least
+                c.every = if c.follows() { c.every.min(col.beat_ms) } else { col.beat_ms };
+            }
+        }
         Some("watch") => {
-            let want = v["procs"].as_bool().unwrap_or(false);
-            if want && !c.procs {
-                // Everybody gets every process as new on the next beat (upserts on the client side).
+            let cols = words(&v["cols"]);
+            let col_of = |n: &str| cols.as_ref().is_none_or(|l| l.iter().any(|w| w == n));
+            let new = v["procs"].as_bool().unwrap_or(false).then(|| Ask {
+                io: col_of("io"),
+                net: col_of("net"),
+                fds: col_of("gpu"),
+            });
+            let sensors = v["sensors"].as_bool().unwrap_or(false);
+            if new.is_some() && c.procs.is_none() {
+                // It has seen no process: everybody gets every one as new on the next tick (upserts on the client side).
                 col.procs.reset();
             }
-            c.procs = want;
+            // what comes into view comes at once
+            c.asked |= c.quiet && c.follows() && ((new.is_some() && new != c.procs) || (sensors && !c.sensors));
+            (c.procs, c.sensors) = (new, sensors);
         }
-        Some("history") => {
-            let mut h = col.history.dump();
-            h["t"] = json!("history");
-            h["seq"] = json!(col.tick);
-            send(c, &h);
-        }
+        Some("open") => c.open = v["on"].as_bool().unwrap_or(false),
+        Some("gpuWatch") => col.set_gpu_watch(crate::guard::WatchCfg::clamped(
+            v["busyPct"].as_f64(),
+            v["windowS"].as_f64(),
+            v["resumeS"].as_f64(),
+        )),
         Some("detail") => {
-            let pid = v["pid"].as_u64().unwrap_or(0) as u32;
-            let mut d = col.procs.detail(&col.roots, pid, crate::cpu::uptime(&col.roots));
+            let mut d =
+                crate::procs::detail(&col.roots, v["pid"].as_u64().unwrap_or(0) as u32, crate::cpu::uptime(&col.roots));
             d["t"] = json!("detail");
             send(c, &d);
         }
@@ -247,44 +418,41 @@ fn handle(col: &mut Collector, c: &mut Client, v: &Value) {
             let ans = signal::request(&col.roots, c.uid, v);
             send(c, &ans);
         }
+        Some("exclude") => {
+            let rs = exclude::parse_rules(&v["rules"]);
+            c.exclude = (!rs.is_empty()).then_some(rs);
+            return true;
+        }
+        Some("excludePoll") => {
+            return true;
+        }
         Some("ping") => send(c, &json!({ "t": "pong", "seq": col.tick })),
-        Some("rate") => c.rate = v["ms"].as_u64().unwrap_or(0),
-        Some("open") => c.open = v["on"].as_bool().unwrap_or(false),
-        Some("gpuWatch") => col.set_gpu_watch(crate::guard::WatchCfg::clamped(
-            v["busyPct"].as_f64(),
-            v["windowS"].as_f64(),
-            v["resumeS"].as_f64(),
-        )),
+        Some("history") => {
+            c.out.extend_from_slice(format!("{{\"t\":\"history\",\"len\":{},", col.history.len()).as_bytes());
+            col.history.past(0, &mut c.out);
+            c.out.extend_from_slice(b"}\n");
+        }
         _ => send(c, &json!({ "t": "error", "why": "unknown command" })),
     }
+    false
 }
 
-/// The beat while clients ask: the fastest ask, on the ladder 250 / 500 / the beat (an ask in between is rounded
-/// up to the next step: a client never gets more beats than it asked for), never slower than the beat itself.
-fn effective_rate(beat_ms: u64, clients: &[Client]) -> u64 {
-    rate_of(beat_ms, clients.iter().map(|c| c.rate))
-}
-
-pub fn rate_of(beat_ms: u64, asks: impl Iterator<Item = u64>) -> u64 {
-    let mut best = beat_ms;
-    for a in asks {
-        if a == 0 {
-            continue;
-        }
-        let step = if a <= 250 { 250 } else if a <= 500 { 500 } else { beat_ms };
-        best = best.min(step.max(1));
+/// An ask on the ladder: 250, 500, or so many whole beats (one in between is rounded up: a client never gets more ticks than it asked for).
+pub fn on_ladder(beat_ms: u64, ask: u64) -> u64 {
+    match ask {
+        0 => 0,
+        1..=250 => 250,
+        251..=500 => 500,
+        _ => ask.div_ceil(beat_ms) * beat_ms,
     }
-    best
 }
 
-/// The next beat after `now`: the whole beat at `next_whole`, or a sub-beat `rate` apart counted back from it.
-pub fn next_beat(now: u64, next_whole: u64, rate: u64) -> u64 {
-    if next_whole <= now {
-        return next_whole;
+/// The next beat after `now`: the whole beat at `next_whole`, or with a rate of sub-beats the one counted back from it.
+pub fn next_beat(now: u64, next_whole: u64, rate: Option<u64>) -> u64 {
+    match rate {
+        Some(ms) if next_whole > now => next_whole - (next_whole - now - 1) / ms * ms,
+        _ => next_whole,
     }
-    let rate = rate.max(1);
-    let j = (next_whole - now - 1) / rate;
-    next_whole - j * rate
 }
 
 #[cfg(test)]
@@ -292,14 +460,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_fastest_ask_wins_on_the_ladder() {
-        assert_eq!(rate_of(1000, [].into_iter()), 1000);
-        assert_eq!(rate_of(1000, [0, 0].into_iter()), 1000);
-        assert_eq!(rate_of(1000, [500, 0].into_iter()), 500);
-        assert_eq!(rate_of(1000, [500, 250].into_iter()), 250);
-        assert_eq!(rate_of(1000, [100].into_iter()), 250);
-        assert_eq!(rate_of(1000, [300].into_iter()), 500);
-        assert_eq!(rate_of(1000, [2000].into_iter()), 1000);
+    fn an_ask_takes_a_step_of_the_ladder() {
+        for (ask, want) in
+            [(0, 0), (100, 250), (250, 250), (300, 500), (600, 1000), (1000, 1000), (2000, 2000), (2500, 3000)]
+        {
+            assert_eq!(on_ladder(1000, ask), want, "{ask}");
+        }
     }
 
     #[test]
@@ -309,16 +475,16 @@ mod tests {
         let mut seen = Vec::new();
         let mut nw = 2000;
         for _ in 0..5 {
-            b = next_beat(b, nw, 250);
+            b = next_beat(b, nw, Some(250));
             seen.push(b);
             if b >= nw {
                 nw += 1000;
             }
         }
         assert_eq!(seen, vec![1250, 1500, 1750, 2000, 2250]);
-        // at the beat itself nothing changes
-        assert_eq!(next_beat(1000, 2000, 1000), 2000);
+        // with nobody who wants them every whole beat comes
+        assert_eq!(next_beat(1000, 2000, None), 2000);
         // an ask that arrives mid-second takes the next step on the grid
-        assert_eq!(next_beat(1300, 2000, 250), 1500);
+        assert_eq!(next_beat(1300, 2000, Some(250)), 1500);
     }
 }

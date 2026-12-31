@@ -93,7 +93,9 @@ Files can also be **dropped** on the phone. With no phone paired the screen is t
 key, Pair / Accept / Reject); with a paired phone out of reach the screen is asleep (last seen, Look again).
 
 **The body.** The power key wakes or sleeps the phone's screen and the volume rocker changes its volume (both through adb); the
-cable in the port is drawn while the phone is wired, and a click on it opens Files. The triggers, the red key, the vents, the jack
+90-degree braided USB-C cable in the port is drawn while the phone is wired (unless `cable` is `false` in `bridge.jsonc`). A click
+on the cable hides it (no tooltip; remembered for this Lares session across popup opens), and a click on the USB-C port region
+while hidden -- or replugging the physical cable -- brings it back. The triggers, the red key, the vents, the jack
 and the lenses are drawn and do nothing.
 
 **Details.** The device's name opens the device menu: the other devices, **Details** and Pair another. The Details page is the
@@ -203,7 +205,7 @@ serial) is stored, never the address, and from then on the cable alone is enough
 | Key | Default | |
 |---|---|---|
 | `files.usbMount` | `/mnt/android` | where the cable's mount goes (a directory you own) |
-| `files.open` | `kitty ... yazi {path}` | the file manager, as an argv; `{path}` is the mount point, filled in where it stands, or added at the end when the list has none (never `xdg-open`: it opens folders in easytag here) |
+| `files.open` | none | the file manager for a mounted phone, as an argv, when it is not `files` of `lares.jsonc`; `{path}` is the mount point, filled in where it stands, or added at the end when the list has none |
 | `files.pickDir` | `~` | where Send's file chooser starts |
 | `files.sendDir` | `/sdcard/Download` | where a cable send lands on the phone |
 | `mirror.usb`, `mirror.wifi` | no limits; 1600 px, 6M, 60 fps | scrcpy's size, bit rate and frame rate per link |
@@ -222,16 +224,39 @@ serial) is stored, never the address, and from then on the cable alone is enough
 | `cast.holdMin` | 30 | how long a Mirror's hold keeps the phone's screen on without a touch (its screen timeout while the cast runs), minutes |
 | `cast.landscapePort` | `"right"` | where the phone's own port goes when the toggle lays it down: `"right"` (Android's rotation 1) or `"left"` (3); the popup draws the port to the right either way |
 | `relight` | true | the light on the glass follows the pointer |
+| `cable` | true | draw the 90-degree USB-C cable when the phone is wired (`false` disables it permanently) |
 | `lookKey` | `alt` | the key held for the free look: `alt`, `ctrl`, `shift`, or `off` |
-| `devices.<name or key>` | | `skin` (`redmagic-10s-pro-moonlight`, `generic`), `hidden` |
+| `devices.<name or key>` | | `skin` (`generic`, `iphone-18-pro`, `redmagic-10s-pro-moonlight`, or the name of a phone you drew), `hidden` |
 
 The look (the phone's size, the camera, the turn's times, the lamps, the screen's paddings and tiles) is tuned in
-`mockups/bridge.qml`; Save writes the module (`PhoneStage`, `BodyLayer`, `BridgeStyle`). The popup's own ratio is
+`mockups/bridge.qml`; Save brings it to your shell (`PhoneStage`, `BodyLayer`, `BridgeStyle`). The popup's own ratio is
 `scale.popups.bridge` in `lares.jsonc`.
+
+### Draw your own phone
+
+```
+lares phone
+```
+
+(Bridge says so itself when it opens on a phone it has no drawing of: one notification, at most once a day, until one of its buttons is clicked.)
+
+A window with the popup in the phone you are drawing, that phone's back (drag it to turn it, or pick a side under it), and sliders:
+
+- **Run**: whose phone it is. The phones Bridge knows are buttons; a new one begins as the plain phone, as long as its own screen asks.
+- **Body**: width, height, thickness, corner, edge, the borders round the screen, what the back is made of, the colours.
+- **Camera**: the layout (a pill, a square, a circle, a bar, or lenses with no bump), one to three lenses, their size and place, the
+  bump, the lamp.
+- **Keys**: the volume, the power key, one more key, the SIM tray, the headphone socket, the antenna lines.
+
+There is nothing to save: once you have changed something and your hand rests, the design is kept in `config/phones.json` under the
+phone's name, and the popup of the running shell follows. (Only looking keeps nothing.) It wins over `devices.<name>.skin` for the phone of its name; **Forget this phone** takes it away again. A design
+whose name is no phone's can be worn by any: name it as a device's `skin`. What does not fit is made smaller or moved until it does (a
+bump stays inside the outline, two keys never lie over one another). The pictures are painted on your machine with numpy, scipy and
+Pillow (`lares setup` names the packages), roughly while you move a slider and finely after it, into `~/.cache/lares/bridge/phones/`.
 
 ## On this machine: your steps
 
-1. `sudo pacman -S sshfs` for the storage over Wi-Fi.
+1. `sshfs` for the storage over Wi-Fi.
 2. On the phone: Developer options, **USB debugging** on; plug it in and allow this laptop (once). Needed for Mirror, Shot, the
    keys, a cable Send.
 3. Optional: `kdeconnect-indicator` can leave the Hyprland autostart; the bridge shows the same and the daemon starts by itself
@@ -246,7 +271,7 @@ The look (the phone's size, the camera, the turn's times, the lamps, the screen'
 
 | Path | Role |
 |---|---|
-| `tools/bridge/lares-cast`, `castlib/`, `modules/bridge/cast/` | THE CAST: our own client of scrcpy's phone-side server (the jar scrcpy ships), its H.264 (+ AAC) as FLV on a local port that a low-latency MediaPlayer plays (CastView); touches, scrolls, keys and text back over scrcpy's control socket. CastSession (one per shell, in the service) owns the process; CastPage (`screen/`) is its page |
+| `tools/bridge/lares-cast`, `castlib/`, `modules/bridge/cast/` | THE CAST: our own client of scrcpy's phone-side server (the jar scrcpy ships), its H.264 (+ AAC) as FLV on a local port that a low-latency MediaPlayer plays (`CastPlayer.qml`, the one file that needs Qt Multimedia: `CastView` loads it at the first cast, and without the module a cast says "Qt Multimedia is not installed"); touches, scrolls, keys and text back over scrcpy's control socket. CastSession (one per shell, in the service) owns the process; CastPage (`screen/`) is its page |
 | `tools/bridge/lares-bridge`, `bridgelib/` | THE TOOL (Python + Gio): `watch` (one event loop: KDE Connect's signals, USB hotplug, the mount table, adb's own device feed while a server is wanted, job records; no fork and no poll at rest; one JSON line per change) and the one-shots (`mirror`, `stop`, `mount`, `send`, `shot`, `ring`, ...). The pure rules: the merge of a device across KDE Connect / adb / USB, the transport ladder, every argv, and `can` (each action's verdict with its reason and hint) |
 | `modules/bridge/data/BridgeService.qml` | ONE per shell: reads `watch`, keeps the model, runs the one-shots, posts the toasts (a send: one live progress toast, replaced by one closing toast). Not live it starts nothing and plays `BridgeScenarios.js` through the same parser |
 | `modules/bridge/data/BridgeModel.js`, `BridgeConfig.qml`, `ActionRunner.qml` | the line's parser (total) and the words; the config; the one-shot queue |
@@ -256,7 +281,10 @@ The look (the phone's size, the camera, the turn's times, the lamps, the screen'
 | `modules/bridge/body/PhoneStage.qml` | the phone: its two faces, its turn, its keys' zones, the device grid |
 | `modules/bridge/body/BodyLayer.qml`, `shaders/bridge_body.frag` + `.vert` | the body, traced per pixel from one quad: the slab with its rounded edge, what stands proud of the frame, glass both sides, the decor under the back glass, the frame's walls, the shadow; the display is a hole |
 | `modules/bridge/body/BodyGeometry.js` | the phones in millimetres (`SKINS`: the outline, the display, the back's parts, what each wall carries, the keys) and the camera; the shader, the stage and the decor's generator all read it |
-| `modules/bridge/body/CableStub.qml` | the cable in the port |
+| `modules/bridge/body/PhoneDesign.js`, `mockups/phone.qml` | a phone you draw: the values a person can give (`FIELDS`: their defaults are `generic`, their limits are the editor's sliders) and the whole `SKINS`-shaped table worked out from them, which always fits; the editor |
+| `modules/bridge/data/PhoneDesigns.qml`, `DesignBaker.qml`, `tools/bridge/phone_decor.py` | which design a phone wears and the pair the popup draws (a table and the pictures painted from it, never one ahead of the other); the painter's program: `make_decor.py` on a design's table, a fine set kept in the cache under a hash of the table and the painter, a rough one for a moving slider |
+| `modules/bridge/data/PhoneTip.qml` | the one notification that a phone without a drawing can be drawn (its memory: `~/.local/state/lares/bridge/phone-tip.json`) |
+| `modules/bridge/body/CableStub.qml`, `shaders/bridge_cable.frag` + `.vert` | the brandless 90-degree 3D braided USB-C cable in the port (flush velvety matte-black L-elbow, bead-blasted titanium-silver anodized aluminum barrel, smooth tapered matte-black silicone cableguard, obsidian 2-over-2 twill braided nylon cord running leftward along the foot -- downward in landscape -- and fading cleanly before the container edge inside the symmetric 30 px margin; shares the body's lamps, room reflections and cast shadow; unplugs smoothly on flips, free look, and click-hide revealing the stainless plug tongue) |
 | `tools/bridge/decor_paths.json` | the chip badge's outlines (the maker's flame and word, as a stencil; see the portrait) |
 | `tools/bridge/make_decor.py`, `modules/bridge/assets/` | what the body is dressed in, drawn by our own code into seven textures per skin: under the back glass the colour, the relief and depth, the grooves' direction, the roughness / glow / metal, and the printed film's mask (whose shadow on the lined plate the shader throws away from the light; its green says where a back is bare metal with no glass over it); the frame's four walls as one atlas (colour; relief and roughness). `--check` says whether they are current, `--preview <dir>` writes a flat look at them |
 | `modules/bridge/BridgeBarButton.qml`, `bar/BridgePose.js`, `bar/BridgeTraffic.js`, `bar/BridgeParts.js` (generated) | the bar glyph: the drawbridge's leaves, the cars, the salute |
@@ -317,11 +345,15 @@ from a record, so a popup closed or a shell restarted mid-mirror still shows it 
 - Mirror, Shot and the keys need adb; after a phone restart adb over the network is off until it is armed again (above).
 - KDE Connect reports nothing back for a file it was handed: a Wi-Fi send's toast says "handed over", not "arrived".
 - KDE Connect's sftp shows only the folders the phone's KDE Connect app was allowed.
-- The portrait is the REDMAGIC 10S Pro in silver; any other phone gets the `generic` body: an iPhone 18 Pro in Glacier (the
-  user's pick, 2026-11-21) drawn from the maker's published sizes, with no maker's mark, whose camera plateau and three lenses
-  really stand out of the back (`back.plateau`, `back.lenses`, `ringH`: geometry in the body's shader, not paint; their heights
-  are a forum's caliper figures). A new portrait is a `SKINS` entry in `BodyGeometry.js` and a drawing in
+- Three bodies come with Lares, and the ones you draw. The REDMAGIC 10S Pro in silver is the portrait, drawn for a phone of that name. Every other phone gets `generic`, a
+  plain Android phone of nobody's make, as long as its own screen asks: Bridge reads the screen's size over adb when the popup opens
+  (`facts.screen`) and remembers it; until then it is a 20:9 one. It follows shapes from 16:9 to a little past 22:9; a tablet or an
+  opened foldable is drawn as the nearest of those. `iphone-18-pro` (in Glacier, from the maker's published sizes, no maker's mark) is
+  there to choose, in `devices.<name>.skin`. The cameras of the last two really stand out of the back (`back.plateau`, `back.lenses`,
+  `ringH`: geometry in the body's shader, not paint). A new portrait is a `SKINS` entry in `BodyGeometry.js` and a drawing in
   `tools/bridge/make_decor.py`.
+- A phone you draw has one bump, at most three lenses that stand out (all of one size), at most four keys, the screen in the middle of the
+  front, and no cut-out in it for the front camera. No maker's mark, no text.
 - The name on the screen is the phone's OWN (what KDE Connect reports; Android: Settings, About phone, Device name). This phone
   calls itself "REDMAGIC 10 Pro" until it is renamed there; the portrait is chosen by that name or by `devices.<name>.skin`.
 - A phone's serial, addresses and KDE Connect id are never written into the repo; the state file holds links between ids, never
@@ -340,10 +372,12 @@ cannot do it for you: the VPN's own app owns those settings.
 ## How to change it
 
 - The look: `mockups/bridge.qml` (`quickshell -p mockups/bridge.qml`), change on the panel, Save.
-- The phone's proportions, what is on its back and on its frame: `BodyGeometry.js` `SKINS` (millimetres) for where things are,
+- A phone of your own: `mockups/phone.qml` ("Draw your own phone", above). A new value is one line in `PhoneDesign.js` `FIELDS`, a row
+  and a knob in the mockup, and what `table()` makes of it.
+- The proportions of the phones that come with Lares, what is on their back and on their frame: `BodyGeometry.js` `SKINS` (millimetres) for where things are,
   `tools/bridge/make_decor.py` for how each is drawn (run it: it rewrites `modules/bridge/assets/`), and
   `tools/dev/bake_shaders.sh` after a change to the shader.
-- A pose sheet to look at: `tools/dev/bridge_body_sheet.sh` (`POSES=`, `MODE=dark`, `SCALE=1.25`, `SKIN=generic`, `BUSY=1`
+- A pose sheet to look at: `tools/dev/bridge_body_sheet.sh` (`POSES=`, `MODE=dark`, `SCALE=1.25`, `SKIN=generic`, `ASPECT=2.1`, `BUSY=1`
   lights what lights up, `CELLS_BACK=1`, `TILT=-90` the top wall, `90` the bottom one).
 - Every side of the phone: the mockup's Run tab holds the pose (turns) and the tilt (degrees) (`BRIDGE_POSE=`, `BRIDGE_TILT=`
   for a render); its **Free look** switch holds the popup's own look without the key, and the Phone tab's group Free look has
@@ -371,9 +405,12 @@ cannot do it for you: the VPN's own app owns those settings.
   - the popup: `tools/dev/bridge_popup_probe.sh` (real clicks and wheels through the window; ARMs `tworeaders`, `escboth`,
     `noblock`, `lightjump`, `recordwindow`: Mirror with Record sent to scrcpy's window again);
   - the body: `tools/dev/bridge_body_probe.sh` (the body draws; cached = live; the display's edges whole pixels with the stage
-    off the grid; every pose of a turn on its glass and inside the stage; still at rest; scales 1, 1.25, 1.5625; ARMs `hidden`,
-    `nosnap`, `nogrid`, `nomatrix`, `nocache`, `leftclock`; `SHIM=1 LOCK_ENV=<name>` for the NVIDIA path, ARM `novert`),
+    off the grid; every pose of a turn on its glass and inside the stage; still at rest; the cable draws at rest and unplugs on turns; scales 1, 1.25, 1.5625; ARMs `hidden`,
+    `nosnap`, `nogrid`, `nomatrix`, `nocache`, `leftclock`, `noroll`, `nofit`, `stretched`, `nocable`; `SHIM=1 LOCK_ENV=<name>` for the NVIDIA path, ARM `novert`),
     `tools/dev/bridge_flip_perf.sh` (what a frame costs), `tools/bridge/make_decor.py --check`;
+  - a phone you draw: `node tools/dev/phone_design_cases.js` (the default is `generic`; 6000 random designs are all bodies; the editor's
+    rows are the values' own), `python3 -B tools/dev/phone_decor_cases.py` (the painter), `tools/dev/phone_design_probe.sh` (the popup
+    wears it, the editor keeps it); `ARM=all` for each;
   - the glyph: `tools/dev/glyph_flourish_probe.sh` (`bridge_*`; ARMs `bridgerest`, `bridgechain`, `bridgepop`, `bridgeunfold`, `bridgeseed`, `saluteopens`, `throughpier`, `hovercar`,
     `wrongway`, `smoothcast`, `castink`), `python3 tools/dev/flourish_parts.py --check`, `tools/dev/bar_hues_table.sh`.
 

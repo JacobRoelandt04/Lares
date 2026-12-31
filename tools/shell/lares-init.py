@@ -3,61 +3,27 @@
 
     lares init [--dry-run]
 
-It looks at sysfs (a battery, an internal panel, a keyboard light), says what it found, and writes the few settings that follow from it to
-~/.config/quickshell/config/<name>.jsonc. Only a file that does not exist is written: a file of the user's is never touched, and what it would
-have said is printed for him to add by hand. Everything else a config can say is a preference and stays at its default (.examples/).
+It asks what this machine is (tools/lib/machine.py, the reader `lares doctor` has too), says what it found, and writes the few settings that
+follow from it to ~/.config/quickshell/config/<name>.jsonc. Only a file that does not exist is written: a file of the user's is never touched, and
+what it would have said is printed for him to add by hand. Everything else a config can say is a preference and stays at its default (.examples/).
+
+Then it asks which of the programs on this machine may take the theme's colours (`lares theme ask`; tools/theme/themectl). Until somebody says yes
+only Lares has them. Without a terminal, and with --dry-run, it only says how many wait for that question.
 
     no battery            lares.jsonc    "modules": { "silicon": false }        battery, CPU profiles, GPU modes and fans of a laptop
                           airplay.jsonc  "powersave": false                     the Wi-Fi radio's power save is the silicon helper's verb
     no internal panel     panorama.jsonc "portLabels": { "usbc": "DisplayPort" } a DP connector is a DisplayPort socket, not a laptop's USB-C
-    the keyboard's light  osd.jsonc      "kbd": { "device": "<its LED>" }       named where it is not the default; "" where there is none
 
-Exit status: 0 done (also when there was nothing to write), 2 bad arguments. LARES_SYSFS stands in for /sys (a test's).
+Exit status: 0 done (also when there was nothing to write), 2 bad arguments.
 """
-import glob
 import json
 import os
-import re
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
 import jsonc  # noqa: E402
-
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
-import jsonc  # noqa: E402
-
-SYS = os.environ.get("LARES_SYSFS", "/sys")
-DEFAULT_LED = "asus::kbd_backlight"      # modules/osd/data/OsdKinds.js defaultConfig().kbd.device
-
-
-def read(path):
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            return f.read().strip()
-    except OSError:
-        return ""
-
-
-def battery():
-    """The machine's own battery (a mouse's or a keyboard's says scope Device)."""
-    for d in sorted(glob.glob(os.path.join(SYS, "class/power_supply/*"))):
-        if read(os.path.join(d, "type")) == "Battery" and read(os.path.join(d, "scope")) != "Device":
-            return os.path.basename(d)
-    return ""
-
-
-def internal_panel():
-    """A connected panel of the machine's own: eDP, LVDS or DSI (a card lists connectors it has no panel on)."""
-    for d in sorted(glob.glob(os.path.join(SYS, "class/drm/card*-*"))):
-        name = re.sub(r"^card\d+-", "", os.path.basename(d))
-        if re.match(r"(eDP|LVDS|DSI)-", name) and read(os.path.join(d, "status")) == "connected":
-            return name
-    return ""
-
-
-def keyboard_light():
-    leds = [os.path.basename(p) for p in sorted(glob.glob(os.path.join(SYS, "class/leds/*kbd_backlight*")))]
-    return DEFAULT_LED if DEFAULT_LED in leds else (leds[0] if leds else "")
+from machine import Machine  # noqa: E402
 
 
 def head(name):
@@ -80,8 +46,9 @@ def says(path, body):
 def plan():
     """[(name, why, body lines)] for the files this machine needs."""
     out = []
-    bat, panel, led = battery(), internal_panel(), keyboard_light()
-    found = ["battery: %s" % (bat or "none"), "internal panel: %s" % (panel or "none"), "keyboard light: %s" % (led or "none")]
+    machine = Machine()
+    bat, panel = machine.battery(), machine.panel()
+    found = ["battery: %s" % (bat["name"] if bat else "none"), "internal panel: %s" % (panel or "none")]
     if not bat:
         out.append(("lares", "no battery",
                     ['    // not loaded on this machine (it has no battery): silicon is the battery, CPU profiles, GPU modes and fans of a laptop',
@@ -93,11 +60,25 @@ def plan():
         out.append(("panorama", "no internal panel",
                     ['    // a DP connector is a DisplayPort socket here (on a laptop it is a USB-C one)',
                      '    "portLabels": { "usbc": "DisplayPort" }']))
-    if led != DEFAULT_LED:
-        out.append(("osd", "the keyboard light is %s" % (led or "not there"),
-                    ['    // the keyboard\'s light' if led else '    // no keyboard light on this machine: nothing watches for one',
-                     '    "kbd": { "device": "%s" }' % led]))
     return found, out
+
+
+def ask_programs(dry):
+    """Which programs may follow the theme: themectl's question, about those nobody answered for."""
+    tool = [sys.executable, "-B", os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "theme", "themectl")]
+    p = subprocess.run(tool + ["programs", "--json"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    try:
+        open_ = [a["name"] for a in json.loads(p.stdout) if a["here"] and a["said"] is None]
+    except ValueError:
+        return
+    if not open_:
+        return
+    print()
+    if dry or not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print("these programs can take the theme's colours, once you say so with `lares theme ask`: " + ", ".join(open_))
+        return
+    sys.stdout.flush()
+    subprocess.run(tool + ["ask"])
 
 
 def main(argv):
@@ -113,7 +94,6 @@ def main(argv):
     print("this machine: " + ", ".join(found))
     if not files:
         print("nothing to write: the defaults are right for it")
-        return 0
     for name, why, body in files:
         path = os.path.join(conf, name + ".jsonc")
         old = [p for p in jsonc.candidates(path) if os.path.exists(p)]   # its former name too (shell.jsonc for lares.jsonc)
@@ -132,6 +112,7 @@ def main(argv):
         with open(path, "x", encoding="utf-8") as f:
             f.write(head(name) + "{\n" + "\n".join(body) + "\n}\n")
         print("WROTE  %s (%s)" % (path, why))
+    ask_programs(dry)
     return 0
 
 

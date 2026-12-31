@@ -7,7 +7,6 @@ import "../../common/components"
 RaisedButton {
     id: btn
 
-    property color ground: Theme.surface
 
     radius: 8
     fontPixelSize: 12
@@ -15,7 +14,6 @@ RaisedButton {
     horizontalPadding: 12
     minWidth: 52
     shadowWidth: 4
-    surfaceColor: btn.ground
     plateauColor: Theme.buttonPlateau
     plateauHoverColor: Theme.buttonPlateauHover
     bevelColor: Theme.buttonBevel

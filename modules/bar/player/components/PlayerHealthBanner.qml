@@ -36,8 +36,6 @@ Item {
     property var health: null
     property string fontFamily: "Inter"
 
-    // The ground it is carved into (the card's fill) and the box's own fill.
-    property color surfaceColor: Theme.listBox
     property color boxColor: Theme.panelSunk
     property color bevelColor: Theme.bevel
     property color borderColor: Theme.border
@@ -125,7 +123,6 @@ Item {
         implicitHeight: Math.ceil(col.implicitHeight + root.padding * 2)
         height: implicitHeight
         baseRadius: root.radius
-        surfaceColor: root.surfaceColor
         bevelColor: root.bevelColor
         shadowColor: root._tint
         backgroundColor: root.boxColor
@@ -223,7 +220,6 @@ Item {
                 horizontalPadding: 12
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                surfaceColor: root.boxColor
                 plateauColor: root.buttonPlateauColor
                 plateauHoverColor: root.buttonPlateauHoverColor
                 bevelColor: root.buttonBevelColor

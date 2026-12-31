@@ -19,7 +19,7 @@
 # 2026-11-11 screenshot from dGPU-only mode showed exactly them without the board. One grab per variant; ink = the share of pixels that are not the
 # ground (a grab on an opaque ground: coverage reads as colour).
 #   COUNTED (the verdict): cached (as the popup has it), uncached (no layer), forcecard (the card's patch over a seated card), patchoff (the board
-#     draws the package itself) -- each must show the board's solid body.
+#     draws the package itself), solo (the small board of a machine with its graphics in the processor, as the popup has it) -- each must show the board's solid body.
 #   DIAGNOSTIC (printed, never the verdict; the ladder that names the cause when a counted one is empty): nolod (the board pack with its two texture
 #     reads returned as 0), noao (without its contact darkening), novert (the board with no vertex shader of its own: GLSL ES 1.00 on an ES
 #     context), mech_flat / mech_bias / mech_lod / mech_loop (one cached layer: a flat colour; the silkscreen read with a bias; at an explicit level;
@@ -45,7 +45,7 @@ OUT="${SBP_OUTARG:-${1:-${SCRATCH:-/tmp}/silicon-board}}"
 [ -n "$OUT" ] || { echo "$NAME RESULT FAIL (no outdir)"; exit 1; }
 mkdir -p "$OUT"
 QSB=/usr/lib/qt6/bin/qsb
-COUNTED="${VARIANTS:-cached uncached forcecard patchoff}"
+COUNTED="${VARIANTS:-cached uncached forcecard patchoff solo}"
 DIAG="nolod noao novert mech_flat mech_bias mech_lod mech_loop"
 [ -n "${VARIANTS:-}" ] && DIAG=""
 [ -n "${ARM:-}" ] && DIAG=""

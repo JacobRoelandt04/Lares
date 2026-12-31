@@ -5,6 +5,7 @@ import QtQuick
 import "data"
 import "../common/theme"
 import "../common/components"
+import "../common/locale"
 import "../common/icons"
 import "../common/components/Mix.js" as Mix
 import "../common/components/AppHue.js" as AppHue
@@ -125,9 +126,8 @@ Item {
     readonly property int startHour: card.st && card.st.config ? card.st.config.dayStartHour : 4
     readonly property color focusHue: card.focused !== "" ? card.hueOf(card.focused) : Theme.accent
 
-    readonly property var _monthNames: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     function _dm(date) {
-        return Number(date.substring(8, 10)) + " " + card._monthNames[Number(date.substring(5, 7)) - 1];
+        return Notation.day(Number(date.substring(8, 10)), Number(date.substring(5, 7)) - 1);
     }
     readonly property string weekLabel: card._dates.length === 7 ? card._dm(card._dates[0]) + " – " + card._dm(card._dates[6]) : ""
     readonly property string summaryText: {
@@ -392,7 +392,7 @@ Item {
             fontFamily: card.fontFamily
             fontPixelSize: 11
             show: todayArea.containsMouse
-            text: "Active time today, counted from " + card.startHour + ":00"
+            text: "Active time today, counted from " + (Notation.style.h12 ? Notation.hour(card.startHour) : card.startHour + ":00")
         }
         MouseArea {
             id: sessionArea
@@ -513,7 +513,6 @@ Item {
         ShadowBox {
             anchors.fill: parent
             baseRadius: card.radius
-            surfaceColor: Theme.surface
             bevelColor: Theme.bevel
             shadowColor: Theme.border
             backgroundColor: Theme.listBox

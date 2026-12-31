@@ -3,6 +3,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell.Io
 
+import "../system"
+
 // =============================================================================
 // SoundPlayer.qml -- play a sound file through PipeWire, one voice per KEY.
 //
@@ -28,7 +30,7 @@ Item {
     // The voices, by name; the last is the spare. Set it where the player is declared, not later
     // (a different length rebuilds the pool).
     property var keys: ["countdown", "pomodoro", "alarm", "spare"]
-    readonly property string soundDir: "/usr/share/sounds/freedesktop/stereo/"
+    readonly property string soundDir: SystemSounds.dir
 
     function _voice(key) {
         const i = root.keys.indexOf(key);

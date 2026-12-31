@@ -1,7 +1,7 @@
 #!/bin/sh
 # The detached owner of a system-update run.
 #
-#   helpers/update-run.sh [--kind <kind>] <run-dir> <command...>
+#   helpers/update-run.sh [--kind <kind>] [--apps <csv>] <run-dir> [command...]
 #
 # <kind> is what the run is, recorded in run.json and the marker: "update" (the default) or "undo" (pacman -U of
 # the packages a snapshot's undo plan names). Only an update counts as the last successful update.
@@ -35,6 +35,10 @@
 # the child EOF the moment the last writer closes, which would end every prompt
 # yay ever asks. Held open here, it never EOFs and any number of writers can
 # come and go -- which is what lets the shell die and a new one take over.
+#
+# IT RUNS IN ENGLISH, on a terminal it can name. The popup reads yay's and pacman's output by rules, and a translated "[Y/n]" or a
+# "15,15 MiB" matches none of them. LANGUAGE goes too: yay reads it before LC_ALL. TERM: a shell
+# started by the compositor has none, and then no editor or pager that yay opens can start; TerminalScreen.js draws this one.
 #
 # ABORTING is a 0x03 byte into that fifo: script(1) passes it to the pty, whose
 # line discipline turns it into a kernel-delivered SIGINT to the foreground
@@ -73,6 +77,8 @@ export SUDO_ASKPASS="${LARES_ASKPASS_HELPER:-$SELF_DIR/../llm_tools/askpass.py}"
 export LARES_ASKPASS_SOCKET="${LARES_ASKPASS_SOCKET:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/lares-askpass-update.sock}"
 export LARES_ASKPASS_RETRY=1
 export LARES_ASKPASS_TIMEOUT="${LARES_ASKPASS_TIMEOUT:-300}"
+export LC_ALL=C.UTF-8 TERM=xterm-256color
+unset LANGUAGE
 
 # THE INHIBITOR wraps the command rather than being taken by the shell, so it
 # is held for exactly as long as the run lasts -- released on success, on
@@ -91,16 +97,44 @@ if [ "${1:-}" = "--kind" ]; then
     shift 2
 fi
 
-RUNDIR="${1:?usage: update-run.sh [--kind <kind>] <run-dir> <command...>}"
+APPS=""
+if [ "${1:-}" = "--apps" ]; then
+    [ "$KIND" = update ] || exit 2
+    APPS="$2"
+    shift 2
+fi
+RUNDIR="${1:?usage: update-run.sh [--kind <kind>] [--apps <csv>] <run-dir> [command...]}"
 shift
 CMD="$*"
-[ -n "$CMD" ] || { echo "update-run.sh: no command given" >&2; exit 2; }
 
 # yay's sudo must ask through SUDO_ASKPASS (see above). The run records the
 # command as it really ran.
 case "$CMD" in
     yay|"yay "*) CMD="yay --sudo '$SELF_DIR/sudo-askpass'${CMD#yay}" ;;
 esac
+
+# One supervised transaction, in display order. Record the plan and the boundaries
+# in the transcript so a viewer joining halfway knows which parser to use.
+# Only fixed commands, never names or versions from a remote.
+if [ -n "$APPS" ]; then
+    plan="${CMD:+yay,}$APPS"
+    export LARES_UPDATE_TOOL="$SELF_DIR/../tools/lib/update_sources.py"
+    rest=$APPS
+    while [ -n "$rest" ]; do
+        source=${rest%%,*}
+        case $source in
+            flatpak) job="flatpak update" ;;
+            snap) job="snap refresh" ;;
+            npm) job='python3 -B "$LARES_UPDATE_TOOL" npm' ;;
+            *) echo "update-run.sh: unknown source" >&2; exit 2 ;;
+        esac
+        CMD="${CMD:+$CMD && }printf '\\nLares: updating $source\\n' && $job"
+        [ "$rest" != "$source" ] || break
+        rest=${rest#*,}
+    done
+    CMD="printf 'Lares: sources $plan\\n' && $CMD"
+fi
+[ -n "$CMD" ] || { echo "update-run.sh: no command given" >&2; exit 2; }
 
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/lares/system-update"
 MARKER="$STATE_DIR/last-run.json"

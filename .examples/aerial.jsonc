@@ -4,10 +4,11 @@
 // default, so deleting any line changes nothing. `//` and `/* */` comments are allowed. A value out of range is ignored with ONE
 // warning in the log; the default stands for it. The VPN popup's auto-tunnel switch rewrites only the `"autoTunnel"` line.
 {
-    // Raise the ProtonVPN tunnel by itself when you join a Public (not marked Trusted) network. It waits for a login page
+    // Raise a VPN tunnel by itself when you join a Public (not marked Trusted) network. It waits for a login page
     // (the NET pad) and rises once the network passes. Every new network is Public until you mark it Trusted.
     "autoTunnel": true,
-    // Where that tunnel goes: "fastest", or a country by its two-letter code ("BE").
+    // Where that tunnel goes: "fastest" or a country by its two-letter code ("BE"), both ProtonVPN's, or a VPN saved in
+    // NetworkManager by its name there ("vpn:Office"). One of those is never raised by itself unless it is named here.
     "autoTunnelTo": "fastest",
     // Which networks count for it: "any" | "wifi" (a cable never raises it).
     "autoTunnelOn": "any",
@@ -15,7 +16,7 @@
     "newNetworks": "public",
     // How long a Bluetooth search runs (the BT SCAN button), seconds, 5..600.
     "searchSeconds": 30,
-    // How long the laptop is visible to other Bluetooth devices (the beacon LED), seconds, 10..3600.
+    // How long this computer is visible to other Bluetooth devices (the beacon LED), seconds, 10..3600.
     "visibleSeconds": 180,
     // The speed test (Cloudflare): the most it may transfer, in MB, 1..5000.
     "speedTest": { "capMB": 200 },
@@ -26,6 +27,22 @@
     // The figures on the bar's network half: whether they come at all, and from how many megabits a second (they stay until half of it).
     // With "traffic": false the traffic is not read at all while the popup is shut. 1 .. 999.
     "bar": { "traffic": true, "trafficFromMbps": 10 },
+    // Traffic that does not count in the live rates (the bar, the popup) and in the data use per network. The system monitor still shows all of it.
+    // An entry is a program's name, or an object that must match in every key it has:
+    //   "process"  the program's, its file's or its script's name (any case)
+    //   "cmd"      a piece of the whole command line (any case)
+    //   "dest"     the other end: "lan" (private, link-local or multicast), an address, or a range of them ("192.168.0.0/24")
+    //   "port"     a local or remote port, or a range ("47998-48000")
+    // It needs the system monitor's collector (`lares setup R8`); without it the list is not used. [] (the default): everything counts.
+    // To leave out what is sent to a TV or a speaker in the house, take from these (what a browser downloads still counts):
+    //   "sunshine",                                                                 Moonlight
+    //   "lares-cast", "fluxcast", "gnome-network-displays", "miracle-wfdctl",       Miracast
+    //   "pipewire", "uxplay", "shairport-sync", "owntone",                          AirPlay
+    //   "catt", "mkchromecast", "go-chromecast", "minidlnad", "rygel", "gerbera",   Chromecast, DLNA
+    //   { "process": "chromium", "dest": "lan" }, { "process": "chrome", "dest": "lan" }, { "process": "brave", "dest": "lan" },
+    //   { "process": "vivaldi-bin", "dest": "lan" }, { "process": "vlc", "dest": "lan" }, { "process": "ffmpeg", "dest": "lan" },
+    //   { "process": "gst-launch-1.0", "dest": "lan" }
+    "trafficExclude": [],
     // A Bluetooth device's battery is told at these percentages (at most four, 1 .. 50 each; [] = never), once each on the way down.
     "btLow": [20, 10],
     // The popup's sounds (the globe, the drawers). How loud they are is the mockup's.

@@ -31,7 +31,6 @@ Item {
     property string fontFamily: "Inter"
     property BridgeStyle style: BridgeStyle {}
     property Item overlayItem: null
-    property color ground: Theme.listBox
 
     signal back
     // Mirror and Desktop run on the phone's own screen in the popup: the face starts the cast (in this mode, recording when Record
@@ -116,7 +115,6 @@ Item {
         labelsVisible: false
         swipeEnabled: false
         overlayItem: page.overlayItem
-        trackSurfaceColor: page.ground
         trackRadiusOverride: page.style.boxRadius
         pillRadiusOverride: Math.max(0, page.style.boxRadius - 3)
         // The device's mode is the truth: a click is a wish, shown at once and put back by PrefWish when it did not take.
@@ -141,7 +139,6 @@ Item {
         baseWidth: width
         baseHeight: height
         baseRadius: page.style.boxRadius
-        surfaceColor: page.ground
         backgroundColor: Theme.panelSunk
         bevelColor: Theme.bevel
         shadowColor: Theme.border
@@ -171,7 +168,6 @@ Item {
                 GrooveToggle {
                     x: row.width - page.style.boxPadding - width
                     anchors.verticalCenter: parent.verticalCenter
-                    surfaceColor: Theme.panelSunk
                     grooveColor: Theme.headerBox
                     checked: wish.value(row.modelData.pref) === true
                     onToggled: c => wish.set(row.modelData.pref, c)
@@ -229,7 +225,6 @@ Item {
         height: page.style.buttonHeight
         fontFamily: page.fontFamily
         fontPixelSize: page.style.bodySize + 1
-        surfaceColor: page.ground
         accent: page._job === null
         // the cast that runs in this mode and with this Record is shown; another one is started over it
         text: page._job !== null ? "Stop" : (page._castMode && page._casting && page.service.castMode === page._mode && page.service.castRecording === page._record ? "Show" : "Start")

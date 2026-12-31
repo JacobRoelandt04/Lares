@@ -144,7 +144,6 @@ Item {
         text: "Process articles"
         accent: true
         fontFamily: root.fontFamily
-        surfaceColor: Theme.surface
         onClicked: root.processRequested()
     }
 

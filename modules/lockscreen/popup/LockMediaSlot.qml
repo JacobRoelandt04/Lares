@@ -122,7 +122,6 @@ Item {
         ShadowBox {
             anchors.fill: parent
             baseRadius: root.radius
-            surfaceColor: Theme.surface
             backgroundColor: Theme.listBox
             bevelColor: Theme.bevel
             shadowColor: Theme.border
@@ -206,7 +205,6 @@ Item {
                         : tb.modelData === "next" ? "\u{F04AD}"
                         : (root.playing ? "\u{F03E4}" : "\u{F040A}")
                     accent: tb.modelData === "toggle"
-                    surfaceColor: Theme.listBox
                     plateauColor: Theme.buttonPlateau
                     plateauHoverColor: Theme.buttonPlateauHover
                     bevelColor: Theme.buttonBevel

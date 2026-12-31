@@ -20,38 +20,11 @@ import shutil
 import time
 
 from . import plan as planlib
+from . import state  # noqa: F401  (puts tools/lib on the path)
 from . import procs
 from . import vscode
 
-# kitty's options that take a value (kitty --help, 0.50): everything else before the program is a flag.
-KITTY_VALUE = {"-o", "--override", "-T", "--title", "--class", "--app-id", "--name", "--os-window-tag", "-c", "--config",
-               "-d", "--directory", "--working-directory", "--session", "--listen-on", "--start-as", "--instance-group",
-               "-w", "--watcher", "--position", "--wait-for-single-instance-window-close"}
-KITTY_DIR = {"-d", "--directory", "--working-directory"}
-
-
-def split_kitty(argv):
-    """kitty's argv -> (options without any working directory, the program's argv)."""
-    opts, i = [], 1
-    while i < len(argv):
-        a = argv[i]
-        if a == "--":
-            return opts, argv[i + 1:]
-        if a.startswith("--") and "=" in a:
-            if a.split("=", 1)[0] not in KITTY_DIR:
-                opts.append(a)
-        elif a in KITTY_VALUE:
-            if a not in KITTY_DIR:
-                opts.extend(argv[i:i + 2])
-            i += 1
-        elif a.startswith("-") and len(a) > 1:
-            if not (len(a) > 2 and a[:2] == "-d" and not a.startswith("--")):
-                opts.append(a)
-        else:
-            return opts, argv[i:]
-        i += 1
-    return opts, []
-
+import programs
 
 class Desktops:
     """The installed .desktop entries, enough to start an app the way its launcher does."""
@@ -228,15 +201,15 @@ def capture(hy, proc, paths, rules, desktops=None, env=None):
                "pid": c["pid"], "count": 1, "argv": argv, "cwd": cwd, "launch": None, "selfRestore": False,
                "skip": False, "why": ""}
         rule = rules.get("apps", {}).get(c.get("class")) or rules.get("apps", {}).get(c.get("initialClass")) or {}
-        # A kitty window keeps any class (`kitty --class x`): the PROCESS says it is a terminal.
-        is_kitty = bool(argv) and os.path.basename(argv[0]) == "kitty" and "kitty" in rules.get("terminals", [])
-        if is_kitty:
+        # A terminal's window may have any class (`kitty --class x`): the PROCESS says it is one.
+        term_name = programs.terminal_name(argv)
+        if term_name and term_name in rules.get("terminals", []):
             app["kind"] = "terminal"
-            app["name"] = "kitty"
+            app["name"] = term_name
             if c["pid"] not in term_cache:
                 term_cache[c["pid"]] = procs.terminal_windows(proc, c["pid"], paths.runtime_base, paths.home, me)
             wins = term_cache[c["pid"]]
-            opts, program = split_kitty(argv)
+            opts, program = programs.split(argv)
             term = {"opts": opts, "program": program, "shell": False, "cwd": cwd, "job": None, "rootArgv": []}
             if wins:
                 w0 = wins[0]
@@ -248,9 +221,9 @@ def capture(hy, proc, paths, rules, desktops=None, env=None):
                     term["job"] = {"tops": [{"argv": t["argv"]} for t in j["tops"]],
                                    "typed": j["typed"], "root": j["root"], "claude": j["claude"]}
                 if len(wins) > 1:
-                    app["why"] = "%d terminals in one kitty process: the first is restored" % len(wins)
+                    app["why"] = "%d terminals in one %s process: the first is restored" % (len(wins), term_name)
             app["terminal"] = term
-            app["launch"] = [argv[0]] + (["--directory", term["cwd"]] if term["cwd"] else []) + opts + program
+            app["launch"] = programs.join(argv[0], term["cwd"], opts, program)
         else:
             name, entry = desktops.find(c.get("class"), c.get("initialClass"), argv)
             if entry:

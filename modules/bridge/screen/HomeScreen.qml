@@ -6,7 +6,6 @@ import ".."
 import "../../common/theme"
 import "../../common/components"
 import "../data/BridgeModel.js" as Model
-import "../../common/components/Mix.js" as Mix
 
 // =============================================================================
 // HomeScreen.qml -- the phone's home screen: the device's name (a click opens the device menu), ONE line of what is going on
@@ -35,7 +34,6 @@ Item {
     property string fontFamily: "Inter"
     property BridgeStyle style: BridgeStyle {}
     property Item overlayItem: null
-    property color ground: Theme.listBox
     // the room the home screen lives in: below the status bar, above the home indicator (the face's own numbers)
     property real roomTop: 0
     property real roomHeight: height
@@ -246,7 +244,6 @@ Item {
                 labelSize: home.style.tileLabelSize
                 labelGap: home.style.tileLabelGap
                 fontFamily: home.fontFamily
-                surfaceColor: home.ground
                 glyph: tile.spec.glyph
                 label: tile.spec.id === "ring" && home._ringArmed ? "Hold" : tile.spec.label
                 enabledLook: tile.info.ok

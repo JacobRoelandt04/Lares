@@ -38,6 +38,10 @@ Item {
     // an undo prints "loading packages..." first, which an update reads as its AUR install, and
     // its table rows have no repo column, which an update reads as AUR packages.
     property string runKind: "update"
+    property var appStages: []
+    property bool appsOnly: false
+    property string appStage: ""
+    property string _appError: ""
 
     // ---- Top-level state (read-only to consumers) ----
     property string phase: "INITIAL"
@@ -217,6 +221,13 @@ Item {
     signal phaseEntered(string phaseId, string label)
     signal subPhaseEntered(string subId, string label)
     signal packageEvent(string name, string verb, string detail)
+    // The run changes packages, or runs pacman's hooks for it: from here on stopping it leaves half an update. Never false again
+    // in the same run.
+    property bool packagesTouched: false
+    // The phase whose menu (Packages to exclude, Diffs to show...) has had its answer: the phase stays while yay works on it, or
+    // opens an editor, and the question is no longer up.
+    property string answeredPhase: ""
+
     signal promptOpened(string kind, string raw)
     signal promptClosed(string kind)
 
@@ -409,12 +420,24 @@ Item {
     property int exitCode: -1
     function finish(exitCode) {
         root.exitCode = exitCode;
+        if (root.appStage) root._closePrompt();
+        // Stopped by the user (Stop, or Ctrl-C from a terminal: 130): what the tools say about being interrupted is no error.
+        if (exitCode !== 0 && (exitCode === 130 || (root.backend && root.backend.stopAsked === true))) {
+            _errors.clear();
+            root.errorCount = 0;
+            _closePrompt();
+            _setSubPhase("", "");
+            _setPhase("STOPPED", Work.endLabel(root.runKind, false, true));
+            return;
+        }
         if (exitCode !== 0) {
             // The process said it failed. If no line above explained why,
             // the exit status is the explanation there is -- a run that
             // ends non-zero with an empty error list still ended non-zero,
             // and "Update complete" over it would be a lie.
-            if (root.errorCount === 0)
+            if (root.appStage)
+                root._addError(Work.apps[root.appStage], root._appError || "exit status " + exitCode);
+            else if (root.errorCount === 0)
                 root._addError(root.runKind === "undo" ? "undo" : "yay", "exit status " + exitCode);
             if (root.phase !== "FINAL_ERRORS")
                 _setPhase("FAILED", Work.endLabel(root.runKind, false));
@@ -523,6 +546,10 @@ Item {
     }
 
     function reset() {
+        root.appStages = [];
+        root.appsOnly = false;
+        root.appStage = "";
+        root._appError = "";
         _setPhase("INITIAL", "Waiting…");
         _setSubPhase("", "");
         root._dbSyncCount = 0;
@@ -561,6 +588,8 @@ Item {
         root.snapshotState = ""; root.snapshotProgress = -1;
         root.snapshotCode = ""; root.snapshotText = ""; root.snapshotShort = "";
         root.exitCode = -1;
+        root.packagesTouched = false;
+        root.answeredPhase = "";
         root.noticeCount = 0;
         root._noticeSeen = ({});
         _packages.clear(); _hooks.clear();
@@ -639,7 +668,7 @@ Item {
         if (raw == null || root.awaitingUserInput) return;
         const t = String(raw).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").trim();
         if (!/\[[yY]\/[nN]\]\s*[:?]?\s*$/.test(t)) return;
-        root._matchYesNoPrompt(t);
+        root._matchYesNoPrompt(t.replace(/[:?]$/, ""));
     }
     // The yes/no questions, from the tail or from the committed line (which
     // then carries the echoed answer after the "[y/N]").
@@ -678,6 +707,7 @@ Item {
     }
 
     function _progressRow(raw) {
+        if (root.appStage) return;
         // Length guard, same reason as the package table: a progress row is a
         // short, fixed-shape line. The lazy `(\S+?)` in the per-file pattern
         // backtracks catastrophically over a multi-kilobyte redraw segment,
@@ -787,6 +817,7 @@ Item {
     // Route the live screen rows (cursor-addressed, never newline-terminated)
     // through the same narrow progress reader as the tail preview.
     function processScreenRows(rows) {
+        if (root.appStage) return;
         if (!rows) return;
         for (let i = 0; i < rows.length; i++) root._progressRow(rows[i]);
     }
@@ -983,6 +1014,39 @@ Item {
         }
     }
 
+    // A reattached viewer reads the same boundaries as one watching live.
+    // Once yay has ended, its parser must never see another manager's tables,
+    // prompts echoed on the PTY, progress redraws or error messages.
+    function _appLine(line) {
+        if (!root.appStage && !line.startsWith("Lares: ")) return false;
+        const plan = line.match(/^Lares: sources ([a-z,]+)$/);
+        if (plan && root.runKind === "update" && root.phase === "INITIAL") {
+            const keys = plan[1].split(",");
+            root.appStages = keys.filter(k => Object.keys(Work.apps).includes(k));
+            root.appsOnly = keys[0] !== "yay";
+            return true;
+        }
+        const start = line.match(/^Lares: updating ([a-z]+)$/);
+        if (start && root.appStages.includes(start[1])) {
+            _closePrompt();
+            _closeHooks();
+            _setSubPhase("", "");
+            root.currentInstalling = "";
+            root.packagesTouched = true;
+            root._appError = "";
+            root.appStage = start[1];
+            _setPhase("APP_" + start[1].toUpperCase(), "Updating " + Work.apps[start[1]]);
+            return true;
+        }
+        if (!root.appStage) return false;
+        if (line.trim()) {
+            _closePrompt();
+            if (/^(error:|npm (error|ERR!)|failed)/i.test(line))
+                root._appError = line.trim().slice(0, 240);
+        }
+        return true;
+    }
+
     function processLine(raw) {
         let line = raw == null ? "" : String(raw);
         // A line redrawn with bare carriage returns (curl's meter; no cursor
@@ -1000,6 +1064,7 @@ Item {
         // AFTER the cleanup: `_recentLines` is what a prompt's context is
         // drawn from, and a line with escape residue in it reads as noise
         // wherever it is shown.
+        if (root._appLine(line)) return;
         root._noteLine(line);
 
         // === Notices ===
@@ -1384,6 +1449,7 @@ Item {
 
         // === Pre / post transaction hooks ===
         if (line === ":: Running pre-transaction hooks...") {
+            root.packagesTouched = true;
             _setSubPhase("L4_PREHOOKS", "Running pre-install hooks");
             root.hooksDone = 0; root.hooksStarted = 0; root.hooksTotal = 0; root.currentHook = "";
             root.currentDkmsOp = ""; root.currentInitramfsKernel = ""; root.currentInitramfsHook = "";
@@ -1417,6 +1483,7 @@ Item {
 
         // === Processing package changes ===
         if (line === ":: Processing package changes...") {
+            root.packagesTouched = true;
             // The counters are cleared BEFORE the sub-phase is announced.
             // `_setSubPhase` emits, and a listener that reads the install
             // figures on that signal would otherwise read the PREVIOUS
@@ -1661,6 +1728,13 @@ Item {
         function onPreviewUpdated(text) { root.processPromptTail(text); }
         function onScreenRows(rows) { root.processScreenRows(rows); }
         function onStarted() { root.reset(); }
+        // A menu's answer ends the question at once. A yes / no ends on its own line, which comes back with the answer on it and
+        // would open it again.
+        function onAnswered() {
+            if (root.phase.indexOf("PROMPT_") !== 0) return;
+            root.answeredPhase = root.phase;
+            root._closePrompt();
+        }
         function onExited(code, status) { root.finish(code); }
     }
 

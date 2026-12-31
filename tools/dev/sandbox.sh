@@ -57,9 +57,9 @@
 # long-lived caller (an interactive shell) keeps one idle watcher per sandbox
 # until it exits.
 #
-# MOCKUP_REPO. A mockup run from the copy saves into the tree the copy is made
-# of: Save to mockup and the control panel's profiles write the real config,
-# not a copy the next sync puts back (docs/contracts/mockup_framework.md). So the copy's command gets MOCKUP_REPO=<this config> unless the
+# MOCKUP_REPO. A mockup run from the copy belongs to the tree the copy is made
+# of: the control panel's profiles are written there, not into a copy the next
+# sync puts back (docs/contracts/mockup_framework.md). So the copy's command gets MOCKUP_REPO=<this config> unless the
 # caller set it: its own value wins (a probe's scratch repo), and an EMPTY one
 # keeps every write in the copy. By itself such a run writes nothing there but
 # the derived default.json profile, and that only while the copy's mockup file
@@ -77,6 +77,8 @@ export QS_DISABLE_CRASH_HANDLER="${QS_DISABLE_CRASH_HANDLER-1}"
 # THE ICON THEME of a sandboxed quickshell is Papirus unless the caller says otherwise: the shell takes it from QS_ICON_THEME at start
 # (tools/shell/lares-supervise exports what GTK reports), and a bare quickshell has no theme, so every icon would be the fallback.
 export QS_ICON_THEME="${QS_ICON_THEME-Papirus}"
+# A TIME is written the same on every machine that runs a probe: 24 hours, the day first (the shell takes its notation from LC_TIME).
+export LC_TIME="${LC_TIME-C.UTF-8}"
 SANDBOX="${SANDBOX:-${SCRATCH:-/tmp}/lares-sandbox}"
 LARES_RT="$ROOT/tools/dev/lares_runtime.py"
 

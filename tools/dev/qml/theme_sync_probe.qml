@@ -103,11 +103,9 @@ ShellRoot {
                     ]
                     currentTab: "normal"
                     swipeEnabled: false
-                    trackSurfaceColor: Theme.surface
                     trackBevelColor: Theme.border
                     trackShadowColor: Theme.headerBoxShadow
                     trackBackgroundColor: Theme.panelSunk
-                    pillSurfaceColor: Theme.panelSunk
                     pillBevelColor: Theme.accentBevel
                     pillShadowColor: Theme.buttonShadow
                     pillBackgroundColor: Theme.accent
@@ -182,7 +180,6 @@ ShellRoot {
                             text: modelData.t
                             accent: modelData.a
                             enabled: modelData.e
-                            surfaceColor: Theme.listBox
                             plateauColor: Theme.buttonPlateau
                             plateauHoverColor: Theme.buttonPlateauHover
                             bevelColor: Theme.buttonBevel
@@ -203,7 +200,6 @@ ShellRoot {
                     width: parent.width
                     height: rowCol.implicitHeight + 16
                     baseRadius: 14
-                    surfaceColor: Theme.surface
                     bevelColor: Theme.bevel
                     shadowColor: Theme.border
                     backgroundColor: Theme.listBox
@@ -226,7 +222,6 @@ ShellRoot {
                             mutedColor: Theme.textMuted
                             faintColor: Theme.textFaint
                             boxColor: Theme.headerBox
-                            boxSurfaceColor: Theme.listBox
                             boxBevelColor: Theme.headerBoxBevel
                             boxShadowColor: Theme.headerBoxShadow
                             errorColor: Theme.error
@@ -273,7 +268,6 @@ ShellRoot {
                     width: parent.width
                     height: 96
                     baseRadius: 14
-                    surfaceColor: Theme.surface
                     bevelColor: Theme.bevel
                     shadowColor: Theme.border
                     backgroundColor: Theme.listBox
@@ -290,6 +284,40 @@ ShellRoot {
                         boxColor: Theme.headerBox
                         barColor: Theme.listBox
                         rowBarColor: Theme.headerBox
+                    }
+                }
+            }
+        }
+
+        // A separate strip, outside the theme clock's picture. Each pair
+        // changes one input underneath the shape or behind the thumb.
+        Row {
+            id: edges
+            x: win.width
+            Repeater {
+                model: 6
+                delegate: Rectangle {
+                    id: swatch
+                    required property int index
+                    width: 56
+                    height: 48
+                    color: index < 4 ? (index % 2 ? "white" : "black") : Theme.surface
+                    ShadowBox {
+                        visible: swatch.index < 4
+                        anchors.fill: parent
+                        anchors.margins: 12
+                        raised: swatch.index < 2
+                        bevelWidth: 9
+                        shadowWidth: 9
+                        backgroundColor: Theme.buttonPlateau
+                        shadowColor: Theme.buttonShadow
+                        bevelColor: Theme.bevel
+                    }
+                    GrooveToggle {
+                        visible: swatch.index >= 4
+                        anchors.centerIn: parent
+                        opacity: 0.5
+                        onColor: swatch.index === 4 ? "red" : "blue"
                     }
                 }
             }
@@ -336,6 +364,7 @@ ShellRoot {
             running: true
             onTriggered: {
                 console.log("SYNC fadeMs=" + win.fadeMs + " from=" + Theme.mode);
+                edges.grabToImage(r => r.saveToFile(win.outDir + "/edges.png"), Qt.size(336, 48));
                 Theme.toggleMode();
             }
         }

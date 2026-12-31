@@ -19,7 +19,6 @@ Item {
     property Item overlayItem: null
     property string fontFamily: "Inter"
     property real fontSize: 11
-    property color ground: Theme.listBox
     property real maxWidth: 240
     signal picked(Item from)
 
@@ -52,7 +51,6 @@ Item {
     ShadowBox {
         anchors.fill: parent
         baseRadius: 7
-        surfaceColor: chip.ground
         backgroundColor: Theme.panelSunk
         bevelColor: Theme.bevel
         shadowColor: Theme.border

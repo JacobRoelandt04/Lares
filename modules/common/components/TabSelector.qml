@@ -27,11 +27,7 @@ import "../scroll"
 //
 // Two laws hold the drawing together:
 //
-//   THE PILL SITS IN THE GROOVE, IT DOES NOT PAINT OVER IT. What a raised
-//   ShadowBox lays outside its edge is an opaque apron, and the track's own
-//   inset shadow lives in exactly the `pillInset` px the pill is held away
-//   from the edge by. So `pillShadowWidth` < `pillInset`, always -- see the
-//   measurement at that property.
+//   Keep the pill shadow within the groove so its outer edge stays distinct.
 //
 //   THE PILL'S PLACE IS A FRACTION OF THE TRACK, NOT A PIXEL. Hosts resize
 //   this selector while it is running, and a pill animated in pixels stalls,
@@ -73,7 +69,6 @@ Item {
     // which is the shell's one selector), so a host that passes nothing wears
     // the theme in both modes; a literal here would leave a light pill
     // on a dark card. A host overrides only to wear a different ground.
-    property color trackSurfaceColor: Theme.surface
     property color trackBevelColor: Theme.border
     property color trackShadowColor: Theme.headerBoxShadow
     property color trackBackgroundColor: Theme.panelSunk
@@ -102,36 +97,13 @@ Item {
     // highlight inside the edge, the edge, a drop shadow falling outward
     // onto the track. Same treatment as RaisedButton, so the pill and the
     // prompt's buttons read as the same material at the same height.
-    property color pillSurfaceColor: Theme.panelSunk       // the track it stands on
     property color pillBevelColor: Theme.accentBevel       // highlight inside its edge
     property color pillShadowColor: Theme.buttonShadow     // drop shadow on the track
     property color pillBackgroundColor: Theme.accent       // the plateau
     // A highlight is a thin line, a shadow spreads -- tuned separately, as on
     // the buttons.
     property real pillBevelWidth: 1.5
-    // THE APRON MAY NOT REACH THE TRACK'S EDGE.
-    //
-    // What a raised ShadowBox paints OUTSIDE its edge is a drop shadow
-    // `pillShadowWidth` wide, and with `shadowToAlpha` off -- which is what
-    // this is -- that band is OPAQUE: the pill's own surface colour shaded
-    // down to the shadow, laid over whatever is beneath it. Beneath it is the
-    // TRACK'S OWN INSET SHADOW, which lives in exactly the `pillInset` px the
-    // pill is held away from the track's edge by.
-    //
-    // At 3 -- the same number as the inset -- the apron would reach the
-    // track's edge and repaint the groove out of existence, so the border
-    // would read as THINNING wherever the pill stands. MEASURED in light
-    // mode, reading inward from the track's top edge: bare track goes
-    // 188, 213, 223 (dark at the edge, easing into the fill), and under the
-    // pill it goes 225, 219, 200 -- the same ramp upside down, because that
-    // is the PILL's shadow and the groove is gone. Obvious in the dark
-    // theme, where the rim above and below the pill simply vanishes.
-    //
-    // Half the inset stops the apron halfway across the groove and leaves the
-    // darkest part of it -- the pixel at the edge itself -- untouched. The
-    // invariant, not the number, is the point: apron < inset. What stands
-    // proud may not paint over the channel it stands in. Derived from the
-    // inset so a host that widens the channel cannot break it by accident.
+    // Leave the outside half of the track inset clear of the pill shadow.
     property real pillShadowWidth: root.pillInset * 0.5
     property real pillShadowEdgeAlpha: 0.9
 
@@ -292,7 +264,7 @@ Item {
 
     // THE STRETCH MAY NOT TAKE THE PILL OUT OF THE CHANNEL IT RUNS IN.
     // At either end of the track there is only `pillInset` of room, and the
-    // apron needs its own width out of that, so the elongation is capped at
+    // shadow needs its own width out of that, so the elongation is capped at
     // whatever is left. Anywhere but the last few pixels of travel the cap is
     // far above `squishMax` and does nothing at all.
     readonly property real _stretchAlong: {
@@ -468,7 +440,6 @@ Item {
         baseWidth: width
         baseHeight: height
         baseRadius: root._trackRadius
-        surfaceColor: root.trackSurfaceColor
         bevelColor: root.trackBevelColor
         shadowColor: root.trackShadowColor
         backgroundColor: root.trackBackgroundColor
@@ -510,7 +481,6 @@ Item {
         baseHeight: Math.max(0, root._horizontal ? root.height - root.pillInset * 2 : root._slotLength - root.pillInset * 2)
         baseRadius: root._pillRadius
         raised: true
-        surfaceColor: root.pillSurfaceColor
         bevelColor: root.pillBevelColor
         shadowColor: root.pillShadowColor
         backgroundColor: root.pillBackgroundColor
@@ -599,7 +569,11 @@ Item {
                 // no shader, no per-frame script — so it needs no gating.
                 TabLabel {
                     id: baseLabel
-                    anchors.centerIn: parent
+                    // Snap on TabSelector's grid rather than tabCell's local
+                    // coordinates so a resizing selector moves every label
+                    // monotonically without sawtooth rounding jumps.
+                    x: Math.round(tabCell.x + (tabCell.width - baseLabel.implicitWidth) / 2) - tabCell.x
+                    y: Math.round(tabCell.y + (tabCell.height - baseLabel.implicitHeight) / 2) - tabCell.y
                     tint: root.textColor
                     iconText: tabCell.modelData.icon || ""
                     labelText: tabCell.modelData.label || ""

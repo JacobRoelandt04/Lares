@@ -8,7 +8,12 @@
 //   SCAN_SCRIPT                 one short `sh` (args: drm root, usb root, evdi module path)
 //   parseScan(text)             -> { connectors, displayLinkUsb, evdiLoaded }
 //   nvidiaHdmi(connectors)      silicon's fact: an HDMI-A connector of an NVIDIA card reads connected
+//   cardHdmi(connectors)        the same of a machine whose one graphics chip is a card: an HDMI-A connector of any card on the bus
+//   hdmiAsleep(connectors, cards) is the laptop's HDMI port on the NVIDIA card, so gone when Integrated mode switches that off: no when another
+//                               card has one, no when the NVIDIA card (of `cards`, the machine file's: `ports` as last seen, null for never) has none
 //   connectedSince(prev, connectors, now)   the map name -> ms a connector became connected
+//   isPanel(name, prefix)       is this output the machine's own panel: an output whose name starts with `prefix`, or, with "", one on a connector only
+//                               a panel has
 //
 // A connector: { name "DP-1", dir "card1-DP-1", card "card1", type "DP", index 1, driver "i915" |
 // "xe" | "nvidia" | "evdi" | "", vendor "0x8086" (the card's PCI vendor; "" for a platform device
@@ -83,6 +88,21 @@ function nvidiaHdmi(connectors) {
             return true;
     }
     return false;
+}
+
+function cardHdmi(connectors) {
+    return (connectors || []).some(function (c) { return c.vendor !== "" && c.type === "HDMI-A" && c.status === "connected"; });
+}
+
+function hdmiAsleep(connectors, cards) {
+    var nvidia = (cards || []).filter(function (c) { return c.driver === "nvidia" || String(c.id).indexOf("10de:") === 0; });
+    var portless = nvidia.length > 0 && nvidia.every(function (c) { return !!c.ports && !c.ports.some(function (p) { return p.indexOf("HDMI-A-") === 0; }); });
+    return !portless && !(connectors || []).some(function (c) { return c.type === "HDMI-A" && c.vendor !== "" && !c.nvidia; });
+}
+
+function isPanel(name, prefix) {
+    var n = String(name || "").toLowerCase(), p = String(prefix || "").toLowerCase();
+    return p !== "" ? n.indexOf(p) === 0 : /^(edp|lvds|dsi)-/.test(n);
 }
 
 // Keyed by the connector name ("DP-1": the Hyprland output's name, which is unique). A connector keeps the instant it first read connected, until it reads anything else.

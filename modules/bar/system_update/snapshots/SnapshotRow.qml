@@ -4,6 +4,7 @@ import QtQuick
 
 import "../../../common/theme"
 import "../../../common/components"
+import "../../../common/locale"
 import "SnapshotWords.js" as Words
 
 // =============================================================================
@@ -113,7 +114,7 @@ Item {
             Qt.callLater(() => { if (card.open && card._isBtrfs && !card.filesPlan) card.wantsFiles(); });
     }
 
-    readonly property var _when: card._has ? Words.whenText(card.row.timeMs, card.nowMs) : ({ text: "", nextMs: -1 })
+    readonly property var _when: card._has ? Words.whenText(card.row.timeMs, card.nowMs, Notation.style) : ({ text: "", nextMs: -1 })
     signal wakeAt(real ms)
     on_WhenChanged: card.wakeAt(card._when.nextMs)
 
@@ -138,7 +139,6 @@ Item {
     ShadowBox {
         anchors.fill: parent
         baseRadius: card.cardRadius
-        surfaceColor: Theme.surface
         backgroundColor: Theme.listBox
         bevelColor: Theme.bevel
         shadowColor: Theme.border
@@ -499,7 +499,7 @@ Item {
                                     wrapMode: Text.WrapAnywhere
                                     text: String(card._etcDiffs[eitem.path] || "Loading diff...")
                                     color: Theme.textPrimary
-                                    font.family: "Consolas"
+                                    font.family: Fonts.mono
                                     font.pixelSize: 10
                                 }
                             }
@@ -525,7 +525,6 @@ Item {
                         height: 30
                         width: Math.ceil(implicitWidth)
                         fontFamily: card.fontFamily
-                        surfaceColor: Theme.listBox
                         enabled: !card.runActive && !card.busy && Words.undoable(card.plan)
                         onClicked: card.undoRequested()
                     }
@@ -535,7 +534,6 @@ Item {
                         height: 30
                         width: Math.ceil(implicitWidth)
                         fontFamily: card.fontFamily
-                        surfaceColor: Theme.listBox
                         enabled: !card.busy
                         onClicked: card.keepRequested(!(card._has && card.row.keep))
                     }
@@ -548,7 +546,6 @@ Item {
                     height: 30
                     width: Math.ceil(implicitWidth)
                     fontFamily: card.fontFamily
-                    surfaceColor: Theme.listBox
                     enabled: !card.busy && !card.runActive && !(card.pendingTarget !== "" && card._has && card.pendingTarget === card.row.short)
                     onClicked: card.deleteRequested()
                 }

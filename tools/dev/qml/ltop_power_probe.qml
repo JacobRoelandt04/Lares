@@ -13,9 +13,11 @@ import "modules/common/components"
 //
 //   luma       PictureProbe's mean linear luminance: grey #808080 reads 0.216, half white / half black 0.5
 //   battery    discharging, the total is the battery's watts (no `power` field: an older daemon)
-//   sampler    the screen is asked for while discharging (20 s), not on AC with ltop closed, every 5 s with it open on AC
-//   estimate   two hours of discharge with the load, the dGPU and the screen moving teach the model; on AC the estimate says
-//              "learned" and is within 6 % of the truth
+//   sampler    the screen is asked for in a lesson on battery (20 s), not on AC with ltop closed, every 5 s with it open on AC
+//   lesson     its quick ticks come while the screen can be seen, and stop while it cannot
+//   estimate   the lessons (battery days with the load, the dGPU and the screen moving) teach the model and end; on AC the estimate
+//              says "learned" and is within 6 % of the truth
+//   place      another one brings a lesson back
 //   sensor     a tick with power.totalW shows the sensor, on AC and on battery
 //   off        power.estimate false: AC with no sensor shows nothing
 //   state      power-model.json is written and a second LtopPower starts from it
@@ -75,8 +77,8 @@ ShellRoot {
         const t = {
             wall: wall,
             cpu: { watts: r1(cpu) },
-            gpus: [{ id: "card1", vendor: "intel", bootVga: true, state: "read", watts: r1(3 + root.rnd()) },
-                w.gpu > 0 ? { id: "card0", vendor: "nvidia", bootVga: false, state: "read", watts: r1(gpu) } : { id: "card0", vendor: "nvidia", bootVga: false, state: "asleep" }],
+            gpus: [{ id: "card1", vendor: "intel", separate: false, state: "read", watts: r1(3 + root.rnd()) },
+                w.gpu > 0 ? { id: "card0", vendor: "nvidia", separate: true, state: "read", watts: r1(gpu) } : { id: "card0", vendor: "nvidia", separate: true, state: "asleep" }],
             sensors: { battery: { status: status, percent: 60, seconds: 9000, watts: status === "discharging" ? r1(w.gauge + root.gauss() * 0.5) : status === "charging" ? 48.3 : 0 } }
         };
         for (const k in (extra || {}))
@@ -84,14 +86,21 @@ ShellRoot {
         w.t++;
         return { tick: t, truth: tr, luma: w.luma, wall: wall };
     }
-    // feed n ticks to p; the screen sampled every 20 s (as ScreenLuma does while learning)
+    property bool _blind: false
+    property double _still: 0
+    // feed n ticks to p; the screen sampled every 20 s of a lesson (as ScreenLuma does), unless it is not to be seen
     function feed(p: var, n: int, status: string, extra: var): var {
         const out = [];
         for (let i = 0; i < n; i++) {
             const s = root.worldTick(status, extra);
-            if ((root._w.t - 1) % 20 === 0)
-                p.takeLuma(s.luma, s.wall);
             p.tick = s.tick;
+            // (ScreenLuma: at once when it is asked, then every 20 s)
+            if (!p.lumaWanted)
+                root._still = 0;
+            else if (!root._blind && s.wall - root._still >= 20000) {
+                root._still = s.wall;
+                p.takeLuma(s.luma, s.wall);
+            }
             out.push({ truth: s.truth, w: p.totalW, kind: p.kind });
         }
         return out;
@@ -158,14 +167,32 @@ ShellRoot {
         interval: 500
         onTriggered: root.powerRun2(root._p)
     }
+    Timer {
+        id: again
+        interval: 500
+    }
     function powerRun2(p: var): void {
         // battery: an older daemon's tick has no `power`
         root.feed(p, 5, "discharging", {});
         root.check("battery: discharging shows the battery's watts", p.kind === "battery" && p.totalW === p.tick.sensors.battery.watts, { kind: p.kind, w: p.totalW });
         root.check("sampler: the screen is asked for while discharging, every 20 s", p.lumaWanted && p.lumaIntervalMs === 20000, { wanted: p.lumaWanted, ms: p.lumaIntervalMs });
-        // estimate: two hours of discharge
-        root.feed(p, 7200, "discharging", {});
+        root.check("lesson: on while the screen is seen", p.lesson === true);
+        // locked for two minutes: no still lands
+        root._blind = true;
+        root.feed(p, 120, "discharging", {});
+        root.check("lesson: rests while the screen is not", p.lesson === false && p.lumaWanted, { why: p.lastWhy });
+        root._blind = false;
+        p.takeLuma(0.3, 1.7e12 + root._w.t * 1000);
+        root.check("lesson: goes on with the next still", p.lesson === true);
+        // half an hour on battery on every day a lesson is due
+        let days = 0;
+        for (; days < 40 && p.model.plan.due !== null; days++) {
+            root._w.t = Math.max(root._w.t, Math.ceil((p.model.plan.due - 1.7e12) / 1000));
+            root._w.gauge = -1;
+            root.feed(p, 1800, "discharging", {});
+        }
         root.check("estimate: the model learned on battery", hasLearned(p), { n: p.model ? p.model.n : -1, samples: p.model ? p.model.samples : -1, why: p.lastWhy });
+        root.check("lesson: they end", p.model.plan.due === null && !p.lesson && !p.lumaWanted && p.lastWhy === "taught", { days: days, plan: p.model.plan });
         // plugged in: charging; the estimate (after the settle of its own short smoothing)
         const ac = root.feed(p, 1200, "charging", {});
         let err = 0, n = 0;
@@ -188,6 +215,15 @@ ShellRoot {
         root.check("sensor: on battery the sensor wins too", p.kind === "sensor" && p.totalW === 17.25, { kind: p.kind, w: p.totalW });
         root.feed(p, 1, "charging", { power: { totalW: null, source: null } });
         root.check("sensor: a null sensor falls back to the estimate", p.kind === "estimate", { kind: p.kind });
+        p.open = false;
+        // place: the first one is noted, the next asks for a lesson, on battery alone
+        p.place = "kernel 7.3";
+        root.feed(p, 2, "discharging", {});
+        p.place = "kernel 7.4";
+        root.feed(p, 2, "charging", {});
+        root.check("place: nothing on AC", !p.lumaWanted && p.model.plan.due === null);
+        root.feed(p, 2, "discharging", {});
+        root.check("place: a new one brings a lesson back", p.lumaWanted && p.model.plan.due !== null, { plan: p.model.plan });
         // off
         p.estimate = false;
         root.feed(p, 1, "charging", {});
@@ -195,19 +231,23 @@ ShellRoot {
         p.estimate = true;
         // state
         const samples = p.model.samples;
+        const plan = JSON.stringify(p.model.plan);
         p.flush();
         p.destroy();
-        Qt.callLater(() => root.stateRun(samples));
+        // (the file is written beside this thread)
+        again.triggered.connect(() => root.stateRun(samples, plan));
+        again.start();
     }
     function hasLearned(p: var): bool {
         return !!p.model && p.model.n >= 60 && p.model.samples > 200;
     }
-    function stateRun(samples: int): void {
+    function stateRun(samples: int, plan: string): void {
         const q = powerC.createObject(win.contentItem, { stateDir: root.stateDir, backlightFile: root.blFile }) as LtopPower;
         root._w.gauge = -1;
         root.feed(q, 2, "charging", {});
         root.check("state: power-model.json brings the model back", !!q.model && q.model.samples === samples && /learned/.test(q.source),
             { samples: q.model ? q.model.samples : -1, want: samples, source: q.source });
+        root.check("state: and its plan", JSON.stringify(q.model.plan) === plan, { plan: q.model.plan });
         q.destroy();
         console.log("LTOP_POWER_PROBE RESULT " + (root.fails === 0 ? "PASS" : "FAIL (" + root.fails + " checks)"));
         Qt.callLater(Qt.quit);

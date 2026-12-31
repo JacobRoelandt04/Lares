@@ -88,7 +88,6 @@ Window {
                         ShadowBox {
                             anchors.fill: parent
                             baseRadius: 14
-                            surfaceColor: "transparent"
                             backgroundColor: "transparent"
                             bevelColor: Theme.bevel
                             shadowColor: Theme.border
@@ -112,7 +111,6 @@ Window {
                             ShadowBox {
                                 anchors.fill: parent
                                 baseRadius: 8
-                                surfaceColor: "transparent"
                                 backgroundColor: "transparent"
                                 bevelColor: Theme.bevel
                                 shadowColor: Theme.border

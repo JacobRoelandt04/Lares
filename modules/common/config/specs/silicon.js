@@ -20,7 +20,7 @@ var SPEC = {
     onPower: { ac: ["word", null, ["quiet", "balanced", "performance"]], battery: ["word", null, ["quiet", "balanced", "performance"]] },
     holds: { systemUpdate: ["word", "performance", ["performance", "balanced"], { null: true }] },
     battery: { lowAt: ["int", 15, 5, 50] },
-    fans: { guard: ["bool", true], resumeKick: ["bool", true] },
+    fans: { guard: ["bool", false], resumeKick: ["bool", false] },
     sounds: ["bool", true],
     interactionBoost: ["bool", false],
     overhead: { wPerCpuSec: ["num", 2.0, 0, 50], wPerGpuSec: ["num", 5.0, 0, 50] },

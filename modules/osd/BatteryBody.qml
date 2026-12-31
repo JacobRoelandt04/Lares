@@ -48,7 +48,6 @@ Item {
     }
 
     // ---- Colours ----------------------------------------------------------
-    property color surfaceColor: Theme.surface
     property color grooveBackground: Theme.listBox
     property color grooveBevel: Theme.bevel
     property color grooveShadow: Theme.shadowDeep
@@ -121,7 +120,6 @@ Item {
         baseRadius: root.baseRadius
         bevelWidth: root.bevelWidth
         shadowWidth: root.shadowWidth
-        surfaceColor: root.surfaceColor
         backgroundColor: root.grooveBackground
         bevelColor: root.grooveBevel
         shadowColor: root.grooveShadow
@@ -148,7 +146,6 @@ Item {
             bottomRightRadius: root._innerCornerRadius
             bevelWidth: root.fillBevelWidth
             shadowWidth: root.fillShadowWidth
-            surfaceColor: root.grooveBackground
             backgroundColor: root.fillColor
             bevelColor: root.fillBevel
             shadowColor: root.fillShadow
@@ -168,7 +165,6 @@ Item {
             bottomLeftRadius: root._innerCornerRadius
             bevelWidth: root.fillBevelWidth
             shadowWidth: root.fillShadowWidth
-            surfaceColor: root.grooveBackground
             backgroundColor: root.fillColor
             bevelColor: root.fillBevel
             shadowColor: root.fillShadow

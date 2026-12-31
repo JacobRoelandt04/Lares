@@ -9,7 +9,7 @@ import "../components"
 //   AppIcon { size: 22; cls: row.cls; appId: info.desktopId; icon: info.icon }             // a window class (screentime, the title)
 //
 // A plain Image of the file the theme names, decoded at the size it is seen at (`DeviceScale`: the glass's pixels, never the design's).
-// No processing, no cache of ours: the pixmap cache is Qt's. `~desktop` and `~locked` are the Arch mark; a name the theme lacks is the
+// No processing, no cache of ours: the pixmap cache is Qt's. `~desktop` and `~locked` are the system's mark; a name the theme lacks is the
 // one fallback icon (never Quickshell's checkerboard). `ready` is true once the picture is decoded.
 // =============================================================================
 Item {
@@ -21,15 +21,15 @@ Item {
     property string appId: ""
     property string icon: ""
     property string kind: ""
-    // Nothing resolved -> the Arch mark, not the generic fallback (the window title).
-    property bool archFallback: false
+    // Nothing resolved -> the system's mark, not the generic fallback (the window title).
+    property bool markFallback: false
     property int size: 40
     // Decode synchronously (the default: a row shows its icon in the frame it appears) or on the image thread.
     property bool asynchronous: false
     // Device pixels per item pixel; -1 finds it (DeviceScale).
     property real renderScale: -1
 
-    readonly property var _r: AppIcons.resolve({ cls: root.cls, appId: root.appId, icon: root.icon, kind: root.kind, archFallback: root.archFallback })
+    readonly property var _r: AppIcons.resolve({ cls: root.cls, appId: root.appId, icon: root.icon, kind: root.kind, markFallback: root.markFallback })
     readonly property string source: root._r.url
     readonly property string how: root._r.how
     readonly property bool ready: img.status === Image.Ready

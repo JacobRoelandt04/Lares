@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 
 import ".."
-import "../../common/theme"
 
 // =============================================================================
 // DevicePage.qml -- the Details page: the device's sheet (DeviceSheet: model, Android, storage, battery, link, address, key;
@@ -20,7 +19,6 @@ Item {
     property string fontFamily: "Inter"
     property BridgeStyle style: BridgeStyle {}
     property Item overlayItem: null
-    property color ground: Theme.listBox
 
     signal back
 
@@ -52,6 +50,5 @@ Item {
         fontFamily: page.fontFamily
         style: page.style
         overlayItem: page.overlayItem
-        ground: page.ground
     }
 }

@@ -8,10 +8,17 @@
 #   ARM=all                                       every ARM; LARES_TOOL ARMS PASS when each failed as it must
 #     nopmguard     the restart guard lets everything through         -> "preview is refused while db.lck exists"
 #     nopmargs      any pacman / yay process is a transaction         -> "checkupdates (pacman -Sy --dbpath <a copy>) is none"
+#     nopmbox       a container's pacman counts as this machine's     -> "pacman -Syu in a container is none"
 #     norecover     no command gives a stranded .qmlls.ini back       -> "the next command puts the .qmlls.ini back"
 #     nopreviewlive a running preview's link is not left alone        -> "leaves a running preview's .qmlls.ini alone"
-#     nolayerrow    the auth pill's layer rule is left out of the table -> "the namespaces the code opens"
-#     noglobal      a global of the modules is missing from the tables  -> "every GlobalShortcut the modules declare"
+#     nolayerrow    the auth pill's layer rule is left out of lares.lua -> "the namespaces the code opens"
+#     noglobal      a global of the modules is no action of lares.lua   -> "every GlobalShortcut the modules declare"
+#     docqmlls      the unseen shell starts beside the .qmlls.ini     -> "without the .qmlls.ini"
+#     doclive       the unseen shell is given the session's compositor -> "nothing of the session reaches it"
+#     docleaves     the unseen shell and its folder stay behind        -> "leaves no shell and no folder behind"
+#     docfirst      a failed start says the first line of the error     -> "the file with the mistake in it"
+#     docforgets    what it found of the machine is kept nowhere        -> "the machine file"
+#     docnames      the report for an issue is not cleaned              -> "nobody's home is in it"
 #
 # THE WORLD. A temp dir holds a HOME, an XDG_RUNTIME_DIR, a git repo (the fixture "repo" the tool is pointed at), a private
 # session bus (tools/dev/notifications_bus.sh: no activatable service) and the stubs of tools/dev/fixtures/lares/bin first on
@@ -22,7 +29,7 @@
 # THE SCENARIOS:
 #   guard      stubs first on PATH; the bus, HOME, runtime dir and signature are the world's
 #   pacman     the restart guard: db.lck, or a pacman / yay process whose command line is a transaction (-Syu, -S, -U, -R; not
-#              checkupdates' `-Sy --dbpath`, not -Ss / -Si / -Qua), refuses preview (exit 4, the reason, --force); a dry run
+#              checkupdates' `-Sy --dbpath`, not -Ss / -Si / -Qua), or a write lock on dpkg's or rpm's database, refuses preview (exit 4, the reason, --force); a dry run
 #              says WOULD REFUSE; a refusal with no terminal is said through `hyprctl notify`
 #   preview    the whole `preview` command against a stand-in for tools/dev/lock_env.sh (no window anywhere): the .qmlls.ini is
 #              set aside for its life and back after, the session goes down on TERM, a second one is refused
@@ -30,9 +37,12 @@
 #              record or, with the saved link gone, from HEAD; a dry run only says; a running preview's is left alone
 #   apply      apply --commit with nothing deployed: exactly the named files, a staged stranger stays staged, "committed
 #              only"; no-change and refusals
-#   tables     the keys against modules/osd/OsdShortcuts.qml's header, the layer rules against the namespaces the modules open,
-#              the globals against every GlobalShortcut name the modules declare
+#   tables     tools/shell/lares.lua: the OSD's actions against modules/osd/OsdShortcuts.qml's header, the layer rules against the
+#              namespaces the modules open, the actions against every GlobalShortcut name the modules declare
 #   update     update-running: the pid of a run its marker says runs and whose pid lives; nothing otherwise
+#   distros    setup's install lines in the words of each distribution, and what it says of an old or a forked Quickshell
+#   doctor     `lares doctor`: what it says of a shell that starts, complains, does not load, stops or says nothing, what that shell is given and
+#              what is left of it; its last question against the rows of `lares setup`. (The shell itself: tools/dev/lares_unseen_probe.sh)
 #   misc       help, usage errors, the commands that are gone, oled with nothing deployed, shellcheck
 #
 # A run that printed no LARES_TOOL RESULT (the inner half died) ends on
@@ -100,18 +110,26 @@ arm_needle() {
     case $1 in
         nopmguard)     echo "preview is refused while db.lck exists" ;;
         nopmargs)      echo "checkupdates (pacman -Sy --dbpath <a copy>) is none" ;;
+        nopmbox)       echo "pacman -Syu in a container is none" ;;
         norecover)     echo "the next command puts the .qmlls.ini back" ;;
         nopreviewlive) echo "leaves a running preview's .qmlls.ini alone" ;;
         nolayerrow)    echo "the namespaces the code opens" ;;
+        docqmlls)      echo "without the .qmlls.ini" ;;
+        doclive)       echo "nothing of the session reaches it" ;;
+        docleaves)     echo "leaves no shell and no folder behind" ;;
+        docfirst)      echo "the file with the mistake in it" ;;
+        docforgets)    echo "the machine file" ;;
+        docnames)      echo "nobody's home is in it" ;;
         noglobal)      echo "every GlobalShortcut the modules declare" ;;
     esac
 }
 arm_scenarios() {
     case $1 in
-        nopmguard|nopmargs) echo "pacman" ;;
+        nopmguard|nopmargs|nopmbox) echo "pacman" ;;
         norecover) echo "stranded" ;;
         nopreviewlive) echo "preview" ;;
         nolayerrow|noglobal) echo "tables" ;;
+        doc*) echo "doctor" ;;
     esac
 }
 judge_arm() {
@@ -145,14 +163,28 @@ if arm == "nopmguard":
     patch("lares", "    why=$(pacman_busy) || return 0\n    if [ \"$2\" -eq 1 ]; then warn", "    return 0\n    if [ \"$2\" -eq 1 ]; then warn")
 elif arm == "nopmargs":
     patch("lares", "        if pm_args_transact \"${argv[@]:i+1}\"; then", "        if true; then")
+elif arm == "nopmbox":
+    patch("lares", "        ! pid_inside \"$p\" || continue       # the package manager of a container changes nothing here\n", "")
 elif arm == "norecover":
     patch("lares", "    [ -e \"$QMLLS_DIR/record\" ] || [ -L \"$saved\" ] || [ -e \"$saved\" ] || return 0\n", "    return 0\n")
 elif arm == "nopreviewlive":
     patch("lares", "        if pid_alive \"$pid\" && argv_runs_lares \"$pid\"; then return 0; fi\n", "")
 elif arm == "nolayerrow":
-    patch("lares", "lares_auth_pill_noanim    | ^auth-pill$\n", "")
+    patch("lares.lua", 'hl.layer_rule({ name = "lares_auth_pill_noanim", match = { namespace = "^auth-pill$" }, no_anim = true })\n', "")
 elif arm == "noglobal":
-    patch("lares", "EXTRA_GLOBALS='lock popup-escape'", "EXTRA_GLOBALS='popup-escape'")
+    patch("lares.lua", '    { name = "lock", key = "SUPER + L", basic = true, does = "Lock the session" },\n', "")
+elif arm == "docqmlls":
+    patch("lares-doctor.sh", ".git|.qmlls.ini|config) ;;", ".git|config) ;;")
+elif arm == "doclive":
+    patch("lares-doctor.sh", " -u HYPRLAND_INSTANCE_SIGNATURE", "")
+elif arm == "docleaves":
+    patch("lares-doctor.sh", "    trap gone EXIT\n", "")
+elif arm == "docfirst":
+    patch("lares-doctor.sh", "| grep -a . | tail -1)", "| grep -a . | head -1)")
+elif arm == "docforgets":
+    patch("lares-doctor.sh", "        machine_ask keep\n", "        machine_ask\n")
+elif arm == "docnames":
+    patch("lares-doctor.sh", 'python3 -B "$SELF_DIR/lares-doctor.py" clean', "cat")
 else:
     print("no such ARM: " + arm); sys.exit(3)
 PY
@@ -162,7 +194,7 @@ if [ "${LARES_PROBE_INNER:-}" != 1 ]; then
     case ${ARM:-} in
         all)
             bad=0
-            for a in nopmguard nopmargs norecover nopreviewlive nolayerrow noglobal; do
+            for a in nopmguard nopmargs nopmbox norecover nopreviewlive nolayerrow noglobal docqmlls doclive docleaves docfirst docforgets; do
                 ARM=$a "$0" || bad=1
                 echo
             done
@@ -190,7 +222,7 @@ SESSION_SIG=fakesig
 export LARES_REPO=$REPO
 # The restart guard reads the machine's pacman: the lock file and the processes. The world has a lock file of its own and looks
 # for stand-ins named pmstub / yaystub, so a real transaction on the machine cannot refuse the probe's commands.
-export LARES_PACMAN_LOCK=$W/fake/pacman/db.lck LARES_PM_COMMS="pmstub yaystub"
+export LARES_PACMAN_LOCK=$W/fake/pacman/db.lck LARES_PM_COMMS="pmstub yaystub" LARES_PM_LOCKS="$W/fake/pacman/not-here $W/fake/pacman/dpkg"
 PERSIST=$HOME/.local/state/lares/tool
 QMLLS_STORE=$PERSIST/qmlls   # where the tool keeps a .qmlls.ini a preview set aside: persistent, the runtime dir is a tmpfs
 QMLLS_TARGET0=$XDG_RUNTIME_DIR/quickshell/vfs/fakeid/.qmlls.ini
@@ -234,8 +266,7 @@ pm_case() {   # pm_case <busy|free> <label> <stub> <args...>: a process with tha
     local want=$1 label=$2 stub=$3 p
     shift 3
     spawn_fake "$stub" "$@"
-    waitfor 5 bash -c '[ -n "$1" ]' _ "$(fake_pid "$stub")" > /dev/null
-    for _ in 1 2 3 4 5 6 7 8 9 10; do p=$(fake_pid "$stub"); [ -n "$p" ] && break; sleep 0.1; done
+    p=$(fake_pid "$stub")
     T preview --dry-run
     if [ "$want" = busy ]; then
         check "pacman: $label is a transaction (preview --dry-run: WOULD REFUSE, exit 4)" bash -c '[ "$1" -eq 4 ] && grep -aq "WOULD REFUSE preview" "$2"' _ "$RC" "$OUT/last.out"
@@ -244,6 +275,25 @@ pm_case() {   # pm_case <busy|free> <label> <stub> <args...>: a process with tha
     fi
     [ -n "$p" ] && kill "$p" 2> /dev/null
     waitfor 3 bash -c '[ -z "$1" ]' _ "$(fake_pid "$stub")" > /dev/null
+}
+db_case() {   # db_case <busy|free> <label> [EX|SH]: a program that has that lock on the database's file; what `preview --dry-run` says of it
+    local p=""
+    if [ -n "${3:-}" ]; then
+        python3 -c 'import fcntl, sys, time
+f = open(sys.argv[1], "r+")
+fcntl.lockf(f, getattr(fcntl, "LOCK_" + sys.argv[2]))
+open(sys.argv[1] + ".held", "w").close()
+time.sleep(30)' "$LARES_FAKE/pacman/dpkg" "$3" & p=$!
+        waitfor 5 test -e "$LARES_FAKE/pacman/dpkg.held" > /dev/null
+    fi
+    T preview --dry-run
+    if [ "$1" = busy ]; then
+        check "pacman: $2 is a transaction (preview --dry-run: WOULD REFUSE, exit 4, who holds what)" bash -c '[ "$1" -eq 4 ] && grep -aq "WOULD REFUSE preview: a package transaction runs (python.* holds .*/dpkg)" "$2"' _ "$RC" "$OUT/last.out"
+    else
+        check "pacman: $2 is none (preview --dry-run goes on, exit 0)" bash -c '[ "$1" -eq 0 ] && ! grep -aq "WOULD REFUSE" "$2"' _ "$RC" "$OUT/last.out"
+    fi
+    if [ -n "$p" ]; then kill "$p" 2> /dev/null; wait "$p" 2> /dev/null; fi
+    rm -f "$LARES_FAKE/pacman/dpkg.held"
 }
 sc_pacman() {
     note "pacman: the restart guard (a shell started mid-update would load a half-replaced Qt)"
@@ -268,6 +318,11 @@ sc_pacman() {
     pm_case free "pacman -Ss foo" pmstub -Ss foo
     pm_case free "pacman -Si foo" pmstub -Si foo
     pm_case free "yay -Qua" yaystub -Qua
+    if command -v bwrap > /dev/null; then SPAWN_IN="bwrap --dev-bind / / --unshare-pid --proc /proc" pm_case free "pacman -Syu in a container" pmstub -Syu; fi
+    : > "$LARES_FAKE/pacman/dpkg"       # apt, dnf, zypper: this file is always there
+    db_case free "dpkg's lock file with nobody's lock on it"
+    db_case free "a program that only reads the package database" SH
+    db_case busy "a write lock on the package database" EX
 }
 
 # ---- preview, for real, against a stand-in for tools/dev/lock_env.sh ---------------------------------------------
@@ -373,34 +428,184 @@ sc_apply() {
 }
 
 # ---- the tables against the modules -----------------------------------------------------------------
-table_rows() { sed -n "/^BINDS_TABLE=/,/^'\$/p" "$TOOLDIR/lares"; }   # the rows of BINDS_TABLE, as written
-c_osd_table_matches() {   # the OSD rows of BINDS_TABLE are modules/osd/OsdShortcuts.qml's header, key for key
-    local header ours
-    header=$(sed -nE 's|^// *hl\.bind\("([^"]+)", *osd\("([^"]+)"\), *(K\|\{ non_consuming = true \})\).*|\1 \2|p' "$ROOT/modules/osd/OsdShortcuts.qml" | sort)
-    ours=$(table_rows | sed -nE 's/^([A-Za-z_0-9 +]+[A-Za-z_0-9]) +\| global:(osd-[a-z-]+) .*/\1 \2/p' | sort)
+lua_actions() { sed -nE 's/^    \{ name = "([^"]+)", key = "([^"]*)".*/\1|\2|&/p' "$TOOLDIR/lares.lua"; }   # name|key|the line, one per action
+c_osd_actions_match() {   # what a key of the OSD's does: every key and name of modules/osd/OsdShortcuts.qml's header is an action's, with its option (the media
+    local header ours     # toggle and the lock keys have two keys, of which lares.lua proposes one)
+    header=$(sed -nE 's|^// *hl\.bind\("([^"]+)", *osd\("([^"]+)"\), *K\).*|\2 locked|p; s|^// *hl\.bind\("([^"]+)", *osd\("([^"]+)"\), *\{ non_consuming = true \}\).*|\2 nonconsuming|p' "$ROOT/modules/osd/OsdShortcuts.qml" | sort -u)
+    ours=$(lua_actions | sed -nE 's/^(osd-[a-z-]+)\|.* opt = "([a-z]+)".*/\1 \2/p' | sort -u)
     [ -n "$header" ] && [ "$header" = "$ours" ] || { diff <(echo "$header") <(echo "$ours") >&2; return 1; }
 }
+c_osd_keys_match() { local n k; while IFS='|' read -r n k _; do case $n in osd-*) grep -qE "^// *hl\.bind\(\"${k//+/\\+}\", *osd\(\"$n\"\)" "$ROOT/modules/osd/OsdShortcuts.qml" || { echo "$n: $k" >&2; return 1; } ;; esac; done < <(lua_actions); }
+c_keys_apart() { [ -z "$(lua_actions | cut -d'|' -f2 | grep . | sort | uniq -d)" ] && [ -z "$(lua_actions | cut -d'|' -f1 | sort | uniq -d)" ]; }
 c_layer_namespaces_match_code() {   # every layer surface the shell opens has a rule, and no rule names a surface that is gone
     local code ours
     code=$(grep -rhoE 'WlrLayershell\.namespace: *"[^"]+"' "$ROOT/modules" "$ROOT/shell.qml" | sed -E 's/.*"([^"]+)"/\1/' | sort -u)
-    ours=$(sed -n "/^LAYER_RULES_TABLE=/,/^'/p" "$TOOLDIR/lares" | sed -nE 's/^[a-z_]+ +\| \^([^$]+)\$$/\1/p' | sort -u)
+    ours=$(sed -nE 's/^hl\.layer_rule\(.* namespace = "\^([^$]+)\$".*/\1/p' "$TOOLDIR/lares.lua" | sort -u)
     [ -n "$code" ] && [ "$code" = "$ours" ] || { diff <(echo "$code") <(echo "$ours") >&2; return 1; }
 }
-c_globals_match_code() {   # every GlobalShortcut name the modules declare is a key of the table or one of EXTRA_GLOBALS, and back
-    local code ours extra
+c_globals_match_code() {   # every GlobalShortcut name the modules declare is an action of lares.lua or one of OWN_GLOBALS, and back
+    local code ours own
     code=$( { grep -rh -A3 'GlobalShortcut {' "$ROOT/modules" --include=*.qml | sed -nE 's/^ *name: *"([^"]+)".*/\1/p'
               sed -nE '/property var keys: \[/,/^ *\]/s/^ *\{ name: "([^"]+)".*/\1/p' "$ROOT/modules/shell/ShortcutRouter.qml"
               sed -nE 's|^// *hl\.bind\("[^"]+", *osd\("([^"]+)"\).*|\1|p' "$ROOT/modules/osd/OsdShortcuts.qml"; } | sort -u)
-    extra=$(sed -nE "s/^EXTRA_GLOBALS='([^']*)'.*/\1/p" "$TOOLDIR/lares")
+    own=$(sed -nE "s/^OWN_GLOBALS='([^']*)'.*/\1/p" "$TOOLDIR/lares")
     # shellcheck disable=SC2086
-    ours=$( { table_rows | sed -nE 's/.*\| global:([a-z-]+) .*/\1/p'; printf '%s\n' $extra; } | sort -u)
+    ours=$( { lua_actions | grep -v ' run = ' | cut -d'|' -f1; printf '%s\n' $own; } | sort -u)
     [ -n "$code" ] && [ "$code" = "$ours" ] || { diff <(echo "$code") <(echo "$ours") >&2; return 1; }
 }
 sc_tables() {
-    note "tables: the tool's tables against the modules"
-    check "tables: the OSD rows of BINDS_TABLE are OsdShortcuts.qml's header, key for key" c_osd_table_matches
+    note "tables: lares.lua against the modules"
+    check "tables: the OSD's actions of lares.lua are OsdShortcuts.qml's header, option for option" c_osd_actions_match
+    check "tables: ... and the key each proposes is one of the header's" c_osd_keys_match
+    check "tables: no two actions of lares.lua share a name or propose one key" c_keys_apart
     check "tables: the layer rules name exactly the namespaces the code opens (WlrLayershell.namespace in modules/)" c_layer_namespaces_match_code
-    check "tables: the globals are every GlobalShortcut the modules declare (BINDS_TABLE + EXTRA_GLOBALS), no more" c_globals_match_code
+    check "tables: the globals are every GlobalShortcut the modules declare (actions of lares.lua + OWN_GLOBALS), no more" c_globals_match_code
+}
+
+# ---- setup on another distribution ----------------------------------------------------------------------
+# The machine's own programs stay in sight; Qt's modules are looked for in an empty place, so every distribution has something to install.
+# tools/dev/distros.sh is the whole of it, on the distributions themselves.
+setup_on() {   # setup_on <ID> [quickshell]: `lares setup` as that distribution would have it
+    printf 'ID=%s\nNAME="%s"\n' "$1" "$1" > "$OUT/os-release"
+    LARES_OS_RELEASE=$OUT/os-release LARES_QML_DIRS=/nowhere LARES_QUICKSHELL=${2:-quickshell} timeout 60 "$TOOLDIR/lares" setup > "$OUT/setup-$1.out" 2>&1 < /dev/null
+}
+sc_distros() {
+    note "distros: the install lines of setup, per distribution"
+    local id line v
+    check "distros: every row of needs.tsv has its eight columns, none empty" awk -F'\t' '!/^#/ && NF { if (NF != 8) exit 1; for (i = 1; i <= 8; i++) if ($i == "") exit 1 }' "$TOOLDIR/needs.tsv"
+    while IFS='|' read -r id line; do
+        setup_on "$id"
+        check "distros: $id: $line" grep -aqE "^ +$line( |$)" "$OUT/setup-$id.out"
+    done <<'LINES'
+arch|sudo pacman -S --needed .*qt6-multimedia
+debian|sudo apt install .*qml6-module-qtmultimedia
+ubuntu|sudo apt install .*qml6-module-qtquick-effects
+fedora|sudo dnf install .*qt6-qtmultimedia
+opensuse-tumbleweed|sudo zypper install .*qt6-multimedia-imports
+nixos|environment\.systemPackages = .*qt6\.qtmultimedia
+LINES
+    setup_on gentoo
+    check "distros: one it does not know gets no install line, and is told where the names are" bash -c '! grep -aqE "^ +sudo (pacman|apt|dnf|zypper)" "$1" && grep -aq "needs.tsv has the package names" "$1"' _ "$OUT/setup-gentoo.out"
+    for v in "Quickshell 0.3.1 (revision x)" "noctalia-qs 0.0.12 (revision , distributed by openSUSE)" "Quickshell 0.10.0 (revision x)"; do
+        printf '#!/bin/sh\necho "%s"\n' "$v" > "$OUT/qs-stub"; chmod +x "$OUT/qs-stub"
+        setup_on arch "$OUT/qs-stub"
+        case $v in
+            *0.3.1*) check "distros: an older Quickshell is a thing to do" grep -aqE "^  TO DO +quickshell +0\.3\.1 is older than" "$OUT/setup-arch.out" ;;
+            noct*) check "distros: a fork of Quickshell is named as one" grep -aqE "^  - +quickshell +this is noctalia-qs 0\.0\.12, a fork" "$OUT/setup-arch.out" ;;
+            *) check "distros: 0.10.0 is newer than 0.3.2" grep -aqE "^  ok +quickshell +0\.10\.0" "$OUT/setup-arch.out" ;;
+        esac
+    done
+}
+
+# ---- doctor ---------------------------------------------------------------------------------------------
+# A stand-in quickshell that says what $OUT/says holds, notes what it was given, and stays until it is stopped -- or ends with the status in $OUT/ends.
+doc() {   # doc <what it says> [<args of lares doctor>]: the answer is $OUT/doc.out, its status $RC
+    printf '%b' "$1" > "$OUT/says"; shift
+    LARES_QUICKSHELL=$OUT/qs-unseen LARES_UNSEEN_TIMEOUT=${LIMIT:-10} timeout 60 "$TOOLDIR/lares" doctor "$@" > "$OUT/doc.out" 2>&1 < /dev/null
+    RC=$?
+}
+doc_says() { grep -aqE -- "$1" "$OUT/doc.out" || { sed -n 3,9p "$OUT/doc.out" | sed 's/^/      /'; return 1; }; }
+saw() { grep -qE -- "$1" "$OUT/saw"; }
+no_trace() { [ -z "$(ls -A "$OUT/tmp")" ] && gone "$(sed -n 's/^PID //p' "$OUT/saw")"; }
+rows_of() { sed -nE "s/^  ($1) +(.{22}) .*/\\2/p" "$2" | sed 's/ *$//' | sort; }      # the names of the rows with that mark
+sc_doctor() {
+    local -x LARES_REPO=$OUT/tree TMPDIR=$OUT/tmp LARES_ROOT_PREFIX=$OUT/root
+    note "doctor: four questions, asked of stand-ins"
+    local up='\e[34m DEBUG\e[0m qml: LARES scale FAKE-1 1.25\n DEBUG qml: LARES ready screens=1\n DEBUG qml: LARES settled screens=1\n' before pid a b
+    mkdir -p "$OUT/tree/modules/shell" "$OUT/tree/config" "$OUT/tmp" "$OUT/root" "$HOME/.config/quickshell/config"
+    touch "$OUT/tree/shell.qml" "$OUT/tree/modules/shell/ShellUnseen.qml" "$OUT/tree/.qmlls.ini"; mkdir -p "$OUT/tree/.git" "$OUT/tree/.examples"
+    cp "$ROOT/.examples/lares.jsonc" "$OUT/tree/.examples/"
+    echo '{ "modules": { "wiki": false } }' > "$HOME/.config/quickshell/config/lares.jsonc"
+    cat > "$OUT/qs-unseen" <<S
+#!/bin/bash
+[ "\$1" != --version ] || { echo "\${FAKE_NAME:-Quickshell 0.3.2} (revision stand-in)"; exit; }
+{ echo "PID \$\$"; env; echo "ARGV \$*"; ls -A "\$(dirname "\${@: -1}")" | sed 's/^/TREE /'; ls "\$XDG_STATE_HOME/lares-shell-mock/config" | sed 's/^/CONFIG /'; } > "$OUT/saw"
+cat "$OUT/says"
+[ ! -e "$OUT/ends" ] || exit "\$(cat "$OUT/ends")"
+exec sleep 100
+S
+    chmod +x "$OUT/qs-unseen"
+    before=$(cd "$HOME" && find . -type f -printf '%p %T@\n' | sort)
+    doc "$up"
+    check "doctor: a shell that starts: yes, and how long it took" doc_says '^  starts +yes, in [0-9]+\.[0-9] s\. Loaded unseen: this folder, nothing is deployed yet$'
+    check "doctor: ... leaves no shell and no folder behind" no_trace
+    check "doctor: ... its size on each screen, as it worked it out" doc_says '^  screens +FAKE-1 [0-9]+ x [0-9]+ at [0-9.]+, the shell at 1\.25$'
+    check "doctor: ... and that a module is switched off" doc_says '^  off +wiki \(lares\.jsonc'
+    check "doctor: the shell it loads is told to be unseen, on stand-in data" bash -c 'grep -qx "LARES_UNSEEN=\[{.name.:.FAKE-1.*" "$1" && grep -qx "SHELL_SERVICES=mock" "$1" && grep -qx "QT_QPA_PLATFORM=offscreen" "$1"' _ "$OUT/saw"
+    check "doctor: ... nothing of the session reaches it: no display, no compositor, no bus, no folder of yours" bash -c '
+        ! grep -qE "^(DISPLAY|WAYLAND_DISPLAY|HYPRLAND_INSTANCE_SIGNATURE)=" "$1" && ! grep -qF "DBUS_SESSION_BUS_ADDRESS=$3" "$1" &&
+        ! grep -E "^(HOME|XDG_[A-Z]+_(HOME|DIR))=" "$1" | grep -qvF "=$2/"' _ "$OUT/saw" "$OUT/tmp" "$DBUS_SESSION_BUS_ADDRESS"
+    check "doctor: ... it starts beside every file of the tree, without the .qmlls.ini, git's folder and your config" bash -c '
+        [ "$(sed -n "s/^TREE //p" "$1" | sort | paste -sd" ")" = ".examples modules shell.qml" ]' _ "$OUT/saw"
+    check "doctor: ... and has your lares.jsonc, for what is off and how big it is" saw '^CONFIG lares\.jsonc$'
+    check "doctor: there are things to do here: exit 1" rc_is 1
+    check "doctor: the one file of the home it writes is its own, the machine file" bash -c '
+        [ "$(comm -3 <(echo "$2") <(cd "$1" && find . -type f -printf "%p %T@\n" | sort) | sed "s/^\t//; s/ .*//" | sort -u)" = ./.local/state/lares/machine.json ]' _ "$HOME" "$before"
+    check "doctor: ... and it says where that is" doc_says '^  kept in +~/\.local/state/lares/machine\.json$'
+
+    # what could still be set, against the rows of setup
+    rm -f "$HOME/.local/state/lares/machine.json"
+    LARES_QUICKSHELL=$OUT/qs-unseen timeout 60 "$TOOLDIR/lares" setup > "$OUT/setup.out" 2>&1 < /dev/null
+    check "doctor: setup looks at the machine too, and writes nothing" test ! -e "$HOME/.local/state/lares/machine.json"
+    sed -n '/^what could still/,$p' "$OUT/doc.out" > "$OUT/still.out"
+    a=$(rows_of 'TO DO' "$OUT/setup.out") b=$(rows_of 'TO DO' "$OUT/still.out")
+    check "doctor: everything setup has TO DO, and nothing else, is TO DO here" bash -c '[ -n "$1" ] && [ "$1" = "$2" ]' _ "$a" "$b"
+    a=$(comm -13 <(rows_of - "$OUT/setup.out") <(rows_of - "$OUT/still.out")) b=$(rows_of - "$OUT/still.out" | grep -c .)
+    check "doctor: every row it says can wait is one of setup's ($b of them)" bash -c '[ -z "$1" ] && [ "$2" -gt 3 ]' _ "$a" "$b"
+    check "doctor: what is in place is no row here" bash -c '! grep -q "^  ok " "$1"' _ "$OUT/still.out"
+    check "doctor: what Lares needs comes before what can wait" bash -c '[ "$(grep -nE "^  TO DO" "$1" | tail -1 | cut -d: -f1)" -lt "$(grep -nE "^  - " "$1" | head -1 | cut -d: -f1)" ]' _ "$OUT/still.out"
+    check "doctor: no step of root is printed here, only the command that prints it" bash -c 'grep -qE "lares setup R[0-9] prints how" "$1" && ! grep -qE "^R[0-9]  |: below$" "$1"' _ "$OUT/still.out"
+
+    # the ways a start goes wrong
+    doc ' WARN qml: LARES root file: ShellUnseen did not load: file:///x/modules/shell/ShellFrame.qml:9:1: Type Outer unavailable\nfile:///x/modules/Outer.qml:3:1: module "QtMultimedia" is not installed\n\n  INFO: Configuration Loaded\n DEBUG qml: more\n'
+    check "doctor: a shell that does not load: no, and why, from the file with the mistake in it" doc_says '^  starts +no: .*Outer\.qml:3:1: module "QtMultimedia" is not installed$'
+    check "doctor: ... leaves no shell and no folder behind (2)" no_trace
+    FAKE_NAME="noctalia-qs 0.0.12" doc "$up WARN scene: modules/x.qml[3:1]: TypeError: made up\\n"
+    check "doctor: a warning of the shell's is shown under its yes" bash -c 'grep -aqE "^  starts +yes, .*and it complains" "$1" && grep -aqE "^ +WARN scene: modules/x\.qml" "$1"' _ "$OUT/doc.out"
+    check "doctor: a fork of Quickshell goes by its own name" doc_says '^  system .*, noctalia-qs 0\.0\.12$'
+    echo 139 > "$OUT/ends"; doc 'some last words\n'; rm "$OUT/ends"
+    check "doctor: a shell that crashes: no, its status and its last words" bash -c 'grep -aqE "^  starts +no: quickshell stopped by itself \(status 139\)" "$1" && grep -aqE "^ +some last words" "$1"' _ "$OUT/doc.out"
+    LIMIT=1 doc ''
+    check "doctor: a shell that says nothing: no, after the time it is given" doc_says '^  starts +no: it says nothing after 1 s'
+    check "doctor: ... leaves no shell and no folder behind (3)" no_trace
+    : > "$LARES_FAKE/pacman/db.lck"; doc "$up"; rm "$LARES_FAKE/pacman/db.lck"
+    check "doctor: in the middle of a package transaction no shell is started" doc_says '^  starts +not asked: a package transaction runs'
+    LARES_QUICKSHELL=$OUT/none timeout 60 "$TOOLDIR/lares" doctor > "$OUT/doc.out" 2>&1 < /dev/null
+    check "doctor: without quickshell: no, and why" doc_says '^  starts +no: quickshell is not installed'
+
+    echo systemd-networkd.service > "$LARES_FAKE/units"; doc "$up"; rm "$LARES_FAKE/units"
+    check "doctor: a network that is not NetworkManager's: who has it, and what the popup can do then" doc_says '^  - +the network popup +NetworkManager does not run here \(systemd-networkd has the network\)'
+    doc "$up"
+    check "doctor: ... and with NetworkManager no word of it" bash -c '! grep -q "the network popup" "$1"' _ "$OUT/doc.out"
+
+    # Ctrl-C while it loads
+    : > "$OUT/says"; rm -f "$OUT/saw"
+    LARES_QUICKSHELL=$OUT/qs-unseen setsid "$TOOLDIR/lares" doctor > /dev/null 2>&1 < /dev/null &
+    waitfor 10 test -s "$OUT/saw"
+    pid=$(sed -n 's/^PID //p' "$OUT/saw"); kill -TERM -- "-$(ps -o sid= -p "$pid" | tr -d ' ')"
+    check "doctor: ended while the shell loads, it leaves nothing" waitfor 5 no_trace
+
+    # the first command on a machine that has nothing yet: a /usr/bin without python3 and jq (links to the real one, which stands aside)
+    if command -v bwrap > /dev/null; then
+        mkdir -p "$OUT/real" "$OUT/few"
+        for a in /usr/bin/*; do case ${a##*/} in python*|jq) ;; *) printf '%s\0' "$OUT/real/${a##*/}" ;; esac; done | xargs -0 ln -s -t "$OUT/few"
+        LARES_QUICKSHELL=$OUT/none PATH=/usr/bin timeout 60 bwrap --dev-bind / / --ro-bind /usr/bin "$OUT/real" --ro-bind "$OUT/few" /usr/bin \
+            /usr/bin/bash "$TOOLDIR/lares" doctor > "$OUT/doc.out" 2>&1 < /dev/null; RC=$?
+        check "doctor: without python3 and jq it says what to install first, and nothing goes wrong on the way" bash -c '
+            [ "$1" -eq 1 ] && grep -aq "not asked: that needs python3 and jq" "$2" && grep -aqE "^  TO DO +programs +missing: .*python3" "$2" && ! grep -aqE "not found|line [0-9]+:|denied" "$2"' _ "$RC" "$OUT/doc.out"
+    else echo "  (bubblewrap is not installed: the machine without python3 is skipped)"; fi
+
+    doc "${up} WARN scene: $HOME/x.qml: from aa:bb:cc:dd:ee:ff\n" --report
+    check "doctor: --report is one block to paste, and which Lares it is about (exit 0)" bash -c '
+        [ "$1" -eq 0 ] && [ "$(head -1 "$2")" = "\`\`\`text" ] && [ "$(tail -1 "$2")" = "\`\`\`" ] && [ "$(grep -c "\`\`\`" "$2")" -eq 2 ] && sed -n 2p "$2" | grep -qE "^Lares .* in the folder, .* deployed$"' _ "$RC" "$OUT/doc.out"
+    check "doctor: ... the four answers are in it" bash -c 'for w in "does the shell start" "this machine" "what each module can do with it" "what could still be set"; do grep -qx "$w" "$1" || exit 1; done' _ "$OUT/doc.out"
+    check "doctor: ... nobody's home is in it, and no address" bash -c 'grep -q "WARN scene: ~/x.qml: from <address>" "$1" && ! grep -qF -- "$2" "$1"' _ "$OUT/doc.out" "$HOME"
+
+    T doctor --json
+    check "doctor: --json is the machine and what cannot work on it (exit 0)" bash -c '[ "$1" -eq 0 ] && jq -e ".version == 1 and (.cannot | type == \"object\") and (.names | has(\"cpu\"))" "$2" > /dev/null' _ "$RC" "$OUT/last.out"
+    T doctor --nonsense
+    check "doctor: an unknown argument is a usage error (exit 2)" rc_is 2
+    rm -f "$HOME/.config/quickshell/config/lares.jsonc"
 }
 
 # ---- update-running -------------------------------------------------------------------------------------
@@ -455,7 +660,7 @@ sc_misc() {
         [ -z "$(find "$1" -path "$1/.local/state" -prune -o -type f -print | head -1)" ]' _ "$HOME"
     if command -v shellcheck > /dev/null; then
         check "shellcheck: lares, lares-supervise, lares-lib.sh and the two probes are clean" \
-            shellcheck -x "$ROOT/tools/shell/lares" "$ROOT/tools/shell/lares-supervise" "$ROOT/tools/shell/lares-lib.sh" \
+            shellcheck -x "$ROOT/tools/shell/lares" "$ROOT/tools/shell/lares-supervise" "$ROOT/tools/shell/lares-lib.sh" "$ROOT/tools/shell/lares-uninstall.sh" "$ROOT/tools/shell/lares-ask.sh" "$ROOT/tools/shell/lares-setup-run.sh" "$ROOT/tools/shell/lares-doctor.sh" \
             "$ROOT/tools/dev/lares_tool_probe.sh" "$ROOT/tools/dev/lares_deploy_probe.sh"
     else
         echo "  (shellcheck is not installed: skipped; bash -n is the quick tier's)"
@@ -469,14 +674,14 @@ sc_final() {
 # ---- the run ------------------------------------------------------------------------------------------
 world_up
 if [ -n "${ARM:-}" ]; then
-    rm -rf "$W/armed"; mkdir -p "$W/armed"; cp -R "$ROOT/tools/shell" "$W/armed/shell"
+    rm -rf "$W/armed"; mkdir -p "$W/armed"; cp -R "$ROOT/tools/shell" "$ROOT/tools/lib" "$W/armed/"
     arm_patch "$W/armed/shell" "$ARM" || { echo "$NAME RESULT FAIL (the ARM could not be applied)"; exit 3; }
     TOOLDIR=$W/armed/shell
 fi
 sc_guard   # always first, whatever ONLY says: nothing below may run before the world is proven to be the world
 SCENARIOS=${ONLY:-}
 if [ -z "$SCENARIOS" ]; then
-    if [ -n "${ARM:-}" ]; then SCENARIOS=$(arm_scenarios "$ARM"); else SCENARIOS="pacman preview stranded apply tables update misc final"; fi
+    if [ -n "${ARM:-}" ]; then SCENARIOS=$(arm_scenarios "$ARM"); else SCENARIOS="pacman preview stranded apply tables update distros doctor misc final"; fi
 fi
 for s in $SCENARIOS; do   # a name that is no scenario is a failure, not a pass of fewer checks
     [ "$s" = guard ] && continue

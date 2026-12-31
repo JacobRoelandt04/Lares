@@ -1,4 +1,5 @@
 .pragma library
+.import "../../common/system/Terminals.js" as Terminals
 
 // =============================================================================
 // WindowTrayConfig.js -- windowtray.jsonc merged over the code's defaults, pure
@@ -16,15 +17,9 @@
 // "~ -> ls -> ~" across the bar (executing `ls` does not
 // flash the title). A title change of a window whose class is in `terminalClasses`
 // is held `terminalTitleMs` before it shows, and a change back within it never
-// shows (ActiveWindowState). The list is the classes of the usual terminals, kitty
-// first; a class is matched whole and without regard to case.
+// shows (ActiveWindowState). The list is the classes of the usual terminals; a class is matched whole and without regard to case.
 // =============================================================================
 
-// The window classes of the usual terminal emulators, kitty (the user's) first.
-var TERMINALS = ["kitty", "Alacritty", "foot", "footclient", "org.wezfurlong.wezterm", "com.mitchellh.ghostty",
-                 "org.kde.konsole", "konsole", "XTerm", "URxvt", "st-256color", "terminator", "com.gexperts.Tilix",
-                 "gnome-terminal-server", "org.gnome.Terminal", "org.gnome.Ptyxis", "xfce4-terminal", "rio",
-                 "cool-retro-term"];
 // How long a terminal's title change waits (ms), by default: more than a prompt takes to come back after a quick command
 // (git's status in the prompt is the slow part), little enough that a command that runs on is named at once.
 var TERMINAL_TITLE_MS = 150;
@@ -44,7 +39,7 @@ function defaultConfig() {
         trayPassive: "faint",
         attention: "peek",
         desktopText: "Desktop",
-        terminalClasses: TERMINALS.slice(),
+        terminalClasses: Terminals.CLASSES.slice(),
         terminalTitleMs: TERMINAL_TITLE_MS
     };
 }

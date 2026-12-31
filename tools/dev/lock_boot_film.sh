@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # lock_boot_film.sh -- the lock AT BOOT, filmed frame by frame in tools/dev/lock_env.sh's nested Hyprland: the real
-# supervisor and lock (Hyprland's --locked-cmd, as SDDM starts it), the user's own wallpaper under hyprpaper (started
+# supervisor and lock (Hyprland's --locked-cmd, as SDDM starts it), a synthetic wallpaper under hyprpaper (started
 # with the session, as autostart.lua does), and the REAL shell.qml (mock services, SHELL_LOCK=live: the lock's socket)
 # started when the scenario says. wf-recorder takes every frame the compositor makes of LOCK-1 (it records on damage:
 # a frame that changes nothing is not a frame), and each frame is classified by its pixels.
@@ -55,6 +55,7 @@
 #               film's word only (hyprctl reports a layer's fade goal, not where it stands): it bites when a frame lands in
 #               the cover's first moments, not every run
 #   nobare      the boot veil built into the surface's first frame again             floor: "lockdead" (cold cache: > 1 s)
+#   opaque      the boot veil ignores the theme wallpaper                          floor: "no wallpaper tint"
 #   growbed     (VEILS=paper) the bed laid by a front out of the shell at boot       floor: "the floor came in parts"
 #   pour        (VEILS=gooey) the pour's front at boot                              floor: "the floor came in parts"
 #   cutter      (VEILS=dials) the sand laid behind the cutter at boot                floor: "the floor came in parts"
@@ -112,18 +113,7 @@ trap cleanup EXIT
 trap 'cleanup; exit 130' INT TERM HUP
 [ -f "$WALL" ] || { echo "LOCK_BOOT_FILM RESULT FAIL (no wallpaper at '$WALL')"; exit 1; }
 
-# the veils' boot floors, as they were (each arm puts one back)
-ARM_PAPER_OLD='    readonly property real _bedFront: root._opaque ? 1e6 : Math.min(1, root._rise * 2) * root._reach'
-ARM_PAPER_NEW='    readonly property real _bedFront: Math.min(1, root._rise * 2) * root._reach'
-ARM_GOOEY_OLD='    if (presence < 0.9999 && opaqueMode < 0.5) {'
-ARM_GOOEY_NEW='    if (presence < 0.9999) {'
-ARM_DIALS_OLD='    float groundCov = entering && opaqueMode < 0.5 ? smoothstep(0.0, front.y * u, behind) : 1.0;'
-ARM_DIALS_NEW='    float groundCov = entering ? smoothstep(0.0, front.y * u, behind) : 1.0;'
-rebake() {  # a shader of the COPY, baked again after an arm patched it
-    (cd "$T" && bash tools/dev/bake_shaders.sh "${1%.frag}" 2>&1 | grep -q 'PASS') || { echo "prep: the bake of $1 failed"; return 1; }
-}
-
-prep() {  # deadline_ms [veil]
+prep() {  # deadline_ms veil scenario
     a1_build_pam > /dev/null || return 1
     rm -rf "$T"; mkdir -p "$T"
     # (without the user's own config/: its lockscreen.jsonc sets the card's wait, which the scenarios set)
@@ -134,9 +124,7 @@ prep() {  # deadline_ms [veil]
     printf '{ "veil": "%s", "bootFallbackDelayMs": %s, "face": "off" }\n' "${2:-$VEIL}" "$1" > "$T/lockscreen.json"
     rm -f "$T/lockscreen.jsonc"
     # the markers (THIS COPY ONLY): the card magenta, a green strip at the top of the shell's lock popup
-    a1_patch modules/lockscreen/lock/LockSurface.qml '            surfaceColor: Theme.surface
-            backgroundColor: Theme.surface' '            surfaceColor: "#ff00ff"
-            backgroundColor: "#ff00ff"' || return 1
+    a1_patch modules/lockscreen/lock/LockSurface.qml '            backgroundColor: Theme.surface' '            backgroundColor: "#ff00ff"' || return 1
     a1_patch modules/lockscreen/LockOwner.qml '                    renderScale: t.engine && t.engine.renderScale > 0 ? t.engine.renderScale : 1
                 }' '                    renderScale: t.engine && t.engine.renderScale > 0 ? t.engine.renderScale : 1
                     Rectangle { x: (parent.width - 120) / 2; y: 0; width: 120; height: 10; color: "#00ff00"; z: 1000 }
@@ -156,11 +144,9 @@ prep() {  # deadline_ms [veil]
         nobare) a1_patch modules/lockscreen/lock/LockSurface.qml '            if (root._lockedNow)
                 root._build();' '            if (root._boot || root._lockedNow)
                 root._build();' || return 1 ;;
-        growbed) a1_patch modules/lockscreen/veil/VeilPaper.qml "$ARM_PAPER_OLD" "$ARM_PAPER_NEW" || return 1 ;;
-        pour) a1_patch modules/lockscreen/shaders/veil_gooey.frag "$ARM_GOOEY_OLD" "$ARM_GOOEY_NEW" || return 1
-              rebake veil_gooey.frag || return 1 ;;
-        cutter) a1_patch modules/lockscreen/shaders/veil_dials.frag "$ARM_DIALS_OLD" "$ARM_DIALS_NEW" || return 1
-                rebake veil_dials.frag || return 1 ;;
+        opaque) a1_patch modules/lockscreen/veil/LockVeil.qml '    property bool opaque: root.boot && !root.still' '    property bool opaque: root.boot' || return 1 ;;
+        # All three fronts now have one floor. Withhold it during the rise.
+        growbed|pour|cutter) a1_patch modules/lockscreen/lock/DesktopLayer.qml '            visible: !root._live' '            visible: root._whole' || return 1 ;;
         lateveil) a1_patch modules/lockscreen/lock/LockSurface.qml '            id: veilLoader
             anchors.fill: parent' '            id: veilLoader
             anchors.fill: parent
@@ -196,7 +182,20 @@ prep() {  # deadline_ms [veil]
             }" || return 1
         echo "  SLOWFENCE $SLOWFENCE"
     fi
-    printf '#!/bin/sh\nwhile [ ! -e %s/go ]; do sleep 0.02; done\nexec bash %s/tools/lockscreen/lares-lock --boot\n' "$W" "$T" > "$W/bootlock.sh"
+    # The lock sees a different picture from the live session. Its blue and
+    # rose halves must colour the veil, while the actual desktop stays hidden.
+    if [ "$3" = floor ]; then
+        python3 - "$W/tint.png" <<'PY' || return 1
+from PIL import Image
+import sys
+im = Image.new("RGB", (160, 90), (80, 120, 210))
+im.paste((210, 120, 80), (80, 0, 160, 90))
+im.save(sys.argv[1])
+PY
+        printf '{"wallpapers":{"eva":{"light":"%s/tint.png"}}}\n' "$W" > "$T/theme.json"
+    fi
+    a1_pam_guard || return 1
+    printf '#!/bin/sh\nwhile [ ! -e %s/go ]; do sleep 0.02; done\nexport LARES_LOCK_HYPRLOCK=/bin/false\nexec bash %s/tools/lockscreen/lares-lock --boot\n' "$W" "$T" > "$W/bootlock.sh"
     chmod +x "$W/bootlock.sh"
     printf 'splash = false\nipc = false\nwallpaper {\n    monitor =\n    path = %s\n    fit_mode = cover\n}\n' "$WALL" > "$W/hyprpaper.conf"
     rm -f "$W/go"
@@ -321,9 +320,16 @@ if locked:
     # (`first` indexes runs; fi is that run's first frame)
     print("  most wallpaper in a frame before the lock's veil: %.2f %%; the first veil frame (#%d at %.3f s): %.2f %% black, %.2f %% wallpaper"
           % (100 * max(walls[:fi + 1]), fi, t[fi], 100 * blacks[fi], 100 * walls[fi]))
-    # THE FLOOR AT ONCE: a boot veil is opaque and comes whole -- its bottom layer covers the screen in its first frame, so
+    # THE FLOOR AT ONCE: the backdrop covers the entire screen from its first frame, so
     # no frame of the lock is part veil and part black (a pour, a front laying a bed, a cutter laying sand: the black ahead)
     lf = sum(r[3] for r in runs[:locked[-1] + 1])
+    if "tint" in expects:
+        # A cold compile can hold the entrance. Judge a presented frame
+        # after the veil actually rose, before sending Return.
+        settled = np.asarray(Image.open(os.path.join(d, "settled.png")).convert("RGB").resize((W, H)), dtype=np.int16)
+        tint = settled[..., 2] - settled[..., 0]
+        if tint[:, :W//3].mean() - tint[:, -W//3:].mean() < 10:
+            bad.append("no wallpaper tint in the settled veil")
     parts = [i for i in range(fi, lf) if states[i].startswith("veil") and blacks[i] > 0.005]
     if parts:
         bad.append("the floor came in parts: %d veil frame(s) with black left in them (first at %.3f s, %.1f %% black)"
@@ -357,7 +363,7 @@ film() {  # scen [veil]
     rm -rf "$d"; mkdir -p "$d"
     case "$scen" in late|latewarm|never) deadline=5000 ;; esac
     [ "$scen" = never ] && deadline=8000
-    prep "$deadline" "$veil" || { echo "LOCK_BOOT_FILM $name FAIL (prep)"; fails=$((fails + 1)); return; }
+    prep "$deadline" "$veil" "$scen" || { echo "LOCK_BOOT_FILM $name FAIL (prep)"; fails=$((fails + 1)); return; }
     up || { fails=$((fails + 1)); return; }
     if [ "$scen" = latewarm ]; then
         # the shell once before the lock, so its shaders are in the env's cache as they are in a real session's
@@ -373,8 +379,11 @@ film() {  # scen [veil]
             # no shell: the veil alone, as the first seconds of every boot; the password typed blind and Return with nothing
             # shown unlock it (keys are never lost, nothing waits for a card)
             at 4000; "$E" type hunter2
-            at 5000; "$E" key Return
-            expect=(nocard) ;;
+            at 5000
+            a1_wait_log 'LARESLOCK veil up' 10 || { ok=0; why="$why no-veil"; }
+            "$E" shot "$d/settled.png" LOCK-1 || { ok=0; why="$why no-shot"; }
+            "$E" key Return
+            expect=(nocard tint) ;;
         ontime)
             at 3000; shell_start "$d"
             # (the nested env's shader cache is cold at every start: the shell's popup takes 5-10 s here, ~1 s on a warm one)

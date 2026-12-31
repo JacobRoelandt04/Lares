@@ -391,6 +391,31 @@ MockupWindow {
 
     readonly property var activePlayer: (win.live && liveLoader.item) ? liveLoader.item : mockPlayer
 
+    // OTHER PROGRAMS' PLAYERS, beside whichever of the two is bound: the shell's own choice between them, over players that are not on any bus.
+    property bool spotifyOn: false
+    property bool vlcOn: false
+    OtherPlayerMock {
+        id: mockSpotify
+        dbusName: "org.mpris.MediaPlayer2.spotify"
+        identity: "Spotify"
+    }
+    OtherPlayerMock {
+        id: mockVlc
+        dbusName: "org.mpris.MediaPlayer2.vlc"
+        identity: "VLC media player"
+        canGoPrevious: false
+        songs: [{ title: "The long way home", artist: "", album: "", length: 0 }]
+    }
+    ScriptModel {
+        id: mockOthers
+        values: [].concat(win.spotifyOn ? [mockSpotify] : [], win.vlcOn ? [mockVlc] : [])
+    }
+    PlayerChoice {
+        id: playerChoice
+        mpd: win.activePlayer
+        source: mockOthers
+    }
+
     // MODE=light|dark forces the theme for a grab. The panel's own toggle is
     // the way to switch it by hand; this is only so a render can be asked for
     // one mode without carrying the last session's choice into it.
@@ -405,7 +430,8 @@ MockupWindow {
     // =====================================================================
     AudioPlayerPopup {
         id: popup
-        player: win.activePlayer
+        player: playerChoice.player
+        choice: playerChoice
         fontFamily: "Audiowide"
         // VIEW=mini|player picks the view a grab lands on; BROWSE=1 opens the
         // sidebar with it. The buttons at the foot of the popup are the way to
@@ -556,6 +582,37 @@ MockupWindow {
                 }
             }
 
+            TipRow {
+                tip: "Two other programs, as the shell hears them on the bus. One that begins to play takes the record; with more than one player the name on the card opens the list to choose from."
+                Layout.fillWidth: true
+                spacing: 8
+                Button {
+                    text: !win.spotifyOn ? "Spotify begins" : mockSpotify.isPlaying ? "Spotify pauses" : "Spotify plays"
+                    onClicked: {
+                        win.spotifyOn = true;
+                        if (mockSpotify.isPlaying) mockSpotify.pause(); else mockSpotify.play();
+                    }
+                }
+                Button {
+                    text: !win.vlcOn ? "VLC begins" : mockVlc.isPlaying ? "VLC pauses" : "VLC plays"
+                    onClicked: {
+                        win.vlcOn = true;
+                        if (mockVlc.isPlaying) mockVlc.pause(); else mockVlc.play();
+                    }
+                }
+                Button {
+                    text: "both quit"
+                    enabled: win.spotifyOn || win.vlcOn
+                    onClicked: {
+                        win.spotifyOn = false;
+                        win.vlcOn = false;
+                    }
+                }
+                Item {
+                    Layout.fillWidth: true
+                }
+            }
+
             TipGroup {
                 title: "Transport"
                 blurb: "The same calls the popup's own buttons make."
@@ -571,15 +628,15 @@ MockupWindow {
                 }
                 Button {
                     text: "prev"
-                    onClicked: win.activePlayer.prev()
+                    onClicked: playerChoice.player.prev()
                 }
                 Button {
                     text: "next"
-                    onClicked: win.activePlayer.next()
+                    onClicked: playerChoice.player.next()
                 }
                 Button {
                     text: "seek 50%"
-                    onClicked: win.activePlayer.seekFrac(0.5)
+                    onClicked: playerChoice.player.seek(playerChoice.player.duration * 0.5)
                 }
                 Item {
                     Layout.fillWidth: true

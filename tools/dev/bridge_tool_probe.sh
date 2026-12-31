@@ -265,7 +265,7 @@ wcheck "watch prints a first line with the schema's keys" 8 'L["v"]==1 and L["se
 wcheck "the first line: KDE Connect running, adb down (nothing started it), the paired phone" 3 'L["env"]["kdeconnect"]=="running" and L["env"]["adbServer"]=="down" and L["devices"][0]["key"]=="kdc:abc123" and L["current"]=="kdc:abc123"'
 wcheck "the device record: battery, cell, addresses, skin, link" 3 '(lambda d: d["battery"]=={"charge":81,"charging":False} and d["cell"]=={"strength":3,"type":"LTE"} and d["kdc"]["addresses"]==["192.168.0.240"] and d["skin"]=="redmagic-10s-pro-moonlight" and d["link"]=="wifi" and d["present"])(L["devices"][0])'
 wcheck "can.mirror is optimistic over the LAN (via tcp)" 3 'L["devices"][0]["can"]["mirror"]=={"ok":True,"why":"","hint":"","via":"tcp"}'
-wcheck "can.mountWifi says sshfs is missing when sshfs is not on PATH" 3 'L["devices"][0]["can"]["mountWifi"]=={"ok":False,"why":"sshfs is missing","hint":"sudo pacman -S sshfs","via":""}'
+wcheck "can.mountWifi says sshfs is missing when sshfs is not on PATH" 3 'L["devices"][0]["can"]["mountWifi"]=={"ok":False,"why":"sshfs is missing","hint":"lares setup names the package","via":""}'
 wcheck "the first line has the contract's device keys and the thirteen actions" 3 'set(L["devices"][0])=={"key","name","type","skin","present","link","lastSeen","kdc","battery","cell","usb","adb","prefs","pin","mounts","facts","can"} and L["devices"][0]["pin"]=="none" and list(L["devices"][0]["can"])==["mirror","mountUsb","mountWifi","send","shot","ring","clip","key","pair","unpair","arm","facts","unlock"] and L["devices"][0]["can"]["unlock"]["why"]=="No PIN kept"'
 
 # ---- at rest: no fork, no CPU ----
@@ -307,7 +307,7 @@ wcheck "an unpaired reachable device is in pairing, not in devices" 4 'L["pairin
 run state; rccheck "state exits 0" 0
 ocheck "state prints the watch line (serial 1, the same keys)" 'J["v"]==1 and J["serial"]==1 and J["devices"][0]["key"]=="kdc:abc123" and set(J)>={"v","serial","env","current","devices","pairing","jobs"}'
 run doctor; rccheck "doctor exits 0" 0
-ocheck "doctor: {ok, rows}, the sshfs row says what to install" 'J["ok"]==False and any(r["id"]=="sshfs" and not r["ok"] and "pacman -S sshfs" in r["hint"] for r in J["rows"]) and all(set(r)=={"id","ok","text","hint"} for r in J["rows"])'
+ocheck "doctor: {ok, rows}, the sshfs row says what to install" 'J["ok"]==False and any(r["id"]=="sshfs" and not r["ok"] and "lares setup" in r["hint"] for r in J["rows"]) and all(set(r)=={"id","ok","text","hint"} for r in J["rows"])'
 OUT=$("$TOOL" doctor --plain 2> /dev/null); echo "$OUT" | grep -q "^MISSING sshfs"; check "doctor --plain prints lines for lares setup" $? "$OUT"
 run select kdc:abc123; rccheck "select exits 0" 0
 run select kdc:nope; rccheck "select of an unknown device exits 3 (not available)" 3
@@ -442,7 +442,7 @@ python3 "$STUBS/make_sysfs.py" "$W/sys" remove 1-4
 # Wi-Fi files need sshfs
 run state; ocheck "(sshfs still missing)" 'J["devices"][0]["can"]["mountWifi"]["why"]=="sshfs is missing"'
 run mount kdc:abc123 wifi; rccheck "mount wifi without sshfs exits 3" 3
-ocheck "...says what to install" 'J["reason"]=="sshfs is missing" and J["hint"]=="sudo pacman -S sshfs"'
+ocheck "...says what to install" 'J["reason"]=="sshfs is missing" and "lares setup" in J["hint"]'
 ln -s "$STUBS/bin/sshfs" "$W/bin/sshfs"
 run mount kdc:abc123 wifi; rccheck "with sshfs, a KDE Connect mount that fails exits 1" 1
 ocheck "...with the daemon's own error" 'J["reason"]=="Failed to start sshfs"'
@@ -694,6 +694,7 @@ grep -qF -- "$PIN" "$W/stub.log"; [ $? -ne 0 ]; check "the PIN is in no argv" $?
 run facts kdc:abc123; rccheck "facts exits 0" 0
 ocheck "...model, Android, storage, battery health and temperature" 'J["facts"]["model"]=="NX789J" and J["facts"]["android"]=="15" and J["facts"]["storageTotal"]>0 and J["facts"]["batteryHealth"]=="good" and J["facts"]["batteryTempC"]==28.7 and J["facts"]["at"]'
 wcheck "...stored for the watch line" 4 'L["devices"][0]["facts"] and L["devices"][0]["facts"]["model"]=="NX789J"'
+wcheck "...the phone's own screen with it" 4 'L["devices"][0]["facts"]["screen"]=={"w":1216,"h":2688}'
 # the USB functions: what the phone switches to at every unlock (world adb.usb), and the way to calm it
 wset adb.usb '{"unlocked": "MTP", "functions": "mtp,adb"}'
 run facts kdc:abc123; ocheck "facts: the phone's File transfer at unlock reads mtp" 'J["facts"]["usbUnlocked"]=="mtp"'
@@ -714,6 +715,7 @@ wset adb.usb '{}'
 run usbcalm kdc:abc123 off; rccheck "usbcalm on a phone that has none exits 0 and says none" 0
 wset adb.devices '[]'
 wset kdc.devices.abc123.reachable false
+wcheck "...the phone is out of reach" 4 'L["devices"][0]["link"]=="none"'
 run usbcalm kdc:abc123 off; rccheck "usbcalm with no way to the phone is refused (3)" 3
 wset kdc.devices.abc123.reachable true
 run arm kdc:abc123; rccheck "arm with no cable exits 3 (not available)" 3

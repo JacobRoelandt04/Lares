@@ -56,7 +56,7 @@ import "WikiGlyphs.js" as Glyphs
 // (Mix.sunk) applied to the ground the card stands on: on the popup surface it
 // IS the notification card's own fill, on the calendar panel or the lock band
 // it is the same step deeper. So `groundColor` is the only colour a host has
-// to say: its band's fill (the ShadowBox's `surfaceColor`). The thumb's well,
+// to say: its band's fill. The thumb's well,
 // its floor and the skeleton bars derive from that fill; the category hue is a
 // Theme token resolved here, in the view.
 //
@@ -250,7 +250,6 @@ Item {
             ShadowBox {
                 anchors.fill: parent
                 baseRadius: root.radius
-                surfaceColor: root.groundColor
                 backgroundColor: Mix.c(face.fill, face.fillLit, face.hCard)
                 bevelColor: Theme.bevel
                 shadowColor: Theme.border
@@ -309,7 +308,6 @@ Item {
                         anchors.fill: parent
                         visible: !thumb.photo
                         baseRadius: 8
-                        surfaceColor: thumb.veiled ? "transparent" : face.fill
                         backgroundColor: thumb.veiled ? "transparent" : face.well
                         bevelColor: Theme.bevel
                         shadowColor: Theme.border

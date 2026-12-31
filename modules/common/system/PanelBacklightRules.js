@@ -8,6 +8,8 @@
 //               this mode too (the driver registers it); it is the dGPU's and NEVER the panel's here -- writing it correlated
 //               with the machine's suspend hangs (docs/idle.md), so a stray nvidia_0 is never picked while the iGPU drives the eDP.
 //   dGPU-only   the NVIDIA card drives the panel: `nvidia_0` (brightnessctl: max 100). intel_backlight is not there.
+//   the firmware's   a panel whose light the firmware or a platform driver keeps (acpi_video0, nvidia_wmi_ec_backlight, thinkpad_screen,
+//               gmux_backlight: its `type` says so) has no backlight of its GPU: that one then.
 // Where the driver of the eDP cannot be read (no connector listed, no `driver` link) the fallback is the backlight that is
 // not NVIDIA's; with none of those, the only backlight present; with several candidates and nothing to tell them apart: none.
 //
@@ -24,9 +26,9 @@ var OWNS = {
     nouveau: /^nv_backlight$/
 };
 
-// Where a panel's 0 is NOT black: the NVIDIA backlight (the user's observation, dGPU-only: brightness 0 on nvidia_0 does not
-// make the panel black). Raw intel and every other device: 0 is black.
-var ZERO_NOT_BLACK = /^nvidia_/;
+// Where a panel's 0 is KNOWN to be black: Intel's driver switches the light off there. NVIDIA's 0 is lit (seen on a dGPU-only machine), amdgpu's
+// is the lowest level its firmware allows, and an ACPI one's the first step of a list: "dark" there also needs black drawn over the panel.
+var ZERO_BLACK = /^intel_backlight$/;
 
 function isNvidia(name) {
     return /^nvidia_/.test(String(name || ""));
@@ -37,7 +39,11 @@ function zeroIsBlack(name, overrides) {
     var o = overrides !== null && typeof overrides === "object" ? overrides : {};
     if (typeof o[name] === "boolean")
         return o[name];
-    return !ZERO_NOT_BLACK.test(String(name || ""));
+    return ZERO_BLACK.test(String(name || ""));
+}
+
+function _ofType(list, type) {
+    return list.filter(function (b) { return b.type === type; });
 }
 
 function _none(why, driver) {
@@ -76,6 +82,8 @@ function decide(info, overrides) {
             if (own ? own.test(list[k].name) : !isNvidia(list[k].name))
                 cands.push(list[k]);
         }
+        if (cands.length === 0)
+            cands = _ofType(list, "firmware").concat(_ofType(list, "platform"));
         if (cands.length === 0)
             return _none("the " + driver + " card drives the panel and has no backlight (yet)", driver);
         return _pick(cands[0], driver, overrides);

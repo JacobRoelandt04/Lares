@@ -42,10 +42,8 @@ import "../common/components"
 //                 host hears the pointer for `revealRequested()`; `hideRect` the content's hide
 //                 button while the content is out (`hideRequested()` from it).
 //
-// A raised ShadowBox (a drop shadow outside, a highlight inside) with
-// `shadowToAlpha`: it floats over arbitrary content, so the shadow blends to
-// transparent, not to a surface colour. `implicitWidth/Height` are the CURRENT
-// box; the host (OsdPillWindow) centres it at the top.
+// The shell's plate (ShellPlate: a popup's surface, ring and shadow). `implicitWidth/Height` are the CURRENT box, the ring and shadow
+// outside it; the host (OsdPillWindow) centres it at the top.
 //
 // Test hooks: `holdAt(t, req, contentOpacity)` pins a pose (the sheets and the
 // filmstrip use it), `contentOpacity` is read by the probe.
@@ -55,6 +53,8 @@ Item {
 
     property var style: null
     property real renderScale: 1
+    // the pill's px per frame px (its scale ratio): the plate's ring and shadow stay a popup's
+    property real ratio: 1
 
     readonly property real pillT: root._t
     readonly property bool showing: root._showing
@@ -134,21 +134,13 @@ Item {
     implicitHeight: Math.round(root.boxH)
     visible: root._showing
 
-    ShadowBox {
+    ShellPlate {
         id: box
         anchors.fill: parent
         // The dot is born by fading in over the first fifth of the first phase; the ball has its own presence.
         opacity: root._ball ? root._ballOpacity : Math.min(1, root._g / 0.2)
-        raised: true
-        shadowToAlpha: true
-        baseRadius: Math.min(width, height) / 2
-        surfaceColor: Theme.surface
-        bevelColor: Theme.bevel
-        shadowColor: Theme.shadowDeep
-        backgroundColor: Theme.surface
-        bevelWidth: root._style.pillBevel
-        shadowWidth: root._style.pillShadow
-        shadowEdgeAlpha: root._style.pillShadowAlpha
+        radius: Math.min(width, height) / 2
+        ratio: root.ratio
     }
 
     OsdContent {

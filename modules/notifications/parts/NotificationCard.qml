@@ -4,6 +4,7 @@ import QtQuick
 
 import "../../common/theme"
 import "../../common/components"
+import "../../common/locale"
 import ".."
 import "../../common/components/RelTime.js" as RelTime
 import "NotifyGlyphs.js" as G
@@ -191,7 +192,6 @@ Item {
         backgroundColor: Theme.listBox
         // Transparent ground: the card slides over the swipe well, so its rim
         // must ease to alpha rather than paint the surface colour round it.
-        surfaceColor: "transparent"
         bevelColor: Theme.bevel
         shadowColor: Theme.border
         bevelWidth: card._st ? card._st.cardBevelWidth : 1
@@ -328,7 +328,7 @@ Item {
                     // past (the reader pattern). nextMs -1 is final.
                     readonly property var _rt: card.d
                         ? RelTime.format(card.d.updatedMs || card.d.arrivedMs,
-                                         card.clock ? Math.max(card.clock.now, Date.now()) : Date.now())
+                                         card.clock ? Math.max(card.clock.now, Date.now()) : Date.now(), {}, Notation.style)
                         : null
                     text: when._rt ? when._rt.text : ""
                     on_RtChanged: when._arm()
@@ -348,7 +348,7 @@ Item {
                         anchorItem: when
                         overlayItem: card.overlayItem
                         show: whenHover.hovered
-                        text: card.d ? RelTime.absolute(card.d.updatedMs || card.d.arrivedMs) : ""
+                        text: card.d ? RelTime.absolute(card.d.updatedMs || card.d.arrivedMs, Notation.style) : ""
                         fontFamily: card.fontFamily
                     }
                 }
@@ -602,7 +602,6 @@ Item {
             visible: card._replyOpen
             glyph: G.reply
             placeholder: card.d && card.d.reply ? (card.d.reply.placeholder || "Reply") : "Reply"
-            surfaceColor: Theme.listBox
             fontFamily: card.fontFamily
             onEscaped: card.setReplyOpen(false)
             Keys.onReturnPressed: card._sendReply()

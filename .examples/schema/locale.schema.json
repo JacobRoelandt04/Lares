@@ -8,16 +8,22 @@
    "type": "string"
   },
   "timeFormat": {
-   "type": "string",
-   "default": "HH:mm",
-   "x-wants": "a text",
-   "description": "The time, as a Qt format string (Qt.formatDateTime): HH / H hour 0-23, hh / h hour 1-12 (add AP for AM / PM),\nmm minutes, ss seconds. Default \"HH:mm\".\n\nTakes a text. Default: \"HH:mm\"."
+   "type": [
+    "string",
+    "null"
+   ],
+   "default": null,
+   "x-wants": "a text or null",
+   "description": "The time, as a Qt format string (Qt.formatDateTime): HH / H hour 0-23, hh / h hour 1-12 with AP (AM / PM) after it,\nmm minutes, ss seconds. \"HH:mm\" is 14:05, \"h:mm AP\" is 2:05 PM.\n\nTakes a text or null. Default: null."
   },
   "dateFormat": {
-   "type": "string",
-   "default": "dddd d MMMM",
-   "x-wants": "a text",
-   "description": "The date, as a Qt format string: d / dd day, ddd / dddd weekday (short / full), M / MM / MMM / MMMM month\n(number / short / full name), yy / yyyy year. Default \"dddd d MMMM\".\n\nTakes a text. Default: \"dddd d MMMM\"."
+   "type": [
+    "string",
+    "null"
+   ],
+   "default": null,
+   "x-wants": "a text or null",
+   "description": "The date, as a Qt format string: d / dd day, ddd / dddd weekday (short / full), M / MM / MMM / MMMM month\n(number / short / full name), yy / yyyy year. \"dddd d MMMM\" is Thursday 24 December, \"dddd, MMMM d\" is Thursday, December 24.\n\nTakes a text or null. Default: null."
   }
  }
 }

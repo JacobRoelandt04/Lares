@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "../theme"
 
 // =============================================================================
 // ParamList -- one labelled control per entry of a value list: a slider for
@@ -242,7 +243,7 @@ Repeater {
                 id: jsonBox
                 objectName: "paramJson"
                 Layout.fillWidth: true
-                font.family: "Consolas"
+                font.family: Fonts.mono
                 font.pixelSize: 12
                 wrapMode: TextEdit.Wrap
                 selectByMouse: true

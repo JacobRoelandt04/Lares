@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtMultimedia
+import "../../common/components"
 import "../../common/scroll"
 
 // =============================================================================
@@ -52,8 +52,8 @@ Item {
 
     readonly property bool hasPicture: root._hasPicture
     // for a probe: the player and the sink its frames land in
-    readonly property alias player: player
-    readonly property var videoSink: out.videoSink
+    readonly property var player: root._screen ? root._screen.player : null
+    readonly property var videoSink: root._screen ? root._screen.videoSink : null
     readonly property rect pictureRect: root._rect
 
     readonly property int _vw: root.session ? root.session.videoWidth : 0
@@ -160,69 +160,48 @@ Item {
         }
     }
 
-    MediaPlayer {
-        id: player
-        source: root._wanted && !root._off ? root.session.url : ""
-        videoOutput: out
-        audioOutput: root._ao
-        playbackOptions.playbackIntent: PlaybackOptions.PlaybackIntent.LowLatencyStreaming
-        // A probe that reads more than a few frames waits for them at the phone's own rate: ~2 s for 32 KB of a small stream, 5 s of
-        // silence at 100 KB. The FLV carries the codec's record, so a little is enough.
-        playbackOptions.probeSize: 4096
-        onSourceChanged: {
-            if (player.source.toString() !== "") {
-                root._clock.open = Date.now();
-                root._awaiting = true;
-                player.play();
-            }
+    // The player, from the first session on (CastPlayer is the one file that needs Qt Multimedia: without it no session ever starts).
+    readonly property var _screen: screen.item
+    property bool _met: false
+    onSessionChanged: if (root.session !== null) root._met = true
+    Component.onCompleted: if (root.session !== null) root._met = true
+    Loader {
+        id: screen
+        anchors.fill: parent
+        active: root._met
+        source: "CastPlayer.qml"
+    }
+    Binding {
+        target: screen.item
+        property: "url"
+        value: root._wanted && !root._off ? root.session.url : ""
+    }
+    Binding {
+        target: screen.item
+        property: "sound"
+        value: root._wanted && root.session.audio
+    }
+    Binding {
+        target: screen.item
+        property: "cover"
+        value: root.cover
+    }
+    Binding {
+        target: screen.item
+        property: "quarters"
+        value: root._t
+    }
+    Connections {
+        target: screen.item
+        function onOpened(): void {
+            root._clock.open = Date.now();
+            root._awaiting = true;
         }
-        onErrorOccurred: (error, errorString) => {
-            console.log("CASTVIEW player error: " + errorString);
+        function onFailed(words: string): void {
+            console.log("CASTVIEW player error: " + words);
             afterError.restart();
         }
-    }
-
-    // A player that has opened the stream drops the frames it probed with (low latency: no buffering of the probe) and shows nothing until
-    // the next KEY frame, which a phone makes every ten seconds: ask for one the moment it is ready, and again until a picture shows.
-    Timer {
-        interval: 700
-        repeat: true
-        triggeredOnStart: true
-        running: root._wanted && root._awaiting && (player.mediaStatus === MediaPlayer.BufferingMedia || player.mediaStatus === MediaPlayer.BufferedMedia)
-        onTriggered: root.session.keyframe()
-    }
-
-    // The sound only while the session carries it (the sink is the user's audio device): made then, destroyed with it.
-    property AudioOutput _ao: null
-    readonly property bool _wantAudio: root._wanted && root.session.audio
-    on_WantAudioChanged: {
-        if (root._wantAudio && root._ao === null) {
-            root._ao = aoComp.createObject(root);
-        } else if (!root._wantAudio && root._ao !== null) {
-            const o = root._ao;
-            root._ao = null;
-            o.destroy();
-        }
-    }
-    Component {
-        id: aoComp
-        AudioOutput {}
-    }
-
-    // turned about the view's centre; for a side turn the output's own box is the view's with its sides swapped
-    VideoOutput {
-        id: out
-        width: root._side ? root.height : root.width
-        height: root._side ? root.width : root.height
-        x: (root.width - out.width) / 2
-        y: (root.height - out.height) / 2
-        rotation: root._t * 90
-        fillMode: root.cover ? VideoOutput.PreserveAspectCrop : VideoOutput.PreserveAspectFit
-    }
-
-    Connections {
-        target: out.videoSink
-        function onVideoFrameChanged() {
+        function onFrame(): void {
             if (!root._wanted)
                 return;
             root._clock.frame = Date.now();
@@ -232,6 +211,16 @@ Item {
             if (first)
                 root.pictureShown();
         }
+    }
+
+    // A player that has opened the stream drops the frames it probed with (low latency: no buffering of the probe) and shows nothing until
+    // the next KEY frame, which a phone makes every ten seconds: ask for one the moment it is ready, and again until a picture shows.
+    Timer {
+        interval: 700
+        repeat: true
+        triggeredOnStart: true
+        running: root._wanted && root._awaiting && root._screen !== null && root._screen.ready
+        onTriggered: root.session.keyframe()
     }
 
     // ---- the pointer ------------------------------------------------------------------------------------------------
@@ -321,7 +310,9 @@ Item {
     }
 
     // ---- the keys ---------------------------------------------------------------------------------------------------
+    ComposeKeys { id: keys }
     Keys.onPressed: event => {
+        const t = keys.write(event);
         if (!root.session || root.session.state !== "live")
             return;
         const k = event.key;
@@ -357,9 +348,10 @@ Item {
             event.accepted = true;
             return;
         }
-        const t = event.text;
         if (t !== "" && t.charCodeAt(0) >= 32 && t.charCodeAt(0) !== 127 && (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) === 0) {
             root.session.text(t);
+            event.accepted = true;
+        } else if (t !== event.text) {
             event.accepted = true;
         }
     }

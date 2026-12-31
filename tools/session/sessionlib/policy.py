@@ -23,21 +23,21 @@ Cases: tools/dev/session_policy_cases.json (python3 tools/dev/session_cases.py).
 import datetime
 import time
 
+from . import state  # noqa: F401  (puts tools/lib on the path)
+
+import notation  # noqa: E402
+
 SUSPECT_S = 60
 
 
-def _hm(t):
-    return time.strftime("%H:%M", time.localtime(t))
-
-
 _DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
 def _at(t, now_t):
     """'at 18:42' for today; 'yesterday at 18:42', 'Tue at 18:42' (within the
     last week) or '12 Nov at 18:42' otherwise. Days are calendar days of the
     local zone, counted from `now_t` (the case tables pin it)."""
+    st = notation.style()
     a, b = time.localtime(t), time.localtime(now_t)
     back = (datetime.date(b.tm_year, b.tm_mon, b.tm_mday) - datetime.date(a.tm_year, a.tm_mon, a.tm_mday)).days
     if back <= 0:
@@ -47,8 +47,8 @@ def _at(t, now_t):
     elif back < 7:
         day = _DAYS[a.tm_wday] + " "
     else:
-        day = "%d %s " % (a.tm_mday, _MONTHS[a.tm_mon - 1])
-    return "%sat %s" % (day, _hm(t))
+        day = notation.day(a.tm_mday, a.tm_mon, st) + " "
+    return "%sat %s" % (day, notation.clock(a.tm_hour, a.tm_min, st))
 
 
 def decide(prev, now, snap, cfg):

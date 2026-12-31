@@ -166,13 +166,14 @@ Scope {
             root.passwordService = "login";
         if (pamFaceFile.text() !== "")
             root.faceService = "lares-lock-face";
-        console.log("LARESLOCK pam services: password " + root.passwordService + ", face " + root.faceService);
+        // console.info, which no distribution switches off: the first thing to know of a lock that refuses the password
+        console.info("LARESLOCK pam services: password " + root.passwordService + ", face " + root.faceService);
     }
     property int stallMs: 30000
     property int promptTimeoutMs: 2000
     // Where the lid's state is read when a face stack is unavailable without a
     // word (the same files howdy reads). A probe patches its scratch copy.
-    property string lidGlob: "/proc/acpi/button/lid/*/state"
+    property string lidGlob: SysRoot.proc + "/acpi/button/lid/*/state"
 
     // The win: "password" or "face". LockRoot's unlock sequence starts here.
     signal succeeded(string by)

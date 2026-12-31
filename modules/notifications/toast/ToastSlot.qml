@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
-import "../../common/theme"
 import "../../common/components"
 import "../parts"
 import ".."
@@ -70,7 +69,6 @@ Item {
     property Item overlayItem: null
     property NotificationStyle style: null
     property GroupPalette groups: null
-    property color surfaceColor: Theme.surface
     property bool newestAtBottom: false
     // The stack's side cut (NotificationToast, THE ROWS' CLIP).
     property SideFade sideFade: null
@@ -140,7 +138,6 @@ Item {
         style: slot.style
         sideFade: slot.sideFade
         cardWidth: slot.width
-        surfaceColor: slot.surfaceColor
         opacity: slot.presence
         onCommitted: dir => {
             if (entry.fixed)

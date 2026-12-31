@@ -385,7 +385,7 @@ Item {
         let day = 0;
         for (let i = 0; i < n; i++) {
             const h = m.hourly[i];
-            const lp = h.timeMs !== null ? WM.localParts(h.timeMs) : null;
+            const lp = h.timeMs !== null ? strip._F.parts(h.timeMs) : null;
             const midnight = i > 0 && lp !== null && lp.hour === 0;
             if (midnight)
                 day++;
@@ -1117,7 +1117,6 @@ Item {
         id: card
         anchors.fill: parent
         baseRadius: strip._radius
-        surfaceColor: Theme.surface
         bevelColor: strip._cardBevelColor
         shadowColor: Theme.border
         backgroundColor: Theme.listBox
@@ -1191,7 +1190,6 @@ Item {
                     width: strip.columnWidth - 2 * strip.groundInset
                     height: strip._contentH - 2 * strip.groundInset
                     baseRadius: 6
-                    surfaceColor: "transparent"
                     bevelColor: strip._cardBevelColor
                     shadowColor: Theme.border
                     backgroundColor: Theme.headerBox

@@ -1,0 +1,37 @@
+name: Something does not work
+description: Lares does not install, does not start, or a part of it does the wrong thing.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        `lares doctor` names most causes itself, with the command that cures them: look there first. How much maintenance to expect is at the top of the README.
+  - type: textarea
+    id: report
+    attributes:
+      label: The report
+      description: |
+        Run this in a terminal inside Hyprland and paste all of it:
+        `~/.config/quickshell/tools/shell/lares doctor --report`
+        It takes your names, addresses and serial numbers out. Read it once before you paste it. If it stops with an error, paste the error.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+      description: For something you can see, add a picture. Check it for private things first.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can somebody else make it happen?
+      placeholder: |
+        1. Click the weather in the bar
+        2. ...
+  - type: textarea
+    id: log
+    attributes:
+      label: Lines from the log
+      description: Only the lines around the moment it went wrong, from `lares log`. Nothing is taken out of these, so look for names and addresses yourself.
+      render: text

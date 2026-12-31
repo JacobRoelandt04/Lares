@@ -13,8 +13,9 @@ folder holds the technical contracts (the fixed names modules and the engine rel
   missing comma) is said in a toast as you save, with its line; `lares config` checks every file from a terminal, `lares config set` lists
   what you changed, `lares config find <word>` finds a key. In VS Code every key completes and explains itself as you type.
 - **Look and motion** (sizes, colours, timings, curves) are tuned in a module's mockup, which shows the module on a stage beside a
-  control panel: `quickshell -p ~/.config/quickshell/mockups/<id>.qml`. The panel's **Save** writes the changed values into the
-  module's own code. Each page names its mockup.
+  control panel: `quickshell -p ~/.config/quickshell/mockups/<id>.qml`. The panel's **Save** keeps the changed values in
+  `config/looks.json`, beside your settings, and your shell restarts with them; every deploy after that keeps them. `lares looks` lists
+  them and takes them back. Each page names its mockup.
 - **Colours** are never written into a component: every colour is a token of the theme (`theme.md`). A colour changed on a mockup's
   theme rows is saved into the theme file.
 - **After a change**: `tools/dev/smoke.sh <file.qml>` loads a file and fails on any warning; `tools/shell/lares preview` shows the
@@ -39,6 +40,7 @@ folder holds the technical contracts (the fixed names modules and the engine rel
 | [snapshots.md](snapshots.md) | system snapshots before large updates, Undo, the rescue entry in GRUB, the copy on Proton Drive (optional; `lares snapshot`, `lares setup` R5; contract [contracts/snapshots.md](contracts/snapshots.md)) |
 | [session.md](session.md) | session restore: the windows and the terminals' programs come back after a log-out (off as shipped; `lares session`) |
 | [new-machine.md](new-machine.md) | setting Lares up on a machine that has never run it: the steps in order, what differs per machine, the traps |
+| [uninstall.md](uninstall.md) | taking Lares off a machine: `lares uninstall --run` does it with you, step by step; without the flag it only prints the steps |
 | [publishing.md](publishing.md) | the public copy: an export of `main` without the agents' notes, judged by the leak check (`lares publish`), pushed to a separate repository |
 
 ## The modules
@@ -64,7 +66,7 @@ In the order they stand on the top bar (ids as `lares.jsonc` names them):
 | [bridge.md](bridge.md) | `bridge` | the phone: its screen mirrored, its storage mounted, files sent, on a phone you can turn over |
 | [panorama.md](panorama.md) | `panorama` | the displays: a plugged display just works (Hyprland applies the saved setup itself), then arrange it on a canvas |
 | [silicon.md](silicon.md) | `silicon` | the battery, the CPU profile and the GPU mode, on a little motherboard |
-| [system_update.md](system_update.md) | `update` | the Arch system update |
+| [system_update.md](system_update.md) | `update` | Arch, Flatpak, Snap and global npm updates |
 | [notifications.md](notifications.md) | `notifications` | the notification server: toasts and the manager behind the bell |
 
 Without a button of their own:
@@ -97,7 +99,7 @@ The names a module, the engine or a tool relies on, fixed so parts can change in
 | [contracts/gooey_engine.md](contracts/gooey_engine.md) | the popup engine: bodies, slots (the popup, its child chain, the lane, the OSD, the reel), the content contract |
 | [contracts/shell.md](contracts/shell.md) | the shell assembly: the services, the owners, the keys, the settings pipeline |
 | [contracts/shell_round2.md](contracts/shell_round2.md) | the shell's later names: the scale, a key-opened popup over a fullscreen window, the open / travel cost, notification sources |
-| [contracts/mockup_framework.md](contracts/mockup_framework.md) | how a mockup and its control panel are built, and what Save writes |
+| [contracts/mockup_framework.md](contracts/mockup_framework.md) | how a mockup and its control panel are built, and what Save does |
 | [contracts/theme.md](contracts/theme.md) | the theme's layers, the token names, how components read colours |
 | [contracts/gestures.md](contracts/gestures.md) | two-finger swipes: how a swipe is read and held |
 | [contracts/popup_owner.md](contracts/popup_owner.md) | the piece of a module that opens its popup: PopupOwner, its names and what it never does |

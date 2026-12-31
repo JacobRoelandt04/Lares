@@ -88,7 +88,7 @@ maps under a resting pointer never counts (HoverArm).
 | launcher | owner | `hoverPulse` | `keyGrab` (`grabRequest` none); over the file browser `hover`; after a cleared grab `hoverPulse`; no window to grab for `held` |
 | clipboard, picker | owner | `keyGrab` (`grabRequest` none; no window to grab for: `held`) | the same |
 | notification manager | content | `hover` | `held` (by key, IPC or "+N more") |
-| llm | content | `hoverPulse` (and a pulse after a send) | -- |
+| llm | content | `hoverPulse` (and a pulse after a send) | `keyHeld` |
 | system update | content | `hoverPulse`, `pulseOnHover` false (the prompt field's arrival pulses) | -- |
 | audio | content | `none`; `hoverPulse` with `pulseOnHover` false while a device is renamed | -- |
 | player, theme | content | `armed` | -- |

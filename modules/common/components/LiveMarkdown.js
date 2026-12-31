@@ -624,7 +624,7 @@ function _scan(t, i0, i1, acc, pal, depth) {
             while (i + erun < i1 && t.charAt(i + erun) === c) erun++;
             var prev = i > 0 ? t.charAt(i - 1) : " ";
             var after = t.charAt(i + erun);
-            var ok = !(c === "_" && Md.isWordChar(prev)) && after !== "" && after !== " " && after !== "\n" && i + erun < i1;
+            var ok = !(c === "_" && Md.inWord(prev)) && after !== "" && after !== " " && after !== "\n" && i + erun < i1;
             if (ok) {
                 var want = Math.min(erun, 3);
                 var ec = Md.findEmphClose(t, i + erun, c, want);

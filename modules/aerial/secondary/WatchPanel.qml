@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import "../../common/locale"
 
 
 // =============================================================================
@@ -37,7 +38,7 @@ PanelFrame {
         return Math.floor(m / 60) + " h " + (m % 60) + " min";
     }
     function _clock(ms: real): string {
-        return Qt.formatTime(new Date(ms), "hh:mm");
+        return Notation.text(ms, "HH:mm");
     }
     readonly property real _elapsed: panel.w ? Math.max(0, (panel.runState === "running" ? panel.w.samples : panel.w.endMs) - panel.w.startMs) : 0
 

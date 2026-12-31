@@ -10,6 +10,7 @@ import "modules/common/theme"
 import "modules/osd"
 import "modules/osd/data"
 import "modules/osd/data/OsdKinds.js" as Kinds
+import "modules/shell"
 
 // =============================================================================
 // osd_hide_probe.qml -- a card the user hides, and the pill's window (tools/dev/osd_hide_probe.sh runs it offscreen).
@@ -44,6 +45,12 @@ ShellRoot {
         console.log("OHP " + (ok ? "ok  " : "FAIL") + " " + name + (ok ? "" : "  [" + detail + "]"));
     }
 
+    // The shell's edge (shadow, ring) at its defaults, for the plates of the pills (ShellServices feeds it in the shell).
+    ShellConfig {
+        id: edgeConfig
+        live: false
+    }
+    Binding { target: ShellEdge; property: "config"; value: edgeConfig.config }
     OsdService {
         id: svc
         live: false
@@ -197,7 +204,7 @@ ShellRoot {
         switch (s) {
         case 0: {
             // EXTENT: every kind's pill in the window
-            const ext = ostyle.pillWindowExtent();
+            const ext = ostyle.pillWindowExtent(ShellEdge.extent);
             const out = [];
             for (const k of Kinds.kindIds()) {
                 const e = ostyle.extentOf(k, "pill");

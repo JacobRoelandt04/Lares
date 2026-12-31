@@ -1,3 +1,5 @@
+.import "../locale/Names.js" as Names
+
 // =============================================================================
 // Markdown.js
 //
@@ -582,6 +584,8 @@ function _attr(s) {
 }
 
 function _isWordChar(c) { return c >= "a" && c <= "z" || c >= "A" && c <= "Z" || c >= "0" && c <= "9"; }
+// `_` inside a word is a character of it (snake_case, отчёт_за_май), whatever the script.
+function inWord(c) { return c !== "" && Names.isWord(c.charCodeAt(0)); }
 
 function _inline(t, opt) {
     var out = "";
@@ -711,8 +715,7 @@ function _inline(t, opt) {
             while (i + erun < n && t.charAt(i + erun) === c) erun++;
             var prev = i > 0 ? t.charAt(i - 1) : " ";
             var after = t.charAt(i + erun);
-            // `_` inside a word is snake_case, not emphasis.
-            var ok = !(c === "_" && _isWordChar(prev)) && after !== "" && after !== " " && after !== "\n";
+            var ok = !(c === "_" && inWord(prev)) && after !== "" && after !== " " && after !== "\n";
             if (ok) {
                 var want = Math.min(erun, 3);
                 var ec = _findEmphClose(t, i + erun, c, want);
@@ -851,7 +854,7 @@ function _findEmphClose(t, from, ch, count) {
             while (i + r < n && t.charAt(i + r) === ch) r++;
             var pre = t.charAt(i - 1);
             var post = t.charAt(i + r);
-            var wordTail = (ch === "_") && _isWordChar(post);
+            var wordTail = (ch === "_") && inWord(post);
             if (r >= count && i > from && pre !== " " && pre !== "\n" && !wordTail) return i;
             i += r; continue;
         }

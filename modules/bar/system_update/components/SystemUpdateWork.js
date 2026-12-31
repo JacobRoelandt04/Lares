@@ -69,8 +69,10 @@ function askpassDescription(phase, subPhase, rawLabel, kind, snapshotState) {
              detail: undo ? "asked by pacman" : "asked by yay" };
 }
 
-// The title of a run that ended: "Update complete" / "Update failed", and an undo's own.
-function endLabel(kind, ok) {
+// The title of a run that ended: "Update complete" / "Update failed" / "Update stopped" (by the user), and an undo's own.
+function endLabel(kind, ok, stopped) {
+    if (stopped)
+        return kind === "undo" ? "Undo stopped" : "Update stopped";
     if (kind === "undo")
         return ok ? "Update undone" : "Undo failed";
     return ok ? "Update complete" : "Update failed";
@@ -110,3 +112,7 @@ function snapshotNames(text) {
 function wantsYes(answer) {
     return !!(answer && typeof answer === "object" ? answer.want : answer);
 }
+
+// In the order of the checks and the supervisor's commands. A stage is
+// the whole manager transaction. Only the manager knows its dependencies.
+var apps = { flatpak: "Flatpak", snap: "Snap", npm: "npm" };

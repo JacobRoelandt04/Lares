@@ -87,7 +87,7 @@ a character -> icon map is not built (10 600 keys cost ~700 ms to build in QV4),
 | `pick` | `paste` | a pick is pasted (and copied), or only copied (`copy`) |
 
 The picker's own memory is the state file above, the paste keys and the fullscreen rule are the clipboard's (`clipboard.jsonc`). The look
-(columns, cell sizes, the highlight's glide, the foot) is `modules/picker/PickerStyle.qml`, tuned in `mockups/picker.qml`; Save writes the module.
+(columns, cell sizes, the highlight's glide, the foot) is `modules/picker/PickerStyle.qml`, tuned in `mockups/picker.qml`; Save brings it to your shell.
 
 ## How it is built
 
@@ -106,11 +106,23 @@ The picker's own memory is the state file above, the paste keys and the fullscre
 Shared components used: `TabSelector`, `CarvedSearchField`, `ShadowBox`, `RaisedButton`, `ScrollDressing` (KineticScroll / ScrollFeel), `FuzzyMatch`, `EditKeys.js`; from other
 modules the clipboard service (paste) and the launcher's `Frecency.js` (which belongs in `common/` the next time someone moves it).
 
-The grid is a ring of row slots in a Flickable (a few more than the box shows): crossing a row boundary rebinds one slot. Nothing animates but the highlight's glide, the
-keyboard's scroll and presence fades; a search swaps the page at once. (`docs/contracts/list_animation.md` is about rows that expand and collapse; there are none.)
+The grid is a ring of row slots in a Flickable (a few more than the box shows): crossing a row boundary rebinds one slot, and the inner
+tile delegates stay pooled across section headers (toggled by visibility, never destroyed and rebuilt). Nothing animates but the highlight's
+glide, the keyboard's scroll and presence fades; a search swaps the page at once. (`docs/contracts/list_animation.md` is about rows that
+expand and collapse; there are none.)
 The grid's viewport stands inside the carve's rim (3 px at the top and foot), while the fade's outline is the whole box: an outline that is the clip leaves the clip's first
 two rows bare under the border (the glyphs showed through, 2026-11-15). `view` keeps the box's size and place, so nothing else moves. The `picker` site of
 `tools/dev/fade_edges_probe.sh` holds it, ARM `flush`.
+
+## Traps
+
+- **Never put tile glyphs on `Text.QtRendering`.** Qt 6's `QSGDistanceFieldGlyphCache` re-uploads its growing atlas in O(N^2) as hundreds of
+  Symbols or thousands of Nerd icons enter one font's cache while scrolling (200-1000 ms stalls per frame). Tile glyphs draw with
+  `Text.NativeRendering`, sized and counter-scaled by the ancestor `ScaleRoot` factor (`DeviceScale.value / window.devicePixelRatio`) so
+  they land 1:1 on device pixels without bilinear softness (`picker_probe.sh`, ARM `qtrendering`).
+- **Pointer hover must not call `ensureVisible`.** `ensureVisible` calls `scrollTo`, which stops `KineticScroll` and animates `contentY`
+  backwards whenever a partially clipped edge row or a section's first row slides under a resting pointer. Pointer hover, scroll-follow and
+  clicks use `hoverTo`; only keyboard moves call `ensureVisible` (`picker_probe.sh`, ARM `hoverensure`).
 
 ## Limits
 
@@ -123,7 +135,7 @@ two rows bare under the border (the glyphs showed through, 2026-11-15). `view` k
 
 - Refresh the data: `tools/picker/build_data.py` (then commit the asset). A set of symbols: `SYMBOL_SETS` in the tool.
 - Size, columns, glide: `mockups/picker.qml` (`quickshell -p mockups/picker.qml`), change on the panel, Save; or `PickerStyle.qml`.
-- The key: `hl.bind("ALT + PERIOD", hl.dsp.global("lares:picker"))` in the Hyprland config (`lares binds` prints it).
+- The key: `hl.bind("ALT + PERIOD", hl.dsp.global("lares:picker"))` in the Hyprland config or `["ALT + PERIOD"] = "picker"` in `lares_keys`.
 - Proof: `tools/dev/smoke.sh mockups/picker.qml`, `tools/dev/picker_probe.sh` (paste, tray, Escape, tone, digits, the Nerd tab: one fetch per version, glyph on Enter and name on Ctrl+Enter, a failed fetch; ARMs
-  `nopaste`, `wrongtone`, `nodigitjump`, `nameonenter`, `ctrlglyph`, `reask`, `refetch`, `nofilter`, `nofailline`; Clear / Undo / Delete: a real click on the plate, the per-tab scope, the state file after each, the expiry, ARM `clearalltabs`; picker.jsonc, ARM `copypastes`),
+  `nopaste`, `wrongtone`, `nodigitjump`, `nameonenter`, `ctrlglyph`, `reask`, `refetch`, `nofilter`, `nofailline`; Clear / Undo / Delete: a real click on the plate, the per-tab scope, the state file after each, the expiry, ARM `clearalltabs`; picker.jsonc, ARM `copypastes`; scroll: `NativeRendering` on tile glyphs, gesture fling under a resting pointer, row and category moves, ARMs `qtrendering`, `hoverensure`),
   `tools/dev/mockup_panel_test.sh mockups/picker.qml`, `tools/dev/theme_sync_probe.sh`, `SITES=picker tools/dev/fade_edges_probe.sh` (the fade covers the clip to the device pixel, ARM `flush`). `PICKER_SCROLL=<px>` scrolls a grab's grid.

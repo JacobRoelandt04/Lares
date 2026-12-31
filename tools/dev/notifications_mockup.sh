@@ -5,7 +5,7 @@
 #   tools/dev/notifications_mockup.sh grab OUT.png    a grab of the stage (STAGE_GRAB, GRAB_MS, SEND, OPEN)
 #   tools/dev/notifications_mockup.sh run             interactive, on the desktop (still a private bus)
 #   tools/dev/notifications_mockup.sh panel           the framework's panel self-test (tools/dev/mockup_panel_test.sh:
-#                                                 marks, profiles, Save to mockup on copies), INPROC=1
+#                                                 marks, profiles, Save, on scratch files), INPROC=1
 #   tools/dev/notifications_mockup.sh tabs DIR [t...] the panel's tabs to PNG (tools/dev/mockup_grab.sh), INPROC=1
 #   MODE=dark ...                                 the theme the private state file holds
 #   LANE=stage|popup|lane  INPROC=1  SEND=signal,sms,...  OPEN=manager   passed through
@@ -17,12 +17,12 @@
 # config/state/cache so no run ever writes the user's history, theme or icon
 # cache; the icon cache persists across runs under $W/xdg/cache.
 #
-# SAVE TO MOCKUP AND THE PROFILES WRITE THE REAL TREE. The mockup runs from a
-# sandbox copy, which tools/dev/sandbox.sh rsyncs with --delete on every call: a
-# save or a profile written there reported success and was gone at the next
-# launch (R2E P1.1). tools/dev/sandbox.sh hands the framework this tree
-# (MOCKUP_REPO), so Save to mockup rewrites ./mockups/notifications.qml and the
-# profiles live in ./mockup_profiles/notifications/; the panel self-test checks
+# SAVE AND THE PROFILES WRITE THE REAL FILES. The mockup runs from a sandbox
+# copy, which tools/dev/sandbox.sh rsyncs with --delete on every call: what is
+# written there is gone at the next launch. tools/dev/sandbox.sh hands the
+# framework this tree (MOCKUP_REPO), so the profiles live in
+# ./mockup_profiles/notifications/, and Save keeps the values in your
+# config/looks.json (`lares looks apply` brings them to the shell); the panel self-test checks
 # that the target is a git work tree. smoke, grab and tabs press nothing: they
 # rewrite only the derived default.json there, and only while the copy's
 # mockup is this one byte for byte.

@@ -60,6 +60,10 @@ Item {
     property real chevronSize: 13
 
     // ---- Data ----
+    // A Flatpak row is keyed by the full ref and installation. Put the
+    // branch and scope below the ID so they survive a narrow terminal view.
+    readonly property var _ref: row.entry && !row.isGroup
+        ? String(row.entry.name || "").match(/^(app|runtime)\/([^/]+)\/([^/]+)\/(\S+) \((user|system)\)$/) : null
     property var entry: null                 // {name, oldVer, newVer, category, isFavorite, …}
     property color categoryColor: "#4480F4"
 
@@ -471,13 +475,13 @@ Item {
 
         Text {
             id: nameText
-            text: row.entry ? row.entry.name : ""
+            text: row._ref ? row._ref[2] : row.entry ? row.entry.name : ""
             color: row.textColor
             font.pixelSize: row.nameSize * row._s
             font.family: row.fontFamily
             font.bold: true
             width: parent.width
-            elide: Text.ElideRight
+            elide: row._ref ? Text.ElideLeft : Text.ElideRight
         }
 
         // Replaces the version line while the row is active, because that is
@@ -549,7 +553,8 @@ Item {
             // From the inputs, not the siblings' `visible`: that reads back
             // effective visibility, which is false whenever the row is.
             visible: row._liveDetail.length === 0 && !row._showStats
-            primaryText: row.isGroup ? row.groupLine : (row.entry ? (row.entry.newVer || "") : "")
+            primaryText: row._ref ? [row._ref[5], row._ref[4], row._ref[3], row.entry.newVer.slice(0, 8)].join(" · ")
+                : row.isGroup ? row.groupLine : (row.entry ? (row.entry.newVer || "") : "")
             secondaryText: row.isGroup ? "" : (row.entry ? (row.entry.oldVer || "") : "")
             expandFraction: row._expandFraction
             secondaryPosition: "below"

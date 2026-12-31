@@ -93,7 +93,7 @@ Item {
         font.family: list.fontFamily
         font.pixelSize: list.figureSize
         font.bold: true
-        text: F.signedMoneyTemplate(list._max.money)
+        text: F.signedMoneyTemplate(list._max.money, list.service && list.service.portfolio ? list.service.portfolio.currency : "")
     }
     TextMetrics {
         id: pctM
@@ -106,7 +106,6 @@ Item {
     ShadowBox {
         anchors.fill: parent
         baseRadius: list.radius
-        surfaceColor: Theme.surface
         bevelColor: Theme.bevel
         shadowColor: Theme.border
         backgroundColor: Theme.listBox
@@ -240,7 +239,6 @@ Item {
                 mutedColor: Theme.textMuted
                 faintColor: Theme.textFaint
                 boxColor: Theme.headerBox
-                boxSurfaceColor: Theme.listBox
                 boxBevelColor: Theme.headerBoxBevel
                 boxShadowColor: Theme.headerBoxShadow
                 containerRadius: list.radius

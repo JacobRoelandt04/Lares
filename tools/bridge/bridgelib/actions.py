@@ -97,7 +97,7 @@ class Ctx:
         k = self.kdc()
         st_ = self.world().kdc_state
         if st_ == "missing":
-            raise Stop(UNAVAILABLE, "KDE Connect is not installed", "sudo pacman -S kdeconnect")
+            raise Stop(UNAVAILABLE, "KDE Connect is not installed", caps.HINT_SETUP)
         if st_ != "running" or not k:
             raise Stop(UNAVAILABLE, "KDE Connect is not running", "Start kdeconnectd (it starts with the session)")
         return k
@@ -546,7 +546,7 @@ def cmd_mount(ctx, args):
             return fail(FAILED, reason, "Set the phone's USB mode to File transfer and unlock it")
         return done(point=point, job=rec["id"])
     if not ctx.world().have.get("sshfs"):
-        return fail(UNAVAILABLE, "sshfs is missing", "sudo pacman -S sshfs")
+        return fail(UNAVAILABLE, "sshfs is missing", caps.HINT_SETUP)
     ctx.refuse_if(dev, "mountWifi")
     kd = ctx.need_kdc()
     kid = dev["kdc"]["id"]

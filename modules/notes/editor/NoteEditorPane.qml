@@ -162,7 +162,6 @@ FocusScope {
             baseWidth: banner.width
             baseHeight: banner.height
             baseRadius: 10
-            surfaceColor: "transparent"
             bevelColor: ed.carveBevel
             shadowColor: ed.carveShadow
             backgroundColor: ed.sunk(Theme.listBox)

@@ -1,18 +1,26 @@
 #!/usr/bin/env python3
-"""A mockup's Save writes the REAL implementation: promote its values into the module that ships them.
+"""From a mockup's rows to the module that ships them: where each value goes, laid over a copy or written into the source.
 
+    tools/dev/mockup_promote.py save  mockups/x.qml <changes.json|json> [--root DIR] [--looks FILE] [--shared list.prop,...]
+                                  [--no-shell REASON] [--dry-run] [--lares PATH]     what the panel's Save runs
+    tools/dev/mockup_promote.py lay   --root COPY [--looks FILE] [--id ID]            what `lares deploy` runs on the copy it makes
+    tools/dev/mockup_promote.py ship  <module> [--root DIR] [--looks FILE] [--dry-run] [--lares PATH]     what `lares looks ship` runs
     tools/dev/mockup_promote.py dry   [--all | mockups/x.qml ...] [--root DIR] [--phase rows|fonts|all] [--summary] [--json] [--diff]
                                   (`--dry-run` as the first word is the same; `--apply` is `apply`)
     tools/dev/mockup_promote.py apply [--all | mockups/x.qml ...] [--root DIR] [--phase rows|fonts|all]
     tools/dev/mockup_promote.py plan  mockups/x.qml [--root DIR]                   JSON, what the panel shows per row
-    tools/dev/mockup_promote.py save  mockups/x.qml <changes.json|json> [--root DIR] [--mockup-file PATH]
-                                  [--shared list.prop,...] [--no-module REASON] [--dry-run] [--lares PATH]
 
-THE USER'S IDEA (PLAN.md, answer 21): the mockups retire as the settings panels of their modules. Tweak a
-value with live feedback, press Save, and the real implementation holds it -- no digging through files.
-Save used to rewrite only the mockup's own `val:` (tools/dev/mockup_save_defaults.py), so 72 saved values never
-reached a module. This is the other half: it finds, for each row, where the module ships that default and
-writes it THERE.
+The mockups are the settings panels of their modules: tweak a value with live feedback, press Save, and the shell has it.
+
+SAVE CHANGES NO SOURCE FILE. It keeps the values beside your config, in config/looks.json (tools/lib/looks.py), which git does not
+see: the next `git pull` finds nothing of yours in its way. Then `lares looks apply` makes the deployed copy again with them. A value
+that is the mockup's own again leaves the file.
+
+LAY finds, for each kept value, where the module ships that default, and writes it THERE, in the copy a deploy just made. A value that
+finds no place in that copy (a row that is gone, a refusal) is left out and named; the rest is laid.
+
+SHIP is for whoever works on Lares itself: the same values into the source files and into the mockup's own `val:`, as one commit
+(tools/shell/lares apply --commit), and out of looks.json.
 
 WHERE A ROW LANDS. A row writes `<target>.<prop> = <value>`; the target is a chain of objects the mockup
 names (`popup.rail` -> the PhaseRail inside SystemUpdatePopup). The write goes
@@ -39,8 +47,7 @@ WHAT IT REFUSES, with the reason in the panel and in the report:
 A colour row writes `@token` as `Theme.<token>`; a hex over a token-bound default is refused (it would
 pin one theme's colour into dark mode).
 
-It never overwrites what it does not understand, writes nothing from a sandbox copy (the panel passes
---no-module there), and plans everything before it writes anything: all the files, or none.
+It never overwrites what it does not understand, and plans everything before it writes anything: all the files, or none.
 """
 import argparse
 import json
@@ -49,7 +56,9 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import looks as looks_file                                              # noqa: E402
 import mockup_model as mm                                              # noqa: E402
 import mockup_save_defaults as save_defaults                           # noqa: E402
 from mockup_model import (Chain, Mockup, PropInfo, Repo, Resolver, consumers, creation_sites,   # noqa: E402
@@ -1088,105 +1097,202 @@ def cmd_plan(args):
 
 
 LARES_MEANING = {
-    0: "done (committed; a running trial's shell restarted, or the deployed shell redeployed to the new commit; nothing to do when nothing changed)",
-    1: "FAILED (refused or errored: see its lines above; nothing is restarted)",
-    2: "FAILED (usage: the call is wrong -- a bug in the panel)",
-    4: "committed, but the restart was REFUSED while pacman / yay runs a package transaction (the guard): the running shell was NOT restarted -- `lares restart` when it is over, `--force` goes on",
+    0: "done",
+    1: "FAILED (see its lines above)",
+    2: "FAILED (usage: the call is wrong -- a bug in this tool)",
+    4: "NOT done now: pacman or yay runs a package transaction. `lares looks apply` when it is over",
 }
 
 
-def commit_files(repo, lares, module_id, files):
-    """One click: `lares apply --commit <module> <files>` commits exactly these files and lets the shell follow.
-    -> (exit status or None when the tool is absent, lines)."""
+def run_lares(repo, lares, argv):
+    """tools/shell/lares <argv> -> (exit status, or None when the tool is absent; its lines)."""
     qs = lares or os.path.join(repo.root, "tools", "shell", "lares")
     if not os.access(qs, os.X_OK):
-        return None, ["%s is not there: the files are written, nothing is committed" % os.path.relpath(qs, repo.root)]
-    # its own session: a mockup that reloads itself when Save writes the files (the file watcher is on) takes its
-    # process down, and the commit -- already started, a few ms after the writes -- must not go with it
-    p = subprocess.run([qs, "apply", "--commit", module_id] + files, capture_output=True, text=True, cwd=repo.root,
-                       start_new_session=True)
+        return None, ["%s is not there" % qs]
+    # its own session: a mockup that reloads or quits takes its process down, and what is already started must not go with it
+    p = subprocess.run([qs] + argv, capture_output=True, text=True, cwd=repo.root, start_new_session=True)
     lines = [l for l in (p.stdout + p.stderr).splitlines() if l.strip()]
-    lines.append("lares apply exited %d: %s" % (p.returncode, LARES_MEANING.get(p.returncode, "unexpected status")))
+    lines.append("lares %s exited %d: %s" % (" ".join(argv[:2]), p.returncode, LARES_MEANING.get(p.returncode, "unexpected status")))
     return p.returncode, lines
+
+
+def same_value(a, b):
+    """Is `b` the value `a` says? Numbers with their rounding, a colour in either case, JSON as data."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return a is b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return abs(float(a) - float(b)) < 1e-9
+    if isinstance(a, str) and isinstance(b, str):
+        if HEX_RE.fullmatch(a) and HEX_RE.fullmatch(b):
+            return a.upper() == b.upper()
+        try:
+            return a == b or json.loads(a) == json.loads(b)
+        except ValueError:
+            return False
+    return a == b
+
+
+def read_changes(payload):
+    if payload.lstrip().startswith("{"):
+        return json.loads(payload)
+    with open(payload, encoding="utf-8") as f:
+        return json.load(f)
 
 
 def cmd_save(args):
     repo = Repo(args.root)
-    # the module needs the mockup's lists; the mockup's own val: needs only its path (--mockup-file)
-    rel = args.mockup if args.no_module else find_mockups(repo, [args.mockup], False)[0]
-    payload = args.changes
-    if payload.lstrip().startswith("{"):
-        changes = json.loads(payload)
-    else:
-        with open(payload, encoding="utf-8") as f:
-            changes = json.load(f)
-    mockup_file = args.mockup_file or repo.abspath(rel)
-    module_id = mm.module_id_of(rel)
-    module_dry = args.dry_run or args.module_dry
-    written = []
-    lines = []
-    module_note = ""
-    failed = False
-    block = args.no_module
-    if not block:
-        # Save commits what it writes: a tree that is not a git work tree could neither commit nor undo it
-        top = subprocess.run(["git", "-C", repo.root, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
-        if top.returncode != 0 or os.path.realpath(top.stdout.strip()) != repo.root:
-            block = "%s is not the top of a git work tree: nothing Save wrote could be committed or undone" % repo.root
-    if block:
-        module_note = "module not written: %s" % block
-    else:
-        try:
-            m = Mockup(repo, rel)
-            module_id = m.module_id
-            pl = Planner(repo, m, shared=[x for x in (args.shared or "").split(",") if x])
-            plans = pl.plan_all(changes)
-            es = build_edits(repo, plans)
-            report(plans, out=lines.append)
-            c = summarize(plans)
-            if es.edits():
-                if args.diff:
-                    show_diff(repo, es, out=lines.append)
-                files = sorted({e.rel for e in es.edits()})
-                if module_dry:
-                    written = files
-                else:
-                    for r in files:
-                        st = subprocess.run(["git", "-C", repo.root, "status", "--porcelain", "--", r], capture_output=True, text=True)
-                        if st.returncode == 0 and st.stdout.strip():
-                            lines.append("note: %s had uncommitted changes before this Save; they are in the commit" % r)
-                    written = es.write()
-            module_note = "module: %d written, %d already there, %d refused, %d not module settings%s" % (
-                c["write"], c["same"], c["refuse"], c["skip"], " (dry run)" if module_dry else "")
-        except Exception as e:                      # the mockup's own val: must still be saved
-            import traceback
-            traceback.print_exc(file=sys.stderr)
-            module_note = "module: FAILED before writing anything (%s: %s)" % (type(e).__name__, e)
-            failed = True
+    path = args.looks or looks_file.default_path()
+    name = mm.module_id_of(args.mockup)
+    changes = read_changes(args.changes)
+    try:
+        have = looks_file.read(path)
+    except looks_file.Broken as e:
+        print("save: FAILED, %s is left as it is: %s" % (path, e), file=sys.stderr)
+        return 1
+    was = looks_file.ident(have)
+    shared = set(args.shared.split(",")) - {""}
+    plans, own, only, lines = [], {}, set(), []
+    try:
+        m = Mockup(repo, find_mockups(repo, [args.mockup], False)[0])
+        own = {(row.list_id, row.prop): row.val for row in m.rows()}
+        plans = Planner(repo, m, shared=shared).plan_all(changes)
+        build_edits(repo, plans)                    # two rows that want the same place: the second is refused here
+        only = {rp.row.key for rp in plans if rp.status in ("refuse", "skip")}
+        report(plans, out=lines.append)
+    except (SystemExit, Exception) as e:            # noqa: BLE001 -- the values are kept all the same
+        lines.append("note: where the shell would take these is not known (%s)" % e)
+    one = have.setdefault(name, {"values": {}})
+    kept = back = 0
+    for lid, rows in changes.items():
+        for prop, v in rows.items():
+            key = "%s.%s" % (lid, prop)
+            old = one["values"].get(lid, {}).get(prop, own.get((lid, prop)))
+            for mark, on in (("shared", key in shared), ("mockupOnly", key in only)):
+                one[mark] = [k for k in one.get(mark, []) if k != key] + [key] * on
+            if (lid, prop) in own and same_value(own[(lid, prop)], v):
+                one["values"].get(lid, {}).pop(prop, None)
+                back += 1
+                lines.append("back %s: %s, as Lares ships it" % (key, json.dumps(v, ensure_ascii=False)))
+                continue
+            one["values"].setdefault(lid, {})[prop] = v
+            kept += 1
+            lines.append("kept %s: %s -> %s" % (key, json.dumps(old, ensure_ascii=False), json.dumps(v, ensure_ascii=False)))
+    if not args.dry_run:
+        looks_file.write(path, have)
     for line in lines:
         print(line)
-    for f in written:
-        print("FILE %s%s" % (f, " (would be written)" if module_dry else ""))
-    if module_note:
-        print(module_note)
-    # the mockup's own val: -- the same lines the panel has always shown
-    vlines, changed, errors = save_defaults.apply_changes(mockup_file, changes, args.dry_run)
+    print("looks: %d kept, %d back to Lares's own, %d only shown by the mockup; %s%s" % (kept, back, len(only), path, " (dry run)" if args.dry_run else ""))
+    if args.dry_run or looks_file.ident(have) == was:
+        return 0
+    if args.no_shell:
+        print("shell: not asked: %s" % args.no_shell)
+        return 0
+    status, slines = run_lares(repo, args.lares, ["looks", "apply"])
+    for line in slines:
+        print("shell: %s" % line)
+    return 1 if status in (1, 2) else 0
+
+
+def lay_one(repo, name, one):
+    """One mockup's kept values onto the tree -> (files written, [(row, why)] left out)."""
+    rel = "mockups/%s.qml" % name
+    keys = {(lid, prop) for lid, rows in one["values"].items() for prop in rows}
+    if not os.path.exists(repo.abspath(rel)):
+        return [], [("%s.%s" % k, "there is no %s in this version" % rel) for k in sorted(keys)]
+    m = Mockup(repo, rel)
+    gone = keys - {(row.list_id, row.prop) for row in m.rows()}
+    plans = Planner(repo, m, shared=one.get("shared", [])).plan_all(one["values"])
+    es = build_edits(repo, plans)
+    left = [("%s.%s" % k, "the mockup has no such row any more") for k in sorted(gone)]
+    left += [(rp.row.key, rp.reason) for rp in plans if rp.status in ("refuse", "skip")]
+    return (es.write() if es.edits() else []), left
+
+
+def cmd_lay(args):
+    """The kept values over a copy of the tree. The copy keeps a record, .looks.json: what was laid, in which files, what was left out."""
+    repo = Repo(args.root)
+    path = args.looks or looks_file.default_path()
+    try:
+        have = looks_file.for_shell(looks_file.read(path))
+    except looks_file.Broken as e:
+        print("lay: %s: %s" % (path, e), file=sys.stderr)
+        return 1
+    if args.id and looks_file.ident(have) != args.id:
+        print("lay: %s changed meanwhile" % path, file=sys.stderr)
+        return 1
+    files, left = set(), []
+    for name in sorted(have):
+        try:
+            f, l = lay_one(repo, name, have[name])
+        except Exception as e:                      # noqa: BLE001 -- one mockup's trouble is not the others'
+            f, l = [], [("%s.%s" % (lid, prop), "%s: %s" % (type(e).__name__, e)) for lid, prop, _ in looks_file.rows(have, name)]
+        files.update(f)
+        left += [(name, row, why) for row, why in l]
+    record = {"looks": have, "files": sorted(files), "left": [{"module": a, "row": b, "why": c} for a, b, c in left]}
+    with open(os.path.join(repo.root, ".looks.json"), "w", encoding="utf-8") as f:
+        json.dump(record, f, indent=1, ensure_ascii=False)
+    if have:
+        print("your looks: %s, laid in %d file%s" % (looks_file.counted(have), len(files), "" if len(files) == 1 else "s"))
+    for name, row, why in left:
+        print("left out: %s %s: %s" % (name, row, why))
+    return 0
+
+
+def cmd_ship(args):
+    repo = Repo(args.root)
+    path = args.looks or looks_file.default_path()
+    name = args.module
+    try:
+        have = looks_file.read(path)
+    except looks_file.Broken as e:
+        raise SystemExit("ship: %s: %s" % (path, e))
+    if name not in have:
+        raise SystemExit("ship: %s keeps nothing of '%s'%s" % (path, name, " (it has %s)" % ", ".join(sorted(have)) if have else ""))
+    top = subprocess.run(["git", "-C", repo.root, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    if top.returncode != 0 or os.path.realpath(top.stdout.strip()) != repo.root:
+        raise SystemExit("ship: %s is not the top of a git work tree: nothing could be committed" % repo.root)
+    one = have[name]
+    m = Mockup(repo, find_mockups(repo, ["mockups/%s.qml" % name], False)[0])
+    known = {(row.list_id, row.prop) for row in m.rows()}
+    values = {lid: {p: v for p, v in rows.items() if (lid, p) in known} for lid, rows in one["values"].items()}
+    plans = Planner(repo, m, shared=one.get("shared", [])).plan_all(values)
+    es = build_edits(repo, plans)
+    report(plans)
+    if args.dry_run:
+        show_diff(repo, es)
+        for line in save_defaults.apply_changes(repo.abspath(m.rel), values, True)[0]:
+            print(line)
+        print("ship: nothing was written (a dry run)")
+        return 0
+    for r in sorted({e.rel for e in es.edits()} | {m.rel}):
+        st = subprocess.run(["git", "-C", repo.root, "status", "--porcelain", "--", r], capture_output=True, text=True)
+        if st.returncode == 0 and st.stdout.strip():
+            print("note: %s had uncommitted changes already; they are in the commit" % r)
+    files = es.write() if es.edits() else []
+    vlines, changed, _ = save_defaults.apply_changes(repo.abspath(m.rel), values, False)
     for line in vlines:
         print(line)
-    print("%d changed, %d skipped%s" % (changed, errors, " (dry run)" if args.dry_run else ""))
-    rc = 1 if (errors or failed) else 0
-    if written and not module_dry and not block:
-        files = [repo.abspath(r) for r in written]
-        real = os.path.realpath(mockup_file)
-        if changed and real.startswith(repo.root + os.sep):
-            files.append(real)
-        status, clines = commit_files(repo, args.lares, module_id, files)
-        for line in clines:
-            print("commit: %s" % line)
-        if status in (1, 2):
-            print("commit failed (lares apply exited %d)" % status, file=sys.stderr)
-            rc = 1
-    return rc
+    if changed:
+        files = files + [m.rel]
+    # out of the file BEFORE the commit: the deploy that follows it then makes one copy, not one with the values laid over themselves
+    rest = {lid: {p: v for p, v in rows.items() if (lid, p) not in known} for lid, rows in one["values"].items()}
+    after = dict(have)
+    after[name] = {"values": rest}
+    looks_file.write(path, after)
+    for lid, rows in rest.items():
+        for p in rows:
+            print("note: %s.%s stays in %s: the mockup has no such row any more" % (lid, p, os.path.basename(path)))
+    if not files:
+        print("ship: Lares ships these values already; they are out of %s" % path)
+        return 0
+    status, lines = run_lares(repo, args.lares, ["apply", "--commit", m.module_id] + [repo.abspath(r) for r in files])
+    for line in lines:
+        print(line)
+    if status in (None, 1, 2):
+        looks_file.write(path, have)
+        print("ship: NOT committed: the files are written (git diff shows them), and %s still keeps the values" % path, file=sys.stderr)
+        return 1
+    return status
 
 
 def main(argv):
@@ -1217,14 +1323,19 @@ def main(argv):
     p = sub.add_parser("save")
     p.add_argument("mockup")
     p.add_argument("changes")
-    p.add_argument("--root", default=None)
-    p.add_argument("--mockup-file", default=None)
     p.add_argument("--shared", default="")
-    p.add_argument("--no-module", default="")
-    p.add_argument("--dry-run", action="store_true", help="plan everything, write nothing (the mockup's val: included)")
-    p.add_argument("--module-dry", action="store_true", help="plan the module, write nothing of it; the mockup's val: is written")
-    p.add_argument("--diff", action="store_true")
+    p.add_argument("--no-shell", default="", help="keep the values; do not ask the deployed shell to follow, and say this reason")
+    p.add_argument("--dry-run", action="store_true")
     p.add_argument("--lares", default=None)
+    q = sub.add_parser("lay")
+    q.add_argument("--id", default="")
+    r = sub.add_parser("ship")
+    r.add_argument("module")
+    r.add_argument("--dry-run", action="store_true")
+    r.add_argument("--lares", default=None)
+    for x in (p, q, r):
+        x.add_argument("--root", default=None, required=x is q)
+        x.add_argument("--looks", default=None)
     args = ap.parse_args(argv[1:])
     if args.cmd == "dry":
         return cmd_dry_or_apply(args, False)
@@ -1234,6 +1345,10 @@ def main(argv):
         return cmd_plan(args)
     if args.cmd == "set":
         return cmd_set(args)
+    if args.cmd == "lay":
+        return cmd_lay(args)
+    if args.cmd == "ship":
+        return cmd_ship(args)
     return cmd_save(args)
 
 

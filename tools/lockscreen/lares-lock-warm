@@ -29,13 +29,14 @@
 # .qsb files, of the Mesa driver, Qt Quick and quickshell binaries (size + mtime),
 # and of the warmer's own QML. Cheap on purpose: no pacman, no quickshell.
 #
-# NVIDIA. Where the boot GPU is NVIDIA's the lock draws through NVIDIA's EGL (lares-lock pins Mesa's only on an Intel boot
-# GPU) and the driver's own cache ($XDG_CACHE_HOME/nvidia/GLCache) is the one to fill: the compositor and the warmer then
+# NVIDIA. Where the boot GPU is NVIDIA's the lock draws through NVIDIA's EGL (lares-lock pins Mesa's only on an Intel or
+# AMD boot GPU) and the driver's own cache ($XDG_CACHE_HOME/nvidia/GLCache) is the one to fill: the compositor and the warmer then
 # take NVIDIA's EGL, and the stamp is another file (warm-nvidia.stamp, with NVIDIA's libraries in the hash), so a laptop
 # that changes its MUX keeps both.
 set -u
 ulimit -c 0
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
+. "$ROOT/tools/lockscreen/egl.sh"
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}"
 DIR="$CACHE/lares-lock"
 STAMP="$DIR/warm.stamp"
@@ -50,22 +51,23 @@ done
 
 # The boot GPU, the one the session's compositor renders on, and its driver.
 gpu="" drv=""
-for r in /sys/class/drm/renderD*; do
+for r in "${LARES_SYSFS_ROOT:-/sys}"/class/drm/renderD*; do
     [ "$(cat "$r/device/boot_vga" 2> /dev/null)" = 1 ] || continue
     gpu="/dev/dri/$(basename "$r")"
     drv="$(basename "$(readlink -f "$r/device/driver" 2> /dev/null)")"
     break
 done
-EGL=(__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json __GLX_VENDOR_LIBRARY_NAME=mesa)
+EGL=(__GLX_VENDOR_LIBRARY_NAME=mesa)
+f=$(egl_file mesa) && EGL+=(__EGL_VENDOR_LIBRARY_FILENAMES="$f")
 SWAY_ARGS=()
-DRIVER_LIBS=()
-if [ "$drv" = nvidia ] && [ -f /usr/share/glvnd/egl_vendor.d/10_nvidia.json ]; then
-    EGL=(__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json __GLX_VENDOR_LIBRARY_NAME=nvidia)
+LIBS='libgallium-|libQt6Quick\.so|libQt6Gui\.so'     # Mesa names its gallium library by version; Qt's two turn a .qsb into the GLSL the driver sees
+if [ "$drv" = nvidia ] && f=$(egl_file nvidia); then
+    EGL=(__EGL_VENDOR_LIBRARY_FILENAMES="$f" __GLX_VENDOR_LIBRARY_NAME=nvidia)
     # the session's own choice of NVIDIA's EGL platform file goes along (environment.lua)
     [ -n "${__EGL_EXTERNAL_PLATFORM_CONFIG_FILENAMES:-}" ] \
         && EGL+=(__EGL_EXTERNAL_PLATFORM_CONFIG_FILENAMES="$__EGL_EXTERNAL_PLATFORM_CONFIG_FILENAMES")
     SWAY_ARGS=(--unsupported-gpu)
-    DRIVER_LIBS=(/usr/lib/libEGL_nvidia.so.* /usr/lib/libnvidia-eglcore.so.*)
+    LIBS+='|libEGL_nvidia\.so|libnvidia-eglcore\.so'
     STAMP="$DIR/warm-nvidia.stamp"
 fi
 
@@ -73,10 +75,10 @@ fi
 fingerprint() {
     {
         cat "$ROOT"/modules/lockscreen/shaders/veil_*.qsb "$ROOT/lock/warm.qml" "$ROOT/modules/lockscreen/veil/LockVeil.qml" 2> /dev/null
-        # the driver (Mesa names its gallium library by version), and the two
-        # libraries that turn a .qsb into the GLSL the driver sees
-        stat -L -c '%n %s %Y' /usr/lib/dri/iris_dri.so /usr/lib/libgallium-*.so \
-            /usr/lib/libQt6Quick.so /usr/lib/libQt6Gui.so /usr/bin/quickshell "${DRIVER_LIBS[@]}" 2> /dev/null
+        # the driver and Qt where the loader finds them. NixOS keeps no such list: there each build has a folder of its own, behind these two links.
+        PATH=$PATH:/usr/sbin:/sbin ldconfig -p 2> /dev/null | sed -n 's/.* => //p' | grep -E "/($LIBS)" | grep -v /lib32/ | sort -u | xargs -r stat -L -c '%n %s %Y'
+        readlink -f "$(command -v quickshell)" /run/opengl-driver/lib
+        stat -L -c '%s %Y' "$(command -v quickshell)"
     } | sha256sum | cut -d' ' -f1
 }
 

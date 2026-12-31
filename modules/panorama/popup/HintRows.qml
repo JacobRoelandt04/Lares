@@ -21,7 +21,6 @@ Item {
     property var hints: []
     property PanoramaStyle style: PanoramaStyle {}
     property string fontFamily: "Inter"
-    property color ground: Theme.surface
 
     signal actionRequested(string action, string output)
 
@@ -51,7 +50,6 @@ Item {
                     baseRadius: root.style.cardRadius
                     bevelWidth: 1
                     shadowWidth: 3
-                    surfaceColor: root.ground
                     backgroundColor: Theme.listBox
                     bevelColor: Theme.bevel
                     shadowColor: Theme.border
@@ -90,7 +88,6 @@ Item {
                 PanoButton {
                     id: act
                     visible: row.hasAct
-                    ground: Theme.listBox
                     anchors.right: parent.right
                     anchors.rightMargin: row.pad
                     y: row.pad - 4
@@ -110,7 +107,6 @@ Item {
                         baseRadius: 8
                         bevelWidth: 1
                         shadowWidth: 2
-                        surfaceColor: Theme.listBox
                         backgroundColor: Theme.panelSunk
                         bevelColor: Theme.bevel
                         shadowColor: Theme.border
@@ -122,13 +118,12 @@ Item {
                         text: row.h.command
                         elide: Text.ElideRight
                         color: Theme.textPrimary
-                        font.family: "Consolas"
+                        font.family: Fonts.mono
                         font.bold: true
                         font.pixelSize: 12
                     }
                     PanoButton {
                         id: copy
-                        ground: Theme.panelSunk
                         anchors.right: parent.right
                         anchors.rightMargin: 3
                         anchors.verticalCenter: parent.verticalCenter

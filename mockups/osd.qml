@@ -14,6 +14,7 @@ import "modules/silicon/data/SiliconModel.js" as SiliconModel
 import "modules/bar/gooey"
 import "modules/osd"
 import "modules/osd/data"
+import "modules/shell"
 
 // =============================================================================
 // mockups/osd.qml -- the OSD on the REAL bar engine.
@@ -72,6 +73,13 @@ MockupWindow {
     zoom: Number(Quickshell.env("ZOOM") || 0.8)
     panelWidth: 460
     fitContent: true
+
+    // The shell's edge (shadow, ring) at its defaults, for the pill's plate (ShellServices feeds it in the shell).
+    ShellConfig {
+        id: edgeConfig
+        live: false
+    }
+    Binding { target: ShellEdge; property: "config"; value: edgeConfig.config }
 
     lists: ({
             slotParams: win.slotParams,
@@ -2518,37 +2526,6 @@ MockupWindow {
             from: 40,
             to: 800,
             step: 10
-        },
-        {
-            label: "shadow",
-            prop: "pillShadow",
-            group: "Relief",
-            blurb: "A raised ShadowBox with a stronger shadow.",
-            tip: "The drop shadow's spread: the pill floats over arbitrary content, so it is stronger than a button's 5. 9.",
-            val: 9,
-            from: 0,
-            to: 24,
-            step: 0.5
-        },
-        {
-            label: "bevel",
-            prop: "pillBevel",
-            group: "Relief",
-            tip: "The highlight inside the edge. 1.5, a button's.",
-            val: 1.5,
-            from: 0,
-            to: 6,
-            step: 0.25
-        },
-        {
-            label: "shadow alpha",
-            prop: "pillShadowAlpha",
-            group: "Relief",
-            tip: "The shadow's strength. 1.",
-            val: 1.0,
-            from: 0,
-            to: 1.5,
-            step: 0.05
         },
         {
             label: "padding",

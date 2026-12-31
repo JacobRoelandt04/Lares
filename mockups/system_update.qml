@@ -17,7 +17,7 @@ import "modules/bar/system_update/components"
 // (modules/common/mockup/, contract in docs/contracts/mockup_framework.md).
 // The framework owns the window: the stage on the left that follows the
 // popup's implicit size, and the tabbed control panel on the right with the
-// * marks, Reset, "Save to mockup" and the profiles. This file provides only
+// * marks, Reset, Save and the profiles. This file provides only
 // what is about the system update: the popup and what drives it, the value
 // lists, and the Run and Terminal pages.
 //
@@ -733,8 +733,8 @@ MockupWindow {
     //
     // One array per component, each entry a control on the panel. `val` is
     // this file's default for that property: pushed into the target on load,
-    // restored by Reset, compared against for the * marks, and rewritten in
-    // place by "Save to mockup". Every entry carries a `tip`.
+    // restored by Reset, compared against for the * marks.
+    // Every entry carries a `tip`.
     // =====================================================================
     readonly property var railParams: [
         {

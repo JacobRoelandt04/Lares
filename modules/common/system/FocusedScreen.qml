@@ -19,13 +19,15 @@ import "OutputRecord.js" as Out
 //         monitors   [{ id, name, focused, activeWorkspaceId, x, y, width, height, scale }]
 //                    in Hyprland's id order; x/y are layout positions, width/height
 //                    the mode's pixels (divide by scale for the logical size)
-//         fullscreen the focused monitor's workspace has a fullscreen window -- the SPECIAL
+//         fullscreen the focused monitor's workspace has a FULLSCREEN window (not a maximized one, which leaves the bars on show:
+//                    Hyprland's `hasfullscreen` and its event say yes to both, so the read asks every window) -- the SPECIAL
 //                    workspace (the scratchpad) when the monitor shows one over its regular
 //                    workspace, which is where the window the user looks at is: hyprctl
 //                    says `activeWorkspace` is still the regular one and `specialWorkspace`
 //                    the one on top, and only the second has the fullscreen window (a
 //                    fullscreen kitty in the scratchpad never raised the OSD pill)
-//         fullscreenOn(name)   that monitor's answer to the same question ("" the focused one's)
+//         fullscreenOn(name)   that monitor's answer to the same question ("" the focused one's), the focus wherever it is
+//         fullscreenReadOn(name)   the same, once a read has said it too: until then (some 50 ms) it may be a maximized window's event
 //         displayFor(word)     the display a config's word stands for: a connector's name while it is in `monitors`, else the focused one
 //                    ("focused", or a display that is not there)
 //         outputs    EVERY output Hyprland lists, as the panorama contract's Output record (OutputRecord.js): the
@@ -35,6 +37,9 @@ import "OutputRecord.js" as Out
 //                    focus or a workspace move; refresh() asks for a read now
 //         activeWorkspaceOf(name)   the workspace that monitor shows (-1 when the
 //                    monitor is unknown); "" asks for the focused monitor's
+//         specials   the special workspaces that exist (one holds a window, or is on show), [{ name, monitor }], the one last shown first;
+//                    `name` is HyprWs.specialName's, `monitor` where it lives. A session restore's staging ones are left out
+//         specialOn(name)   the special workspace that monitor shows, "" none ("" asks for the focused monitor's)
 //         changed()  once per change of any of the above; a read that confirms
 //                    what the events already said changes nothing
 //
@@ -43,7 +48,7 @@ import "OutputRecord.js" as Out
 // `lastIpcObject` is `{}` and every workspace reads `active: false`
 // (measured). So the SINGLETON IS
 // ONLY THE EVENT LINE (`rawEvent`), and the facts are read with `hyprctl -j
-// monitors all` + `hyprctl -j workspaces` -- one batched, debounced, one-in-flight
+// monitors all`, `workspaces` and `clients` -- one batched, debounced, one-in-flight
 // read at start and after the few events that do not carry the whole truth.
 // ActiveWindowService (modules/windowtray/data/) takes its focus from this; the
 // rule for a read overtaken by events is the one it started with.
@@ -67,10 +72,11 @@ import "OutputRecord.js" as Out
 //                          from the map first; a new workspace (createworkspacev2) asks for a
 //                          read, which tells where it lives
 //   moveworkspacev2>>WS,NAME,MON   WS now lives on MON (+ a read)
-//   destroyworkspacev2>>WS,NAME    WS is gone
+//   destroyworkspacev2>>WS,NAME    WS is gone (a special one: + a read)
 //   fullscreen>>0|1        the focused window entered / left fullscreen (+ a read:
-//                          the event does not say on which monitor, and leaving a
-//                          fullscreen workspace sends nothing at all)
+//                          the event does not say on which monitor, nor whether it is
+//                          only maximized, and leaving a fullscreen workspace sends
+//                          nothing at all)
 //   activespecialv2>>ID,NAME,MON   a SPECIAL workspace (the scratchpad) is shown on MON, or
 //                          hidden (ID and NAME empty): exact, + a read
 //   monitorremovedv2>>ID,NAME,DESC   gone at once, then a read (what the others show
@@ -123,6 +129,16 @@ Item {
     function fullscreenOn(monitorName: string): bool {
         const s = root._state;
         return s.fullscreens.indexOf(monitorName === "" ? s.name : monitorName) >= 0;
+    }
+    function fullscreenReadOn(monitorName: string): bool {
+        const s = root._state;
+        return s.fullscreensRead.indexOf(monitorName === "" ? s.name : monitorName) >= 0;
+    }
+
+    readonly property var specials: root._state.specials
+    function specialOn(monitorName: string): string {
+        const s = root._state;
+        return s.specialsOn[monitorName === "" ? s.name : monitorName] || "";
     }
 
     // The screens that have a shell window (ShellServices, from lares.jsonc bars.outputs); [] = every screen. What is shown on "the focused
@@ -190,12 +206,19 @@ Item {
         root._publish();
     }
 
+    // The special workspace `special` ("default") over that monitor's own, "" hides the one it shows; hidden, it still exists until
+    // `handleEvent("destroyworkspacev2", ...)` says it is gone.
+    function setSpecial(monitorName: string, special: string): void {
+        root._onSpecial(monitorName, special === "" ? 0 : "special:" + special);
+    }
+
     // The fullscreen flag of `workspaceId` (default: the focused monitor's workspace; needs one).
     function setFullscreen(on: bool, workspaceId: var): void {
         const ws = workspaceId === undefined ? root.activeWorkspaceOf("") : Number(workspaceId);
         if (ws < 0)
             return;
         root._setFullscreen(ws, on, ++root._seq);
+        root._fsRead = Object.assign({}, root._fs);
         root._publish();
     }
 
@@ -257,8 +280,13 @@ Item {
         }
         case "destroyworkspacev2": {
             const i = data.indexOf(",");
-            delete root._wsMon[i > 0 ? HyprWs.key({ id: data.substring(0, i), name: data.substring(i + 1) }) : root._int(data)];
-            return;
+            const key = i > 0 ? HyprWs.key({ id: data.substring(0, i), name: data.substring(i + 1) }) : root._int(data);
+            delete root._wsMon[key];
+            if (HyprWs.specialName(key) === "")
+                return;
+            root._evWsGone[key] = ++root._seq;
+            root._publish();
+            break;
         }
         case "monitoradded":
         case "monitoraddedv2":
@@ -277,11 +305,12 @@ Item {
         root.stats.reads += 1;
     }
 
-    // What a read answered: `hyprctl -j monitors all` and `hyprctl -j workspaces`. True when both parsed.
-    function applyReading(monitorsText: string, workspacesText: string): bool {
+    // What a read answered: `hyprctl -j monitors all`, `workspaces` and `clients`. True when all three parsed.
+    function applyReading(monitorsText: string, workspacesText: string, clientsText: string): bool {
         const mons = root._json(monitorsText);
         const wss = root._json(workspacesText);
-        if (!Array.isArray(mons) || !Array.isArray(wss))
+        const wins = root._json(clientsText);
+        if (!Array.isArray(mons) || !Array.isArray(wss) || !Array.isArray(wins))
             return false;
         const newer = s => s !== undefined && s > root._runSeq;
         const list = [];
@@ -320,16 +349,21 @@ Item {
             focused = root._focusedName;
         const fs = {};
         const wsMon = {};
+        for (const w of wins)
+            if (HyprWs.isFullscreen(w) && w.mapped !== false && w.hidden !== true)
+                fs[HyprWs.key(w.workspace)] = true;
+        root._fsRead = Object.assign({}, fs);
         for (let i = 0; i < wss.length; i++) {
-            if (wss[i].hasfullscreen === true)
-                fs[HyprWs.key(wss[i])] = true;
-            if (typeof wss[i].monitor === "string" && wss[i].monitor !== "")
+            if (typeof wss[i].monitor === "string" && wss[i].monitor !== "" && !newer(root._evWsGone[HyprWs.key(wss[i])]))
                 wsMon[HyprWs.key(wss[i])] = wss[i].monitor;
         }
         // a workspace an event put on a monitor after the read began lives there
         for (const m in root._evWs)
             if (newer(root._evWs[m].seq))
                 wsMon[root._evWs[m].id] = m;
+        for (const m in root._evSpecial)
+            if (newer(root._evSpecial[m].seq) && root._evSpecial[m].id !== 0)
+                wsMon[root._evSpecial[m].id] = m;
         for (const k in root._evFs) {
             if (!newer(root._evFs[k].seq))
                 continue;
@@ -349,8 +383,8 @@ Item {
 
     // ---- Private ----------------------------------------------------------------
     // What the readers see, in ONE object (name, monitors and fullscreen come from the same read of it); `fullscreens` the names of the
-    // monitors that show a fullscreen window.
-    property var _state: ({ name: "", monitors: [], fullscreen: false, fullscreens: [] })
+    // monitors that show a fullscreen window, `fullscreensRead` those of them a read has said it of.
+    property var _state: ({ name: "", monitors: [], fullscreen: false, fullscreens: [], fullscreensRead: [], specials: [], specialsOn: ({}) })
     property string _stateKey: ""
     // The outputs as last read, and what the readers see (held back while `held`); the signature that decides a change.
     property var _outsRaw: []
@@ -358,10 +392,12 @@ Item {
     property var _outsKey: ""
 
     // The model: monitors as last read / patched, the focused one's name (may name a
-    // monitor that has just gone: _publish() falls back), the workspaces with a fullscreen window.
+    // monitor that has just gone: _publish() falls back), the workspaces with a fullscreen window
+    // (`_fsRead`: as the last read had them, without what events said since).
     property var _mons: []
     property string _focusedName: ""
     property var _fs: ({})
+    property var _fsRead: ({})
 
     // Every event that says something is numbered; a read remembers the number it began at.
     property int _seq: 0
@@ -371,6 +407,8 @@ Item {
     property var _evFs: ({})        // workspace id -> { on, seq }
     property var _evGone: ({})      // monitor -> seq
     property var _evSpecial: ({})   // monitor -> { id (0 none), seq }
+    property var _evWsGone: ({})    // special workspace -> seq
+    property string _lastSpecial: ""    // the one shown last, by name
     // Where each workspace lives (HyprWs key -> monitor name): the read's, then every event that says it. Read only inside functions.
     property var _wsMon: ({})
     // workspacev2 events heard this turn, decided at its end (`_settleWorkspaces`)
@@ -438,18 +476,33 @@ Item {
         const name = root._focusName();
         const list = [];
         const full = [];
+        const read = [];
+        const specialsOn = {};
         for (let i = 0; i < root._mons.length; i++) {
             const m = root._mons[i];
             list.push({
                 id: m.id, name: m.name, focused: m.name === name, activeWorkspaceId: m.activeWorkspaceId,
                 x: m.x, y: m.y, width: m.width, height: m.height, scale: m.scale
             });
+            const special = HyprWs.specialName(m.specialWorkspaceId);
+            if (special !== "") {
+                specialsOn[m.name] = special;
+                if (root._lastSpecial === "" || m.name === name)
+                    root._lastSpecial = special;
+            }
             // the workspace the user is LOOKING at: the special one on top when there is one
             const ws = m.specialWorkspaceId !== 0 ? m.specialWorkspaceId : m.activeWorkspaceId;
-            if (ws !== -1 && root._fs[ws] === true)
+            if (ws !== -1 && root._fs[ws] === true) {
                 full.push(m.name);
+                if (root._fsRead[ws] === true)
+                    read.push(m.name);
+            }
         }
-        const next = { name: name, monitors: list, fullscreen: full.indexOf(name) >= 0, fullscreens: full };
+        const specials = Object.keys(root._wsMon).filter(k => HyprWs.specialName(k) !== "").sort()
+            .map(k => ({ name: HyprWs.specialName(k), monitor: root._wsMon[k] }));
+        specials.sort((a, b) => (b.name === root._lastSpecial) - (a.name === root._lastSpecial));
+        const next = { name: name, monitors: list, fullscreen: full.indexOf(name) >= 0, fullscreens: full, fullscreensRead: read,
+                       specials: specials, specialsOn: specialsOn };
         const key = JSON.stringify(next);
         if (key === root._stateKey)
             return;
@@ -534,6 +587,8 @@ Item {
 
     function _setSpecial(monitorName: string, id: var, seq: int): void {
         root._evSpecial[monitorName] = { id: id, seq: seq };
+        if (id !== 0)
+            root._wsMon[id] = monitorName;
         const i = root._index(monitorName);
         if (i < 0)
             return;
@@ -596,8 +651,8 @@ Item {
 
     function _readText(text: string): void {
         const parts = text.split(root._mark);
-        if (parts.length >= 2)
-            root.applyReading(parts[0], parts[1]);
+        if (parts.length >= 3)
+            root.applyReading(parts[0], parts[1], parts[2]);
         root._busy = false;
         if (root._again) {
             root._again = false;
@@ -613,7 +668,7 @@ Item {
 
     Process {
         id: reader
-        command: ["sh", "-c", "hyprctl -j monitors all; echo '" + root._mark + "'; hyprctl -j workspaces"]
+        command: ["sh", "-c", "hyprctl -j monitors all; echo '" + root._mark + "'; hyprctl -j workspaces; echo '" + root._mark + "'; hyprctl -j clients"]
         stdout: StdioCollector {
             onStreamFinished: root._readText(this.text)
         }

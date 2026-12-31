@@ -9,8 +9,12 @@ var IDS = ["power", "idle", "theme", "notes", "llm", "windowtray", "weather", "c
     "notifications", "network"];
 var ZONE = d => ["list", d, ["word", undefined, IDS]];
 var OUTLET = { bar: ["word", "left", ["left", "right", "bottom", "top"]], along: ["num", 0, 0, 1] };
-// ltop has no button: it opens out of a slim bar only (bottom-left by default, where btop's window stood).
-var LTOP_OUTLET = { bar: ["word", "bottom", ["left", "right", "bottom"]], along: ["num", 0, 0, 1] };
+// These have no button: a slim bar only (ltop in the bottom left corner, where btop's window stood; the others in the bottom's middle).
+var KEY_OUTLET = along => ({ bar: ["word", "bottom", ["left", "right", "bottom"]], along: ["num", along, 0, 1] });
+var OUTLETS = { notes: OUTLET, llm: OUTLET, ltop: KEY_OUTLET(0), launcher: KEY_OUTLET(0.5), clipboard: KEY_OUTLET(0.5), picker: KEY_OUTLET(0.5) };
+for (const id of ["clock", "weather", "stocks", "player", "audio", "aerial", "bridge", "panorama", "silicon", "update", "notifications", "theme"])
+    OUTLETS[id] = ["obj", undefined, { bar: ["word", "top", ["left", "right", "bottom", "top"]], along: ["num", 0, 0, 1] }];
+var HIDEABLE = ["theme", "notes", "llm", "weather", "stocks", "player", "volume", "aerial", "bridge", "panorama", "silicon", "update", "notifications", "network"];
 var RATIO = ["num", undefined, 0.5, 2];
 var POPUP_IDS = ["silicon", "weather", "clock", "stocks", "player", "audio", "aerial", "network", "bridge", "panorama", "update", "notifications", "notes", "llm",
     "clipboard", "launcher", "picker", "theme", "windowtray"];
@@ -31,6 +35,7 @@ var CLICKS = {
     aerial: CLICK(["vpn", "airplane"]), bridge: CLICK(["mirror", "shot", "clip"]), panorama: CLICK(["displays", "presets"]), silicon: CLICK(["nextProfile"]),
     update: CLICK(["check"]), notifications: CLICK(["dnd", "clear"])
 };
+var SCALE = d => ["either", d, ["word", undefined, ["auto"]], ["num", undefined, 0.5, 4]];
 var SPEC = {
     topMode: ["word", "islands", ["islands", "continuous"]],
     font: ["text", "Audiowide"],
@@ -41,15 +46,16 @@ var SPEC = {
         right: ZONE(["player", "volume", "aerial", "bridge", "panorama", "silicon", "update", "notifications"])
     },
     islands: ["map", {}, { left: ["num", undefined, 1, null], centre: ["num", undefined, 1, null], right: ["num", undefined, 1, null] }],
-    outlets: { notes: OUTLET, llm: OUTLET, ltop: LTOP_OUTLET },
+    hidden: ["list", [], ["word", undefined, HIDEABLE]],
+    outlets: OUTLETS,
     scale: {
-        global: ["num", 1.25, 0.5, 4],
+        global: SCALE("auto"),
         bar: ["num", 1.0, 0.5, 2],
         popup: ["num", 1.0, 0.5, 2],
         popups: ["map", { silicon: 1.35, aerial: 1.35, llm: 1.1 }, RATIO, { keys: POPUPS }],
         pills: ["map", {}, RATIO, { keys: ["osd", "toast", "popup"] }],
         outputs: ["map", {}, {
-            global: ["num", undefined, 0.5, 4], bar: RATIO, popup: RATIO,
+            global: SCALE(undefined), bar: RATIO, popup: RATIO,
             popups: ["map", undefined, RATIO, { keys: POPUPS }],
             pills: ["map", undefined, RATIO, { keys: ["osd", "toast", "popup"] }]
         }]
@@ -70,7 +76,8 @@ var SPEC = {
         "update", "notifications"]]],
     bars: { outputs: ["either", "all", ["word", undefined, ["all", "internal"]], ["list", undefined, ["text", undefined]]] },
     flourishes: { hover: ["bool", true], key: ["bool", true] },
-    terminal: ["argv", ["kitty", "-e"]],
+    terminal: ["argv", null],
+    files: ["argv", null],
     recorders: ["list", ["wf-recorder", "wl-screenrec", "wayvnc"], ["text", undefined]],
     geoclueAgent: ["bool", true, { start: true }],
     dictation: {
@@ -94,7 +101,7 @@ var SPEC = {
         aura: ["bool", true],
         copy: ["word", "fallback", ["fallback", "always"]],
         language: ["word", "auto", ["auto", "en", "nl"]],
-        altLanguage: ["word", "nl", ["en", "nl"]],
+        altLanguage: ["word", null, ["en", "nl"]],
         logKeep: ["int", 300, 1, 10000],
         text: {
             symbols: { fkeys: ["bool", true], signs: ["bool", true], leadingQuote: ["bool", true], codes: ["bool", true] },

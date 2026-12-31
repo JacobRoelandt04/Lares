@@ -18,7 +18,8 @@ use crate::roots::Roots;
 pub const NVIDIA_UNITS: [&str; 2] = ["nvidia-powerd.service", "nvidia-persistenced.service"];
 
 const SYSTEMCTL: &str = "/usr/bin/systemctl";
-const IW: &str = "/usr/bin/iw";
+// (the distributions differ in where these are)
+const IW: [&str; 3] = ["/usr/bin/iw", "/usr/sbin/iw", "/sbin/iw"];
 const RMMOD: [&str; 4] = ["/usr/bin/rmmod", "/usr/sbin/rmmod", "/sbin/rmmod", "/bin/rmmod"];
 
 /// How long the helper is willing to wait for things; short in test mode.
@@ -91,6 +92,10 @@ pub enum Cmd {
     IwGet(String),
 }
 
+fn there(places: &[&str]) -> String {
+    places.iter().find(|p| Path::new(p).exists()).unwrap_or(&places[0]).to_string()
+}
+
 impl Cmd {
     /// The program (absolute path) and its arguments.
     pub fn argv(&self) -> (String, Vec<String>) {
@@ -101,18 +106,16 @@ impl Cmd {
             Cmd::StopNoBlock(unit) => ctl(&["stop", "--no-block", unit]),
             Cmd::Reboot => ctl(&["reboot"]),
             Cmd::IwSet(iface, on) => (
-                IW.to_string(),
+                there(&IW),
                 ["dev", iface, "set", "power_save", if *on { "on" } else { "off" }]
                     .iter()
                     .map(|a| a.to_string())
                     .collect(),
             ),
             Cmd::IwGet(iface) => {
-                (IW.to_string(), ["dev", iface, "get", "power_save"].iter().map(|a| a.to_string()).collect())
+                (there(&IW), ["dev", iface, "get", "power_save"].iter().map(|a| a.to_string()).collect())
             }
-            Cmd::Rmmod(module) => {
-                (RMMOD.iter().find(|p| Path::new(p).exists()).unwrap_or(&RMMOD[0]).to_string(), vec![module.clone()])
-            }
+            Cmd::Rmmod(module) => (there(&RMMOD), vec![module.clone()]),
         }
     }
 
@@ -302,9 +305,12 @@ mod tests {
             "/usr/bin/systemctl stop --no-block nvidia-persistenced.service"
         );
         assert_eq!(argv(Cmd::Reboot), "/usr/bin/systemctl reboot");
-        assert_eq!(argv(Cmd::IwSet("wlp47s0".into(), false)), "/usr/bin/iw dev wlp47s0 set power_save off");
-        assert_eq!(argv(Cmd::IwSet("wlp47s0".into(), true)), "/usr/bin/iw dev wlp47s0 set power_save on");
-        assert_eq!(argv(Cmd::IwGet("wlp47s0".into())), "/usr/bin/iw dev wlp47s0 get power_save");
+        let iw = there(&IW);
+        assert_eq!(argv(Cmd::IwSet("wlp47s0".into(), false)), format!("{iw} dev wlp47s0 set power_save off"));
+        assert_eq!(argv(Cmd::IwSet("wlp47s0".into(), true)), format!("{iw} dev wlp47s0 set power_save on"));
+        assert_eq!(argv(Cmd::IwGet("wlp47s0".into())), format!("{iw} dev wlp47s0 get power_save"));
+        assert_eq!(there(&["/nowhere/iw", "/usr", "/"]), "/usr");
+        assert_eq!(there(&["/nowhere/iw", "/nowhere/else"]), "/nowhere/iw");
         let rmmod = argv(Cmd::Rmmod("nvidia_drm".into()));
         assert!(rmmod.ends_with("rmmod nvidia_drm") && rmmod.starts_with('/'), "{rmmod}");
         // nothing is ever forced

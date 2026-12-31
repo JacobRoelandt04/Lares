@@ -50,7 +50,7 @@ Scope {
     property string mode: "auto"
     property string envForce: Quickshell.env("LARES_LOCK_FACE") || ""
     property string user: Quickshell.env("USER") || ""
-    property string pamModule: "/usr/lib/security/pam_howdy.so"
+    property string pamModule: ""                          // "": pam_howdy.so where the distributions keep PAM's modules
     property string pamFile: "/etc/pam.d/lares-lock-face"
     property string oldPamFile: "/etc/pam.d/qs-lock-face"   // the old name's file, which the lock asks for until pamFile is installed
     property string howdyConfig: "/etc/howdy/config.ini"
@@ -77,7 +77,8 @@ Scope {
         'wa=$(sed -n \'/^\\[core\\]/,/^\\[/{s/^[[:space:]]*workaround[[:space:]]*=[[:space:]]*//p}\' "$3" 2>/dev/null | tr -d \'[:space:]\' | tr A-Z a-z | head -1)',
         'to=$(sed -n \'/^\\[video\\]/,/^\\[/{s/^[[:space:]]*timeout[[:space:]]*=[[:space:]]*//p}\' "$3" 2>/dev/null | tr -d \'[:space:]\' | head -1)',
         'echo "config $wa $to"',
-        '[ -e "$1" ] || { echo "absent no pam_howdy.so"; exit 0; }',
+        'for m in ${1:-/usr/lib/security/pam_howdy.so /usr/lib64/security/pam_howdy.so /usr/lib/*-linux-gnu/security/pam_howdy.so}; do [ ! -e "$m" ] || break; done',
+        '[ -e "$m" ] || { echo "absent no pam_howdy.so"; exit 0; }',
         '[ -e "$2" ] || [ -e "$6" ] || { echo "absent no $2"; exit 0; }',
         '[ -r "$3" ] || { echo "misconfigured howdy config unreadable"; exit 0; }',
         'dev=$(sed -n \'/^\\[video\\]/,/^\\[/{s/^[[:space:]]*device_path[[:space:]]*=[[:space:]]*//p}\' "$3" | sed \'s/[[:space:]]*$//\' | head -1)',

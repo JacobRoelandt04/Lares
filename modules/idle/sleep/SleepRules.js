@@ -1,4 +1,5 @@
 .pragma library
+.import "../../common/system/DrmRules.js" as Drm
 
 // =============================================================================
 // SleepRules.js -- the pure half of the sleep fade (SleepFade.qml): the fall's plan on the brightness keys' perceived ladder, the
@@ -73,22 +74,21 @@ function veilDoneAt(state, leadMs) {
     return NaN;
 }
 
-// Does an output take part? `mode` "all" (a sleep: every output goes dark) or "panel" (the lid: the laptop panel only, an output whose
-// name starts with `panelPrefix`). LARESLOCK-HOP (the lock's own headless output) never does.
+// Does an output take part? `mode` "all" (a sleep: every output goes dark) or "panel" (the lid: the laptop panel only: an output whose
+// name starts with `panelPrefix`, "" for the one it has, DrmRules.isPanel). LARESLOCK-HOP (the lock's own headless output) never does.
 function covers(mode, name, panelPrefix) {
     var n = String(name || "");
     if (n === "" || n === "LARESLOCK-HOP")
         return false;
     if (mode === "panel")
-        return panelPrefix !== "" && n.indexOf(panelPrefix) === 0;
+        return Drm.isPanel(n, panelPrefix);
     return mode === "all";
 }
 
 // Does the veil dim this output itself? Only where the backlight does not: an output that is not the panel (an external screen), or the
 // panel when its backlight is not ours to write (dGPU mode: no intel_backlight).
 function selfDims(name, panelPrefix, backlightOurs) {
-    var isPanel = panelPrefix !== "" && String(name || "").indexOf(panelPrefix) === 0;
-    return !(isPanel && backlightOurs);
+    return !(backlightOurs && Drm.isPanel(name, panelPrefix));
 }
 
 // The read step's "level <v> <m> <s>" line (or "nodevice") -> { ok, saved, max, state, given }. `saved` is the panel as it reads now, `max` its maximum, `state` the

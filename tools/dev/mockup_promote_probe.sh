@@ -12,10 +12,8 @@
 #                                                  that already has tools/shell/ at HEAD needs nothing: P11 uses its own)
 #
 # Everything happens in a scratch git repository made of `git archive HEAD` -- never the tree itself -- with
-# a STUB tools/shell/lares (it logs its argv, commits exactly the files it is given as the real one does,
-# and exits with $STUB_STATUS: 0 done, 1 failed, 2 usage, 4 committed but the
-# restart refused during a package transaction); P11 swaps
-# the REAL tool in where there is one.
+# a STUB tools/shell/lares (it logs its argv and exits with $STUB_STATUS: 0 done, 1 failed, 4 refused during a
+# package transaction); P11 swaps the REAL tool in.
 # Every quickshell is offscreen on a private bus, private runtime dir and private XDG dirs (theme seeded).
 #
 #   P1  the plan: `mockup_promote.py dry --all` over all the mockups -- how many rows it would write, and
@@ -32,27 +30,29 @@
 #   P4  idempotence: apply again writes nothing, dry plans no write
 #   P5  the bindings that must survive did (the clipboard owner's openOverFullscreen, GooeyBar radius / thickness,
 #       GooeyEngine.blendRadius): never overwritten
-#   P6  a real SAVE from a mockup run from the copy (PANEL_SAVE_TEST): the module's files are written, the mockup's
-#       val: too, the STUB is called with `apply --commit <module> <exactly those files>`, the commit holds just them,
-#       the * marks clear
-#   P7  a row of a SHARED component (the power reel's IconReelStyle): the per-module Save writes the module's use of
-#       it and leaves the shared file alone; the per-row switch writes the shared declaration instead
-#   P8  a refused row (a binding default) in a Save: reported, the file untouched, the mockup's val: still saved
-#   P9  a mockup run from a COPY of the config (MOCKUP_REPO names the repo, as tools/dev/sandbox.sh does): the module is not
-#       written, the reason is told, the mockup's val: lands in the repo as it always did
-#   P10 lares's statuses reach the panel's line: 4 -> committed but NOT restarted (a package update runs), 1 -> COMMIT FAILED
-#       (status 3, "redeploy not built", went with the turnover: `apply` redeploys a deployed shell now, tools/dev/lares_deploy_probe.sh `apply`)
-#   P11 the REAL tools/shell/lares (the tree's own, or REAL_LARES_FROM; SKIPPED, said aloud, when neither exists):
-#       a Save commits "<NAME> - tuning: <module>" (the repo's user.name) with exactly the module file + the mockup, the panel says "committed
-#       <hash>" (what a deployed shell does after a Save -- the snapshot follows HEAD and the shell restarts -- needs a fake home:
-#       lares_deploy_probe.sh `apply`)
+#   P6  a real SAVE from a mockup run from the copy (PANEL_SAVE_TEST): the values are in config/looks.json, no file of the
+#       tree moved, the STUB is called with `looks apply`, the * marks clear; the copy a deploy makes (no dev kit) holds the
+#       values where the module ships them, and those files lint as they did
+#   P7  a row of a SHARED component (the power reel's IconReelStyle): the kept value goes to the module's use of it and leaves
+#       the shared file alone; with the per-row switch it goes to the shared declaration instead
+#   P8  a refused row (a binding default) in a Save: reported, kept, shown by the mockup, and never laid
+#   P9  a mockup run from a COPY of the config (MOCKUP_REPO names the repo, as tools/dev/sandbox.sh does): the values are kept, the
+#       shell is not asked, the reason is told
+#   P10 lares's statuses reach the panel's line: 4 -> the shell follows later (a package update runs), 1 -> it did NOT follow
+#   P11 `lares looks ship` with the REAL tools/shell/lares: a commit "<NAME> - tuning: <module>" (the repo's user.name) with exactly the
+#       module file + the mockup, and the values are out of looks.json (what a deployed shell does then needs a fake home:
+#       lares_deploy_probe.sh `apply` and `looks`)
+#   P12 a mockup opened with kept values shows them as the saved ones: putting one back to the mockup's own takes it out of the
+#       file, and the derived default.json still holds the mockup's own
 #
 # The arms (patched into the copy's pipeline before it is committed):
 #   bindingwrite   a binding default may be overwritten            P5 (and P8)
 #   sharedleak     no file is shared: a per-module Save writes the  P7
 #                  shared component's own declaration
-#   realargv       the panel calls `apply <module> --commit` (the     P11 (needs the real tool: skipped without)
-#                  wrong order): the real tool refuses it
+#   realargv       ship calls `apply <module> --commit` (the wrong     P11
+#                  order): the real tool refuses it
+#   layquiet       lay writes nothing                                  P6
+#   notshown       the mockup does not show the kept values            P12
 #   ownedskip      the stocks owner is not in the hints' `owned`      P1 (the seeded row is skipped as "shared")
 #                  list: the shell frame's use of it makes it shared
 set -u
@@ -63,15 +63,10 @@ NAME=MOCKUP_PROMOTE_PROBE
 SCRATCH="${SCRATCH:-$HOME/.cache/claude-shell-s}"
 ARM="${ARM:-}"
 
-declare -A MUST=( [bindingwrite]="P5" [sharedleak]="P7" [realargv]="P11" [ownedskip]="P1" )
-# the real tool, if this tree (or REAL_LARES_FROM) has one: P11 and its arm need it
-real_there() { { [ -f "${REAL_LARES_FROM:-/nonexistent}/lares" ] && [ -f "${REAL_LARES_FROM}/lares-lib.sh" ]; } || { git cat-file -e HEAD:tools/shell/lares 2> /dev/null && git cat-file -e HEAD:tools/shell/lares-lib.sh 2> /dev/null; }; }
+declare -A MUST=( [bindingwrite]="P5" [sharedleak]="P7" [realargv]="P11" [ownedskip]="P1" [layquiet]="P6" [notshown]="P12" )
 if [ "$ARM" = all ]; then
     bad=0
-    for a in ${ONLY_ARMS:-bindingwrite sharedleak realargv ownedskip}; do
-        if [ "$a" = realargv ] && ! real_there; then
-            echo "  ARM realargv: skipped -- no real tools/shell/lares in this tree and no REAL_LARES_FROM (P11 is skipped too)"; continue
-        fi
+    for a in ${ONLY_ARMS:-bindingwrite sharedleak realargv ownedskip layquiet notshown}; do
         log="$SCRATCH/mockup_promote_probe-arm-$a.out"
         mkdir -p "$SCRATCH"
         ARM="$a" FAST=1 SCRATCH="$SCRATCH" "$ROOT/tools/dev/mockup_promote_probe.sh" > "$log" 2>&1
@@ -100,6 +95,7 @@ if [ "${OVERLAY:-}" = 1 ]; then
     rsync -a modules/common/mockup/ "$REPO/modules/common/mockup/"
     cp tools/dev/mockup_*.py tools/dev/mockup_promote_hints.json "$REPO/tools/dev/" 2> /dev/null
     rsync -a tools/dev/fixtures/mockup_promote/ "$REPO/tools/dev/fixtures/mockup_promote/"
+    cp tools/lib/looks.py "$REPO/tools/lib/"; cp tools/shell/lares tools/shell/lares-*.sh "$REPO/tools/shell/"
 fi
 rm -f "$REPO/.qmlls.ini"          # the copy is its own root: a quickshell there makes its own
 # The copy's one pending row (see P1): the module's popupWidth off the mockup's value, so the plan has something to write whatever the tree has promoted.
@@ -123,43 +119,28 @@ case "$ARM" in
     "") ;;
     bindingwrite) arm "$REPO/tools/dev/mockup_promote.py" '        raise Refuse("binding default `%s`" % short(eff.text))' '        return' ;;
     sharedleak) arm "$REPO/tools/dev/mockup_model.py" $'    def shared(self, rel):\n        h = self.hints' $'    def shared(self, rel):\n        return False\n        h = self.hints' ;;
-    realargv) arm "$REPO/tools/dev/mockup_promote.py" '[qs, "apply", "--commit", module_id] + files' '[qs, "apply", module_id, "--commit"] + files' ;;
+    realargv) arm "$REPO/tools/dev/mockup_promote.py" '["apply", "--commit", m.module_id] +' '["apply", m.module_id, "--commit"] +' ;;
+    layquiet) arm "$REPO/tools/dev/mockup_promote.py" '    return (es.write() if es.edits() else []), left' '    return [], left' ;;
+    notshown) arm "$REPO/modules/common/mockup/MockupStore.qml" '            store.registry.applyValues(mine.values);' '            return;' ;;
     ownedskip) arm "$REPO/tools/dev/mockup_promote_hints.json" $'    "modules/stocks/StocksBarOwner.qml",\n' '' ;;
     *) echo "unknown ARM=$ARM"; echo "$NAME RESULT FAIL"; exit 2 ;;
 esac
 
 # ---- the stub lares ---------------------------------------------------------------------------------------------
 STUBLOG="$WORK/stub.log"
-REALDIR=""         # the REAL tool, for P11: REAL_LARES_FROM, else the tree's own (HEAD has it once the trial tool is merged)
-if [ -f "${REAL_LARES_FROM:-/nonexistent}/lares" ] && [ -f "$REAL_LARES_FROM/lares-lib.sh" ]; then
-    REALDIR=$REAL_LARES_FROM
-elif [ -f "$REPO/tools/shell/lares" ] && [ -f "$REPO/tools/shell/lares-lib.sh" ]; then
-    REALDIR="$WORK/real"; mkdir -p "$REALDIR"; cp "$REPO/tools/shell/lares" "$REPO/tools/shell/lares-lib.sh" "$REALDIR/"
-fi
-mkdir -p "$REPO/tools/shell"
+REALTOOL="$WORK/lares.real"; cp "$REPO/tools/shell/lares" "$REALTOOL"      # for P11
 cat > "$REPO/tools/shell/lares" <<'STUB'
 #!/usr/bin/env bash
-# STUB of tools/shell/lares: `apply --commit MODULE FILE...` as the real one behaves (stage 'F1'): commits exactly
-# those files as "STUB - tuning: MODULE" (its own user.name, stub) and exits with $STUB_STATUS (0 done, 1 failed, 2 usage,
-# 4 restart refused during a package transaction).
-here=$(cd "$(dirname "$0")/../.." && pwd)
+# STUB of tools/shell/lares: `looks apply` as the real one answers, ending with $STUB_STATUS (0 done, 1 failed, 4 refused during a
+# package transaction).
 printf '%s\n' "$*" >> "${STUB_LOG:?}"
-[ "${1:-}" = apply ] && [ "${2:-}" = --commit ] || { echo "usage: lares apply --commit MODULE FILE..." >&2; exit 2; }
-module=$3; shift 3
-rels=()
-for f in "$@"; do
-    case $f in /*) ;; *) f=$here/$f ;; esac
-    rels+=("$(realpath -m --relative-to="$here" "$f")")
-done
-[ "${STUB_STATUS:-0}" = 2 ] && { echo "usage: stub" >&2; exit 2; }
-if [ "${STUB_STATUS:-0}" = 1 ]; then echo "apply: refused (stub)" >&2; exit 1; fi
-cd "$here" || exit 1
-if [ -z "$(git status --porcelain -- "${rels[@]}")" ]; then echo "apply: nothing changed in ${rels[*]}: nothing committed, no restart"; exit 0; fi
-git add -- "${rels[@]}" 2> /dev/null
-git -c user.email=stub@qs -c user.name=stub commit -q -m "STUB - tuning: $module" -- "${rels[@]}" || exit 1
-echo "apply: committed $(git rev-parse --short HEAD) \"STUB - tuning: $module\" (${#rels[@]} file(s): ${rels[*]})"
-[ "${STUB_STATUS:-0}" = 4 ] && { echo "REFUSE restart: a package transaction runs (stub): committed, nothing restarted" >&2; exit 4; }
-exit 0
+[ "$*" = "looks apply" ] || { echo "usage: lares looks apply" >&2; exit 2; }
+case ${STUB_STATUS:-0} in
+    0) echo "looks: deployed abcdef012, the shell restarted on it (pid 1)" ;;
+    4) echo "REFUSE restart: a package transaction runs (stub)" >&2 ;;
+    *) echo "looks: refused (stub)" >&2 ;;
+esac
+exit "${STUB_STATUS:-0}"
 STUB
 chmod +x "$REPO/tools/shell/lares"
 git -C "$REPO" init -q
@@ -274,96 +255,114 @@ grep -q 'blendRadius: engine.maxR' modules/bar/gooey/GooeyEngine.qml || grep -q 
 check P5 "binding defaults are never overwritten (clipboard's openOverFullscreen, GooeyBar's radius and thickness, GooeyEngine's blendRadius)" $bad
 
 # P6 a real Save from a mockup run from the copy
+LOOKS="$XDG/config/quickshell/config/looks.json"
+of() { python3 -c 'import json, sys
+o = json.load(open(sys.argv[1]))
+for k in sys.argv[2:]: o = o.get(k, {})
+print(json.dumps(o))' "$LOOKS" "$@" 2> /dev/null; }
+clean_tree() { local d; d=$(git -C "$REPO" status --porcelain -- modules mockups tools shell.qml themes); [ -z "$d" ] || { echo "    the tree moved: $d"; return 1; }; }
+lay() {   # lay <name>: the copy a deploy makes of this commit (no dev kit), the kept values over it -> $WORK/<name>, its report $WORK/<name>.txt
+    rm -rf "${WORK:?}/$1"; mkdir -p "$WORK/$1"
+    git -C "$REPO" archive HEAD -- . ':(exclude)tools/dev' | tar -x -C "$WORK/$1"
+    XDG_CONFIG_HOME="$XDG/config" $PY lay --root "$WORK/$1" > "$WORK/$1.txt" 2>&1
+}
 : > "$STUBLOG"
 out=$(qs "$REPO" mockups/system_update.qml PANEL_SAVE_TEST='{"railParams":{"glowMax":2.2,"orbitRadius":9},"layoutParams":{"railGap":9}}' | grep "PANEL_SAVE_TEST")
 noload "$out"
 echo "$out" | cut -c1-300 | sed 's/^/    /'
-args=$(cat "$STUBLOG" 2> /dev/null)
-# PhaseRail is SHARED (the OSD's stops card draws one too), so its rows land at the system update's use of it, not in PhaseRail.qml
-want=$(printf '%s\n' mockups/system_update.qml modules/bar/system_update/components/SystemUpdatePopup.qml)   # sorted, as `got` is
-got=$(printf '%s\n' $args | sed -n '4,$p' | sed "s#^$REPO/##" | sort)
 bad=0
-[ -n "$out" ] || bad=1
-[ "$(printf '%s\n' $args | sed -n '1,3p' | tr '\n' ' ')" = "apply --commit system_update " ] || { bad=1; echo "    the stub was called with: $args"; }
-[ "$got" = "$want" ] || { bad=1; echo "    files given to lares: $got"; }
-grep -qE '^ *(rail\.)?glowMax: 2\.2 *$' modules/bar/system_update/components/SystemUpdatePopup.qml && grep -q 'property int *railGap: 9\|property real railGap: 9' modules/bar/system_update/components/SystemUpdatePopup.qml || { bad=1; echo "    the module files do not hold the saved values"; }
-grep -q "val: 2.2" mockups/system_update.qml || { bad=1; echo "    the mockup's val: did not take 2.2"; }
-[ "$(git log -1 --format=%s)" = "STUB - tuning: system_update" ] && [ -z "$(git status --porcelain)" ] || { bad=1; echo "    commit: $(git log -1 --format=%s); dirty: $(git status --porcelain | head -3)"; }
+[ "$(cat "$STUBLOG")" = "looks apply" ] || { bad=1; echo "    the stub was called with: $(cat "$STUBLOG")"; }
+[ "$(of system_update values)" = '{"layoutParams": {"railGap": 9}, "railParams": {"glowMax": 2.2, "orbitRadius": 9}}' ] || { bad=1; echo "    looks.json holds: $(of)"; }
+clean_tree || bad=1
+printf '%s\n' "$out" | grep -q "summary: saved 3; the shell restarted with it" || { bad=1; echo "    the panel's line says something else"; }
 printf '%s\n' "$out" | grep -q "after modified=0" || { bad=1; echo "    the * marks did not clear"; }
-check P6 "Save writes the module + the mockup, calls lares apply --commit with exactly those files, the commit holds just them" $bad
+check P6a "Save keeps the values in config/looks.json, changes no file of the tree, asks lares looks apply" $bad
+lay copy6
+bad=0
+# PhaseRail is SHARED (the OSD's stops card draws one too), so its rows land at the system update's use of it, not in PhaseRail.qml
+grep -qE '^ *(rail\.)?glowMax: 2\.2 *$' "$WORK/copy6/modules/bar/system_update/components/SystemUpdatePopup.qml" && grep -q 'property int *railGap: 9\|property real railGap: 9' "$WORK/copy6/modules/bar/system_update/components/SystemUpdatePopup.qml" || { bad=1; echo "    the copy does not hold the saved values:"; sed 's/^/      /' "$WORK/copy6.txt"; }
+[ "$(diff -rq "$REPO/modules" "$WORK/copy6/modules" | wc -l)" = 1 ] || { bad=1; diff -rq "$REPO/modules" "$WORK/copy6/modules" | sed 's/^/    /'; }
+f=modules/bar/system_update/components/SystemUpdatePopup.qml
+[ "$(lint "$f")" = "$(cd "$WORK/copy6" && lint "$f")" ] || { bad=1; echo "    $f lints otherwise in the copy"; }
+check P6b "the copy a deploy makes holds them where the module ships them (one file, linting as before)" $bad
 
 # P7 a shared component
-git -C "$REPO" log -1 --format=%H > "$WORK/p7.base"
 out=$(qs "$REPO" mockups/power.qml PANEL_SAVE_TEST='{"reelGeom":{"cellPitch":38}}' | grep "PANEL_SAVE_TEST status")
 echo "$out" | cut -c1-260 | sed 's/^/    /'
+lay copy7
 bad=0
-git diff --quiet HEAD~1 HEAD -- modules/common/components/IconReelStyle.qml 2> /dev/null && true
-changed=$(git show --name-only --format= HEAD | sort | tr '\n' ' ')
-case "$changed" in *modules/common/components/IconReelStyle.qml*) bad=1; echo "    the per-module Save changed the SHARED IconReelStyle.qml ($changed)" ;; esac
-grep -q 'cellPitch: 38' modules/bar/reel/ReelBarModule.qml || { bad=1; echo "    ReelBarModule.qml (the module's use of the style) does not hold cellPitch: 38"; }
-check P7a "a shared component's row (IconReelStyle.cellPitch) is written at the module's use (ReelBarModule), the shared file untouched" $bad
+cmp -s modules/common/components/IconReelStyle.qml "$WORK/copy7/modules/common/components/IconReelStyle.qml" || { bad=1; echo "    the kept value changed the SHARED IconReelStyle.qml"; }
+grep -q 'cellPitch: 38' "$WORK/copy7/modules/bar/reel/ReelBarModule.qml" || { bad=1; echo "    ReelBarModule.qml (the module's use of the style) does not hold cellPitch: 38"; }
+check P7a "a shared component's row (IconReelStyle.cellPitch) goes to the module's use (ReelBarModule), the shared file untouched" $bad
 out=$(qs "$REPO" mockups/power.qml PANEL_SAVE_TEST='{"reelGeom":{"cellPitch":39}}' PANEL_SAVE_SHARED=reelGeom.cellPitch | grep "PANEL_SAVE_TEST status")
+lay copy7
 bad=0
-grep -qE 'property real cellPitch: 39' modules/common/components/IconReelStyle.qml || { bad=1; echo "    the shared switch did not write IconReelStyle.qml"; echo "$out" | cut -c1-300; }
-check P7b "the per-row 'shared default' switch writes the shared declaration (IconReelStyle.cellPitch: 39)" $bad
+[ "$(of power shared)" = '["reelGeom.cellPitch"]' ] || { bad=1; echo "    looks.json does not hold the switch: $(of power)"; }
+grep -qE 'property real cellPitch: 39' "$WORK/copy7/modules/common/components/IconReelStyle.qml" || { bad=1; echo "    the shared switch did not reach IconReelStyle.qml"; echo "$out" | cut -c1-300; }
+check P7b "the per-row 'shared default' switch brings it to the shared declaration (IconReelStyle.cellPitch: 39)" $bad
 
 # P8 a refused row in a Save
+: > "$STUBLOG"
 out=$(qs "$REPO" mockups/clipboard.qml PANEL_SAVE_TEST='{"popupParams":{"openOverFullscreen":true}}' | grep "PANEL_SAVE_TEST status")
 echo "$out" | cut -c1-300 | sed 's/^/    /'
+lay copy8
 bad=0
 case "$out" in *REFUSE*"binding default"*) ;; *) bad=1; echo "    the refusal is not in the report" ;; esac
-kept_binding || { bad=1; echo "    the binding was overwritten by a Save"; }
-grep -qE 'val: true' mockups/clipboard.qml || { bad=1; echo "    the mockup's val: did not take the refused value"; }
-check P8 "a binding default is refused in a Save (reported, the file untouched), the mockup's own val: still saved" $bad
-git -C "$REPO" checkout -q -- . 2> /dev/null; git -C "$REPO" clean -fdq 2> /dev/null     # the refused Save committed nothing: its val: stays dirty
+[ "$(of clipboard)" = '{"values": {"popupParams": {"openOverFullscreen": true}}, "mockupOnly": ["popupParams.openOverFullscreen"]}' ] || { bad=1; echo "    looks.json holds: $(of clipboard)"; }
+( cd "$WORK/copy8" && kept_binding ) || { bad=1; echo "    the binding was overwritten"; }
+[ ! -s "$STUBLOG" ] || { bad=1; echo "    the shell was asked for a value it cannot take"; }
+check P8 "a binding default is refused (reported), kept for the mockup alone, never laid, and the shell is not restarted for it" $bad
 
-# P9 a mockup run from a COPY: the module is not written
+# P9 a mockup run from a COPY: the shell is not asked
 COPY="$WORK/copy"; mkdir -p "$COPY"
 rsync -a --exclude .git "$REPO/" "$COPY/"
-head=$(git -C "$REPO" rev-parse HEAD)
 : > "$STUBLOG"
 out=$(qs "$COPY" mockups/system_update.qml MOCKUP_REPO="$REPO" PANEL_SAVE_TEST='{"railParams":{"glowMax":2.1}}' | grep "PANEL_SAVE_TEST")
 echo "$out" | cut -c1-330 | sed 's/^/    /'
 bad=0
-[ "$(git -C "$REPO" rev-parse HEAD)" = "$head" ] || { bad=1; echo "    a commit was made"; }
-dirty=$(git -C "$REPO" status --porcelain | sed 's/^...//')
-[ "$dirty" = "mockups/system_update.qml" ] || { bad=1; echo "    the repo has: $dirty (only the mockup's val: may change)"; }
-grep -qE '^ *(rail\.)?glowMax: 2\.2 *$' "$REPO/modules/bar/system_update/components/SystemUpdatePopup.qml" || { bad=1; echo "    SystemUpdatePopup.qml's glowMax changed from a copy"; }
+[ "$(of system_update values railParams glowMax)" = 2.1 ] || { bad=1; echo "    looks.json holds: $(of system_update)"; }
+clean_tree || bad=1
 [ ! -s "$STUBLOG" ] || { bad=1; echo "    lares was called from a copy"; }
-printf '%s\n' "$out" | grep -q "module not written: this mockup runs from a copy" || { bad=1; echo "    the reason is not told"; }
-check P9 "from a COPY of the config the module is not written (reason told, nothing committed), the mockup's val: lands in the repo" $bad
-git -C "$REPO" checkout -q -- mockups/system_update.qml 2> /dev/null
+printf '%s\n' "$out" | grep -q "not asked: this mockup runs from a copy" || { bad=1; echo "    the reason is not told"; }
+check P9 "from a COPY of the config the values are kept and the shell is not asked (reason told)" $bad
 
 # P10 lares's statuses in the panel's line
 bad=0
 for st in 4 1; do
     out=$(qs "$REPO" mockups/stocks.qml STUB_STATUS=$st PANEL_SAVE_TEST='{"layoutParams":{"popupWidth":'$((510 + st))'}}' | grep "PANEL_SAVE_TEST summary")
     echo "$out" | cut -c1-260 | sed 's/^/    /'
-    if [ "$st" = 4 ]; then case "$out" in *"NOT restarted (a package update"*) ;; *) bad=1 ;; esac
-    else case "$out" in *"COMMIT FAILED"*"[BAD]"*) ;; *) bad=1 ;; esac; fi
-    git -C "$REPO" checkout -q -- . 2> /dev/null; git -C "$REPO" clean -fdq 2> /dev/null
+    if [ "$st" = 4 ]; then case "$out" in *"follows later (a package update runs)"*) ;; *) bad=1 ;; esac
+    else case "$out" in *"the shell did NOT follow"*"[BAD]"*) ;; *) bad=1 ;; esac; fi
 done
-check P10 "lares's status 4 (committed, restart refused during a package update) and 1 (failed) are told in the panel's line" $bad
+check P10 "lares's status 4 (refused during a package update) and 1 (failed) are told in the panel's line" $bad
 
-# P11 the REAL tool: what the stub claims to be
-if [ -z "$REALDIR" ]; then
-    echo "PROBE SKIP P11 no real tools/shell/lares here (this tree has none and REAL_LARES_FROM is not set): P6 and P10 ran on the stub alone"
-else
-    cp "$REALDIR/lares" "$REALDIR/lares-lib.sh" "$REPO/tools/shell/"; chmod +x "$REPO/tools/shell/lares"
-    git -C "$REPO" config user.email probe@qs; git -C "$REPO" config user.name probe     # the real tool commits without -c
-    git -C "$REPO" add -A > /dev/null 2>&1; git -C "$REPO" -c user.email=probe@qs -c user.name=probe commit -qm "the real tool" 2> /dev/null
-    bad=0
-    head0=$(git -C "$REPO" rev-parse HEAD)
-    out=$(qs "$REPO" mockups/power.qml PANEL_SAVE_TEST='{"reelGeom":{"cellPitch":41}}' | grep "PANEL_SAVE_TEST summary")   # a value the repo does not hold yet:
-    echo "$out" | cut -c1-200 | sed 's/^/    /'                                                                       # a Save that changes no module file commits nothing
-    subj=$(git -C "$REPO" log -1 --format=%s); files=$(git -C "$REPO" show --name-only --format= HEAD | sort | tr '\n' ' ')
-    [ "$(git -C "$REPO" rev-parse HEAD)" != "$head0" ] || { bad=1; echo "    no commit was made"; }
-    [ "$subj" = "PROBE - tuning: power" ] || { bad=1; echo "    the commit is '$subj'"; }
-    [ "$files" = "mockups/power.qml modules/bar/reel/ReelBarModule.qml " ] || { bad=1; echo "    the commit holds: $files"; }   # sorted
-    [ -z "$(git -C "$REPO" status --porcelain)" ] || { bad=1; echo "    dirty after: $(git -C "$REPO" status --porcelain | head -3 | tr '\n' ' ')"; }
-    echo "$out" | grep -qE "committed [0-9a-f]{7,}$" || { bad=1; echo "    the panel's line does not say 'committed <hash>'"; }
-    check P11 "the REAL lares: a Save commits just the module file + the mockup (\"PROBE - tuning: power\": the repo's user.name), the panel says committed <hash>" $bad
-fi
+# P12 the kept values are the saved ones in a mockup that opens with them
+bad=0
+own=$(git show HEAD:mockups/system_update.qml | grep -A6 'prop: "glowMax"' | sed -n 's/^ *val: \([0-9.]*\),*$/\1/p' | head -1)
+out=$(qs "$REPO" mockups/system_update.qml MOCKUP_LOOKS="$LOOKS" PANEL_SAVE_TEST='{"railParams":{"glowMax":'"$own"'}}' | grep "PANEL_SAVE_TEST")
+echo "$out" | cut -c1-260 | sed 's/^/    /'
+printf '%s\n' "$out" | grep -q "PANEL_SAVE_TEST modified=1 " || { bad=1; echo "    the kept 2.1 was not what the marks compare against"; }
+printf '%s\n' "$out" | grep -q "back railParams.glowMax: $own" || { bad=1; echo "    the mockup's own value did not take it out"; }
+[ "$(of system_update values railParams)" = '{"orbitRadius": 9}' ] || { bad=1; echo "    looks.json holds: $(of system_update)"; }
+[ "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["railParams"]["glowMax"])' mockup_profiles/system_update/default.json)" = "$own" ] || { bad=1; echo "    default.json does not hold the mockup's own $own"; }
+check P12 "a mockup opened with kept values shows them as the saved ones; its own value ($own) takes the row out of the file" $bad
+
+# P11 the REAL tool ships a module
+cp "$REALTOOL" "$REPO/tools/shell/lares"; chmod +x "$REPO/tools/shell/lares"
+git config user.email probe@qs; git config user.name probe     # the real tool commits without -c
+git add -A > /dev/null 2>&1; git commit -qm "the real tool" 2> /dev/null
+bad=0
+head0=$(git rev-parse HEAD)
+out=$(env XDG_RUNTIME_DIR="$RT" XDG_CONFIG_HOME="$XDG/config" XDG_STATE_HOME="$XDG/state" XDG_DATA_HOME="$XDG/data" XDG_CACHE_HOME="$XDG/cache" tools/shell/lares looks ship stocks 2>&1)
+printf '%s\n' "$out" | cut -c1-200 | sed 's/^/    /'
+subj=$(git log -1 --format=%s); files=$(git show --name-only --format= HEAD | sort | tr '\n' ' ')
+[ "$(git rev-parse HEAD)" != "$head0" ] || { bad=1; echo "    no commit was made"; }
+[ "$subj" = "PROBE - tuning: stocks" ] || { bad=1; echo "    the commit is '$subj'"; }
+[ "$files" = "mockups/stocks.qml modules/stocks/StocksBarOwner.qml " ] || { bad=1; echo "    the commit holds: $files"; }
+grep -q 'property real popupWidth: 511' modules/stocks/StocksBarOwner.qml || { bad=1; echo "    StocksBarOwner.qml does not hold 511"; }
+[ -z "$(git status --porcelain)" ] || { bad=1; echo "    dirty after: $(git status --porcelain | head -3 | tr '\n' ' ')"; }
+[ "$(of stocks)" = "{}" ] || { bad=1; echo "    looks.json still keeps: $(of stocks)"; }
+check P11 "lares looks ship commits just the module file + the mockup (\"PROBE - tuning: stocks\": the repo's user.name) and takes the values out of looks.json" $bad
 
 echo
 echo "refusals in the plan: $REFUSE1"

@@ -24,6 +24,9 @@ tools/bridge/lares-bridge            the CLI (watch, the one-shots, _run)
 tools/bridge/bridgelib/*.py          resolve, merge, argv, caps (pure); kdc, adbsock, usb, mounts, jobs, state, doctor (I/O)
 tools/bridge/make_decor.py           the body's textures: what lies under the back glass and the frame's walls, drawn from
                                      BodyGeometry.js SKINS (dev-time generator; the PNGs in modules/bridge/assets/ are committed)
+tools/bridge/phone_decor.py          the same for a phone the user drew: requests on stdin, the pictures into the cache (its header has the protocol)
+config/phones.json                   the phones the user drew, { "phones": { <name>: <PhoneDesign.js FIELDS> } }: written by mockups/phone.qml,
+                                     read hot by PhoneDesigns.qml
 config/bridge.jsonc                  the user's (ConfigFile rule); .examples/bridge.jsonc holds every key at its default
 $XDG_STATE_HOME/lares/bridge/        0700; files 0600
     state.json                       { links: {<kdc id>: <adb serial>}, prefs: {<key>: {...}}, lastSeen: {<key>: s}, current,
@@ -76,7 +79,7 @@ but has not paired is in `pairing` only (in `devices` too once it is also known 
   "name": "REDMAGIC 10 Pro", "type": "phone" | "tablet" | "tv",   // KDE Connect's desktops and laptops are left out
                                          // name: KDE Connect's, else the phone's own (asked over the cable), else the USB
                                          // product string, else adb's model, else the serial
-  "skin": "redmagic-10s-pro-moonlight" | "generic",                // config devices[<name|key>].skin, else by name table, else generic
+  "skin": "redmagic-10s-pro-moonlight" | "iphone-18-pro" | "generic",   // config devices[<name|key>].skin, else by name table, else generic
   "present": bool,                       // reachable over KDE Connect, or on the cable, or an adb transport up
   "link": "none" | "wifi" | "usb" | "both",
   "lastSeen": 1794912345,
@@ -94,7 +97,8 @@ but has not paired is in `pairing` only (in `devices` too once it is also known 
   "mounts": { "usb":  { "point": "/mnt/android", "state": "unmounted" | "mounting" | "mounted" | "stale", "mine": bool, "open": <point> },
               "wifi": { "point": "/run/user/1000/<id>", "state": ..., "mine": bool, "open": "<point>/storage/emulated/0" } },
                                          // open: what Open opens and the row shows (Wi-Fi: the phone's storage, getDirectories)
-  "facts": null | { "model", "android", "storageTotal", "storageFree", "batteryHealth", "batteryTempC", "at": <s> },   // after `facts`
+  "facts": null | { "model", "android", "storageTotal", "storageFree", "batteryHealth", "batteryTempC",
+             "screen": { "w", "h" }, "at": <s> },          // after `facts`; screen: the phone's own pixels (`wm size`, an override in their place)
   "can": { "<action>": { "ok": bool, "why": "", "hint": "", "via": "" } ... } }
 ```
 `can` has exactly these actions: `mirror` (via `usb` | `tcp`), `mountUsb`, `mountWifi`, `send` (via `adb` | `kdeconnect`),
@@ -140,7 +144,7 @@ files and reports nothing back. `doctor` exits 0 with `ok: false` when a row is 
 | `arm <dev>` / `disarm <dev>` | `adb tcpip <port>` / `adb usb` | |
 | `set <dev> <pref> <json value>` | writes `prefs` (keepWireless, mode, screenOff, record) | |
 | `select <dev>` | writes `current` | |
-| `facts <dev>` | reads model, Android version, storage, battery health / temperature and `usbUnlocked` over adb; stored for the watch line. `usbUnlocked`: "none" when `dumpsys usb` has no `screen_unlocked_functions=` line, else its value lower-cased ("mtp": the Developer option Default USB configuration is File transfer, which restarts adbd at every lock and unlock) | `facts` |
+| `facts <dev>` | reads model, Android version, storage, the screen's size, battery health / temperature and `usbUnlocked` over adb; stored for the watch line. `usbUnlocked`: "none" when `dumpsys usb` has no `screen_unlocked_functions=` line, else its value lower-cased ("mtp": the Developer option Default USB configuration is File transfer, which restarts adbd at every lock and unlock) | `facts` |
 | `wifipair <dev> [cancel]` | a Wireless debugging pairing: writes the QR code (`WIFI:T:ADB;S:<name>;P:<pw>;;`, bridgelib/qr.py) and starts `_pairwait`, which finds the phone's `_adb-tls-pairing._tcp` service by the code's name and runs `adb pair`; progress in `wifiPair`; the password lives in the code and the waiter's environment only. `cancel` ends it | `name`, `png` |
 | `castprep <dev> [--unlock] [--hold] [--record]` | before the popup's cast: walks the transport like a mirror (cable, TCP up, Wireless debugging by mDNS, the armed port), then reads the lock state (`asleep`: the screen was off BEFORE anything woke it). `--hold` (a Mirror): the phone's own `system screen_off_timeout` is recorded once per device in `<state>/hold.json` (a record already there is never overwritten: a reconnect cannot record the raised value) and raised to 30 min; without it a recorded hold is given back (a Desktop). `--unlock` with `pin` "set": the unlock (as `unlock --auto`, under its flock, waiting up to 5 s for a running one: never typed twice); it never fails castprep. `--record` (the Mirror page's Record): `record`, the file the cast records into -- `mirror.recordDir` (made here; a folder that cannot be made fails 1) / `phone-<YYYYmmdd-HHMMSS>.mp4`, the one naming rule of a mirror's `--record` too | `serial`, `via`, `maxSize`, `bitRate`, `maxFps`, `asleep`, `held`, `unlock: {ok, already, why}` (only with `--unlock` and a PIN kept), `record` (only with `--record`) |
 | `castend <dev> [--sleep]` / `castend --all` | the cast ended: the recorded timeout goes back IF the phone still reads the value written (else the user changed it: left alone) and the record goes; `--sleep`: an awake phone gets KEYCODE_SLEEP, a dark one is left alone. `--all` (the shell's start): every record, sleeping nothing. An unreachable phone fails (1) and keeps its record | `released: [keys]`, `slept` |
@@ -299,6 +303,8 @@ function send(key, paths)   /  pickAndSend(key)               // pickAndSend: th
 function shot(key)  /  ring(key)  /  clip(key)  /  pressKey(key, name)           // name: "power" | "volup" | "voldown"
 function pair(key)  /  accept(key)  /  reject(key)  /  unpair(key)  /  refresh()
 function setPref(key, name, value)  /  loadFacts(key)  /  arm(key)  /  disarm(key)
+function cableHidden(key): bool           // click-hidden state for this device (session-only; cleared on USB unplug/replug)
+function toggleCableHidden(key)           // toggles click-hidden state for this device
 function copyText(text)                   // onto the clipboard, through the injected clipboard service
 readonly property var calls               // not live: every action asked, in order ({ action, key, args }); nothing runs
 ```
@@ -309,6 +315,9 @@ the keys"): a phone out of reach, a locked keyring or no PIN kept are what the D
 Connect posts itself (pair requests, received files, pings).
 
 **The cast page** (`screen/CastPage.qml` + `cast/CastView.qml`, round 6):
+- *Qt Multimedia is optional.* Only `cast/CastPlayer.qml` imports it; `CastView` loads that file by its name, from the first session on.
+  Nothing else may import it: a file that does stops the whole shell where the module is not installed. `BridgeService.castStart` asks first
+  (`castMissing`) and ends in the fail text.
 - *The turn.* The player follows `CastPage.shown` (its host's: ScreenFace `shown`, BridgePopup's own `visible`), never the page's
   `visible`: the stage hides the face turned away, so that went false whenever the phone's back was toward the viewer -- a free look
   past a quarter turn, the popup's opening turn -- and the player was let go and opened again on the way round: "Starting" until the
@@ -355,7 +364,7 @@ Connect posts itself (pair requests, received files, pings).
 
 ```
 { "files":  { "usbMount": "/mnt/android",
-              "open": ["kitty", "-o", "background_opacity=0.75", "--title", "yazi", "yazi", "{path}"],
+              "open": null,
               "sendDir": "/sdcard/Download" },
   "mirror": { "usb":  { "maxSize": 0, "bitRate": "", "maxFps": 0 },
               "wifi": { "maxSize": 1600, "bitRate": "6M", "maxFps": 60 },
@@ -369,6 +378,7 @@ Connect posts itself (pair requests, received files, pings).
             "desktopMinDp": 320,        // a Desktop's short side is never fewer dp (240 - 1200): apps lay out for at least a small phone
             "desktopMinPx": 640 },      // nor fewer pixels (320 - 2400): the phone's secondary launcher lays out in px, not dp
   "relight": true,
+  "cable": true,
   "devices": { "<name or key>": { "skin": "redmagic-10s-pro-moonlight", "hidden": false } } }
 ```
 The tool reads it through `tools/lib/jsonc.py`, the service through `BridgeConfig.qml` (ConfigFile). Both clamp a bad
@@ -376,8 +386,10 @@ value to the default and never fail on a missing key.
 
 ## 8. The phone stage (`modules/bridge/body/PhoneStage.qml`)
 
-One size per way up (`implicitWidth` x `implicitHeight`: 320 x 664 upright, 664 x 342 lying; the phone has equal room above
-and below, which a turn's nearer, taller edge needs); the popup IS this size.
+One size per way up (`implicitWidth` x `implicitHeight`: 342 x 664 upright, 664 x 342 lying for the REDMAGIC, another body its own
+size; equal `topMargin` room on all four sides, so upright and lying are exact transposes, turns / free look stay clear of every
+edge, and the 90-degree braided USB-C cable fits inside the foot's 30 px margin without resizing the popup when plugged, unplugged
+or click-hidden); the popup IS this size.
 
 THE ROLL (round 7): `quarter` (0..3, Android's numbers) is the way the HOST wants the body; the stage rolls to it on one clock
 (`rollMs`, InOutCubic) when nothing else moves it (a turn, a look, a pin, a theme switch: it waits, then rolls). While it rolls the
@@ -389,6 +401,9 @@ the key and cable zones with the body (`BodyGeometry.zones`).
 
 ```
 property string skin: "generic"
+property real screenAspect: 0             // the phone's own screen, times as long as wide (0: not known): a skin with `fits` takes its height from it
+property var design: null                 // a phone the user drew: { sk, decor } (its table, where its pictures are), worn instead of `skin`.
+                                          //   ONE value: a table is never drawn with another's pictures
 property alias front: <host>.data         // the screen's content: fills its host (the display), NO layer in it
 property alias back: <host>.data          // items on the back's plate (transparent ground, NO layer); the popup puts none there
 property color screenGround: Theme.listBox    // the display's ground: the stage draws it under the front face and a hair past
@@ -402,7 +417,8 @@ readonly property bool rolling            // a roll runs, or one is asked and no
 readonly property real restWidth  /  restHeight   // the rest size for `restQuarter` (the popup's zoom and resize limits read these)
 property int rollMs: 520
 property bool relight: true
-property bool wired: false                // the cable is drawn in the port
+property bool wired: false                // the 90-degree cable is eligible to show (wired AND bridge.jsonc `cable` enabled)
+property bool cableHidden: false          // click-hidden for this session; unplugs the cable and shrinks the hit zone to the USB-C port
 property bool busy: false                 // the fan's ring is lit (a mirror or a transfer runs)
 property var partEnabled: ({})            // { power: bool, volup: bool, voldown: bool, cable: bool }: a hit zone takes the pointer
 property var partTips: ({})               // { power: "Wake or sleep the screen", ... }: the hover tip, also for a disabled part
@@ -452,7 +468,16 @@ bars), `keys` (what stands proud of the frame and what a press moves: `{ id, pre
 named in `press` answers with its share of the key, so a rocker is one key and two parts) and the materials' own colours. The
 shader takes at most four keys. A back may carry what stands PROUD of it: `back.plateau { x0, y0, x1, y1, r, h, edge }` (a
 rounded slab `h` mm out of the back) and up to three `back.lenses` of radius `r` standing `back.ringH` further; the shader
-raises them (uniforms `platA/B`, `ringA..C`, all 0 for a flat back) and `make_decor.py` only paints and shades them.
+raises them (uniforms `platA/B`, `ringA..C`, all 0 for a flat back) and `make_decor.py` only paints and shades them. A skin with
+`fits: [least, most]` stands for any phone: `fitted(name, aspect)` gives it the height of a screen that many times as long as wide,
+within those two. What stands in its upper half keeps its way from the head, what stands in its lower half its way from the foot, and
+the textures are read by the same rule (`filmA.w`), so nothing is stretched; its table keeps everything out of the middle.
+
+**A drawn phone.** `BridgeService.designs` (injected: a `PhoneDesigns`, `keyFor(dev, devices)` and `looks`) says which design a device
+wears: the one under the device's own name (`PhoneDesign.norm`: letters and digits, any case), else the one its `skin` names, else none and
+the tool's `skin` is drawn. The tool knows nothing of designs. A design comes into `looks` when its fine pictures are there, so the
+popup draws `skin` until then, and keeps the pair it had while a changed one is painted. `PhoneDesign.table()` makes every value a valid
+table (one bump, three lenses, four keys: the shader's limits), and its default is `generic`.
 
 The popup (`BridgePopup`) adds: `readonly property bool freeLooking` (the look is held: the cast page sends the phone nothing),
 `readonly property bool pointerHidden` (the engine's contract word, the same fact: the shell's cursor cover hides the pointer),
@@ -465,7 +490,7 @@ motion onto the popup until it is parked.
 ## 9. Decisions (the user's, 2026-11-16)
 
 Name `bridge`. A front-on phone whose screen is the control panel; the body depicts the user's REDMAGIC 10S Pro (silver
-"Moonlight") accurately, `generic` for any other device. The back was a second face with the device sheet on it; since
+"Moonlight") accurately, `generic` for any other device (an iPhone 18 Pro from 2026-11-21, a plain Android phone since 2026-12-24). The back was a second face with the device sheet on it; since
 the review of round 2 (2026-11-17: "the flip is purely a fidget, nothing functional") it is the phone's bare back, and
 the sheet is the Details page behind the device menu (`ScreenFace` page `"device"`, `DeviceMenu.detailsRequested()`). One
 full turn plays at every popup open (`flip.onOpen`). Only the power key, the volume rocker and the cable act. The bar

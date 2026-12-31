@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../../../common/theme"
 import "../../../common/components"
+import "../../../common/locale"
 import "../../../common/components/Mix.js" as Mix
 
 // =============================================================================
@@ -96,7 +97,6 @@ Item {
     property real   fadeHeight: 24
 
     // ---- Palette ----
-    property color surfaceColor: Theme.listBox      // what the panel floats over
     property color fieldColor: Theme.panelSunk      // the panel's fill
     property color bevelColor: Theme.bevel
     property color shadowColor: Theme.border
@@ -154,7 +154,7 @@ Item {
     }
     function _when(at) {
         const t = Number(at) || 0;
-        return t > 0 ? new Date(t).toLocaleString(Qt.locale(), "d MMM yyyy hh:mm") : "unknown";
+        return t > 0 ? Notation.text(t, "d MMM yyyy HH:mm") : "unknown";
     }
 
     // ======================================================================
@@ -265,7 +265,6 @@ Item {
         ShadowBox {
             anchors.fill: parent
             baseRadius: root.radius
-            surfaceColor: root.surfaceColor
             backgroundColor: root.fieldColor
             bevelColor: root.bevelColor
             shadowColor: root.shadowColor

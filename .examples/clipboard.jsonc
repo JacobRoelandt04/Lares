@@ -39,10 +39,17 @@
   },
   // Window classes whose copies are not recorded at all (matched whole, case-insensitive; "sealApps" below keeps them for a while). Default none.
   "ignoreApps": [],
-  // Window classes whose copies are always sealed (matched whole, case-insensitive). Default the two below.
+  // Window classes whose copies are always sealed (matched whole, case-insensitive). Default the password managers below.
   "sealApps": [
+    "org.keepassxc.KeePassXC",
+    "KeePassXC",
+    "Bitwarden",
+    "com.bitwarden.desktop",
+    "1Password",
     "Proton Pass",
-    "proton-pass"
+    "proton-pass",
+    "Enpass",
+    "org.gnome.World.Secrets"
   ],
 
   // ---- pasting -------------------------------------------------------------------------------------------

@@ -84,8 +84,6 @@ Item {
             anchors.fill: parent
             baseRadius: card.style.cardRadius
             raised: true
-            shadowToAlpha: true
-            surfaceColor: Theme.surface
             backgroundColor: Theme.surface
             bevelColor: Theme.bevel
             shadowColor: Theme.shadowDeep
@@ -130,7 +128,6 @@ Item {
                 face: card.service && card.service.current ? card.service.current.face : null
                 style: card.style
                 appLookup: card.appLookup
-                ground: Theme.surface
             }
         }
 
@@ -151,7 +148,6 @@ Item {
                 glyph: ""
                 escapeClears: false
                 fontFamily: card.fontFamily
-                surfaceColor: Theme.surface
                 transform: Translate {
                     x: shake.offset
                 }

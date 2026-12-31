@@ -13,13 +13,18 @@ fn nvidia_on_the_bus() -> bool {
 
 fn nvidia_fds(pid: u32) -> usize {
     fs::read_dir(format!("/proc/{pid}/fd"))
-        .map(|d| d.flatten().filter(|e| fs::read_link(e.path()).is_ok_and(|t| t.to_string_lossy().starts_with("/dev/nvidia"))).count())
+        .map(|d| {
+            d.flatten()
+                .filter(|e| fs::read_link(e.path()).is_ok_and(|t| t.to_string_lossy().starts_with("/dev/nvidia")))
+                .count()
+        })
         .unwrap_or(0)
 }
 
 #[test]
 fn the_nvml_process_is_gone_after_a_let_go() {
-    let lib = ["/usr/lib/libnvidia-ml.so.1", "/usr/lib64/libnvidia-ml.so.1", "/usr/lib/x86_64-linux-gnu/libnvidia-ml.so.1"];
+    let lib =
+        ["/usr/lib/libnvidia-ml.so.1", "/usr/lib64/libnvidia-ml.so.1", "/usr/lib/x86_64-linux-gnu/libnvidia-ml.so.1"];
     if !lib.iter().any(|p| fs::metadata(p).is_ok()) || nvidia_on_the_bus() || fs::metadata("/dev/nvidiactl").is_err() {
         eprintln!("SKIP: no libnvidia-ml, no /dev/nvidiactl, or an NVIDIA card on the bus (it would wake)");
         return;
@@ -28,7 +33,7 @@ fn the_nvml_process_is_gone_after_a_let_go() {
     assert!(c.poll_ready(8000), "the NVML process says ready");
     let pid = c.pid();
     assert!(nvidia_fds(pid) > 0, "NVML's process holds no /dev/nvidia* fd: the check below would prove nothing");
-    assert!(c.read("0000:99:00.0", true).is_none(), "a card that is not there reads as nothing");
+    assert!(c.read("0000:99:00.0", true, true).is_none(), "a card that is not there reads as nothing");
     assert!(c.alive());
     drop(c);
     assert!(fs::metadata(format!("/proc/{pid}")).is_err(), "the NVML process outlived the let-go");

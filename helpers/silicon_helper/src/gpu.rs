@@ -13,6 +13,7 @@ use crate::state::Wiring;
 
 const NVIDIA: &str = "0x10de";
 const INTEL: &str = "0x8086";
+const AMD: &str = "0x1002";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Dgpu {
@@ -72,8 +73,8 @@ pub fn find_dgpu(roots: &Roots, nvidia_node: bool) -> Option<Dgpu> {
 }
 
 /// Which GPU drives the panel right now: the one whose eDP connector reads `connected`
-/// (Intel = hybrid, NVIDIA = dgpu). `None` when neither -- or both -- or a card is neither
-/// vendor: never a guess.
+/// (the processor's own, Intel or AMD = hybrid, NVIDIA = dgpu). `None` when neither -- or both -- or a card is neither
+/// of them: never a guess.
 pub fn wiring_now(roots: &Roots) -> Option<Wiring> {
     let drm = roots.sys_path("class/drm");
     let mut found: Vec<Wiring> = Vec::new();
@@ -86,7 +87,7 @@ pub fn wiring_now(roots: &Roots) -> Option<Wiring> {
             continue;
         }
         match read_opt(&drm.join(card).join("device/vendor")).as_deref() {
-            Some(INTEL) => found.push(Wiring::Hybrid),
+            Some(INTEL | AMD) => found.push(Wiring::Hybrid),
             Some(NVIDIA) => found.push(Wiring::Dgpu),
             _ => {}
         }

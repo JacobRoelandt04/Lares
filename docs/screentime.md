@@ -28,7 +28,7 @@ by app. The card is the clock popup's third tab (Screen). Holding `S` on the cal
 - The app list: the apps of the shown week or day, most used first, with icon, name, duration and a bar of its share. Click an app to focus it: the
   chart's bars, grid and spans redraw for that app alone. Click again, or Esc, to let go. A terminal's row carries the faint names of the programs run
   in it (kitty: `claude`, `nvim`, `yay`).
-- Hold `S` on the calendar: every day of the six shown weeks tints by its share of the heaviest shown day.
+- Tap or hold `S` on the calendar: every day of the six shown weeks tints by its share of the heaviest shown day, with the selected day's total in the month header (a short tap latches it on for gesturing months on a touchpad; `S` or Esc clears it; holding `S` peeks until release).
 
 ## What it shows and where the data comes from
 
@@ -54,7 +54,7 @@ optional, out-of-range takes the default). `.examples/screentime.jsonc` is the f
 | Key | Meaning | Default |
 |---|---|---|
 | `dayStartHour` | local hour a logical day starts (0 .. 23); read at start | 4 |
-| `weekStart` | 1 Monday .. 7 Sunday | 1 |
+| `weekStart` | 1 Monday .. 7 Sunday; `null`: the system's (`LC_TIME`) | `null` |
 | `sessionBreakMin` | minutes away that end a session | 5 |
 | `maxBackdateS` | most an idle feed may remove | 900 |
 | `flushS` | seconds between disk writes while active | 300 |
@@ -66,7 +66,7 @@ optional, out-of-range takes the default). `.examples/screentime.jsonc` is the f
 | `terminals` | classes whose foreground program is recorded | kitty, foot, Alacritty, ghostty, wezterm, konsole |
 
 The tab key (`S`) and the tint's fade are properties of `ClockPopupContent.qml` (`usageTintKey`, `usageTintFadeMs`). The card's look (width, the faces' height,
-the ribbon's time, how many apps keep their own colour) is tuned in `mockups/screentime.qml`; Save writes the module.
+the ribbon's time, how many apps keep their own colour) is tuned in `mockups/screentime.qml`; Save brings it to your shell.
 
 ## How it is built
 
@@ -88,7 +88,7 @@ wheel reader (`docs/contracts/gestures.md`); the socket's messages are specified
 - It records the focused window's class and time, and nothing else: no titles, no keystrokes, no screenshots.
 - The card is a snapshot of the moment the tab opened; close and reopen it for fresh figures.
 - A suspend nobody announced is found within `checkS`; an open interval is split exactly at the day's boundary.
-- The daemon has to be installed and started by you: `cargo build --release` in `helpers/screentimed`, then `./install.sh` (it copies the binary to
+- The daemon has to be installed and started by you: `helpers/get.sh screentimed` (GitHub's build, else `cargo`'s), then `helpers/screentimed/install.sh` (it copies the binary to
   `~/.local/bin` and the unit to `~/.config/systemd/user`, touches nothing else), then `systemctl --user enable --now screentimed`.
 
 ## How to change it

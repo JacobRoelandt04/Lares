@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
+import "../../common/system"
 import "SourceGlyphs.js" as G
 import "ThermalThrottle.js" as Thermal
 
@@ -16,7 +17,7 @@ import "ThermalThrottle.js" as Thermal
 // away after `quietMin` minutes that were not hot. The EVENT counts are not read: each logical CPU counts the package's
 // events on its own, so one blip is ~22 events (ThermalThrottle.js). Power-limit throttling -- a profile's or a charger's
 // ceiling -- is not this card's, and no power-limit counter is read. Its button opens silicon's popup, where the temperatures
-// and the profile are. `root` is the sysfs directory (a probe's fake tree).
+// and the profile are, or ltop when silicon is switched off. `root` is the sysfs directory (a probe's fake tree).
 // =============================================================================
 SourceBase {
     id: src
@@ -43,7 +44,7 @@ SourceBase {
         if (!src.active)
             return;
         // `grep -H ""` names each file, so each is judged by itself (a CPU taken offline and back is not heat)
-        src.host.exec.run(["sh", "-c", "cd \"$1\" 2>/dev/null && grep -H \"\" cpu[0-9]*/thermal_throttle/*_throttle_total_time_ms 2>/dev/null", "sh", src.settings.root], (code, out) => {
+        src.host.exec.run(["sh", "-c", "cd \"$1\" 2>/dev/null && grep -H \"\" cpu[0-9]*/thermal_throttle/*_throttle_total_time_ms 2>/dev/null", "sh", src.settings.root.replace(/^\/sys(?=\/)/, SysRoot.sys)], (code, out) => {
             if (src.active)
                 src._read(Thermal.parse(out));
         });
@@ -56,11 +57,7 @@ SourceBase {
             src.withdraw("thermal");
         if (r.fire) {
             const t = Thermal.text(r.share, r.runSec);
-            src.post("thermal", {
-                title: t.title, body: t.body, urgency: "normal",
-                actions: [{ id: "open", label: "Open", run: () => src.host.open("silicon") }],
-                onDefault: () => src.host.open("silicon")
-            });
+            src.post("thermal", Object.assign({ title: t.title, body: t.body, urgency: "normal" }, src.opening(["silicon", "ltop"])));
         }
     }
 

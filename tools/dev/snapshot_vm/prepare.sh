@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # What tools/dev/snapshot_vm.sh needs, fetched into its work folder; nothing is installed and nothing needs root. What is there already stays.
-#   tools/dev/snapshot_vm/prepare.sh
+#   tools/dev/snapshot_vm/prepare.sh            all of it
+#   tools/dev/snapshot_vm/prepare.sh --qemu     QEMU alone (tools/dev/root_vm.sh)
 # QEMU and its missing runtime libraries as Arch packages (each checked against the local sync database's SHA-256, unpacked, never installed),
 # the Arch image the guest is made from (the 2026-11-01 one, checked against the sum below, with its kernel + initrd extracted for direct
 # serial boot), the VM's SSH keypair, and restic.
@@ -134,6 +135,7 @@ for info in need:
     print(f"ok {fn}", flush=True)
 PY
 fi
+[ "${1:-}" = --qemu ] && exit 0
 
 if [ -f "$VM/iso/arch.iso" ] && [ "$(sha256sum "$VM/iso/arch.iso" | cut -d' ' -f1)" = "$ISO_SUM" ]; then
     echo "image: there"

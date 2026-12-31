@@ -1,12 +1,14 @@
 .pragma library
+.import "../locale/Notation.js" as Notation
 
 // =============================================================================
 // RelTime.js -- "now", "4 min", "2 h", "Tue 14:05", "3 Sep 09:12",
 // "30 Dec 2025": how long ago something happened, and the exact instant that
 // text goes stale.
 //
-//   format(ms, nowMs[, opts]) -> { text, nextMs }
-//   absolute(ms)              -> "Thu 24 Sep 2026, 15:05"   (the tip)
+//   format(ms, nowMs, opts, style) -> { text, nextMs }
+//   absolute(ms, style)            -> "Thu 24 Sep 2026, 15:05"   (the tip)
+// `style` is the user's notation (Notation.style); without one, 24 hours and the day first.
 //
 // age = nowMs - ms:
 //   age <  60 s        "now"            (a future ms reads "now" too)
@@ -65,13 +67,10 @@
 //
 // Names are English and fixed (Mon, Sep), whatever the locale: the shell's
 // wording is English everywhere, and a figure slot measured for "Tue" must not
-// meet "mar." Times are local, 24 h, zero-padded.
+// meet "mar." Times are local.
 //
 // Pure: no Qt, loadable under node.
 // =============================================================================
-
-var DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 var MINUTE_MS = 60000;
 var HOUR_MS = 3600000;
@@ -82,19 +81,11 @@ function _valid(v) {
     return typeof v === "number" && isFinite(v);
 }
 
-function _p2(n) {
-    return n < 10 ? "0" + n : "" + n;
-}
-
-function _hm(d) {
-    return _p2(d.getHours()) + ":" + _p2(d.getMinutes());
-}
-
 function _str(v, dflt) {
     return typeof v === "string" ? v : dflt;
 }
 
-function format(ms, nowMs, opts) {
+function format(ms, nowMs, opts, style) {
     if (!_valid(ms) || !_valid(nowMs))
         return { text: "", nextMs: -1 };
     var o = opts || {};
@@ -111,22 +102,18 @@ function format(ms, nowMs, opts) {
         return { text: h + " h" + suffix, nextMs: ms + (h + 1) * HOUR_MS };
     }
     var d = new Date(ms);
-    var hm = o.time === false ? "" : " " + _hm(d);
+    var hm = o.time === false ? "" : " HH:mm";
     if (age < WEEKDAY_SPAN_MS && o.weekday !== false)
-        return { text: DAYS[d.getDay()] + hm, nextMs: ms + WEEKDAY_SPAN_MS };
+        return { text: Notation.text(d, "ddd" + hm, style), nextMs: ms + WEEKDAY_SPAN_MS };
     if (o.year === false)
-        return { text: d.getDate() + " " + MONTHS[d.getMonth()] + hm, nextMs: -1 };
+        return { text: Notation.text(d, "d MMM" + hm, style), nextMs: -1 };
     var year = new Date(nowMs).getFullYear();
     if (d.getFullYear() !== year)
-        return { text: d.getDate() + " " + MONTHS[d.getMonth()] + " " + d.getFullYear(), nextMs: -1 };
-    return { text: d.getDate() + " " + MONTHS[d.getMonth()] + hm,
+        return { text: Notation.text(d, "d MMM yyyy", style), nextMs: -1 };
+    return { text: Notation.text(d, "d MMM" + hm, style),
              nextMs: new Date(year + 1, 0, 1).getTime() };
 }
 
-function absolute(ms) {
-    if (!_valid(ms))
-        return "";
-    var d = new Date(ms);
-    return DAYS[d.getDay()] + " " + d.getDate() + " " + MONTHS[d.getMonth()] + " "
-        + d.getFullYear() + ", " + _hm(d);
+function absolute(ms, style) {
+    return _valid(ms) ? Notation.text(ms, "ddd d MMM yyyy, HH:mm", style) : "";
 }

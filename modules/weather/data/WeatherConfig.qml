@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "../../common/components"
+import "../../common/locale"
 import "../../common/components/JsonComments.js" as JsonComments
 
 // =============================================================================
@@ -14,7 +15,7 @@ import "../../common/components/JsonComments.js" as JsonComments
 // $HOME/.config/quickshell/config/weather.jsonc). Start from .examples/weather.jsonc.
 //
 // Schema -- every key is optional; the values shown are the defaults except the locations, an example (the
-// default is one location, Brussels):
+// default is none):
 //
 //   {
 //     "locations": [
@@ -65,6 +66,7 @@ import "../../common/components/JsonComments.js" as JsonComments
 //     "units": { "temperature": "c", "wind": "bft", "speed": "kmh", "pressure": "hpa",
 //                "precipitation": "mm", "distance": "km", "airQuality": "ugm3",
 //                "co": "mgm3", "clock": "24h", "date": "dd/MM" },
+//       (temperature, speed, pressure, precipitation, distance: null = as the system measures, LC_MEASUREMENT)
 //       temperature    c | f
 //       wind           bft (Beaufort) | speed (a figure in the `speed` unit)
 //       speed          kmh | ms | mph | kn
@@ -73,8 +75,8 @@ import "../../common/components/JsonComments.js" as JsonComments
 //       distance       km | mi                (visibility)
 //       airQuality     ugm3                   (pollutant concentrations)
 //       co             mgm3 | ugm3            (carbon monoxide is usually mg/m3)
-//       clock          24h | 12h
-//       date           dd/MM | MM/dd | d MMM
+//       clock          24h | 12h              (null: locale.jsonc's, as everywhere)
+//       date           dd/MM | MM/dd | d MMM  (null: the same)
 //
 //     "glyphSet": "ink",
 //       ink     the drawn icon set (WeatherGlyphInk)
@@ -91,20 +93,22 @@ import "../../common/components/JsonComments.js" as JsonComments
 //       eaqi    the European air quality index (Open-Meteo / CAMS)
 //       belaqi  IRCEL-CELINE's Belgian index, 1..10 (forecast WMS point query)
 //
-//     "sources": { "openMeteo": { "model": "best_match" }, "kmi": { "enabled": true } },
+//     "sources": { "openMeteo": { "model": "best_match" }, "kmi": { "enabled": true }, "warnings": { "enabled": true } },
 //       openMeteo.model  an Open-Meteo model id: best_match (KNMI HARMONIE here,
 //                        ECMWF beyond), knmi_harmonie_arome_netherlands, icon_d2,
 //                        meteofrance_arome_france_hd, ecmwf_ifs025, ...
 //       kmi.enabled      the KMI app API: observation, warnings, pollen note,
 //                        radar nowcast, KMI's own daily text
+//       warnings.enabled the official warnings outside Belgium: MeteoAlarm in Europe,
+//                        the US weather service, the WMO elsewhere
 //
-//     "refreshMinutes": { "forecast": 15, "airQuality": 60, "kmi": 15, "nowcastWhileOpen": 5 }
+//     "refreshMinutes": { "forecast": 15, "airQuality": 60, "kmi": 15, "nowcastWhileOpen": 5, "warnings": 15 }
 //       how old each source may be before it is fetched again; nowcastWhileOpen
 //       is KMI's cadence while the popup is open (the radar sequence moves)
 //   }
 //
-// A missing or unparseable file gives the defaults with ONE location, Brussels
-// (50.85, 4.35, 25 m), and `lastError` says why. An unknown unit or index value
+// A missing or unparseable file gives the defaults, and `lastError` says why. With no
+// location at all `zonePlace` stands in: the city of the system's time zone. An unknown unit or index value
 // falls back to its default and is named in `lastError` too.
 //
 // The FileView rule: one FileView per file, a static path, refreshed
@@ -127,34 +131,38 @@ Item {
     readonly property string homePath: root.stateDir + "/home.json"
 
     // ---- Defaults --------------------------------------------------------
-    readonly property var defaultLocation: ({ name: "Brussels", lat: 50.85, lon: 4.35, elevation: 25 })
-    readonly property var defaultUnits: ({
-        temperature: "c", wind: "bft", speed: "kmh", pressure: "hpa", precipitation: "mm",
-        distance: "km", airQuality: "ugm3", co: "mgm3", clock: "24h", date: "dd/MM"
-    })
+    // Metric, or what the system measures in: LC_MEASUREMENT's metric | American | British
+    readonly property var _measures: [{}, { temperature: "f", speed: "mph", pressure: "inhg", precipitation: "in", distance: "mi" },
+        { speed: "mph", distance: "mi" }][Qt.locale().measurementSystem]
+    readonly property var defaultUnits: Object.assign({
+        temperature: "c", wind: "speed", speed: "kmh", pressure: "hpa", precipitation: "mm",
+        distance: "km", airQuality: "ugm3", co: "mgm3", clock: Notation.style.h12 ? "12h" : "24h", date: Notation.style.monthFirst ? "MM/dd" : "dd/MM",
+        style: Notation.style
+    }, root._measures)
     readonly property var unitChoices: ({
         temperature: ["c", "f"], wind: ["bft", "speed"], speed: ["kmh", "ms", "mph", "kn"],
         pressure: ["hpa", "mbar", "mmhg", "inhg"], precipitation: ["mm", "in"], distance: ["km", "mi"],
         airQuality: ["ugm3"], co: ["mgm3", "ugm3"], clock: ["24h", "12h"],
         date: ["dd/MM", "MM/dd", "d MMM"]
     })
-    readonly property var defaultRefresh: ({ forecast: 15, airQuality: 60, kmi: 15, nowcastWhileOpen: 5 })
+    readonly property var defaultRefresh: ({ forecast: 15, airQuality: 60, kmi: 15, nowcastWhileOpen: 5, warnings: 15 })
     readonly property var defaultCurrent: ({ enabled: true, maxAccuracyM: 3000, nearSavedKm: 5 })
 
     // ---- Public state ----------------------------------------------------
-    property var units: root.defaultUnits
+    property var units: Object.assign({}, root.defaultUnits, root._ownUnits)
+    property var _ownUnits: ({})             // the file's
     property string aqiIndex: "eaqi"
     // TEMPORARY (see the header): which icon set WeatherGlyph draws.
     property string glyphSet: "ink"
     property var view: ({ start: "mini", remember: "session" })
     property var look: ({ secondarySide: "end" })
-    property var sources: ({ openMeteo: { model: "best_match" }, kmi: { enabled: true } })
+    property var sources: ({ openMeteo: { model: "best_match" }, kmi: { enabled: true }, warnings: { enabled: true } })
     property var refreshMinutes: root.defaultRefresh
     property var currentLocation: root.defaultCurrent
-    // Resolved: [{ name, lat, lon, elevation }]. Empty ONLY while every entry
-    // is a query still being resolved; a config with no usable entry (or no
-    // file) holds the Brussels default.
-    property var locations: [root.defaultLocation]
+    // Resolved: [{ name, lat, lon, elevation }]. Empty while every entry is a query still being resolved, and when there is none.
+    property var locations: []
+    // What stands in when there is none: the city of the system's time zone. null: there is one, or the system has not answered yet.
+    readonly property var zonePlace: root.ready && !root.resolving && root.locations.length === 0 ? SystemPlace.place : null
     property int defaultIndex: 0
     // The location marked "home": true, resolved (a copy of its entry in `locations`), or null. `homePending` is a
     // marked entry whose query is still being resolved: the service waits for it instead of showing the default first.
@@ -185,7 +193,7 @@ Item {
         id: configView
         path: root.configPath
         onLoaded: root._parse(configView.text(), "")
-        onLoadFailed: root._parse("", "weather.jsonc not found at " + root.configPath + ": using the defaults (Brussels)")
+        onLoadFailed: root._parse("", "weather.jsonc not found at " + root.configPath + ": using the defaults")
     }
 
     // ---- The resolved-locations cache (ours alone) -------------------------
@@ -263,17 +271,17 @@ Item {
         if (why !== "") {
             errors.push(why);
         } else if (!txt || txt.trim().length === 0) {
-            errors.push("weather.jsonc is empty: using the defaults (Brussels)");
+            errors.push("weather.jsonc is empty: using the defaults");
         } else {
             try { obj = JSON.parse(JsonComments.strip(txt)); }
-            catch (e) { errors.push("weather.jsonc: " + e.message + ": using the defaults (Brussels)"); }
+            catch (e) { errors.push("weather.jsonc: " + e.message + ": using the defaults"); }
             if (obj !== null && (typeof obj !== "object" || Array.isArray(obj))) {
-                errors.push("weather.jsonc: top level is not an object: using the defaults (Brussels)");
+                errors.push("weather.jsonc: top level is not an object: using the defaults");
                 obj = null;
             }
         }
         const o = obj || {};
-        root.units = root._mergeUnits(o.units, errors);
+        root._ownUnits = root._mergeUnits(o.units, errors);
         root.aqiIndex = root._pick("aqiIndex", o.aqiIndex, ["eaqi", "belaqi"], "eaqi", errors);
         root.glyphSet = root._pick("glyphSet", o.glyphSet, ["ink", "carved"], "ink", errors);
         const view = o.view && typeof o.view === "object" ? o.view : {}, look = o.look && typeof o.look === "object" ? o.look : {};
@@ -301,8 +309,9 @@ Item {
         const out = {};
         const src = (u && typeof u === "object") ? u : {};
         if (u !== undefined && (typeof u !== "object" || u === null)) errors.push("units: not an object, using the defaults");
-        for (const k in root.defaultUnits)
-            out[k] = root._pick("units." + k, src[k], root.unitChoices[k], root.defaultUnits[k], errors);
+        for (const k in root.unitChoices)
+            if (src[k] !== undefined && src[k] !== null)
+                out[k] = root._pick("units." + k, src[k], root.unitChoices[k], root.defaultUnits[k], errors);
         return out;
     }
 
@@ -322,18 +331,17 @@ Item {
     function _mergeSources(s, errors) {
         const src = (s && typeof s === "object") ? s : {};
         const om = (src.openMeteo && typeof src.openMeteo === "object") ? src.openMeteo : {};
-        const kmi = (src.kmi && typeof src.kmi === "object") ? src.kmi : {};
         let model = "best_match";
         if (om.model !== undefined) {
             if (typeof om.model === "string" && /^[a-z0-9_]+$/.test(om.model)) model = om.model;
             else errors.push("sources.openMeteo.model: not a model id, using \"best_match\"");
         }
-        let enabled = true;
-        if (kmi.enabled !== undefined) {
-            if (typeof kmi.enabled === "boolean") enabled = kmi.enabled;
-            else errors.push("sources.kmi.enabled: not a boolean, using true");
-        }
-        return { openMeteo: { model: model }, kmi: { enabled: enabled } };
+        const enabled = function (name) {
+            const v = src[name] && typeof src[name] === "object" ? src[name].enabled : undefined;
+            if (v !== undefined && typeof v !== "boolean") errors.push("sources." + name + ".enabled: not a boolean, using true");
+            return typeof v === "boolean" ? v : true;
+        };
+        return { openMeteo: { model: model }, kmi: { enabled: enabled("kmi") }, warnings: { enabled: enabled("warnings") } };
     }
 
     function _mergeCurrent(c, errors) {
@@ -398,13 +406,12 @@ Item {
         let def = -1;
         let home = -1;
         let homePending = false;
-        let pending = 0;
         for (let i = 0; i < root._raw.length; i++) {
             const e = root._raw[i];
             let name = e.name, lat = e.lat, lon = e.lon, elev = e.elevation;
             if (e.query !== null) {
                 const c = root._cache[e.query];
-                if (!c) { pending++; if (e.isHome && home < 0) homePending = true; continue; }
+                if (!c) { if (e.isHome && home < 0) homePending = true; continue; }
                 if (c.error) { notes.push("\"" + e.query + "\": " + c.error); continue; }
                 lat = c.lat; lon = c.lon;
                 if (elev === null && typeof c.elevation === "number") elev = c.elevation;
@@ -418,7 +425,6 @@ Item {
             if (e.isHome && home < 0) home = out.length;
             out.push({ name: name || (lat.toFixed(2) + ", " + lon.toFixed(2)), lat: lat, lon: lon, elevation: elev });
         }
-        if (out.length === 0 && pending === 0) out.push(Object.assign({}, root.defaultLocation));
         const errs = root._parseErrors.concat(notes);
         if (root._lookupError) errs.push(root._lookupError);
         root.defaultIndex = def < 0 ? 0 : def;

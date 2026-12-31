@@ -46,13 +46,11 @@ import "OsdPointer.js" as Pointer
 // SHELL-HOSTED (CONTRACT section 4). The shell builds this service ONCE and hands its
 // sources the shell's own backends -- `audioBackend` (PipewireService), `mpdBackend`
 // (MpdService), `aerialBackend` (the AerialService: the net and bluetooth sources both read it) and
-// `batteryBackend` (the silicon battery adapter: percent, eventLowCharge,
-// eventFullyCharged). A source given one reads it and builds NOTHING; with `shellHosted`
-// a source given none stays absent and says so once in the log (the battery's own would be
-// a BatteryData reading the EC every second) -- never a service of its own. Without
+// `batteryBackend` (a BatteryData: percent, batteryEvent). A source given one reads it and builds NOTHING; with `shellHosted`
+// a source given none stays absent and says so once in the log -- never a service of its own. Without
 // `shellHosted` (the mockup, the probes) a source with no backend builds its own, as ever --
 // but only after it has completed, so a backend handed in through a binding is never raced by a
-// transient fallback -- and the battery's only on request (`ownBattery`).
+// transient fallback -- except the battery's, which is absent.
 // =============================================================================
 Item {
     id: root
@@ -65,13 +63,12 @@ Item {
     property bool shellHosted: false
     property var audioBackend: null
     property var mpdBackend: null
+    // () -> the player a media key means while mpdBackend has no song in play, or null (PlayerChoice.keyTarget)
+    property var otherPlayer: null
     property var aerialBackend: null
     property var batteryBackend: null
     // The backends a host leaves out ON PURPOSE ("mpd", "aerial": a module that is switched off): their sources are not live, and say nothing about it.
     property var absent: []
-    // The battery source builds a BatteryData of its own only when asked (it reads the EC every
-    // second): a standalone host that has no battery reader of its own to hand in sets this.
-    property bool ownBattery: false
     // The player module is open on some screen (mini, normal, with its side panel): the OR of
     // every screen's owner, which the shell writes ONCE (CONTRACT section 4). The owners hold the
     // now-playing card back while it is true (OsdKinds.suppressedBy); nothing else reads it.
@@ -545,7 +542,7 @@ Item {
     MpdSource {
         id: mpdSource
         live: root.live && root.absent.indexOf("mpd") < 0
-        others: root.live && root._c.media.keys === "auto"
+        others: root.live && root._c.media.keys === "auto" ? root.otherPlayer : null
         backend: root.mpdBackend
         shellHosted: root.shellHosted
         onRequest: req => root.show(req)
@@ -576,7 +573,6 @@ Item {
         id: batterySource
         live: root.live
         backend: root.batteryBackend
-        ownBackend: root.ownBattery
         shellHosted: root.shellHosted
         onRequest: req => root.show(req)
     }

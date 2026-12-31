@@ -13,6 +13,9 @@
 #     printsecret every command line is logged          -> "no secret outside the secrets reply"
 #     onetry      a pad is tried once (the old rule)    -> "pad gateway: one lost ping then an answer is ok"
 #     askslocked  a read runs the CLI whatever the keyring  -> "keyring: locked, the shell's own reads run no CLI"
+#     keepswrong  a VPN's password is kept before it proved right  -> "vpn: a wrong password is not kept"
+#     argsecret   a VPN's password goes to the keyring as an argument -> "vpn: the password is never an argument of a program"
+#     agentstays  the secret agent stays registered     -> "vpn: the secret agent is there only while one is coming up"
 #     onesight    the keyring is looked at only once     -> "keyring: opened with no signal (as PAM does it), the helper says so by itself"
 # Run it in a sandbox copy: SANDBOX=/tmp/lares-sbx-aerial-h tools/dev/sandbox.sh tools/dev/aerial_helper_probe.sh
 # The world: every process carries AERIAL_PROBE=<work dir> in its environment and is found through /proc/<pid>/environ at the end
@@ -53,6 +56,9 @@ arm_needle() {
         printsecret) echo "no secret outside the secrets reply" ;;
         onetry)      echo "pad gateway: one lost ping then an answer is ok" ;;
         askslocked)  echo "keyring: locked, the shell's own reads run no CLI" ;;
+        keepswrong)  echo "vpn: a wrong password is not kept" ;;
+        argsecret)   echo "vpn: the password is never an argument of a program" ;;
+        agentstays)  echo "vpn: the secret agent is there only while one is coming up" ;;
         onesight)    echo "keyring: opened with no signal (as PAM does it), the helper says so by itself" ;;
     esac
 }
@@ -83,6 +89,12 @@ elif arm == "onetry":
     patch('PAD_TRIES = {"gateway": 3, "dns": 2, "net": 2}', 'PAD_TRIES = {}')
 elif arm == "askslocked":
     patch('    if action in PROTON_READS:\n        keyring_locked(go)', '    if False:\n        keyring_locked(go)')
+elif arm == "keepswrong":
+    patch('        if want.get("gave"):\n', '        vpn_keep(uuid, want)\n        if want.get("gave"):\n')
+elif arm == "argsecret":
+    patch('vpn_attrs(uuid, want["setting"], k), timeout_s=60, text=v)', 'vpn_attrs(uuid, want["setting"], k) + ["value", v], timeout_s=60, text=v)')
+elif arm == "agentstays":
+    patch('    if not VPN["wants"]:\n        vpn_agent(False', '    if False:\n        vpn_agent(False')
 elif arm == "onesight":
     patch('        if locked:\n            GLib.timeout_add(KEYRING_POLL_MS, guarded(look))\n            return', '        if locked:\n            return')
 else:
@@ -132,7 +144,7 @@ one() {   # one [arm]
 
 if [ "${ARM:-}" = all ]; then
     bad=0
-    for a in trustexit blockcall dupprofile follow302 printsecret onetry askslocked onesight; do
+    for a in trustexit blockcall dupprofile follow302 printsecret onetry askslocked keepswrong argsecret agentstays onesight; do
         out=$(one "$a" 2>&1)
         echo "$out" | grep -a "^$NAME ARM"
         rl_isnoresult "$out" && bad=1

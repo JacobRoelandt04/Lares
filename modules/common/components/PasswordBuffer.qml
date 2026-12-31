@@ -17,7 +17,8 @@ import "EditKeys.js" as EK
 //   Ctrl+W                    the last blank-delimited word off, as a terminal's
 //                             (EditKeys.js; a secret without blanks goes whole)
 //   a printable character     appended (at most maxLength); firstCharacter()
-//                             when it went into an empty buffer
+//                             when it went into an empty buffer. A dead key and
+//                             its letter are one (ComposeKeys)
 //
 // handleKey(event) answers whether it used the key. The secret leaves only
 // through take(), which also empties the buffer; `length` is all a host
@@ -29,6 +30,7 @@ QtObject {
     property int maxLength: 512
     readonly property int length: root._buf.length
     property string _buf: ""
+    readonly property ComposeKeys _keys: ComposeKeys {}
 
     // Any change of `length` by a key, take() or clear().
     signal edited()
@@ -51,6 +53,7 @@ QtObject {
     }
 
     function handleKey(event) {
+        const text = root._keys.write(event);
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
         const alt = (event.modifiers & (Qt.AltModifier | Qt.MetaModifier)) !== 0;
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
@@ -81,15 +84,15 @@ QtObject {
             }
             return true;
         }
-        if (!ctrl && !alt && root.printable(event.text)) {
+        if (!ctrl && !alt && root.printable(text)) {
             const wasEmpty = root._buf.length === 0;
-            root._buf = (root._buf + event.text).slice(0, root.maxLength);
+            root._buf = (root._buf + text).slice(0, root.maxLength);
             root.edited();
             if (wasEmpty)
                 root.firstCharacter();
             return true;
         }
-        return false;
+        return text !== event.text;
     }
 
     // The secret, once: the buffer is empty afterwards.
@@ -100,6 +103,7 @@ QtObject {
     }
 
     function clear() {
+        root._keys.forget();
         if (root._buf.length === 0)
             return;
         root._buf = "";

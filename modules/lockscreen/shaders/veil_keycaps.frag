@@ -1,4 +1,5 @@
 #version 440
+#extension GL_GOOGLE_include_directive : enable
 
 // =============================================================================
 // veil_keycaps.frag -- the lock veil "Keycaps": a field of raised keycaps in the material,
@@ -129,6 +130,8 @@ float shadowOf(vec2 off, vec2 q, float P, vec2 cc) {
     return a * a * (0.45 + 0.55 * min(z, 1.0));
 }
 
+#include "veil_backdrop.glsl"
+
 void main() {
     vec2 pd = qt_TexCoord0 * size * dscale;
     float P = grid.x;
@@ -153,7 +156,8 @@ void main() {
     float bw = light.z;
 
     float tintA = opaque > 0.5 ? 1.0 : grade.x;
-    float gapA = opaque > 0.5 ? 1.0 : grade.y * smoothstep(0.0, 0.2, pr);
+    float floorCov = smoothstep(0.0, 0.2, pr);
+    float gapA = opaque > 0.5 ? 1.0 : grade.y * floorCov;
     vec2 Ld = light.xy;                                // toward the light
     vec2 Sd = -Ld;                                     // the shadow's way
 
@@ -238,5 +242,5 @@ void main() {
     // dither against banding: interleaved gradient noise (no transcendental)
     float dn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
     acc.rgb += dn * acc.a / 255.0;
-    fragColor = acc * qt_Opacity;
+    fragColor = overDesktop(acc, mix(floorCov, 1.0, cover));
 }

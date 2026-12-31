@@ -17,8 +17,6 @@ import "../components"
 //   Words that do not fit `maxWidth` wrap to `maxLines` lines and are elided after them; the whole text is a hover tip,
 //   like the plates' tails.
 //
-// The tag floats over the board, a ground that is not fixed, so the carved box is drawn to ALPHA (`surfaceColor:
-// transparent`, a translucent fill: the ground under it is not fixed), the way HoverTip's bubble is.
 // Its size is whole pixels (text lands on the grid) and measured from TextMetrics, never read back from the Text.
 // =============================================================================
 Item {
@@ -83,7 +81,6 @@ Item {
     ShadowBox {
         anchors.fill: parent
         baseRadius: root.radius
-        surfaceColor: "transparent"
         bevelColor: bevelFade.value
         shadowColor: borderFade.value
         backgroundColor: Qt.rgba(surfaceFade.value.r, surfaceFade.value.g, surfaceFade.value.b, root.fillOpacity)

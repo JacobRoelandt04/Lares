@@ -100,8 +100,9 @@ ShaderEffect {
     property real decorDepthMm: 3.0
     property real framePx: 8
     property real frameGutter: 8
-    // The skin's name: its textures are modules/bridge/assets/<name>_{albedo,relief,grain,surface,film,frame,frameRelief}.png.
-    property string skinName: "generic"
+    // The pictures it is dressed in are <decor>_{albedo,relief,grain,surface,film,frame,frameRelief}.png: a skin's own in
+    // modules/bridge/assets/, a drawn phone's in the cache (tools/bridge/phone_decor.py).
+    property string decor: Qt.resolvedUrl("../assets/generic")
 
     // The ROOT of this file: a literal path would resolve against the file that instantiates it, so the paths are
     // Qt.resolvedUrl; and `source` is declared for Qt's built-in shader, which samples it and which the effect can
@@ -148,7 +149,7 @@ ShaderEffect {
     property vector4d frameA: {
         const strip = Math.round(fx._skin.t * fx.framePx);
         const tall = 4 * strip + 3 * fx.frameGutter;
-        return Qt.vector4d(Math.round(fx._skin.w * fx.framePx) / Math.round(fx._skin.h * fx.framePx), strip / tall, (strip + fx.frameGutter) / tall, 0.5 / tall);
+        return Qt.vector4d(Math.round(fx._skin.w * fx.framePx) / Math.round((fx._skin.drawnH || fx._skin.h) * fx.framePx), strip / tall, (strip + fx.frameGutter) / tall, 0.5 / tall);
     }
     property vector4d axX: fx._v3(fx.axes.ex, 0)
     property vector4d axY: fx._v3(fx.axes.ey, 0)
@@ -180,7 +181,7 @@ ShaderEffect {
     property vector4d ringA: fx.lay ? fx._v4(fx.lay.rings[0]) : Qt.vector4d(0, 0, 0, 0)
     property vector4d ringB: fx.lay ? fx._v4(fx.lay.rings[1]) : Qt.vector4d(0, 0, 0, 0)
     property vector4d ringC: fx.lay ? fx._v4(fx.lay.rings[2]) : Qt.vector4d(0, 0, 0, 0)
-    property vector4d filmA: fx.lay ? Qt.vector4d(fx.filmHeightMm * fx.lay.ppm, fx.filmShadow, fx.filmValleyGain, 0) : Qt.vector4d(0, 0, 0, 0)
+    property vector4d filmA: fx.lay ? Qt.vector4d(fx.filmHeightMm * fx.lay.ppm, fx.filmShadow, fx.filmValleyGain, fx.lay.fit) : Qt.vector4d(0, 0, 0, 0)
 
     // What lies under the back glass (tools/bridge/make_decor.py). Hidden children: an item built with no window
     // crashes quickshell, so they are not free-standing property values.
@@ -193,35 +194,35 @@ ShaderEffect {
     property var decorFilm: filmImage
     Image {
         id: albedoImage
-        source: Qt.resolvedUrl("../assets/" + fx.skinName + "_albedo.png")
+        source: fx.decor + "_albedo.png"
         visible: false
         smooth: true
         mipmap: true
     }
     Image {
         id: reliefImage
-        source: Qt.resolvedUrl("../assets/" + fx.skinName + "_relief.png")
+        source: fx.decor + "_relief.png"
         visible: false
         smooth: true
         mipmap: true
     }
     Image {
         id: grainImage
-        source: Qt.resolvedUrl("../assets/" + fx.skinName + "_grain.png")
+        source: fx.decor + "_grain.png"
         visible: false
         smooth: true
         mipmap: true
     }
     Image {
         id: surfaceImage
-        source: Qt.resolvedUrl("../assets/" + fx.skinName + "_surface.png")
+        source: fx.decor + "_surface.png"
         visible: false
         smooth: true
         mipmap: true
     }
     Image {
         id: filmImage
-        source: Qt.resolvedUrl("../assets/" + fx.skinName + "_film.png")
+        source: fx.decor + "_film.png"
         visible: false
         smooth: true
         mipmap: true
@@ -230,13 +231,13 @@ ShaderEffect {
     // the GPU would pick is undefined: the cached body and the live one came out different).
     Image {
         id: frameImage
-        source: Qt.resolvedUrl("../assets/" + fx.skinName + "_frame.png")
+        source: fx.decor + "_frame.png"
         visible: false
         smooth: true
     }
     Image {
         id: frameReliefImage
-        source: Qt.resolvedUrl("../assets/" + fx.skinName + "_frameRelief.png")
+        source: fx.decor + "_frameRelief.png"
         visible: false
         smooth: true
     }

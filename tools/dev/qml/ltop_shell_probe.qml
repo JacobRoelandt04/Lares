@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 
+import "modules/ltop/data"
 import "modules/shell"
 import "modules/common/components"
 import "modules/common/theme"
@@ -19,6 +20,9 @@ import "modules/common/theme"
 //   keys      a popup with no focus grab asks for the keyboard "onDemand" (the pointer's motion gives it)
 //   rows      the mock's processes are listed, and sorted by cpu
 //   signal    t on one's own process, Yes: the mock says it was sent, the notice says so, the row goes
+//   first     an ltopd of the first protocol (the shell was deployed before the daemon was installed again): the same figures
+//   closed    ltopd is asked for a tick in five minutes, and one comes with every row since
+//   open      one tick comes for it, whatever the popup asks on its way; a list shows its shares within the open
 //   size      a committed resize is kept by the service and is the next open's size
 //   theme     a beat that lands under the theme crossfade waits: nothing ltop draws changes until the fade has ended, then it lands
 // =============================================================================
@@ -60,6 +64,10 @@ ShellRoot {
         }
     }
 
+    LtopService {
+        id: older
+    }
+
     readonly property var frame: frameLoader.item
     readonly property var owner: root.frame ? root.frame.owners.ltop : null
     readonly property var content: root.owner && root.owner.popupMine && root.frame.engine.thePopup ? root.frame.engine.thePopup.contentItem : null
@@ -86,6 +94,26 @@ ShellRoot {
     property var steps: [
         function () { return root.frame && root.frame.ready && root.frame.lengths.left > 0 && root.age() > 900 ? true : "wait"; },
         function () {
+            older.mockFirst = true;
+            older.mock = true;
+            older.show(root, { procs: true, cols: [], sensors: false });
+            return true;
+        },
+        function () { return older.rev > 3 ? true : root.age() > 8000 ? root.missed("first: its ticks come", false, older.rev) : "wait"; },
+        function () {
+            const s = older.series("cpu.total", 610);
+            root.check("first: the past and each second's row", older.histLen === older.histSeq && older.histLen >= 602 && s.length === older.histLen && s.every(v => v > 0), older.histLen);
+            root.check("first: the processes", older.procList.length > 20 && older.procList.some(p => p.cpu > 0) && older.procList.every(p => p.comm !== ""), older.procList.length);
+            older.show(root, null);
+            older.mock = false;
+            return true;
+        },
+        function () {
+            const svc = mockServices.ltop;
+            root.check("closed: a tick in five minutes", svc.askedRate === 300000 && svc.mockRate === 300000, svc.askedRate + " / " + svc.mockRate);
+            root.check("closed: the history came with the first", svc.histLen === 600 && svc.series("cpu.total", 600).every(v => v > 0) && svc.series("mem.swap", 600).every(v => v === 5), svc.histLen);
+            root.check("closed: no process is asked for", svc.procList.length === 0 && !svc.procsShown);
+            root._ticks = [];
             router.press("ltop");
             root.check("key: the key opens it", root.owner.popupMine === true);
             root.check("open: from the corner on both axes", root.frame.engine.thePopup.corner2D === true);
@@ -96,6 +124,8 @@ ShellRoot {
         function () {
             const b = root.frame.engine.thePopup;
             root._grow.push([b.width, b.height]);
+            if (root._shares < 0 && root.isLtop(root.content) && root.content.rows.length > 0)
+                root._shares = root.content.rows.filter(p => p.cpu > 0).length;
             return root.age() > 900 ? true : "wait";
         },
         function () {
@@ -103,12 +133,22 @@ ShellRoot {
             const both = root._grow.some(g => g[0] > 1 && g[1] > 1 && g[0] < 0.7 * b.width && g[1] < 0.7 * b.height);
             root.check("open: grows on both axes", both, JSON.stringify(root._grow.slice(0, 6)) + " -> " + Math.round(b.width) + "x" + Math.round(b.height));
             root.check("interval: held while open", mockServices.ltop.rateHolds === 1, mockServices.ltop.rateHolds);
+            // (the second look is asked for 300 ms after the first list; offscreen a Timer runs with the frames, faster than the clock)
+            const first = root._ticks.filter(t => t - root._ticks[0] < 80);
+            root.check("open: one tick for it", first.length === 1 && root._ticks.length > 1, root._ticks.map(t => t - root._ticks[0]).join(" "));
+            root.check("open: the first list has its shares", root._shares > 5, root._shares);
             // the rings are the daemon's size, not its history's length (round 3: a young daemon's 600 beats sized the rings
             // under the 120-beat... and every longer window, and the graphs were cut halfway)
             root.check("rings: the daemon's size", mockServices.ltop.historyCap === 1800, mockServices.ltop.historyCap);
             return true;
         },
         function () { return root.isLtop(root.content) && root.content.rows.length > 5 ? true : root.age() > 15000 ? root.missed("rows: listed", false, "none after 15 s") : "wait"; },
+        function () {
+            root._still = mockServices.ltop.procList.find(p => p.comm === "kthreadd") ?? null;
+            root._rev0 = mockServices.ltop.rev;
+            return true;
+        },
+        function () { return mockServices.ltop.rev > root._rev0 + 1 || root.age() > 8000 ? true : "wait"; },
         function () {
             const c = root.content;
             root.check("rows: listed", c.rows.length > 5, c.rows.length);
@@ -117,6 +157,22 @@ ShellRoot {
                 if (c.rows[i].cpu > c.rows[i - 1].cpu + 1e-9)
                     sorted = false;
             root.check("rows: sorted by cpu", sorted);
+            // the mock's kthreadd never runs: its row came once, with the first list
+            const still = mockServices.ltop.procList.find(p => p.comm === "kthreadd");
+            root.check("rows: one that stood still stays", !!still && still === root._still && mockServices.ltop.procSeries(2, 20).length > 1, String(!!still));
+            // the popup built again: one goes and the next comes in the same turn
+            const svc = mockServices.ltop;
+            const what = svc._shown[0];
+            svc.show(what.by, null);
+            svc.show(what.by, what.what);
+            root._rev0 = svc.rev;
+            return true;
+        },
+        function () { return mockServices.ltop.rev > root._rev0 + 1 || root.age() > 8000 ? true : "wait"; },
+        function () {
+            const c = root.content;
+            const again = mockServices.ltop.procList;
+            root.check("rows: whole after one goes and one comes", again.length > 20 && again.some(p => p.comm === "kthreadd"), again.length);
             // opened by its key: PopupKeys keyHeld, the keys exclusive (no grab: the pointer stays the windows') until the pointer visits
             root.check("keys: held without a grab", c.keyboardFocusRequest === "exclusive" && !(root.owner.keys && root.owner.keys.grabbing), c.keyboardFocusRequest);
             // where it opened: the bottom bar's start, so the box stands at the screen's left and its bottom on the bottom bar
@@ -162,19 +218,35 @@ ShellRoot {
             c.shown = ["cpu", "mem", "net", "proc", "gpu"];
             return true;
         },
-        // + / - step the interval (btop's), and below the beat ltopd is asked for it while ltop is open
+        // + / - step the interval (btop's), and ltopd ticks at it while ltop is open
+        function () {
+            const svc = mockServices.ltop;
+            svc.setInterval(1000);
+            root.content.handleKey(root.ev(0x2d, "-"));
+            root.check("interval: - steps down", svc.interval === 500, svc.interval);
+            return true;
+        },
         function () {
             const c = root.content;
             const svc = mockServices.ltop;
-            svc.setInterval(1000);
-            c.handleKey(root.ev(0x2d, "-"));
-            root.check("interval: - steps down", svc.interval === 500, svc.interval);
             root.check("interval: asked of the daemon", svc.askedRate === 500 && svc.mockRate === 500, svc.askedRate + " / " + svc.mockRate);
             c.handleKey(root.ev(0x2b, "+"));
             c.handleKey(root.ev(0x2b, "+"));
             root.check("interval: + steps up", svc.interval === 2000, svc.interval);
-            root.check("interval: over the beat nothing is asked", svc.askedRate === 0 && svc.mockRate === 0, svc.askedRate + " / " + svc.mockRate);
-            c.handleKey(root.ev(0x2d, "-"));
+            return true;
+        },
+        function () {
+            const svc = mockServices.ltop;
+            root.check("interval: over a second the ticks are as rare", svc.mockRate === 2000, svc.askedRate + " / " + svc.mockRate);
+            root._rev0 = svc.rev;
+            root._seq0 = svc.histSeq;
+            return true;
+        },
+        function () { return mockServices.ltop.rev > root._rev0 + 1 || root.age() > 8000 ? true : "wait"; },
+        function () {
+            const svc = mockServices.ltop;
+            root.check("interval: each brings the seconds between", svc.histSeq - root._seq0 >= 3 && svc.histSeq - root._seq0 <= 4, svc.histSeq - root._seq0);
+            root.content.handleKey(root.ev(0x2d, "-"));
             return true;
         },
         // the options (o): the arrows pick a column, Space switches it, Escape steps back out
@@ -243,6 +315,12 @@ ShellRoot {
             root.check("interval: let go once closed", mockServices.ltop.rateHolds === 0, mockServices.ltop.rateHolds);
             return true;
         },
+        function () { return !mockServices.ltop.procsShown || root.age() > 4000 ? true : "wait"; },
+        function () {
+            const svc = mockServices.ltop;
+            root.check("closed: the processes are let go", !svc.procsShown && svc.procList.length === 0 && svc.mockRate === 300000, svc.procList.length + " / " + svc.mockRate);
+            return true;
+        },
         function () { return root.owner.popupMine || root.age() > 600 ? true : "wait"; },
         function () {
             router.press("ltop");
@@ -274,6 +352,17 @@ ShellRoot {
     property var _grow: []
     property string _colsAfter: ""
     property int _rev0: 0
+    property int _seq0: 0
+    // when each tick came
+    property var _ticks: []
+    Connections {
+        target: mockServices.ltop
+        function onRevChanged() {
+            root._ticks.push(Date.now());
+        }
+    }
+    property int _shares: -1
+    property var _still: null
     property string _shown0: ""
     property bool _shotDone: false
     property int step: 0

@@ -221,7 +221,6 @@ Item {
     ShadowBox {
         anchors.fill: parent
         baseRadius: root.radius
-        surfaceColor: "transparent"
         backgroundColor: "transparent"
         bevelColor: Theme.bevel
         // Over a picture the carve needs a real shade; over the bare floor it is
@@ -265,8 +264,6 @@ Item {
         radius: vb.st.buttonRadius
         shadowWidth: vb.st.buttonShadow
         bevelWidth: vb.st.buttonBevel
-        shadowToAlpha: true
-        surfaceColor: Theme.listBox
         shadowColor: Theme.buttonShadow
         // The chosen look is the shell's selected one (accent plateau, light text), eased on its own fraction.
         plateauColor: Mix.c(Theme.buttonPlateau, Theme.accent, vb.latchF)

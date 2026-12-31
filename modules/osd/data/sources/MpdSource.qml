@@ -1,16 +1,15 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell.Io
 import "../../../common/components"
 import "../../../audio/airplay"
 
 // =============================================================================
-// MpdSource.qml -- the track card: the media keys, and MPD's own track changes.
+// MpdSource.qml -- the track card: the media keys, and the player's own track changes.
 //
 //   media(verb)                "next" | "prev" | "toggle" | "stop": does it on
 //                              MPD and asks for a track card
-//   others                     the keys are another player's while MPD has no song in play (osd.jsonc media.keys "auto"; below)
+//   others                     () -> the player that has the keys while the backend has no song in play, or null (osd.jsonc media.keys "auto"; below)
 //   signal request(var req)    one partial CONTRACT section 1 request
 //
 // WHAT SHOWS. The song changing while MPD plays (a key, the queue running on,
@@ -27,10 +26,11 @@ import "../../../audio/airplay"
 // is the key's own feedback and shows at once. A newer change during the wait replaces the pending card, a stop, a disconnect or a
 // key's own card drops it.
 //
-// ANOTHER PLAYER (`others`). MPD plays or is paused with a song: the keys are its, as ever. Else `playerctl` (MPRIS: a browser, a video) is
-// asked which player plays -- the one that plays, else one that is paused --, the verb goes to that one, and the card says what it has
-// (its cover only from a file: no picture is fetched from the net). No player at all: the key is MPD's again. Without playerctl that is
-// said once in the log and the keys are MPD's. One press at a time; a press during another's answer waits for it.
+// THE BACKEND is the player that is on the record (PlayerChoice.player: mpd, or another program's), or mpd alone (osd.jsonc media.keys "mpd").
+// It may change under way: what the new one plays by then is a baseline, not a song change.
+//
+// NOTHING ON THE RECORD (`others`). It plays or is paused in a song: the keys are its. Else the key goes to what `others()` names (a video in a
+// browser, which never gets onto the record), and the card says what that one has. Nobody at all: the key is the backend's again.
 //
 // The card's `art` is the song's cover URL. A cover that was not on disk yet
 // lands a moment later (`coverArtResolved`): the same request goes out again,
@@ -148,8 +148,12 @@ Item {
     function media(verb) {
         if (["next", "prev", "toggle", "stop"].indexOf(verb) < 0)
             return false;
-        if (root.others && !root._inPlay()) {
-            root._askOthers(verb);
+        const other = root.others !== null && !root._inPlay() ? root.others() : null;
+        if (other) {
+            root._act(other, verb);
+            otherSettle.verb = verb;
+            otherSettle.player = other;
+            otherSettle.restart();
             return true;
         }
         return root._mpdKey(verb);
@@ -177,68 +181,29 @@ Item {
     }
 
     // ---- another player (the header) ------------------------------------------------
-    property bool others: false
-    // The program (a probe's seam), and whether it was found missing.
-    property string playerctl: "playerctl"
-    property bool _noPlayerctl: false
-    property var _waiting: []           // verbs pressed while another's answer is out
+    property var others: null
 
-    // MPD has a song in play: it plays, or is paused in one.
+    // The backend has a song in play: it plays, or is paused in one.
     function _inPlay() {
         const m = root.live ? root._svc : null;
         return !!m && m.connected && m.playState !== "stop" && !!m.current;
     }
-    function _askOthers(verb) {
-        if (root._noPlayerctl) {
-            root._mpdKey(verb);
-            return;
-        }
-        if (otherProc.running) {
-            root._waiting = root._waiting.concat([verb]);
-            return;
-        }
-        otherProc.verb = verb;
-        otherProc.command = ["timeout", "-k", "1", "4", "sh", "-c", otherProc.script, "sh", root.playerctl, ({ next: "next", prev: "previous", toggle: "play-pause", stop: "stop" })[verb]];
-        otherProc.running = true;
-    }
-    function _otherDone(code, text) {
-        const verb = otherProc.verb;
-        if (code === 127) {
-            root._noPlayerctl = true;
-            console.warn("OsdService: media.keys is \"auto\" and playerctl is not installed; the media keys are mpd's alone");
-        }
-        const f = code === 0 ? text.replace(/\n$/, "").split("\x1f") : [];
-        if (code === 3 || code === 127)
-            root._mpdKey(verb);
-        else if (f.length >= 5)
+    // A moment for it to answer, then its card.
+    Timer {
+        id: otherSettle
+        property var player: null
+        property string verb: ""
+        interval: root.fallbackMs
+        onTriggered: {
+            const p = otherSettle.player;
+            otherSettle.player = null;
+            if (!p || !p.current)
+                return;
             root.request({
                 kind: "track", key: "track", source: "key", event: "key",
-                track: {
-                    title: f[1], artist: f[2], album: f[3], art: f[4].indexOf("file://") === 0 ? f[4] : "",
-                    state: f[0] === "Playing" ? "play" : f[0] === "Paused" ? "pause" : "stop", action: verb
-                }
+                track: { title: p.current.title, artist: p.current.artist, album: p.current.album, art: p.current.coverUrl, state: p.playState, action: otherSettle.verb }
             });
-        if (root._waiting.length > 0) {
-            const next = root._waiting[0];
-            root._waiting = root._waiting.slice(1);
-            Qt.callLater(root.media, next);
         }
-    }
-    Process {
-        id: otherProc
-        property string verb: ""
-        // The player that plays, else one that is paused (3: none); the verb (4: it would not), a moment for it to answer, what it says now.
-        readonly property string script: 'command -v "$1" > /dev/null 2>&1 || exit 127\n'
-            + 'p=$("$1" -a --format "{{status}} {{playerInstance}}" status 2> /dev/null | awk \'$1 == "Playing" { print $2; f = 1; exit } $1 == "Paused" && !q { q = $2 } END { if (!f && q) print q }\')\n'
-            + '[ -n "$p" ] || exit 3\n'
-            + '"$1" -p "$p" "$2" 2> /dev/null || exit 4\n'
-            + 'sleep 0.25\n'
-            + 's=$(printf "\\037")\n'
-            + '"$1" -p "$p" --format "{{status}}${s}{{title}}${s}{{artist}}${s}{{album}}${s}{{mpris:artUrl}}" metadata 2> /dev/null || exit 4'
-        stdout: StdioCollector {
-            id: otherOut
-        }
-        onExited: code => root._otherDone(code, otherOut.text)
     }
 
     // A key's answer window: `next` / `prev` are answered by the song change,
@@ -274,6 +239,13 @@ Item {
         onLoaded: root.builds++
     }
     readonly property var _svc: root.backend !== null ? root.backend : loader.item
+
+    on_SvcChanged: {
+        root._dropPending();
+        root._lastId = -2;
+        if (root.live && root._svc && root._svc.current)
+            root._observeSong(root._svc.current, root._svc.playState);
+    }
 
     Connections {
         target: root.live ? root._svc : null

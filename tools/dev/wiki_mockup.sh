@@ -4,8 +4,8 @@
 #   tools/dev/wiki_mockup.sh                       smoke: load, report every warning (WIKI-MOCKUP RESULT PASS|FAIL)
 #   tools/dev/wiki_mockup.sh grab OUT.png          a grab of the stage alone (STAGE_GRAB, GRAB_MS, ZOOM=1)
 #   tools/dev/wiki_mockup.sh run                   interactive, on the desktop (a private theme state)
-#   tools/dev/wiki_mockup.sh panel                 the framework's panel self-test on copies
-#                                              (tools/dev/mockup_panel_test.sh: marks, profiles, Save to mockup)
+#   tools/dev/wiki_mockup.sh panel                 the framework's panel self-test on scratch files
+#                                              (tools/dev/mockup_panel_test.sh: marks, profiles, Save)
 #   tools/dev/wiki_mockup.sh tabs DIR [tab ...]    the panel's tabs to PNG (tools/dev/mockup_grab.sh); no tab = all
 #   MODE=dark ...                              the theme the private state file holds (default light)
 #   SCENE=card|compact|clock  SCENARIO=<WikiMock scenario>  TAB=discover|deepen  FONT=<family>  VEIL=<pattern>

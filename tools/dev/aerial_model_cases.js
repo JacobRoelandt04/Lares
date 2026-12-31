@@ -27,9 +27,9 @@ function ok(name, cond, detail) { n++; if (!cond) { fails++; console.log("AM " +
 if (process.argv.includes("--arm")) eq("arm", 1, 2);
 
 // ---- members
-ok("members.props", M.MEMBERS.props.length === 18 && M.MEMBERS.props.includes("errors"));
-ok("members.intents", M.MEMBERS.intents.length === 48, "n=" + M.MEMBERS.intents.length);
-eq("members.missing", M.missingMembers({ live: 1 }).length, M.MEMBERS.props.length + 4 + 48 - 1);
+ok("members.props", M.MEMBERS.props.length === 21 && M.MEMBERS.props.includes("errors"));
+ok("members.intents", M.MEMBERS.intents.length === 51, "n=" + M.MEMBERS.intents.length);
+eq("members.missing", M.missingMembers({ live: 1 }).length, M.MEMBERS.props.length + 4 + 51 - 1);
 
 // ---- band / channel / security
 eq("band", [2412, 2484, 5180, 5825, 5955, 7115, 100].map(M.bandOf), ["2.4", "2.4", "5", "5", "6", "6", ""]);
@@ -109,6 +109,8 @@ eq("net.hidden", [hid.ssid, hid.known, hid.security, hid.aps.length], ["", false
 eq("net.hotspot.mark", w.networks.some(x => x.ownHotspot), false);
 eq("active", [w.active.key, w.active.band, w.active.channel, w.active.standard, w.active.dbm, w.active.rateMbps, w.active.ip4, w.active.prefix4, w.active.gateway4, w.active.dns, w.active.ip6, w.active.sinceMs, w.active.bssid],
    ["Home", "5", 36, "Wi-Fi 6", -52, 1201, "192.168.1.20", 24, "192.168.1.1", ["1.1.1.1"], ["fe80::1"], 123, "AA:AA:AA:AA:AA:01"]);
+eq("wifi.abilities", [0x2fff, 0x63f, 0x20f, 0, undefined].map(b => M.wifiAbilities(b)),
+   [["2.4 GHz", "5 GHz", "6 GHz", "Hotspot"], ["2.4 GHz", "5 GHz"], ["2.4 GHz"], [], []]);
 eq("wifi.flags", [w.present, w.iface, w.radioOn, w.softBlocked, w.hardBlocked, w.driver, w.lastScanMs], [true, "wlp47s0", true, false, false, "iwlwifi", base.bootMs + 5000]);
 eq("ap.lastSeen", home.aps[0].lastSeenMs, base.bootMs + 100000);
 eq("profiles.doubles", w.profiles.filter(p => p.ssid === "Home").map(p => [p.uuid, p.doubles]), [["u-home", ["u-home1"]], ["u-home1", ["u-home"]]]);
@@ -125,6 +127,11 @@ const f3 = M.compose(Object.assign({}, base, { active: [{ uuid: "u-hs", id: "Hot
 eq("hotspot.active", [f3.wifi.active, f3.hotspot.active, f3.hotspot.state, f3.hotspot.ssid, f3.hotspot.clients.length, f3.hotspot.available, f3.wifi.networks.find(x => x.key === "Home").connected], [null, true, "active", "laptop", 1, true, false]);
 eq("hotspot.ownmark", M.compose(Object.assign({}, base, { wifiSnap: Object.assign({}, snap, { aps: snap.aps.concat([AP("/ap/9", "ee:ee:ee:ee:ee:01", "laptop", 2412, 90)]) }) })).wifi.networks.find(x => x.key === "laptop").ownHotspot, true);
 eq("hotspot.missing", [M.compose(Object.assign({}, base, { dnsmasq: false })).hotspot.missing, M.compose(Object.assign({}, base, { wifiSnap: { device: null, aps: [] }, devices: [] })).hotspot.missing], ["dnsmasq", "device"]);
+// a machine that never had one, and a card that cannot be an access point (one that says nothing may try)
+const noHs = M.compose(Object.assign({}, base, { profiles: profs.filter(p => p.mode !== "ap") })).hotspot;
+eq("hotspot.first", [noHs.available, noHs.uuid, noHs.ssid, noHs.hasPassword], [true, "", "", false]);
+const hsCard = bits => M.compose(Object.assign({}, base, { wifiSnap: Object.assign({}, snap, { device: Object.assign({}, snap.device, { capabilities: bits }) }) })).hotspot.missing;
+eq("hotspot.card", [hsCard(0x67f), hsCard(0x63f), hsCard(0), hsCard(undefined)], ["", "device", "", ""]);
 eq("hotspot.uplink", M.compose(Object.assign({}, base, { devices: devices.map(d => d.iface === "enp46s0" ? Object.assign({}, d, { state: 100, carrier: true }) : d), active: active.concat([{ uuid: "u-eth", id: "Wired", type: "802-3-ethernet", devices: ["enp46s0"], state: 2 }]) })).hotspot.uplink, "cable");
 // radio blocks
 const f4 = M.compose(Object.assign({}, base, { nm: { wirelessEnabled: false, wirelessHardwareEnabled: false } }));
@@ -196,13 +203,22 @@ eq("activeAp.bssid", M.compose(Object.assign({}, base, { wifiSnap: Object.assign
 eq("wifi.lastScanMs.epoch", M.compose(Object.assign({}, base, { wifiSnap: Object.assign({}, snap, { lastScanMs: 1.7e12 - 10 }) })).wifi.lastScanMs, 1.7e12 - 10);
 
 // ---- auto-tunnel
-const on = { enabled: true, installed: true, signedIn: "yes", hasNetwork: true, trusted: false, netPad: "ok", portal: false, protonState: "down", suppressed: false };
+const DOWN = { state: "down", by: "", full: false };
+const on = { enabled: true, target: { proton: {} }, tunnel: DOWN, hasNetwork: true, trusted: false, netPad: "ok", portal: false, suppressed: false };
 eq("auto.raise", M.autoTunnelDecision(on), "raise");
 eq("auto.portal", M.autoTunnelDecision(Object.assign({}, on, { portal: true })), "wait-portal");
 eq("auto.portal.pad", M.autoTunnelDecision(Object.assign({}, on, { netPad: "warn" })), "wait-portal");
 eq("auto.portal.beats.ok", M.autoTunnelDecision(Object.assign({}, on, { portal: true, netPad: "ok" })), "wait-portal");
 eq("auto.link", [M.autoTunnelDecision(Object.assign({}, on, { netPad: "unknown" })), M.autoTunnelDecision(Object.assign({}, on, { netPad: "testing" })), M.autoTunnelDecision(Object.assign({}, on, { netPad: "fail" }))], ["wait-link", "wait-link", "wait-link"]);
-eq("auto.none", [{ enabled: false }, { installed: false }, { signedIn: "no" }, { signedIn: "unknown" }, { hasNetwork: false }, { trusted: true }, { suppressed: true }, { protonState: "up" }, { protonState: "connecting" }].map(o => M.autoTunnelDecision(Object.assign({}, on, o))), Array(9).fill("none"));
+eq("auto.none", [{ enabled: false }, { target: null }, { hasNetwork: false }, { trusted: true }, { suppressed: true }, { tunnel: { state: "up", by: "u", full: true } }, { tunnel: { state: "connecting", by: "proton", full: true } }, { target: { uuid: "u" }, tunnel: { state: "up", by: "u", full: false } }].map(o => M.autoTunnelDecision(Object.assign({}, on, o))), Array(8).fill("none"));
+eq("auto.over.a.partial.one", M.autoTunnelDecision(Object.assign({}, on, { tunnel: { state: "up", by: "u", full: false } })), "raise");
+(function () {
+    const yes = { installed: true, signedIn: "yes" }, v = { saved: [{ uuid: "u1", name: "Office" }] };
+    eq("auto.target", [["fastest", yes], ["BE", yes], ["fastest", { installed: false }], ["fastest", { installed: true, signedIn: "no" }], ["fastest", { installed: true, signedIn: "unknown" }],
+                       ["vpn:Office", { installed: false }], ["vpn:Elsewhere", yes]].map(x => M.autoTarget(x[0], x[1], v)),
+       [{ proton: {} }, { proton: { country: "BE" } }, null, null, null, { uuid: "u1" }, null]);
+})();
+
 eq("auto.waiting", ["raise", "wait-portal", "wait-link", "none"].map(M.waitingOf), ["", "portal", "link", ""]);
 
 // ---- speed gate
@@ -352,6 +368,92 @@ eq("rate", [M.rateBps({ rx: 0, tx: 0 }, { rx: 2000, tx: 500 }, 1000), M.rateBps(
     eq("config", [c.autoTunnel, c.searchSeconds, c.visibleSeconds, c.speedTest.capMB, c.portalCheckUrl, c.look.secondarySide, w.length], [false, 30, 99, 50, "http://ping.archlinux.org/nm-check.txt", "end", 2]);
     eq("config.default", M.configFrom(null), M.DEFAULT_CONFIG);
     eq("config.default.immutable", (function () { M.configFrom({ speedTest: { capMB: 7 } }); return M.DEFAULT_CONFIG.speedTest.capMB; })(), 200);
+    // trafficExclude: built-in default is [], strings & objects validate and normalize, bad items warn and are dropped
+    eq("config.exclude.default", M.configFrom(null).trafficExclude, []);
+    const ew = [];
+    const ce = M.configFrom({
+        trafficExclude: [
+            "sunshine",
+            "  fluxcast ",
+            { process: "chromium", dest: "lan" },
+            { cmd: "dlna", port: "47998-48000" },
+            { dest: "192.168.0.50", port: 8009 },
+            { dest: "fe80::1/64" },
+            "",
+            {},
+            { dest: "999.1.1.1" },
+            { port: "500-100" },
+            { bogus: 1 }
+        ]
+    }, t => ew.push(t));
+    eq("config.exclude.parsed", ce.trafficExclude, [
+        "sunshine",
+        "fluxcast",
+        { process: "chromium", dest: "lan" },
+        { cmd: "dlna", port: "47998-48000" },
+        { dest: "192.168.0.50", port: 8009 },
+        { dest: "fe80::1/64" }
+    ]);
+    eq("config.exclude.warns", ew.length, 5);
+    eq("config.exclude.wire", M.excludeRulesOf(ce.trafficExclude)[0], { process: "sunshine" });
+})();
+
+// ---- traffic exclusion math (netStep, excludedCountersOf, vpnTunnelIfaces)
+(function () {
+    eq("vpn.tunnels", M.vpnTunnelIfaces([active[0], tun, dummy]), ["proton0"]);
+    // as a real NetworkManager lists a plugin's VPN: `devices` is the link under it, which lost the default route; `tun0` is a connection of its own
+    const wifi = Object.assign({}, active[0], { default4: false, default6: false });
+    const pw = { uuid: "u-o", id: "Office", type: "vpn", vpn: true, devices: ["wlp47s0"], state: "activated", default4: true, default6: false };
+    const t0 = { uuid: "u-t", id: "tun0", type: "generic", vpn: false, devices: ["tun0"], state: "activated", default4: false, default6: false };
+    eq("vpn.tunnels.plugin", M.vpnTunnelIfaces([wifi, pw, t0]), ["tun0"]);
+    const cable = { uuid: "u-c", id: "Cable", type: "802-3-ethernet", vpn: false, devices: ["enp46s0"], state: "activated", default4: false, default6: false };
+    const devs = [{ iface: "wlp47s0", type: "wifi" }, { iface: "enp46s0", type: "ethernet" }, { iface: "tun0", type: "tun" }];
+    eq("vpn.carrying.is.the.link.under.it", [M.carryingIface([wifi, pw, t0], devs), M.carryingIface([wifi, cable, Object.assign({}, pw, { devices: ["enp46s0"] }), t0], devs)], ["wlp47s0", "enp46s0"]);
+    // ---- the `vpn` fact
+    const P = (uuid, id, kind, full, ts) => ({ uuid, id, type: kind === "wireguard" ? "wireguard" : "vpn", timestamp: ts, autoconnect: false, vpn: { kind, full } });
+    const profs = [P("u-o", "Office", "openvpn", true, 50), P("u-l", "lab", "wireguard", false, 90), P("u-h", "House", "wireguard", true, 10), P("u-p", "ProtonVPN NL#1", "wireguard", true, 99),
+                   P("u-q", "Proton", "protun", true, 99), { uuid: "u-w", id: "Home", type: "802-11-wireless", vpn: null }];
+    const none = { state: "down", server: null };
+    const V = (act, st, pr) => M.buildVpn({ profiles: profs, active: act, activeSince: { "u-o": 7 }, vpnState: st }, pr || none);
+    const wg = (u, state) => ({ uuid: u, id: "x", type: "wireguard", vpn: true, devices: ["wg0"], state: state || "activated", default4: false, default6: false });
+    let v = V([wifi]);
+    eq("vpn.saved", v.saved.map(x => [x.name, x.kind, x.full, x.state]), [["House", "wireguard", true, "down"], ["lab", "wireguard", false, "down"], ["Office", "openvpn", true, "down"]]);
+    eq("vpn.quick.is.the.last.used", [v.quick, v.tunnel], ["u-l", { state: "down", by: "", name: "", country: "", full: false }]);
+    v = V([wifi, pw, t0]);
+    eq("vpn.up", [v.tunnel, v.quick, v.saved[2].sinceMs], [{ state: "up", by: "u-o", name: "Office", country: "", full: true }, "u-o", 7]);
+    eq("vpn.the.server.decides", V([wifi, Object.assign({}, pw, { default4: false })]).tunnel.full, false);
+    eq("vpn.full.first", V([wg("u-l"), wg("u-h", "activating")]).tunnel.by, "u-h");
+    eq("vpn.up.before.on.its.way", V([wg("u-h"), Object.assign({}, pw, { state: "activating" })]).tunnel.by, "u-h");
+    eq("vpn.proton.counts", V([wg("u-l")], null, { state: "up", server: { name: "NL#1", country: "NL" } }).tunnel, { state: "up", by: "proton", name: "NL#1", country: "NL", full: true });
+    eq("vpn.states", [V([], { asked: { "u-o": true } }).saved[2].state, V([], { failed: { "u-o": true } }).saved[2].state, V([Object.assign({}, pw, { state: "deactivating" })]).saved[2].state], ["connecting", "failed", "disconnecting"]);
+    eq("vpn.failed.is.no.tunnel", V([], { failed: { "u-o": true } }).tunnel.state, "down");
+    eq("vpn.prompt", V([], { prompt: { rid: 3, uuid: "u-o", keys: ["password"], message: "" } }).prompt, { rid: 3, uuid: "u-o", name: "Office", keys: ["password"], message: "" });
+    eq("vpn.words", [M.vpnFailText("unknown", true), M.vpnFailText("unknown", false), M.vpnFailText("no-secrets", false), M.vpnFailText("no-secrets", true)].map(t => t.length > 0), [true, true, true, true]);
+    eq("vpn.words.own.window", M.vpnFailText("no-secrets", false, "openconnect", "Uni").indexOf('nmcli --ask connection up "Uni"') > 0, true);
+    eq("vpn.refusal", M.vpnRefusal("org.freedesktop.NetworkManager.UnknownConnection: Could not find source connection."), "There is no network to run it over.");
+    const er = M.errorRecord("vpnRaise", "u-o", "x", 1);
+    eq("vpn.toast", M.toastWords(er, { vpn: V([], { failed: { "u-o": true } }) }).title, "Could not connect to Office");
+    eq("vpn.error.stands.until.it.is.up", [V([], { failed: { "u-o": true } }), V([Object.assign({}, pw, { state: "activating" })]), V([wifi, pw])].map(x => M.errorsPrune([er], { vpn: x }).length), [1, 0, 0]);
+    eq("vpn.config", [M.configFrom({ autoTunnelTo: "vpn:My office" }).autoTunnelTo, M.configFrom({ autoTunnelTo: "vpn:" }).autoTunnelTo], ["vpn:My office", "fastest"]);
+    eq("vpn.tunnels.none", M.vpnTunnelIfaces([active[0], dummy]), []);
+    const map = { wlp47s0: [10000, 50000, 1000, 40000], proton0: [2000, 3000, 500, 2000], "p2p-wlp47s0-0": [0, 99999, 0, 99999] };
+    // p2p-wlp47s0-0 is ignored; proton0 adds only its excluded bytes when active
+    eq("excl.counters.direct", M.excludedCountersOf(map, "wlp47s0", []), { totRx: 10000, totTx: 50000, exRx: 1000, exTx: 40000 });
+    eq("excl.counters.vpn", M.excludedCountersOf(map, "wlp47s0", ["proton0"]), { totRx: 10000, totTx: 50000, exRx: 1500, exTx: 42000 });
+    // casting 13 Mbps (1.625 MB/s) completely subtracted; real download 25 Mbps (3.125 MB/s) preserved
+    let st = M.netStep(null, { iface: "wlp47s0", totRx: 100000, totTx: 200000, exRx: 1000, exTx: 50000, exclGen: 1 }, 1000);
+    eq("netStep.base", [st.rxBps, st.txBps, st.next.effRx, st.next.effTx], [0, 0, 100000, 200000]);
+    st = M.netStep(st.next, { iface: "wlp47s0", totRx: 100000 + 3125000, totTx: 200000 + 1625000, exRx: 1000, exTx: 50000 + 1625000, exclGen: 1 }, 1000);
+    eq("netStep.castOnly", [st.rxBps, st.txBps, st.next.effRx, st.next.effTx], [3125000, 0, 3225000, 200000]);
+    // excluded jitter slightly above total clamps to 0, never negative
+    st = M.netStep(st.next, { iface: "wlp47s0", totRx: st.next.totRx + 100, totTx: st.next.totTx + 1000, exRx: 1000, exTx: st.next.exTx + 1200, exclGen: 1 }, 1000);
+    eq("netStep.clamp", [st.rxBps, st.txBps, st.next.effTx], [100, 0, 200000]);
+    // generation change (rules edited / reconnect): no bogus subtraction from mismatched baselines
+    st = M.netStep(st.next, { iface: "wlp47s0", totRx: st.next.totRx + 5000, totTx: st.next.totTx + 5000, exRx: 0, exTx: 999999, exclGen: 2 }, 1000);
+    eq("netStep.genChange", [st.rxBps, st.txBps], [5000, 5000]);
+    // counter wrap resets cleanly
+    st = M.netStep(st.next, { iface: "wlp47s0", totRx: 400, totTx: 200, exRx: 0, exTx: 999999, exclGen: 2 }, 1000);
+    eq("netStep.wrap", [st.reset, st.rxBps, st.txBps, st.next.effRx, st.next.effTx], [true, 400, 200, 400, 200]);
 })();
 
 // ---- one switch written into the hand-edited file

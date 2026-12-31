@@ -397,6 +397,8 @@ def main():
               "==model\nNX789J\n==android\n15\n==battery\n  health: 2\n  level: 81\n  temperature: 287\n==df\n"
               "Filesystem       1K-blocks     Used Available Use% Mounted on\n/dev/block/dm-9  226455396 98213412 128102476  44% /data")
         print(blob)
+        if len(a) > 1 and "echo ==wm; wm size" in a[1]:
+            print("==wm\nPhysical size: %s" % ((world().get("adb", {}).get("wm") or {}).get(serial or "") or {}).get("physical", "1216x2688"))
         if len(a) > 1 and "==usb" in a[1]:
             sys.stdout.write("==usb\n" + usb_text(w))
             if not usb_text(w) and a[1].rstrip().endswith("grep screen_unlocked_functions"):

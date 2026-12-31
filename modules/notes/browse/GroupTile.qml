@@ -72,7 +72,6 @@ Item {
         baseRadius: tile.radius
         // The bevel eases to alpha: identical on the surface, and right over
         // whatever else passes beneath (a carried group).
-        surfaceColor: "transparent"
         bevelColor: Theme.bevel
         shadowColor: Theme.border
         backgroundColor: Mix.c(Mix.c(tile.colorKey ? tile.tintOf(tile.colorKey) : Theme.listBox, Theme.panelSunk, tile.hoverF * 0.6), Theme.accent, 0.14 * tile.targetF)
@@ -116,8 +115,6 @@ Item {
                         baseRadius: 6
                         raised: true
                         // In the well, not on the surface: the shadow falls to alpha.
-                        shadowToAlpha: true
-                        surfaceColor: Theme.surface
                         bevelColor: Theme.buttonBevel
                         shadowColor: Theme.buttonShadow
                         backgroundColor: mini.e && mini.e.isGroup ? Theme.listBox : tile.tintOf(mini.e ? (mini.e.colorKey || "") : "")

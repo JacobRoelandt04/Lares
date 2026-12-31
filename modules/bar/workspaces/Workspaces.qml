@@ -308,6 +308,7 @@ Item {
             let w = allWorkspaces[i];
             // Numbered workspaces only: a slot is a number to ask for. A special workspace is no slot, whatever it reads (-98 / -99 up to Hyprland
             // 0.56, -1 on 0.57 where it has no id: that one would stand as a ghost slot in front of workspace 1), nor is a named one.
+            // (A special one can have a mark past the groove's end: SpecialMark.)
             if (w && w.id > 0 && !seen[w.id]) {
                 seen[w.id] = true;
                 list.push({ id: w.id });
@@ -1004,8 +1005,11 @@ Item {
     // already shows changes nothing (no go-back toggle with
     // binds:workspace_back_and_forth off), so no guard.
     // ======================================================================
+    function _luaString(text) {
+        return '"' + String(text).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
+    }
     function _luaFocusMonitor(monitorName) {
-        return 'hl.dsp.focus({ monitor = "' + String(monitorName).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '" })';
+        return "hl.dsp.focus({ monitor = " + root._luaString(monitorName) + " })";
     }
     function _luaFocusWorkspace(id) {
         return "hl.dsp.focus({ workspace = " + Math.floor(id) + " })";
@@ -1029,10 +1033,20 @@ Item {
         if (workspaceId >= 1)
             root._send(root._luaFocusWorkspace(workspaceId));
     }
+    // This bar's monitor when it has to be focused first, else "".
+    function _monitorToFocus() {
+        const mon = root.screenName;
+        return mon !== "" && root._focusedMonitorName() !== mon ? mon : "";
+    }
     // Focus workspace `id` on this bar's monitor.
     function focusWorkspace(id) {
-        const mon = root.screenName;
-        root._focus(mon !== "" && root._focusedMonitorName() !== mon ? mon : "", id);
+        root._focus(root._monitorToFocus(), id);
+    }
+    // Show the special workspace `name` on this bar's monitor, or hide it there: the dispatch acts on the focused monitor, and takes the
+    // workspace over from another one that shows it.
+    function toggleSpecial(name) {
+        root._focus(root._monitorToFocus(), 0);
+        root._send("hl.dsp.workspace.toggle_special(" + root._luaString(name) + ")");
     }
 
     // ======================================================================

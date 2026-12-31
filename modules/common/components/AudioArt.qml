@@ -186,10 +186,13 @@ Item {
         return s;
     }
     function _urlOf(name) {
+        return root.fileUrl(root.cacheDir + "/" + name);
+    }
+    function fileUrl(path) {
         // encodeURI leaves `/` alone, which is what a path wants, but it also
         // leaves `#` and `?` -- both of which end a URL's path, and both of
         // which a home directory is allowed to contain.
-        return "file://" + encodeURI(root.cacheDir + "/" + name)
+        return "file://" + encodeURI(path)
             .replace(/#/g, "%23").replace(/\?/g, "%3F");
     }
 

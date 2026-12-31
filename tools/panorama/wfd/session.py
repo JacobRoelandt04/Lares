@@ -21,7 +21,7 @@ import time
 
 from gi.repository import GLib
 
-from . import rtsp, sender
+from . import rtp, rtsp, sender
 from .figures import BEAT, Figures, fenv
 from .link import LinkError, groups
 from .loop import listen_to
@@ -130,9 +130,14 @@ class Session:
 
     def trial(self):
         self.step("trial")
+        self.capture = sender.recorder(self.tmp, self.log)
+        if not self.capture:
+            raise Fail("capture", "Could not build the Wayland recorder. Check the cast log.")
         w, h, fps = self.quality["width"], self.quality["height"], self.quality["fps"]
-        mode = rtsp.choose(rtsp.CEA, w, h, fps)
-        why = sender.trial(self.loop, self.output or self.stand_in, mode, sender.kbits(self.quality["bitrate"]), self.sound, TRIAL_S, self.log)
+        mode = rtsp.choose(rtsp.MODES, w, h, fps)
+        if mode.level == rtsp.L31:
+            mode = mode._replace(level=rtsp.L32)
+        why = sender.trial(self.loop, self.capture, self.output or self.stand_in, mode, sender.kbits(self.quality["bitrate"]), self.sound, TRIAL_S, self.log)
         if why:
             raise Fail("capture", why)
 
@@ -250,7 +255,7 @@ class Session:
         """The dialogue up to `name`: true once it was heard; what stands before it is handled."""
         for i, (what, arg) in enumerate(self.heard):
             if what == "mode":
-                self.say({"event": "mode", "width": arg.width, "height": arg.height, "fps": arg.fps})
+                self.say({"event": "mode", "width": arg.width, "height": arg.height, "fps": arg.fps, "choices": rtsp.choices(self.talk.modes)})
             elif what == "error":
                 raise Fail("dialogue", arg)
             elif what == "teardown":
@@ -286,12 +291,12 @@ class Session:
             self.changed = False
             self.fig.sender_ended(time.monotonic())
             at = time.monotonic()
-            target = sender.Target(self.tv_ip, self.talk.sink_port, self.local_ip, SOURCE_PORT)
-            record, send = sender.commands(self.output, self.talk.mode, sender.kbits(self.quality["bitrate"]),
-                                           self.sound if self.talk.audio else "", target, os.path.join(self.tmp, "progress"))
+            target = rtp.Target(self.tv_ip, self.talk.sink_port, self.local_ip, SOURCE_PORT, self.talk.sink_rtcp)
+            record, send = sender.commands(self.capture, self.output, self.talk.mode, sender.kbits(self.quality["bitrate"]),
+                                           self.sound if self.talk.audio else "", os.path.join(self.tmp, "progress"))
             self.log("run   %s | %s" % (" ".join(record), " ".join(send)))
-            self.sender = sender.Sender(record, send, self.log)
-            got = self.wait(lambda: "dead" if self.sender.dead() else "yes" if self.fig.at and self.fig.at > at and self.fig.run["frame"] > 0
+            self.sender = sender.Sender(record, send, target, self.log)
+            got = self.wait(lambda: "dead" if self.sender.dead() else "yes" if self.sender.rtp.packets and self.fig.at and self.fig.at > at and self.fig.run["frame"] > 0
                             else self.take("") and None, PICTURE_S)
             if got == "yes":
                 return
@@ -351,6 +356,9 @@ class Session:
         s, self.sender = self.sender, None
         if s:
             s.stop()
+            if s.rtp.packets > 1:
+                self.log("RTP   longest send gap %.1f ms at %.3f s from first packet" %
+                         (s.rtp.longest_gap_ns / 1e6, s.rtp.gap_start_ns / 1e9))
 
     def hang_up(self, politely=False):
         """The encoder, the TV's connection and the direct link go; what the shell gave (the output, the lock) stays for another pairing."""

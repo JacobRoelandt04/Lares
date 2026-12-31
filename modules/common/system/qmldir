@@ -6,13 +6,18 @@ OllamaGpu 1.0 OllamaGpu.qml
 singleton MathRender 1.0 MathRender.qml
 singleton RepoRoot 1.0 RepoRoot.qml
 BatteryData 1.0 BatteryData.qml
+PowerEventWatcher 1.0 PowerEventWatcher.qml
+SysfsFiles 1.0 SysfsFiles.qml
 ScreenShareWatch 1.0 ScreenShareWatch.qml
 DownloadWatch 1.0 DownloadWatch.qml
 PackageJobWatch 1.0 PackageJobWatch.qml
 singleton PanelBacklight 1.0 PanelBacklight.qml
+singleton SystemSounds 1.0 SystemSounds.qml
 DrmWatch 1.0 DrmWatch.qml
 ProcLane 1.0 ProcLane.qml
 singleton InkWhole 1.0 InkWhole.qml
 ScreenLuma 1.0 ScreenLuma.qml
 ScreenLumaShot 1.0 ScreenLumaShot.qml
 WindowUnder 1.0 WindowUnder.qml
+singleton Machine 1.0 Machine.qml
+singleton SysRoot 1.0 SysRoot.qml

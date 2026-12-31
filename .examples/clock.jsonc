@@ -12,9 +12,9 @@
     "timers": {
         // What Snooze adds, in minutes. 1 .. 120.
         "snoozeMin": 9,
-        // The sound of each: a file name of /usr/share/sounds/freedesktop/stereo, a path (~ is your home), or "none". A file that is not there is
-        // the one written here.
-        "sounds": { "countdown": "alarm-clock-elapsed.oga", "pomodoro": "complete.oga", "alarm": "alarm-clock-elapsed.oga" },
+        // The sound of each: a path (~ is your home), a file name of /usr/share/sounds/freedesktop/stereo, or "none". Lares comes without one, so
+        // a timer only shows its card until you name a file. One that is not there stays silent, and the shell's log says so.
+        "sounds": { "countdown": "none", "pomodoro": "none", "alarm": "none" },
         // How loud, 0 .. 1; -1 plays it at the level of the sound server's stream.
         "volume": -1,
         // A countdown or an alarm rings for this many seconds at most. 1 .. 3600.

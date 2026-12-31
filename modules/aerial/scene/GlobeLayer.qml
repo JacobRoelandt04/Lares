@@ -26,6 +26,16 @@ Item {
     property real renderScale: 1
     property var catalog: null
     property var proton: null
+    // THE LIGHT AT THE FOOT is Proton's fastest server; on a machine without Proton it is the VPN of NetworkManager's that one press means (the `vpn` fact's `quick`),
+    // by its name and with the same toggle, and with none of either it is not there.
+    property var vpn: null
+    readonly property bool _hasProton: !root.proton || root.proton.installed !== false
+    readonly property var quick: !root._hasProton && root.vpn ? root.vpn.saved.find(v => v.uuid === root.vpn.quick) || null : null
+    // (read from the facts, not from the light's own binding: a handler of the same change may run before it)
+    function _footUp(): bool {
+        return root.quick ? root.quick.state === "up" : !!root.proton && root.proton.state === "up" && root.proton.fastest === true;
+    }
+    readonly property bool footShown: root._hasProton || root.quick !== null
     property real power: 1
     property bool halted: false
     property real tempo: 1                   // the scene's live layer: the turn slows to a stop with it
@@ -78,18 +88,19 @@ Item {
     function _pendCheck(): void {
         if (root.pending === "")
             return;
-        const p = root.proton, st = p ? p.state : "down";
+        const p = root.proton, st = root.quick ? root.quick.state : p ? p.state : "down";
         if (st === "connecting" || st === "disconnecting")
             root._pendSawBusy = true;
         let done = st === "failed";
         if (root._pendWay === "up")
-            done = done || (st === "up" && (root.pending === "fastest" ? p.fastest === true : !!p.server && p.server.country === root.pending)) || (st === "down" && root._pendSawBusy);
+            done = done || (st === "up" && (root.pending === "fastest" ? root._footUp() : !!p.server && p.server.country === root.pending)) || (st === "down" && root._pendSawBusy);
         else
             done = done || st === "down";
         if (done)
             root.answered();
     }
     onProtonChanged: root._pendCheck()
+    onQuickChanged: root._pendCheck()
     Timer {
         id: pendLimit
         interval: 60000
@@ -241,13 +252,13 @@ Item {
         const i = root._indexOf(code);
         return i >= 0 && root._lights[i].depth > 0.05;
     }
-    // the FRONT-facing light nearest the point, within its pick radius; "fastest" is always pickable
+    // the FRONT-facing light nearest the point, within its pick radius; "fastest" is pickable wherever it is shown
     function lightAt(px: real, py: real): var {
         let best = null, bestD = 1e9;
         const dxf = px - root._foot.x, dyf = py - root._foot.y;
-        if (dxf * dxf + dyf * dyf <= 36) {
+        if (root.footShown && dxf * dxf + dyf * dyf <= 36) {
             bestD = dxf * dxf + dyf * dyf;
-            best = { code: "fastest", name: "Fastest", x: root._foot.x, y: root._foot.y };
+            best = { code: "fastest", name: root.quick ? root.quick.name : "Fastest", x: root._foot.x, y: root._foot.y };
         }
         for (let i = 0; i < root._lights.length; i++) {
             const L = root._lights[i];
@@ -270,7 +281,7 @@ Item {
     }
     function _labelFor(code: string): string {
         if (code === "fastest")
-            return "Fastest server";
+            return root.quick ? root.quick.name : "Fastest server";
         const i = root._indexOf(code);
         if (i < 0)
             return "";
@@ -338,10 +349,10 @@ Item {
         id: fastest
         x: root._foot.x
         y: root._foot.y
-        visible: root.power > 0.003
+        visible: root.footShown && root.power > 0.003
         readonly property bool carried: root.dragged === "fastest"
         readonly property bool hot: root.hoverCode === "fastest"
-        readonly property bool lit: !!root.proton && root.proton.state === "up" && root.proton.fastest === true
+        readonly property bool lit: root._footUp()
         Repeater {      // round 6: the asked light pulses until the tunnel answers (two rings half a period apart: a steady pulse)
                 model: root.pending === "fastest" ? 2 : 0
                 delegate: Rectangle {

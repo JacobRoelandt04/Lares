@@ -110,7 +110,6 @@ Item {
         ShadowBox {
             anchors.fill: parent
             baseRadius: tile.radius
-            surfaceColor: Theme.surface
             bevelColor: tile.popup ? tile.popup.cardBevelColor : Theme.bevel
             shadowColor: Theme.border
             shadowFalloff: tile._falloff

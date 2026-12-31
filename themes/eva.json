@@ -395,22 +395,28 @@
         "light": {
             "gtkTheme": [
                 "Colloid-Light",
-                "XFCE_Colour_Lite_Doder"
+                "Adwaita"
             ],
             "iconTheme": "Papirus-Light",
             "fastfetchLogo": "archlogo_evalight.png",
             "btopTheme": "/usr/share/btop/themes/flat-remix-light.theme",
-            "vscodeTheme": "Eva Light Bold"
+            "vscodeTheme": [
+                "Eva Light Bold",
+                "Light Modern"
+            ]
         },
         "dark": {
             "gtkTheme": [
                 "Colloid-Dark",
-                "XFCE_Colour_Dark_Doder"
+                "Adwaita-dark"
             ],
             "iconTheme": "Papirus-Dark",
             "fastfetchLogo": "archlogo_evadark.png",
             "btopTheme": "/usr/share/btop/themes/flat-remix.theme",
-            "vscodeTheme": "Eva Dark Bold"
+            "vscodeTheme": [
+                "Eva Dark Bold",
+                "Dark Modern"
+            ]
         }
     }
 }

@@ -52,10 +52,24 @@ ShellRoot {
     FileView { id: vpnJson; path: root.out + "/state/lares/aerial/vpn.json"; blockLoading: true; blockAllReads: true; printErrors: false; watchChanges: false }
     FileView { id: openLog; path: root.out + "/open.log"; blockLoading: true; blockAllReads: true; printErrors: false; watchChanges: false }
     FileView { id: nwArgs; path: root.out + "/netwatch.args"; blockLoading: true; blockAllReads: true; printErrors: false; watchChanges: false }
-    FileView { id: nwRefuse; path: root.out + "/netwatch.refuse"; printErrors: false; watchChanges: false }
+    FileView { id: nwRefuse; path: root.out + "/netwatch.refuse"; printErrors: false; watchChanges: false; blockWrites: true }   // there before the tool looks
     FileView { id: nwRecord; path: root.out + "/netwatch.json"; printErrors: false; watchChanges: false }
-    FileView { id: nwRun; path: root.out + "/netwatch_run.jsonl"; printErrors: false; watchChanges: false }
+    // appended to, as the tool does: a file written whole is empty for an instant, and `tail` then reads all of it again
+    Process { id: nwRun; running: true; stdinEnabled: true; command: ["sh", "-c", 'exec cat >> "$1"', "-", root.out + "/netwatch_run.jsonl"] }
     FileView { id: cfgFile; path: root.out + "/config/aerial.jsonc"; blockLoading: true; blockAllReads: true; printErrors: false; watchChanges: false }
+    FileView { id: cfgWrite; path: root.out + "/config/aerial.jsonc"; blockWrites: true; printErrors: false; atomicWrites: false }
+    FileView { id: ltopCounters; path: root.out + "/ltop_counters.json"; blockWrites: true; printErrors: false; atomicWrites: false }
+    FileView { id: ltopLog; path: root.out + "/ltop.log"; blockLoading: true; blockAllReads: true; printErrors: false; watchChanges: false }
+    function ltopEvents() {
+        ltopLog.reload();
+        const out = [];
+        const lines = ltopLog.text().split("\n");
+        for (let i = 0; i < lines.length; i++)
+            if (lines[i].trim() !== "")
+                out.push(JSON.parse(lines[i]));
+        return out;
+    }
+    property real exclUsageBefore: 0
 
     function ctl(o) {
         root.ctlText += JSON.stringify(o) + "\n";
@@ -191,6 +205,7 @@ ShellRoot {
         procWirelessPath: root.out + "/proc/wireless"
         procNetDevPath: root.out + "/proc/net_dev"
         procUptimePath: root.out + "/proc/uptime"
+        ltopdSocketPath: root.out + "/ltop.sock"
         stateDir: root.out + "/state/lares/aerial"
         configPath: root.out + "/config/aerial.jsonc"
         protonPath: "/usr/bin/true"
@@ -216,6 +231,7 @@ ShellRoot {
         procWirelessPath: root.out + "/proc/wireless"
         procNetDevPath: root.out + "/proc/net_dev"
         procUptimePath: root.out + "/proc/uptime"
+        ltopdSocketPath: root.out + "/ltop.sock"
         stateDir: root.out + "/state/lares/aerial"
         configPath: root.out + "/config/aerial.jsonc"
         protonPath: "/nonexistent/protonvpn"
@@ -233,6 +249,7 @@ ShellRoot {
         procWirelessPath: root.out + "/proc/wireless"
         procNetDevPath: root.out + "/proc/net_dev"
         procUptimePath: root.out + "/proc/uptime"
+        ltopdSocketPath: root.out + "/ltop.sock"
         stateDir: root.out + "/state/lares/aerial"
         configPath: root.out + "/config/aerial.jsonc"
         protonPath: "/nonexistent/protonvpn"
@@ -261,6 +278,7 @@ ShellRoot {
         upowerEnabled: false
         stateDir: root.out + "/idle_state"
         configPath: root.out + "/idle_config/aerial.jsonc"
+        ltopdSocketPath: root.out + "/ltop.sock"
         protonPath: "/usr/bin/true"
     }
     // nothing set at all but the safe stand-ins: the default must be "not live"
@@ -270,6 +288,7 @@ ShellRoot {
         upowerEnabled: false
         stateDir: root.out + "/default_state"
         configPath: root.out + "/default_config/aerial.jsonc"
+        ltopdSocketPath: root.out + "/ltop.sock"
         helperCommand: ["python3", "-I", root.stub, "--log", root.out + "/default.log"]
     }
     AerialMock {
@@ -445,7 +464,8 @@ ShellRoot {
         step({ n: "intent.testPad.one", act: () => { root.padsBefore = root.cmds("pad").length; svc.testPad("dns"); }, until: () => root.cmds("pad").length === root.padsBefore + 1 && root.cmds("pad")[root.padsBefore].pad === "dns" });
         step({ n: "intent.setTrusted.key", act: () => { svc.setTrusted("Home", false); }, until: () => root.profileOf(svc, "u-home") && root.profileOf(svc, "u-home").trusted === false, why: () => root.j(svc.wifi.profiles) });
         step({ n: "intent.setTrusted.back", act: () => { svc.setTrusted("u-home", true); svc.setTrusted("u-home1", true); }, until: () => root.net("Home").trusted === true });
-        step({ n: "radio.back.on", act: () => root.ctl({ t: "nm", running: true, wirelessEnabled: true, wirelessHardwareEnabled: true }), wait: 200 });
+        step({ n: "manager.gone", act: () => root.ctl({ t: "nm", running: false }), until: () => svc.lacks.manager === true && svc.lacks.wifi === true && svc.lacks.wired === true, why: () => root.j(svc.lacks) });
+        step({ n: "radio.back.on", act: () => root.ctl({ t: "nm", running: true, wirelessEnabled: true, wirelessHardwareEnabled: true }), until: () => svc.lacks.manager === undefined, wait: 200, why: () => root.j(svc.lacks) });
         step({ n: "secret.signal", pre: () => root.ctl({ ctl: "reply", key: "secrets", reply: { ok: true, error: null, data: { psk: "hunter2" } } }), act: () => {
             svc.revealSecret("u-home");
         }, until: () => root.secrets.length === 1 && root.secrets[0].uuid === "u-home" && root.secrets[0].text === "hunter2", why: () => root.j(root.secrets) });
@@ -544,6 +564,23 @@ ShellRoot {
         step({ n: "trust.later.run.old.trusted.new.public", check: () => { const p = id => root.profileOf(svc2, id); return p("u-home").trusted === true && p("u-edu").trusted === true && p("u-new").trusted === false; }, why: () => root.j(svc2.wifi.profiles.map(p => [p.uuid, p.trusted])) });
         step({ n: "svc2.stops", act: () => { svc2.live = false; }, check: () => svc2.helper.state === "off" });
 
+        // ---- G1b. traffic exclusion via ltopd: never connects while empty; subtracts cast bytes from both rates and usage
+        step({ n: "exclude.idle.no.connect", check: () => root.ltopEvents().length === 0, why: () => root.j(root.ltopEvents()) });
+        step({ n: "exclude.config.connects", act: () => {
+            ltopCounters.setText(JSON.stringify({ wlp47s0: [500000, 1000000, 0, 500000] }));
+            cfgWrite.setText('// the probe -- comments survive a switch written by the service\n{\n  // keep me\n  "autoTunnel": true,\n  "searchSeconds": 5,\n  "visibleSeconds": 10,\n  "trafficExclude": ["sunshine", { "process": "chromium", "dest": "lan" }]\n}\n');
+        }, until: () => svc._exclReady === true && root.ltopEvents().some(e => e.cmd === "exclude" && e.rules && e.rules.length === 2 && e.rules[0].process === "sunshine" && e.rules[1].dest === "lan"), why: () => root.j([svc.config.trafficExclude, svc._exclReady, root.ltopEvents()]) });
+        step({ n: "exclude.subtracts.cast", act: () => {
+            root.exclUsageBefore = svc.usage.todayBytes;
+            // +300 KB real download (0 excluded), +1.625 MB (13 Mbps) excluded casting upload
+            ltopCounters.setText(JSON.stringify({ wlp47s0: [800000, 2625000, 0, 2125000] }));
+            svc.touch();
+        }, until: () => svc.usage.todayBytes >= root.exclUsageBefore + 300000 && svc.rates.rxBps > 0, why: () => root.j([root.exclUsageBefore, svc.usage.todayBytes, svc.rates]) });
+        step({ n: "exclude.cast.zero.in.rates.and.usage", check: () => svc.rates.txBps === 0 && svc.usage.todayBytes === root.exclUsageBefore + 300000, why: () => root.j([root.exclUsageBefore, svc.usage.todayBytes, svc.rates]) });
+        step({ n: "exclude.clear.disconnects", act: () => {
+            cfgWrite.setText('// the probe -- comments survive a switch written by the service\n{\n  // keep me\n  "autoTunnel": true,\n  "searchSeconds": 5,\n  "visibleSeconds": 10\n}\n');
+        }, until: () => svc._exclReady === false && root.ltopEvents().some(e => e.ev === "disconnect"), why: () => root.j([svc.config.trafficExclude, svc._exclReady, root.ltopEvents()]) });
+
         // ---- G2. the keyring: locked at the start (the boot lock), Proton's own reads are refused; open, they are asked again by themselves
         step({ n: "keyring.locked.is.a.fact", act: () => {
             root.padsBefore = root.cmds("proton:status").length;
@@ -612,10 +649,61 @@ ShellRoot {
         step({ n: "fast.random.stays.false", wait: 500, check: () => svc.proton.fastest === false, why: () => root.j(svc.proton) });
         step({ n: "fast.cleanup", act: () => { svc.vpnDisconnect(); root.ctl(root.activeMsg([root.act("u-cafe", "Cafe", "802-11-wireless", "wlp47s0", true)])); }, until: () => svc.proton.state === "down", why: () => root.j(svc.proton) });
 
+        // ---- H2a. the VPNs NetworkManager holds itself (the helper's half: aerial_helper_probe.sh, and on a real NetworkManager aerial_vpn_real.sh)
+        const vpnProf = (u, id, kind, full, ts) => ({ uuid: u, id: id, type: kind === "wireguard" ? "wireguard" : "vpn", ssid: "", timestamp: ts, vpn: { kind: kind, full: full } });
+        const cafe = root.act("u-cafe", "Cafe", "802-11-wireless", "wlp47s0", true);
+        const office = st => ({ uuid: "u-off", id: "Office", type: "vpn", devices: ["wlp47s0"], state: st || "activated", vpn: true, default4: (st || "activated") === "activated", default6: false });
+        const vpnOf = u => svc.vpn.saved.find(v => v.uuid === u) || {};
+        const count = (c, u) => root.cmds(c).filter(m => m.uuid === u).length;
+        step({ n: "vpn.saved.listed", act: () => root.ctl({ t: "profiles", v: [root.profHome, root.profHome1, root.profEdu, root.profile("u-cafe", "Cafe", "Cafe", { security: "open" }),
+                   vpnProf("u-off", "Office", "openvpn", true, 90), vpnProf("u-lab", "Lab", "wireguard", false, 10)] }),
+               until: () => svc.vpn.saved.length === 2 && svc.vpn.quick === "u-off" && svc.vpn.tunnel.state === "down", why: () => root.j(svc.vpn) });
+        step({ n: "vpn.raise.is.connecting.at.once", act: () => { svc.vpnRaise("u-off"); }, until: () => count("vpn_up", "u-off") === 1 && vpnOf("u-off").state === "connecting" && svc.vpn.tunnel.by === "u-off", why: () => root.j([svc.vpn, root.cmds("vpn_up")]) });
+        step({ n: "vpn.raise.twice.is.once", act: () => { svc.vpnRaise("u-off"); }, wait: 300, check: () => count("vpn_up", "u-off") === 1, why: () => root.j(root.cmds("vpn_up")) });
+        step({ n: "vpn.ask", act: () => { fakeNotifier.calls = []; root.ctl({ t: "vpn_ask", rid: 4, uuid: "u-off", keys: ["password"], message: "" }); }, until: () => svc.vpn.prompt && svc.vpn.prompt.rid === 4 && svc.vpn.prompt.name === "Office", why: () => root.j(svc.vpn.prompt) });
+        step({ n: "vpn.ask.open.popup.no.toast", check: () => root.toastsFor("vpn-ask").filter(c => c.spec.title).length === 0, why: () => root.j(fakeNotifier.calls) });
+        step({ n: "vpn.ask.shut.popup.is.a.toast", act: () => { svc.popupOpen = false; root.ctl({ t: "vpn_ask", rid: 5, uuid: "u-off", keys: ["password"], message: "" }); },
+               until: () => root.toastsFor("vpn-ask").some(c => c.spec.title === "Office needs a password"), why: () => root.j(fakeNotifier.calls) });
+        step({ n: "vpn.answer", act: () => { svc.popupOpen = true; svc.vpnAnswer(5, { password: "hunter3" }); }, until: () => root.cmds("vpn_answer").length === 1 && root.cmds("vpn_answer")[0].rid === 5 && root.cmds("vpn_answer")[0].secrets.password === "hunter3", why: () => root.cmds("vpn_answer").length });
+        step({ n: "vpn.answer.kept.nowhere", act: () => root.ctl({ t: "vpn_ask", rid: 0, uuid: "u-off", keys: [], message: "" }), until: () => svc.vpn.prompt === null && root.allFactsJson(svc).indexOf("hunter3") < 0 && root.j(svc.vpn).indexOf("hunter3") < 0, why: () => root.j(svc.vpn.prompt) });
+        step({ n: "vpn.up.is.the.tunnel", act: () => root.ctl(root.activeMsg([Object.assign({}, cafe, { default4: false }), office()])), until: () => svc.vpn.tunnel.state === "up" && svc.vpn.tunnel.full && svc.wifi.active.key === "Cafe" && svc.rates.iface === "wlp47s0", why: () => root.j([svc.vpn.tunnel, svc.wifi.active, svc.rates]) });
+        step({ n: "vpn.proton.takes.the.other.down", act: () => { svc.vpnConnect({}); }, until: () => count("deactivate", "u-off") === 1, why: () => root.j(root.cmds("deactivate").slice(-3)) });
+        step({ n: "vpn.raise.takes.proton.down.first", act: () => { root.ctl(root.tunnelMsg("NL#803")); }, until: () => svc.vpn.tunnel.by === "proton" && svc.vpn.tunnel.state === "up", why: () => root.j(svc.vpn.tunnel) });
+        step({ n: "vpn.partial.stands.beside.proton", act: () => { root.padsBefore = root.cmds("proton:disconnect").length; svc.vpnRaise("u-lab"); }, until: () => count("vpn_up", "u-lab") === 1 });
+        step({ n: "vpn.partial.leaves.proton.up", wait: 300, check: () => root.cmds("proton:disconnect").length === root.padsBefore && svc.vpn.tunnel.by === "proton", why: () => root.j([root.cmds("proton:disconnect").length, svc.vpn.tunnel]) });
+        step({ n: "vpn.full.does.not", act: () => { svc.vpnRaise("u-off"); }, until: () => root.cmds("proton:disconnect").length === root.padsBefore + 1 && count("vpn_up", "u-off") === 2, why: () => root.j([root.cmds("proton:disconnect").length, root.cmds("vpn_up")]) });
+        step({ n: "vpn.end.says.why", act: () => { fakeNotifier.calls = []; root.ctl(root.activeMsg([cafe])); root.ctl({ t: "vpn_end", uuid: "u-off", reason: "unknown", gave: true }); },
+               until: () => vpnOf("u-off").state === "failed" && root.toastsFor("fail-vpnRaise:u-off").some(c => c.spec.title === "Could not connect to Office" && c.spec.body.indexOf("password") > 0), why: () => root.j([vpnOf("u-off"), fakeNotifier.calls]) });
+        step({ n: "vpn.put.away.is.no.error", act: () => { fakeNotifier.calls = []; svc.vpnRaise("u-off"); root.ctl({ t: "vpn_end", uuid: "u-off", reason: "user", gave: false }); },
+               until: () => vpnOf("u-off").state === "down", why: () => root.j(vpnOf("u-off")) });
+        step({ n: "vpn.put.away.no.toast", wait: 300, check: () => root.toastsFor("fail-vpnRaise:u-off").filter(c => c.spec.title).length === 0, why: () => root.j([vpnOf("u-off"), fakeNotifier.calls]) });
+        step({ n: "vpn.refused", pre: () => root.ctl({ ctl: "reply", key: "vpn_up", reply: { ok: false, error: "org.freedesktop.NetworkManager.UnknownConnection: Could not find source connection." } }), act: () => { svc.vpnRaise("u-off"); },
+               until: () => root.toastsFor("fail-vpnRaise:u-off").some(c => c.spec.body === "There is no network to run it over."), why: () => root.j(fakeNotifier.calls) });
+        // named in the config it is the tunnel of Public networks; a partial one that is up already is not taken for it
+        const lab = { uuid: "u-lab", id: "Lab", type: "wireguard", devices: ["wg0"], state: "activated", vpn: true, default4: false, default6: false };
+        step({ n: "vpn.auto.config", pre: () => root.ctl({ ctl: "reply", key: "vpn_up", reply: { ok: true } }), act: () => {
+            root.ctl(root.activeMsg([]));
+            cfgFile.reload();
+            root.cfgWas = cfgFile.text();
+            cfgWrite.setText(root.cfgWas.replace('"searchSeconds"', '"autoTunnelTo": "vpn:Office",\n  "searchSeconds"'));
+        }, until: () => svc.config.autoTunnelTo === "vpn:Office" && svc.wifi.active === null, why: () => root.j(svc.config) });
+        step({ n: "vpn.auto.waits.for.the.net", act: () => {
+            root.osds = [];
+            svc._suppressKey = "";          // (a tunnel dropped here by hand, above, hushed the rule for this network)
+            root.vpnsBefore = [count("vpn_up", "u-off"), root.cmds("proton:connect").length];
+            root.ctl(root.activeMsg([cafe, lab]));
+        }, wait: 600, check: () => svc.vpn.tunnel.by === "u-lab" && count("vpn_up", "u-off") === root.vpnsBefore[0], why: () => root.j([svc.vpn.tunnel, root.cmds("vpn_up").length]) });
+        step({ n: "vpn.auto.raises.it.once.the.net.answers", act: () => root.ctl({ t: "pad", id: "net", state: "ok", detail: "online", ms: 90 }), until: () => count("vpn_up", "u-off") === root.vpnsBefore[0] + 1, why: () => root.j(svc.health) });
+        step({ n: "vpn.auto.no.card.for.the.partial.one", wait: 400, check: () => root.cmds("proton:connect").length === root.vpnsBefore[1] && root.osdCount("autoTunnel") === 0,
+               why: () => root.j([root.cmds("vpn_up").length, root.vpnsBefore, root.osds, svc.vpn.tunnel, svc.health]) });
+        step({ n: "vpn.auto.card.names.it", act: () => root.ctl(root.activeMsg([Object.assign({}, cafe, { default4: false }), lab, office()])),
+               until: () => root.osdCount("autoTunnel") === 1 && root.osds.find(o => o.kind === "autoTunnel").payload.country === "Office", why: () => root.j(root.osds) });
+        step({ n: "vpn.auto.config.back", act: () => cfgWrite.setText(root.cfgWas), until: () => svc.config.autoTunnelTo === "fastest", why: () => root.j(svc.config) });
+        step({ n: "vpn.cleanup", act: () => { root.ctl(root.activeMsg([cafe])); root.ctl({ t: "profiles", v: [root.profHome, root.profHome1, root.profEdu, root.profile("u-cafe", "Cafe", "Cafe", { security: "open" })] }); }, until: () => svc.vpn.saved.length === 0 && svc.proton.state === "down", why: () => root.j(svc.vpn) });
+
         // ---- H2b. the network watch: the tool is its own process; the service runs its verbs, reads its record and tails its run
         const nwHead = { t: "header", v: 1, tool: "lares-netwatch", startMs: 1000000, plannedMs: 900000 };
-        const nwLines = [];
-        function nwPut(o) { nwLines.push(JSON.stringify(o)); nwRun.setText(nwLines.join("\n") + "\n"); }
+        function nwPut(o) { nwRun.write(JSON.stringify(o) + "\n"); }
         step({ n: "watch.idle.at.first", check: () => svc.watch.state === "idle" && svc.watch.runFile === "", why: () => root.j(svc.watch) });
         step({ n: "watch.start.runs.the.tool", act: () => { svc.startWatch(900); }, until: () => { nwArgs.reload(); return nwArgs.text().indexOf("start --for 900s") >= 0; }, why: () => nwArgs.text() });
         step({ n: "watch.until.stopped.is.zero", act: () => { svc.startWatch(0); }, until: () => { nwArgs.reload(); return nwArgs.text().indexOf("start --for 0\n") >= 0; }, why: () => nwArgs.text() });
@@ -741,11 +829,13 @@ ShellRoot {
                      pairing: m => m.bt.prompt !== null && m.bt.prompt.kind === "confirm" && m.bt.devices.some(d => d.pairing),
                      earbuds: m => m.bt.devices.some(d => d.kind === "earbuds" && d.ring === "inner" && d.parts.left === 72 && d.parts.charging === true),
                      nowifi: m => m.wifi.present === false && m.wifi.networks.length === 0 && m.bt.present === false,
-                     errors: m => m.errors.length === 3 && m.errors.some(e => e.part === "net:Cafe-Free") };
+                     errors: m => m.errors.length === 3 && m.errors.some(e => e.part === "net:Cafe-Free"),
+                     savedvpn: m => !m.proton.installed && m.vpn.saved.length === 3 && m.vpn.quick === "u-office",
+                     bothvpn: m => m.proton.installed && m.vpn.saved.length === 3 };
         for (const name of Object.keys(sc)) {
             step({ n: "mock.scenario." + name, act: () => { mock.scenario = name; }, check: () => sc[name](mock), why: () => root.j([mock.wifi.networks.length, mock.wifi.active, mock.bt.devices.length, mock.errors.length, mock.proton.state]) });
         }
-        step({ n: "mock.scenarios.list", check: () => root.j(Object.keys(sc)) === root.j(["home", "crowd", "airplane", "hotspot", "vpn", "portal", "pairing", "earbuds", "nowifi", "errors"]) });
+        step({ n: "mock.scenarios.list", check: () => root.j(Object.keys(sc)) === root.j(["home", "crowd", "airplane", "hotspot", "vpn", "portal", "pairing", "earbuds", "nowifi", "errors", "savedvpn", "bothvpn"]) });
         step({ n: "mock.connect", act: () => { mock.scenario = "home"; mock.connect("Cafe-Free", {}); }, until: () => mock.wifi.active && mock.wifi.active.key === "Cafe-Free", why: () => root.j(mock.wifi.active) });
         step({ n: "mock.failNext", act: () => { mock.failNext = "forget"; mock.forget("u-home"); }, check: () => mock.failNext === "" && mock.errors.some(e => e.id === "forget:u-home") && mock.wifi.profiles.some(p => p.uuid === "u-home"), why: () => root.j(mock.errors) });
         step({ n: "mock.airplane.roundtrip", act: () => { mock.setAirplane(true); }, until: () => mock.airplane.on === true && mock.airplane.remembered.bt === true, why: () => root.j(mock.airplane) });
@@ -757,6 +847,8 @@ ShellRoot {
         ticker.start();
     }
     property var padsBefore: 0
+    property var vpnsBefore: []
+    property string cfgWas: ""
     property var confBefore: 0
     property var gwStates: []
     function tunnelMsg(name, state) { return root.activeMsg([root.act("u-cafe", "Cafe", "802-11-wireless", "wlp47s0", true),

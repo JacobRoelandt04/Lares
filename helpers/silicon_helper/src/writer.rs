@@ -20,7 +20,8 @@ pub const FAULT_KNOBS: [&str; 9] =
     ["profile", "epp", "turbo", "governor", "maxPerfPct", "pl1W", "pl2W", "chargeLimit", "mux"];
 
 /// What the file holds when the kernel clamps `knob` to `value`, `value` written as the apply
-/// argument is (names as they are, turbo 0|1, whole numbers, watts, mux `hybrid`|`dgpu`).
+/// argument is (names as they are, turbo 0|1, whole numbers, watts, mux `hybrid`|`dgpu`) -- on an Intel
+/// machine (`Writer::write` turns it into the text of AMD's two files).
 fn clamp_text(knob: &str, value: &str) -> Result<String, String> {
     let bad = || format!("'{value}' is not a value of {knob}");
     let digits = !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit());
@@ -43,6 +44,24 @@ fn clamp_text(knob: &str, value: &str) -> Result<String, String> {
         "pl1W" | "pl2W" => parse_decimal_uw(value, 4, 3).map(|uw| uw.to_string()).ok_or_else(bad),
         "mux" => Wiring::parse(value).map(|w| w.mux_value().to_string()).ok_or_else(bad),
         _ => Err(bad()),
+    }
+}
+
+/// EBUSY from asus-armoury means that this model's firmware listens to a power limit only beside a fan curve of the user's.
+fn in_words(class: Class, e: io::Error) -> io::Error {
+    if class == Class::Ppt && e.raw_os_error() == Some(16) {
+        io::Error::other("this laptop takes power limits only while a custom fan curve is on")
+    } else {
+        e
+    }
+}
+
+/// `clamp_text`'s text for the file at `canon`: `boost` says turbo the other way round, asus-armoury counts in watts.
+fn clamp_for(class: Class, canon: &Path, text: &str) -> String {
+    match class {
+        Class::Turbo if canon.ends_with("cpufreq/boost") => if text == "0" { "1" } else { "0" }.to_string(),
+        Class::Ppt => text.strip_suffix("000000").unwrap_or(text).to_string(),
+        _ => text.to_string(),
     }
 }
 
@@ -176,14 +195,14 @@ impl<'a> Writer<'a> {
         let text = match self.faults.get(knob) {
             Some(Fault::Eio) => return Err(WriteError::Io(io::Error::from_raw_os_error(5))),
             Some(Fault::Ignore) => return Ok(()),
-            Some(Fault::Clamp(v)) => v.as_str(),
+            Some(Fault::Clamp(v)) => &clamp_for(class, &canon, v),
             None => value,
         };
         let mut file = open_write(&canon).map_err(WriteError::Io)?;
         if !file.metadata().map_err(WriteError::Io)?.is_file() {
             return Err(refused(format!("{} is not a plain file", canon.display())));
         }
-        file.write_all(format!("{text}\n").as_bytes()).map_err(WriteError::Io)
+        file.write_all(format!("{text}\n").as_bytes()).map_err(|e| WriteError::Io(in_words(class, e)))
     }
 }
 
@@ -302,6 +321,14 @@ mod tests {
         fs::write(ps.join("type"), "Battery\n").unwrap();
         assert!(w.vet(Class::ChargeLimit, &f).is_ok());
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_busy_power_limit_says_what_it_waits_for() {
+        let busy = || io::Error::from_raw_os_error(16);
+        assert!(in_words(Class::Ppt, busy()).to_string().contains("custom fan curve"));
+        assert_eq!(in_words(Class::Turbo, busy()).raw_os_error(), Some(16), "another file's EBUSY is its own");
+        assert_eq!(in_words(Class::Ppt, io::Error::from_raw_os_error(22)).raw_os_error(), Some(22));
     }
 
     #[test]

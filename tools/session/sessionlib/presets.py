@@ -5,18 +5,18 @@
     .../presets/.trash/<slug>.json                      a deleted one; swept at the next successful save
 
 Outside snapshots/, so their rotation (`keep`) never touches one. Every call that writes runs under the state lock (the CLI
-holds it); the files are written atomically. `slug` = the name lowercased, every run of characters outside [a-z0-9] one
-"-", trimmed; two names with one slug are one preset.
+holds it); the files are written atomically. `slug` = the name's words in lower case, in any script (tools/lib/names.py), with
+"-" between them; two names with one slug are one preset.
 
 The FACE is what the popup draws for a preset (or for the desktop as it is): monitors and workspaces with their windows.
 """
 import contextlib
 import os
-import re
 import time
 
 from . import plan as planlib
-from . import state as st
+from . import state as st        # (puts tools/lib on the path)
+import names  # noqa: E402
 
 NAME_MAX = 40
 
@@ -37,7 +37,7 @@ def clean_name(name):
 
 
 def slug_of(name):
-    return re.sub(r"[^a-z0-9]+", "-", (name or "").lower()).strip("-")
+    return "-".join(names.words(name))
 
 
 def _ensure(paths):

@@ -131,13 +131,15 @@ ShellRoot {
         // ---- the pill's facts (AerialPill.js): what each state of the net half is, from the service's facts ----
         function pillFacts() {
             const net = (o, extra) => Object.assign({ wifi: { present: true, radioOn: true, hardBlocked: false, networks: [{ key: "a", connected: true, signalBand: 1, trusted: true }] },
-                wired: { jacks: [] }, hotspot: { active: false }, bt: { present: true, powered: true, devices: [] }, proton: { state: "down" }, health: { pads: [] }, airplane: { on: false }, rates: { iface: "" } }, o || {}, extra || {});
+                wired: { jacks: [] }, hotspot: { active: false }, bt: { present: true, powered: true, devices: [] }, vpn: { tunnel: { state: "down", full: false } }, health: { pads: [] }, airplane: { on: false }, rates: { iface: "" } }, o || {}, extra || {});
             const home = PillFacts.of(net());
             win.check("pillfacts_home", home.netOn && home.bars === 3 && !home.vpnUp && !home.publicOpen && home.fault === "" && !home.hotspotOn && !home.wiredShown, JSON.stringify(home));
-            win.check("pillfacts_vpn", PillFacts.of(net({ proton: { state: "up" } })).vpnUp, "tunnel up -> the padlock badge");
+            win.check("pillfacts_vpn", PillFacts.of(net({ vpn: { tunnel: { state: "up", full: true } } })).vpnUp, "tunnel up -> the padlock badge");
+            const part = PillFacts.of(net({ vpn: { tunnel: { state: "up", full: false } }, wifi: { present: true, radioOn: true, networks: [{ key: "a", connected: true, signalBand: 0, trusted: false }] } }));
+            win.check("pillfacts_vpn_partial", !part.vpnUp && part.publicOpen, "a VPN for its own networks only: no badge, a Public network stays open");
             const pub = PillFacts.of(net({ wifi: { present: true, radioOn: true, networks: [{ key: "a", connected: true, signalBand: 0, trusted: false }] } }));
             win.check("pillfacts_public", pub.publicOpen && pub.bars === 4, JSON.stringify(pub));
-            const pubTun = PillFacts.of(net({ proton: { state: "up" }, wifi: { present: true, radioOn: true, networks: [{ key: "a", connected: true, signalBand: 0, trusted: false }] } }));
+            const pubTun = PillFacts.of(net({ vpn: { tunnel: { state: "up", full: true } }, wifi: { present: true, radioOn: true, networks: [{ key: "a", connected: true, signalBand: 0, trusted: false }] } }));
             win.check("pillfacts_public_tunnelled", !pubTun.publicOpen && pubTun.vpnUp, "a Public network with the tunnel up is the padlock, not the open one");
             win.check("pillfacts_hotspot", PillFacts.of(net({ hotspot: { active: true } })).hotspotOn, "the broadcasting glyph");
             win.check("pillfacts_fault", PillFacts.of(net({ health: { pads: [{ id: "net", state: "warn" }] } })).fault === "warn"

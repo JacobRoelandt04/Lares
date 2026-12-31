@@ -25,7 +25,6 @@ RaisedButton {
     minWidth: cb.style ? cb.style.cardButtonMinWidth : 40
     radius: cb.style ? cb.style.actionRadius : 7
     shadowWidth: cb.style ? cb.style.cardButtonShadowWidth : 4
-    surfaceColor: Theme.listBox
     plateauColor: Theme.buttonPlateau
     plateauHoverColor: Theme.buttonPlateauHover
     bevelColor: Theme.buttonBevel
@@ -33,5 +32,4 @@ RaisedButton {
     accentColor: Theme.accent
     accentHoverColor: Theme.accentHover
     accentBevelColor: Theme.accentBevel
-    shadowToAlpha: true
 }

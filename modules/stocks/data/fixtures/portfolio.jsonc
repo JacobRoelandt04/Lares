@@ -1,12 +1,11 @@
 // The stocks mock's portfolio (StocksMock: the stocks mockup and the mock shell): a stocks.jsonc that uses every field,
 // on the symbols modules/stocks/data/fixtures/ holds captured data for. .examples/stocks.jsonc documents the keys and their defaults.
 {
-    // Totals are reported in this currency. Only "EUR" is supported for now;
-    // every stock is still SHOWN in the currency it trades in.
+    // The currency of the totals; every stock is still SHOWN in the currency it trades in.
     "currency": "EUR",
 
-    // Inflation: Eurostat's HICP for this country (ISO code), monthly. Real
-    // figures are every cash flow re-expressed in today's euros with it.
+    // Inflation: the consumer prices of this country (ISO code), monthly. Real
+    // figures are every cash flow re-expressed in today's money with it.
     "inflation": { "geo": "BE" },
 
     // Share of every dividend kept back as tax (0.30 = Belgian 30 %

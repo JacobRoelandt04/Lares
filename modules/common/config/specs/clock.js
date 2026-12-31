@@ -2,13 +2,13 @@
 
 // The spec of config/clock.jsonc (the grammar: ../ConfigCheck.js). Its words are .examples/clock.jsonc's; the gate tools/dev/config_spec_check.js holds the two together.
 
-var SOUND = d => ["path", d];
+var SOUND = ["path", "none"];
 var SPEC = {
     open: ["word", "auto", ["auto", "calendar", "timers", "last"]],
     seconds: ["word", "hover", ["hover", "always", "never"]],
     timers: {
         snoozeMin: ["num", 9, 1, 120],
-        sounds: { countdown: SOUND("alarm-clock-elapsed.oga"), pomodoro: SOUND("complete.oga"), alarm: SOUND("alarm-clock-elapsed.oga") },
+        sounds: { countdown: SOUND, pomodoro: SOUND, alarm: SOUND },
         volume: ["num", -1, -1, 1],
         ringSec: ["int", 60, 1, 3600],
         soundUnderDnd: ["bool", true],

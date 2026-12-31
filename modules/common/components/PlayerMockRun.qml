@@ -112,6 +112,7 @@ Item {
     // MpdService.updating's twin: the mock's rescan is its directory walk.
     readonly property bool updating: root.libraryLoading
     readonly property bool libraryLoaded: !root.libraryLoading && root.albums.length > 0
+    property int libraryRevision: 0
     property real prevRestartSec: 3
     // Shuffle is a MODE over the queue's order, not MPD's own random: the spec
     // asks for a shuffle that spaces artists and albums out, and MPD's random
@@ -586,6 +587,7 @@ Item {
         const sep = name.indexOf(" - ");
         const artist = sep > 0 ? name.substring(0, sep) : "";
         const album = sep > 0 ? name.substring(sep + 3) : name;
+        const cover = parts[2] ? root._art.fileUrl(parts[2]) : "";
         const list = root._albumDirs.slice();
         list.push({
             dir: dir,
@@ -596,8 +598,8 @@ Item {
             // are the same until the directory has none, and then the shown
             // one is the picture inside the album's first track -- which is
             // what the service hands out for a cover-less directory too.
-            dirCover: parts.length > 2 && parts[2] !== "" ? "file://" + parts[2] : "",
-            coverUrl: parts.length > 2 && parts[2] !== "" ? "file://" + parts[2] : "",
+            dirCover: cover,
+            coverUrl: cover,
             // The directory's own audio files, in `ls` order. A queued song
             // points at one of these rather than at a name this file invented,
             // so the Data tab reads real tags and real lyrics off the disk.
@@ -608,12 +610,38 @@ Item {
         root._albumDirs = list;
     }
 
+    // A varied pool of mock genres so the mockup exercises multi-genre albums,
+    // genre icons, and genre sorting by albums/songs/length.
+    readonly property var _mockGenrePool: [
+        "Electronic", "Shoegaze", "Soundtrack", "Rock", "Ambient", "Dream Pop",
+        "Indie Rock", "Synthwave", "Post-Rock", "Lo-Fi", "Jazz", "Classical",
+        "Alternative Rock", "Downtempo", "Dark Wave", "Psychedelic Rock"
+    ]
+
     function _finishScan() {
-        // The service's extra record fields (MpdService phase 2): length and year.
+        const pool = root._mockGenrePool;
+        const gMap = ({});
+        const gOrder = [];
+        // The service's extra record fields (MpdService phase 2): length, year, and genres.
         for (let d = 0; d < root._albumDirs.length; ++d) {
-            root._albumDirs[d].duration = root._albumDuration(root._albumDirs[d]);
-            root._albumDirs[d].year = root._albumYear(d);
-            root._albumDirs[d].date = String(root._albumDirs[d].year);
+            const rec = root._albumDirs[d];
+            rec.duration = root._albumDuration(rec);
+            rec.year = root._albumYear(d);
+            rec.date = String(rec.year);
+            const g1 = pool[d % pool.length];
+            const g2 = pool[(d * 3 + 5) % pool.length];
+            rec.genres = g2 !== g1 ? [g1, g2] : [g1];
+            rec.genre = g1;
+            for (let gi = 0; gi < rec.genres.length; ++gi) {
+                const gn = rec.genres[gi];
+                if (!gMap[gn]) {
+                    gMap[gn] = { name: gn, albumCount: 0, songCount: 0, duration: 0 };
+                    gOrder.push(gn);
+                }
+                gMap[gn].albumCount++;
+                gMap[gn].songCount += rec.songCount || 0;
+                gMap[gn].duration += rec.duration || 0;
+            }
         }
         root.albums = root._albumDirs;
         // How long each record is, which is what `albumProgress` is measured
@@ -625,26 +653,14 @@ Item {
         root._dirSongs = sizes;
         root._recomputeAlbumRun();
         root._rebuildArtists();
-        root.genres = [
-            {
-                name: "Electronic",
-                songCount: 128
-            },
-            {
-                name: "Shoegaze",
-                songCount: 96
-            },
-            {
-                name: "Soundtrack",
-                songCount: 141
-            },
-            {
-                name: "Rock",
-                songCount: 62
-            }
-        ];
+        const gs = [];
+        for (let k = 0; k < gOrder.length; ++k)
+            gs.push(gMap[gOrder[k]]);
+        gs.sort((x, y) => x.name.localeCompare(y.name));
+        root.genres = gs;
         root._seatLists();
         root.libraryLoading = false;
+        root.libraryRevision++;
         if (root.queue.length === 0 && root.albums.length > 0)
             root.loadAlbumIntoQueue(0);
     }
@@ -660,18 +676,22 @@ Item {
             const e = byArtist[a] || (byArtist[a] = {
                 albums: 0,
                 songs: 0,
-                duration: 0
+                duration: 0,
+                genre: ""
             });
             e.albums++;
             e.songs += root._albumDirs[i].songCount || 0;
             e.duration += root._albumDirs[i].duration || 0;
+            if (!e.genre && root._albumDirs[i].genre)
+                e.genre = root._albumDirs[i].genre;
         }
         if (root.artistsIncludeLoose)
             for (let j = 0; j < root._looseFiles.length; ++j) {
                 const n = root._looseFiles[j].artist;
                 const e2 = byArtist[n] || (byArtist[n] = {
                     albums: 0,
-                    songs: 0
+                    songs: 0,
+                    genre: ""
                 });
                 e2.songs++;
             }
@@ -682,6 +702,7 @@ Item {
                 albumCount: byArtist[k].albums,
                 songCount: byArtist[k].songs,
                 duration: byArtist[k].duration || 0,
+                genre: byArtist[k].genre || "",
                 loose: byArtist[k].albums === 0
             });
         arts.sort((x, y) => x.name.localeCompare(y.name));
@@ -1441,6 +1462,9 @@ Item {
         root.queue = q;
     }
     function playNextAlbum(albumArtist, album) { root.songsOfAlbum(albumArtist, album, songs => root.playNextSongs(songs)); }
+    function appendArtist(name) {
+        root.songsOfArtist(name, songs => root._appendSongs(songs));
+    }
     function playArtist(name) {
         root.songsOfArtist(name, songs => {
             root.clearQueue();
@@ -1455,17 +1479,20 @@ Item {
         return out;
     }
     function albumsOfGenre(name, cb) {
+        const fold = String(name || "").trim().toLowerCase();
         const out = [];
-        for (let i = 0; i < root.albums.length; ++i)
-            if (root._genreOfAlbum(i) === name)
-                out.push(root.albums[i]);
+        for (let i = 0; i < root.albums.length; ++i) {
+            const al = root.albums[i];
+            const gs = al.genres;
+            if (gs && gs.length > 0) {
+                for (let j = 0; j < gs.length; ++j)
+                    if (String(gs[j] || "").trim().toLowerCase() === fold) { out.push(al); break; }
+            } else if (String(al.genre || "").trim().toLowerCase() === fold) {
+                out.push(al);
+            }
+        }
         if (cb)
             cb(out);
-    }
-    // A stable pretend genre per album, so the same album is always in the
-    // same one: a mock that reshuffles its own library is unusable.
-    function _genreOfAlbum(i) {
-        return root.genres.length === 0 ? "" : root.genres[i % root.genres.length].name;
     }
 
     function appendGenre(name) {
@@ -1479,6 +1506,9 @@ Item {
         root.appendGenre(name);
         root.playState = "play";
     }
+    function playNextGenre(name) {
+        root.songsOfGenre(name, songs => root.playNextSongs(songs));
+    }
     function appendPlaylist(name) {
         root.songsOfPlaylist(name, songs => root._appendSongs(songs, name));
     }
@@ -1491,6 +1521,9 @@ Item {
             root._seat(0);
             root.playState = "play";
         });
+    }
+    function playNextPlaylist(name) {
+        root.songsOfPlaylist(name, songs => root.playNextSongs(songs));
     }
 
     function songsOfGenre(name, cb) {

@@ -3,13 +3,12 @@ pragma ComponentBehavior: Bound
 import QtQuick
 
 import "../common/components"
-import "../common/theme"
 
 // =============================================================================
-// AuthPill.qml -- the auth card on its own raised box: what AuthPillWindow puts
+// AuthPill.qml -- the auth card on a plate of its own (ShellPlate): what AuthPillWindow puts
 // on the Overlay layer over a fullscreen window, and what a mockup stands in
 // for that window with. The box is the card plus a padding on every side; its
-// size is its own (width/height), the drop shadow lies outside it.
+// size is its own (width/height), its ring and shadow lie outside it.
 //
 // It eases in (presence only) when it appears. Whatever the pointer must be
 // over to arm the card is this whole box (`armTarget`), not just the card.
@@ -24,9 +23,10 @@ Item {
     property var look: null
     property real boxWidth: 380
     property real padding: 12
-    property real radius: 14
+    // the pill's px per frame px (its scale ratio): the plate's ring and shadow stay a popup's
+    property real ratio: 1
     property string fontFamily: "Inter"
-    readonly property alias card: card
+    readonly property alias card: authCard
 
     width: pill.boxWidth
     height: Math.ceil(card.implicitHeight + 2 * pill.padding)
@@ -41,21 +41,13 @@ Item {
     Component.onCompleted: pill._in = 1
     opacity: pill._in
 
-    ShadowBox {
+    ShellPlate {
         anchors.fill: parent
-        raised: true
-        shadowToAlpha: true
-        baseRadius: pill.radius
-        surfaceColor: "transparent"
-        backgroundColor: Theme.surface
-        bevelColor: Theme.bevel
-        shadowColor: Theme.shadowDeep
-        bevelWidth: 1.5
-        shadowWidth: 8
+        ratio: pill.ratio
     }
 
     AuthCard {
-        id: card
+        id: authCard
         x: pill.padding
         y: pill.padding
         width: pill.width - 2 * pill.padding
@@ -66,7 +58,6 @@ Item {
         look: pill.look
         showHeader: true
         armTarget: pill
-        ground: Theme.surface
         fontFamily: pill.fontFamily
         fieldHeight: pill.look ? pill.look.pillFieldHeight : 44
         fieldRadius: pill.look ? pill.look.pillFieldRadius : 22

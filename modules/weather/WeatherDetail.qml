@@ -396,8 +396,10 @@ Item {
     property var _F: null
     function _refreshF() {
         const cfg = root.service ? root.service.config : null;
-        root._F = WM.format(cfg && cfg.units ? cfg.units : ({}));
+        root._F = WM.format(cfg && cfg.units ? cfg.units : ({}), root._zone);
     }
+    readonly property string _zone: root._model && root._model.zone ? root._model.zone : ""
+    on_ZoneChanged: root._refreshF()
     onServiceChanged: {
         root._refreshF();
         root._takeModel(root.service ? root.service.model : null);
@@ -587,7 +589,6 @@ Item {
     // =========================================================================
     component Card: ShadowBox {
         baseRadius: root.cardRadius
-        surfaceColor: Theme.surface
         backgroundColor: Theme.listBox
         bevelColor: root.cardBevelColor
         shadowColor: Theme.border
@@ -639,7 +640,6 @@ Item {
             opacity: chip.selectedF
             visible: opacity > 0.001
             baseRadius: root.chipRadius
-            surfaceColor: Theme.listBox
             backgroundColor: Theme.headerBox
             bevelColor: root.cardBevelColor
             shadowColor: Theme.headerBoxShadow
@@ -1146,11 +1146,9 @@ Item {
             trackBevelWidth: root.insetBevelWidth
             trackShadowWidth: root.insetShadowWidth
             trackShadowFalloff: root.insetShadowFalloff
-            trackSurfaceColor: Theme.surface
             trackBevelColor: root.cardBevelColor
             trackShadowColor: Theme.border
             trackBackgroundColor: Theme.listBox
-            pillSurfaceColor: Theme.listBox
             pillBevelColor: Theme.accentBevel
             pillShadowColor: Theme.shadowDeep
             pillBackgroundColor: Theme.accent

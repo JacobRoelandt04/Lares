@@ -58,7 +58,7 @@ FocusScope {
     // What opens a link: "ctrl" (Ctrl+click) or "click" (a plain one does too; in the line being edited it puts the caret).
     property string linkClick: "ctrl"
     property string fontFamily: "Inter"
-    property string monoFamily: "Consolas"
+    property string monoFamily: Fonts.mono
     property real bodySize: 12
     property real monoSize: 12
     property real titleSize: 22
@@ -591,13 +591,7 @@ FocusScope {
             return;
         }
         if (!doc.readOnly && !ctrl && (k === Qt.Key_Backspace || k === Qt.Key_Delete || (e.text.length > 0 && e.text.charCodeAt(0) >= 32))) {
-            doc.breakUndoGroup();
-            const text = k === Qt.Key_Backspace || k === Qt.Key_Delete ? "" : e.text;
-            const end = doc.replace(r[0].line, r[0].col, r[1].line, r[1].col, text, {
-                kind: text ? "type" : "del"
-            });
-            doc.setCaret(end);
-            ed.afterCaretMove(true, false);
+            ed._typeOver(r, k === Qt.Key_Backspace || k === Qt.Key_Delete ? "" : e.text);
             return;
         }
         const row = vp.delegateFor(doc.caret.line);
@@ -605,9 +599,26 @@ FocusScope {
         if (row)
             ed.keyPressed(row, e);
     }
+    function _typeOver(r, text) {
+        const doc = ed.doc;
+        doc.breakUndoGroup();
+        const end = doc.replace(r[0].line, r[0].col, r[1].line, r[1].col, text, {
+            kind: text ? "type" : "del"
+        });
+        doc.setCaret(end);
+        ed.afterCaretMove(true, false);
+    }
     Item {
         id: spanKeys
         Keys.onPressed: e => ed._spanKey(e)
+        KeySink {
+            onTyped: text => {
+                const r = ed._selRange();
+                ed.leaveSpan();
+                if (!ed.doc.readOnly)
+                    ed._typeOver(r, text);
+            }
+        }
     }
 
     function _applySelection(row) {
@@ -2052,7 +2063,6 @@ FocusScope {
             // Carved into whatever the ground is -- a coloured note tints it --
             // so every band is a translucent shade (Mix.carve), equal to the
             // opaque colours over the plain surface.
-            surfaceColor: "transparent"
             bevelColor: ed.carveBevel
             shadowColor: ed.carveShadow
             backgroundColor: blockBox.r && blockBox.r.kind === "callout" ? Mix.c(ed.sunk(Theme.listBox), ed.calloutColor(blockBox.r.co), 0.1) : ed.sunk(Theme.panelSunk)
@@ -2268,8 +2278,6 @@ FocusScope {
             bevelWidth: 1.5
             shadowWidth: 5
             // Floats over the text: its shadow falls to alpha.
-            shadowToAlpha: true
-            surfaceColor: Theme.surface
             bevelColor: Theme.buttonBevel
             shadowColor: Theme.buttonShadow
             backgroundColor: Theme.buttonPlateau

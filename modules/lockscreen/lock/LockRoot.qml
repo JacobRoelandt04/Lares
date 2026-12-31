@@ -19,7 +19,7 @@ import "VeilBag.js" as VeilBag
 //  - The ONE place `locked` is written false is _release(), reached only from
 //    the unlock sequence that AuthController.succeeded starts.
 //  - Nothing the shell says (ShellLink) starts, skips or shortens that
-//    sequence beyond the 600 ms floor; the whole thing is capped at 800 ms.
+//    sequence beyond the hold. The cap bounds the time to request release.
 //  - The surface component (LockSurface) is trivially creatable: Quickshell
 //    UNLOCKS the session if it fails to create on a hotplugged output.
 //  - The lock does not reload (settings.watchFiles false in shell.qml).
@@ -42,11 +42,10 @@ import "VeilBag.js" as VeilBag
 //
 // THE UNLOCK: AuthController.succeeded -> phase "unlocking" (the shell hears
 // it and retracts its popup), HyprSettings.prepareUnlock(), every surface's
-// DesktopLayer begins fading to the live desktop; the session is released when
-// the shell says `retracted` OR 600 ms have passed (whichever first) AND every
-// layer has faded, but never later than 800 ms after the win. Then
-// `locked = false`, `LARESLOCK unlocked`, `bye`, and the process quits 200 ms
-// later: an unlock_and_destroy that is not flushed leaves the session lockdead.
+// veil clears over the live desktop. Release after the layers fade and
+// the shell retracts or the hold expires. Keep the Wayland connection alive
+// until Hyprland confirms release. An exit without confirmation tells the
+// supervisor to put a locker back on the still locked session.
 // =============================================================================
 Scope {
     id: root
@@ -326,7 +325,7 @@ Scope {
     // and not interactive (1) in every other moment, so a shell that is not lock-aware can never be clicked over a locked screen.
     readonly property bool shellOver: root.link.connected && stateObj.phase === "locked" && root.surfaces.length > 0
         && root.surfaces.every(s => root.link.shownScreens.indexOf(s.screenName) >= 0)
-    onShellOverChanged: console.log("LARESLOCK shell " + (root.shellOver ? "on" : "off"))
+    onShellOverChanged: console.info("LARESLOCK shell " + (root.shellOver ? "on" : "off"))
 
     function _onSecure() {
         if (!root.lock || !root.lock.secure || stateObj.phase !== "locking")
@@ -334,7 +333,7 @@ Scope {
         stateObj.lockedAt = Date.now();
         stateObj.veilAt = 0;
         stateObj.phase = "locked";
-        console.log("LARESLOCK secure");
+        console.info("LARESLOCK secure");
         // Hyprland has drawn the lock on every output and draws no workspace from now on: the cover is not seen again
         root._coverDone = true;
     }
@@ -380,7 +379,7 @@ Scope {
     function _rekey(why) {
         if (root._unlocking || root._released || rekeyQuit.running)
             return;
-        console.log("LARESLOCK rekey " + why);
+        console.info("LARESLOCK rekey " + why);
         rekeyQuit.start();
     }
     Timer {
@@ -431,8 +430,7 @@ Scope {
         // Timers first: nothing optional below may keep the release from coming.
         floor.start();
         cap.start();
-        // (xray comes on in each DesktopLayer, shortly before its fade: beneath a
-        // lock that is still opaque. A surface with no layer asks for it itself.)
+        // The first surface asks for xray. All layers share its reply.
         for (const s of root.surfaces) {
             try {
                 s.beginUnlock();
@@ -462,8 +460,7 @@ Scope {
     Timer {
         id: cap
         // THE FAIL-SAFE: the hold, the fade and a margin. Whatever stalls (a
-        // layer that never fades, a call that never returns), the session is
-        // released by then.
+        // layer that never fades, a call that never returns), request release by then.
         interval: configObj.unlockHoldMs + configObj.unlockMs + 400
         onTriggered: root._release("cap")
     }
@@ -478,16 +475,45 @@ Scope {
         // means there is nothing to release, and the process just goes.)
         if (root.lock)
             root.lock.locked = false;
-        console.log("LARESLOCK unlocked");
-        console.log("LARESLOCK release " + why);
+        console.info("LARESLOCK release " + why);
         linkObj.sendBye();
         root._hypr("restore");
-        quitTimer.start();
+        checkRelease.start();
+    }
+
+    // locked and secure both go false locally before Hyprland processes
+    // unlock_and_destroy. Disconnecting in that gap can discard the request.
+    // The IPC reply can overtake Wayland, so retry before giving up.
+    ProcLane {
+        id: lockStatus
+        timeoutMs: 3000
     }
     Timer {
-        id: quitTimer
-        interval: 200
-        onTriggered: Qt.quit()
+        id: checkRelease
+        property int attempts: 0
+        interval: 100
+        onTriggered: {
+            checkRelease.attempts++;
+            lockStatus.run(["hyprctl", "-j", "locked"], result => {
+                let locked = null;
+                if (result.code === 0) {
+                    try {
+                        locked = JSON.parse(result.out).locked;
+                    } catch (e) {}
+                }
+                if (locked === false) {
+                    console.info("LARESLOCK unlocked");
+                    Qt.quit();
+                    return;
+                }
+                console.info("LARESLOCK release check " + checkRelease.attempts
+                    + (locked === true ? ": still locked" : ": no valid reply"));
+                if (checkRelease.attempts < 3)
+                    checkRelease.start();
+                else
+                    Qt.quit();  // no success marker, so the supervisor takes over
+            });
+        }
     }
 
     Component.onCompleted: {
@@ -498,7 +524,7 @@ Scope {
         keysObj.refresh();
         authObj.begin();
         if (root.afterPid > 0) {
-            console.log("LARESLOCK ready: waiting for lock " + root.afterPid + " to go");
+            console.info("LARESLOCK ready: waiting for lock " + root.afterPid + " to go");
             afterWait.running = true;
         }
         if (root.boot)

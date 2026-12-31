@@ -8,13 +8,13 @@ import "../../common/theme"
 import "AerialFacts.js" as Facts
 
 // =============================================================================
-// AerialLabel.qml -- the AX210's label as LIVE QML, laid on the shield's plane (the card's own frame: the scene puts it under the camera's affine map, which follows the
+// AerialLabel.qml -- the Wi-Fi card's label as LIVE QML, laid on the shield's plane (the card's own frame: the scene puts it under the camera's affine map, which follows the
 // card when it tilts; crisp text, a hole in the board where the label is). Units: 1 design px = 1/`kPx` mm of the label, the scene scales it. The text reads along +x.
 //
 // THREE BANDS (round 3; AerialGeometry LABEL_HEAD / LABEL_BT / LABEL_ZONE, here label-local mm):
-//   the HEAD        Intel's name line and the MAIN / AUX marks under the two connectors
+//   the HEAD        the card's name line and the MAIN / AUX marks under the two connectors
 //   the BLUETOOTH   the CONNECTED devices (`label.bt`): one = a large row (glyph, name, percent, the parts under it), two = two rows, three or four = a 2 x 2 grid, more = three
-//                   and "+n". With none it carries Intel's small print (part numbers, the real MACs, the Data Matrix), faint. A row keeps its identity (its address) while the
+//                   and "+n". With none it carries the card's small print (its part numbers where they are known, the real MACs, the Data Matrix), faint. A row keeps its identity (its address) while the
 //                   zone reorganises: places and sizes ease on ONE clock (`_m`, 260 ms OutCubic), a row that comes or goes only fades (160 ms), words swap at once.
 //   the WI-FI       what is docked: the name over the full width (it shrinks to fit, then a MIDDLE cut keeps the telling end), band . channel . standard, dBm . rate, and
 //                   "via NL . NL#42" with a small shield while tunnelled; a dashed drop hint when nothing is docked.
@@ -50,8 +50,9 @@ Item {
     property color pulseColour: "#4480F4"         // the cloud's hue (its front mirrored in the chrome)
     property color plateInk: "#2B2D33"            // Blueprint: the drafted plate's frame
     property bool lip: true                       // the engraving's pale lip (Material)
-    property string wfm: "F44EE394DA40"           // the real Wi-Fi MAC (no colons), from the service's facts
-    property string bdm: "F44EE394DA44"
+    property string wfm: ""                       // the real Wi-Fi MAC (no colons), from the service's facts
+    property string bdm: ""
+    property var card: ({ name: "", model: "", fcc: "", print: [] })      // what is printed on the card (Machine.wifi)
     property var label: ({ docked: false, name: "", lineA: "", lineB: "", via: "", hint: true, vpn: false, bt: [] })
     property string fontFamily: "Inter"
     property bool animate: true                   // false: every clock snaps (a gate, a popup that opens)
@@ -183,7 +184,7 @@ Item {
     }
 
     // =============================================================================
-    // the head: Intel's name, MAIN (a solid triangle, the LEFT connector's) and AUX (an outline one)
+    // the head: the card's name, MAIN (a solid triangle, the LEFT connector's) and AUX (an outline one)
     // =============================================================================
     Item {
         id: headBox
@@ -191,8 +192,20 @@ Item {
         y: root._t(root.head[1])
         width: root._t(root.head[2] - root.head[0])
         height: root._t(root.head[3] - root.head[1])
-        Line { mx: root.padX - root.head[0]; my: 0.12; msize: 1.05; text: "Intel® Wi-Fi 6E AX210"; font.bold: true }
-        Line { mx: root.padX - root.head[0]; my: 1.52; msize: 0.72; text: "Model: AX210NGW"; opacity: 0.7 }
+        Line {
+            // a long name is set smaller: it ends before the MAIN mark
+            mx: root.padX - root.head[0]
+            my: 0.12
+            msize: 1.05
+            text: root.card.name
+            font.bold: true
+            width: root._t(headBox.mainX - 1.2 - mx)
+            height: implicitHeight
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: 4
+            verticalAlignment: Text.AlignVCenter
+        }
+        Line { mx: root.padX - root.head[0]; my: 1.52; msize: 0.72; text: "Model: " + root.card.model; visible: root.card.model !== ""; opacity: 0.7 }
         // the marks stand under the two connectors (card-local x 15.35 and 19.85; AUX's is pulled in from the label's edge)
         readonly property real mainX: 15.35 - root.originX - root.head[0]
         readonly property real auxX: 18.55 - root.originX - root.head[0]
@@ -389,16 +402,23 @@ Item {
         width: root._t(root._zw)
         height: root._t(root._zh)
 
-        // ---- Intel's small print (no device connected) ----
+        // ---- the card's small print (no device connected) ----
         Item {
             anchors.fill: parent
             opacity: 0.5 * (1 - root.devT)
             visible: opacity > 0.005
-            Line { mx: root.padX - root.btZone[0]; my: 0.42; msize: 0.82; text: "T P/N: G86C00080410" }
-            Line { mx: root.padX - root.btZone[0]; my: 1.56; msize: 0.82; text: "SPS: M27269-005 0A" }
-            Line { mx: root.padX - root.btZone[0]; my: 2.70; msize: 0.82; text: "WFM: " + root.wfm }
-            Line { mx: root.padX - root.btZone[0]; my: 3.84; msize: 0.82; text: "BDM: " + root.bdm }
-            Line { mx: root.padX - root.btZone[0]; my: 4.98; msize: 0.82; text: "FRU P/N: 5W10V25784" }
+            // the card's own numbers where they are known, and the two addresses where they stand on a real label: third and fourth
+            Repeater {
+                model: root.card.print.slice(0, 2).concat(root.wfm !== "" ? ["WFM: " + root.wfm] : [], root.bdm !== "" ? ["BDM: " + root.bdm] : [], root.card.print.slice(2))
+                Line {
+                    required property string modelData
+                    required property int index
+                    mx: root.padX - root.btZone[0]
+                    my: 0.42 + 1.14 * index
+                    msize: 0.82
+                    text: modelData
+                }
+            }
             // the small Data Matrix (a fixed pattern: finder L on two edges, clock dashes on the others, the rest by a fixed hash of the MACs)
             Shape {
                 id: dm
@@ -441,7 +461,8 @@ Item {
             Ink {
                 x: root._t(root._zw - (root.padX - root.btZone[0])) - width
                 y: root._t(5.0)
-                text: "FCC ID: PD9AX210NG"
+                text: "FCC ID: " + root.card.fcc
+                visible: root.card.fcc !== ""
                 font.pixelSize: root._px(0.62)
             }
         }

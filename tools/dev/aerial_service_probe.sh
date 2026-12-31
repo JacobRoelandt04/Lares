@@ -20,6 +20,9 @@
 #     deafkeyring    an opened keyring asks nothing again                              -> keyring.open.asks.again FAILS
 #     shutbusy       the shut beat reads the dBm and folds every fact for it           -> beat.shut.says.the.rates.alone FAILS
 #     resetlost      counters that start over drop what the last sample missed        -> beat.open.has.every.byte FAILS
+#     noexclude      excluded traffic bytes are not subtracted                        -> exclude.subtracts.cast FAILS
+#     sidebyside     two VPNs that both carry all traffic stand side by side          -> vpn.proton.takes.the.other.down FAILS
+#     mutevpn        a VPN that ends without coming up says nothing                   -> vpn.end.says.why FAILS
 #     persist        an error is never pruned: it stays in a fact a part would draw    -> error.cause.gone.net FAILS
 #
 # Nothing here touches the machine: private XDG dirs, a stub for the helper, a fake adapter, a stub opener, `true` for rfkill and pactl.
@@ -30,7 +33,7 @@ NAME=AERIAL_SERVICE
 if [ "${ARM:-}" = all ] && [ -z "${AS_INNER:-}" ]; then
     . tools/dev/result_lib.sh
     bad=0
-    for a in ${ONLY_ARMS:-noparity trustall flap portalrace dummyprimary dayms pile persist fastestalways nopersistfast noretest quietshown deafkeyring shutbusy resetlost}; do
+    for a in ${ONLY_ARMS:-noparity trustall flap portalrace dummyprimary dayms pile persist fastestalways nopersistfast noretest quietshown deafkeyring shutbusy resetlost noexclude sidebyside mutevpn}; do
         sb="/tmp/lares-sbx-aerial-s-arm-$a"
         res=$(ARM=$a SANDBOX="$sb" SCRATCH="${SCRATCH:-}" ONLY_ARMS='' bash tools/dev/aerial_service_probe.sh 2>&1)
         rm -rf "$sb"
@@ -80,7 +83,7 @@ PY
     case "$ARM" in
         noparity) arm $D/AerialMock.qml '    function btRename(a: string, name: string): void { root._btMap(a, d => Object.assign(d, { name: name })); }
 ' '' ;;
-        trustall) arm $D/AerialModel.js '    return !!map && map[uuid] === true;' '    return !map || map[uuid] !== false;' ;;
+        trustall) arm $D/AerialModel.js '    return absent === true;' '    return true;' ;;
         flap) arm $D/AerialModel.js '    if (prev !== 0 && prev !== 1 && prev !== 2 && prev !== 3) {' '    if (true) {' ;;
         portalrace) arm $D/AerialModel.js '    if (i.portal === true || i.netPad === "warn") return "wait-portal";      // a login page is up: no tunnel before the login
 ' '' ;;
@@ -112,6 +115,10 @@ PY
         resetlost) arm $D/AerialService.qml '        if (usageOn && over)
 ' '        if (false)
 ' ;;
+        sidebyside) arm $D/AerialService.qml '                if (v.uuid !== uuid && v.full && on(v.state))' '                if (false)' ;;
+        mutevpn) arm $D/AerialService.qml '        if (user || !v)
+            return;' '        return;' ;;
+        noexclude) arm $D/AerialModel.js '    var dExTx = sameGen && cur.exTx >= prev.exTx ? cur.exTx - prev.exTx : 0;' '    var dExTx = 0;' ;;
         *) echo "unknown ARM $ARM"; exit 2 ;;
     esac
 fi
@@ -131,6 +138,69 @@ printf '#!/bin/sh\necho "$@" >> "%s/netwatch.args"\n[ "$1" = start ] && [ -e "%s
 echo '5000.00 0.00' > "$OUT/proc/uptime"
 echo '{"theme":"eva","mode":"light"}' > "$OUT/xdg/config/theme/state.json"
 echo '{}' > "$OUT/serverlist.json"
+echo '{}' > "$OUT/ltop_counters.json"
+: > "$OUT/ltop.log"
+python3 - "$OUT/ltop.sock" "$OUT/ltop_counters.json" "$OUT/ltop.log" <<'PY' &
+import json, os, socket, sys, threading
+sock_path, cnt_path, log_path = sys.argv[1:4]
+if os.path.exists(sock_path):
+    os.unlink(sock_path)
+srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+srv.bind(sock_path)
+srv.listen(8)
+state = {"gen": 0, "rules": None}
+lock = threading.Lock()
+def log(o):
+    with lock:
+        with open(log_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(o) + "\n")
+def read_ifaces():
+    try:
+        with open(cnt_path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+def handle(c):
+    log({"ev": "connect"})
+    f = c.makefile("rwb", buffering=0)
+    try:
+        f.write((json.dumps({"t": "hello", "v": 2, "netExclude": True}) + "\n").encode())
+        for raw in f:
+            line = raw.decode("utf-8", "replace").strip()
+            if not line:
+                continue
+            m = json.loads(line)
+            log(m)
+            cmd = m.get("cmd")
+            if cmd == "exclude":
+                with lock:
+                    if m.get("rules") != state["rules"]:
+                        state["rules"] = m.get("rules")
+                        state["gen"] += 1
+                    g = state["gen"]
+                f.write((json.dumps({"t": "exclude", "ok": True, "supported": True, "gen": g, "ifaces": read_ifaces()}) + "\n").encode())
+            elif cmd == "excludePoll":
+                with lock:
+                    g = state["gen"]
+                f.write((json.dumps({"t": "exclude", "ok": True, "supported": True, "gen": g, "ifaces": read_ifaces()}) + "\n").encode())
+    except Exception:
+        pass
+    finally:
+        log({"ev": "disconnect"})
+        try:
+            c.close()
+        except Exception:
+            pass
+while True:
+    try:
+        conn, _ = srv.accept()
+        threading.Thread(target=handle, args=(conn,), daemon=True).start()
+    except Exception:
+        break
+PY
+ltop_pid=$!
+trap 'kill "$ltop_pid" 2>/dev/null; wait "$ltop_pid" 2>/dev/null' EXIT
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$OUT/ltop.sock" ] && break; sleep 0.05; done
 REAL_AERIAL="${HOME}/.local/state/lares/aerial"
 # The user's OWN deployed shell runs aerial and writes usage.json there on its own beat (2026-11-20: a live helper falsely failed this
 # check). Compare everything else; usage.json only while no deployed aerial-helper of this user is running.
@@ -156,6 +226,8 @@ if kill -0 "$qpid" 2> /dev/null; then
     kill "$qpid" 2> /dev/null; sleep 1; kill -9 "$qpid" 2> /dev/null
 fi
 wait "$qpid" 2> /dev/null
+kill "$ltop_pid" 2> /dev/null; wait "$ltop_pid" 2> /dev/null
+trap - EXIT
 
 rl_clean "$log" | grep -a -oE 'qml: AS .*' | sed 's/^qml: //'
 if ! rl_has "$log" 'qml: AS DONE (PASS|FAIL)'; then

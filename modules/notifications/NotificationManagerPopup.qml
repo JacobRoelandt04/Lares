@@ -731,7 +731,7 @@ Item {
         // button has gone.
         title: root._totalAll === 0 && !header.undoing && header.buttonFraction < 0.001 ? root.emptyTitle : root.title
         query: root.filter
-        dnd: root.service ? !!root.service.dnd : false
+        dnd: root.service ? (root.service.dndActive !== undefined ? !!root.service.dndActive : !!root.service.dnd) : false
         present: root._clearable > 0 || header.undoing
         animatePresence: root._ready
         undoText: root.undoText
@@ -740,7 +740,6 @@ Item {
         buttonMs: root.buttonMs
         buttonGap: root.buttonGap
         fontFamily: root.fontFamily
-        surfaceColor: root.surfaceColor
         titleSize: root.style ? root.style.managerTitleSize : 16
         dndLabelSize: root.style ? root.style.dndLabelSize : 11
         searchGlyphSize: root.style ? root.style.searchGlyphSize : 14
@@ -750,7 +749,11 @@ Item {
         titleGap: root.style ? root.style.titleGap : 12
         searchGlyphGap: root.style ? root.style.searchGlyphGap : 6
         onDndToggled: on => {
-            if (root.service)
+            if (!root.service)
+                return;
+            if (typeof root.service.setDnd === "function")
+                root.service.setDnd(on);
+            else
                 root.service.dnd = on;
         }
         onClearAllClicked: root.clearAll()
@@ -1531,5 +1534,8 @@ Item {
             root.filter += event.text;
             event.accepted = true;
         }
+    }
+    KeySink {
+        onTyped: text => root.filter += text
     }
 }

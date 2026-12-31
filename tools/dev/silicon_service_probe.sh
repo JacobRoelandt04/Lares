@@ -5,7 +5,7 @@
 #   HELPER=real tools/dev/silicon_service_probe.sh     the same, against the REAL helper in test mode -- built from the
 #                                                  tree (cargo build --release into a private target dir, so a
 #                                                  half-edited helper is found out and a stale binary never used)
-#   PHASES="nohelper" tools/dev/silicon_service_probe.sh    a subset (main hidden nohelper mock boot mux update)
+#   PHASES="nohelper" tools/dev/silicon_service_probe.sh    a subset (main hidden nohelper mock boot mux update fan amd daemon daemonhelper)
 #   HELPER_SRC=<dir>   build the helper from this copy instead of helpers/silicon_helper (a `git archive` of HEAD,
 #                      when the tree's own is mid-edit)
 #   ARM=<name>      a fault put into the SANDBOX copy of the data layer; the run must end FAIL
@@ -107,6 +107,28 @@
 #     bootapply    the service also APPLIES the profile when it stores it (the profile would change as the shell starts)
 #                                                                -> boot-no-apply-start FAILS
 #
+#   a machine with one graphics chip (phase one):
+#     chipdeaf     the chip's own files are read once, when the popup opens    -> one: "another load is followed" times out
+#     chipshut     the reading stays when the popup closes                     -> one: "the popup closes" times out
+#     chipmaker    nvidia-smi is asked whoever made the card                   -> one-no-smi FAILS
+#     chipsleep    a chip that only counts its sleep has no load               -> one: "a chip that only counts its sleep" times out
+#   an AMD laptop (phase amd):
+#     noboostknob  the poller does not look at cpufreq's boost             -> turbo switched off outside: the step times out
+#     noplugask    a plug switches by the last source's range              -> the profile by power is refused: the step times out
+#     nosleepagain the firmware's limits are not written again after a sleep -> the sleep step times out
+#     stalelimit  a limit the kernel still says is taken as in force      -> amd-outside FAILS
+#     lowestspeed  a profile's powersave goes to the generic governors     -> the last step times out
+#
+#   power-profiles-daemon (phase daemon):
+#     ppdalways    the daemon is asked beside a helper that has profiles   -> invariant.ppd-never-beside-the-helper FAILS   (phase main)
+#     ppdnosettle  a switch goes out at once, no settle                    -> ppd-burst-one-switch FAILS
+#     ppddeaf      nobody listens to the daemon's signals                  -> the laptop's key: the step times out
+#     ppdnoread    a switch is believed without reading it back            -> a switch that is not done is never told
+#     ppdsilent    a refusal is not surfaced                               -> ppd-refused FAILS
+#     ppdnews      the shell's own switches count as another program's     -> ppd-burst-one-switch FAILS (an OSD for a switch made here)
+#     ppdnothing   the two profiles that do nothing are offered            -> the machine where it has nothing to set: the step times out
+#     ppdlost      a daemon that is gone keeps its profiles                -> the daemon goes: the step times out
+#
 # WHAT RUNS. A PRIVATE session bus (tools/dev/notifications_bus.sh: no service directories, so nothing is
 # ever activated) with the cardwire stand-in on it (tools/dev/stubs/silicon/cardwire_stub.py); a COPY of
 # tools/dev/fixtures/silicon/data (this machine's captured /sys with the volatile files added) that the
@@ -150,10 +172,11 @@ NAME=SILICON-SERVICE
 if [ "${ARM:-}" = all ] && [ -z "${SSP_INNER:-}" ]; then
     . tools/dev/result_lib.sh
     bad=0
-    for a in ${ONLY_ARMS:-noplug norebase nosmigate nosettle silentwrite noexternal statuspoll freebattery noknobs resumeapply holdstays nofallback smiasleep noacsignal nostall stallsticks stallnow cpustrand limitflip limitown resumelimit resumewindow noreassert fullopen silentmux ignorestale autokeep deafclick noprompt twice unmarked earlyopen noholdreal nomemory noafterapply afterguess afterlost noupower noevent noresumeup leaveedge upthrottle upsilent upnocheck upemptyweek dockcounts nomonitor eventscan norefreshdisplay nosession nosessionlogin afterreply afterreplymock nopower nopgap nopdebounce noignorecfg ownsmi rawcores noshutholders noboot bootapply noload nokick nobaseline kickmanual viashown cardwireonly noargv}; do
+    for a in ${ONLY_ARMS:-noplug norebase nosmigate nosettle silentwrite noexternal statuspoll freebattery noknobs resumeapply holdstays nofallback smiasleep noacsignal nostall stallsticks stallnow cpustrand limitflip limitown resumelimit resumewindow noreassert fullopen silentmux ignorestale autokeep deafclick noprompt twice unmarked earlyopen noholdreal nomemory noafterapply afterguess afterlost noupower noevent noresumeup leaveedge upthrottle upsilent upnocheck upemptyweek dockcounts nomonitor eventscan norefreshdisplay nosession nosessionlogin afterreply afterreplymock nopower nopgap nopdebounce noignorecfg ownsmi rawcores noshutholders noboot bootapply noload nokick nobaseline kickmanual viashown cardwireonly noargv noboostknob noplugask nosleepagain stalelimit lowestspeed chipdeaf chipshut chipmaker chipsleep}; do
         sb="/tmp/lares-sandbox-silicon-${SILICON_STREAM:-data}-arm-$a"
         case "$a" in autokeep | deafclick | noprompt | twice | unmarked | earlyopen | noafterapply | afterguess | afterlost | nosessionlogin | afterreply) ph=mux ;;
-            afterreplymock) ph=mock ;; noholdreal) ph=update ;; noboot | bootapply) ph=boot ;; noload | nokick | nobaseline | kickmanual | viashown) ph=fan ;; *) ph=main ;; esac
+            afterreplymock) ph=mock ;; noholdreal) ph=update ;; noboot | bootapply) ph=boot ;; noload | nokick | nobaseline | kickmanual | viashown) ph=fan ;;
+            noboostknob | noplugask | nosleepagain | stalelimit | lowestspeed) ph=amd ;; chip*) ph=one ;; ppdalways) ph=main ;; ppd*) ph=daemon ;; *) ph=main ;; esac
         res=$(ARM=$a SANDBOX="$sb" SCRATCH="${SCRATCH:-}" HELPER="${HELPER:-}" PHASES="${PHASES:-$ph}" ONLY_ARMS='' bash tools/dev/silicon_service_probe.sh 2>&1)
         rm -rf "$sb"
         if rl_isnoresult "$res"; then
@@ -218,9 +241,30 @@ PY
             echo "ARMED $ARM in $1"
         }
         D=modules/silicon/data
+        C=modules/common/system
         case "$ARM" in
-            nosmigate) arm $D/SiliconService.qml 'active: root.popupOpen && cardwire.holders.length > 0 && root._dState === "D0"' 'active: root.popupOpen && root._dState === "D0"' ;;
-            smiasleep) arm $D/SiliconService.qml 'active: root.popupOpen && cardwire.holders.length > 0 && root._dState === "D0"' 'active: root.popupOpen && cardwire.holders.length > 0' ;;
+            chipdeaf) arm $D/SiliconService.qml '            chip.poll();
+' '' ;;
+            chipshut) arm $D/GraphicsFiles.qml '            root._reading = null;' '            void 0;' ;;
+            chipmaker) arm $D/SiliconService.qml 'Machine.graphicsChip.id.startsWith("10de")' 'true' ;;
+            chipsleep) arm $D/GraphicsFiles.qml ' ?? root._awake()' '' ;;
+            ppdalways) arm $D/SiliconService.qml '        wanted: helperClient.answered && !(helperClient.status !== null && helperClient.status.features.profile)' '        wanted: true' ;;
+            ppdnosettle) arm $D/PowerProfilesClient.qml '        interval: root.settleMs' '        interval: 1' ;;
+            ppddeaf) arm $D/PowerProfilesClient.qml '        enabled: root.wanted && root._met' '        enabled: false' ;;
+            ppdnoread) arm $D/PowerProfilesClient.qml ': got !== name ?' ': false ?' ;;
+            ppdsilent) arm $D/PowerProfilesClient.qml 'const refused = res.timedOut || res.code !== 0 ? PP.errorOf(res) : "";' 'const refused = "";' ;;
+            ppdnews) arm $D/SiliconService.qml '        if (!fromWrite && before !== "" && before !== root._daemonProfile)' '        if (before !== "" && before !== root._daemonProfile)' ;;
+            ppdnothing) arm $D/PowerProfiles.js '    if (!profiles.some(_real))' '    if (false)' ;;
+            ppdlost) arm $D/PowerProfilesClient.qml '            } else if (said === "lost") {' '            } else if (false) {' ;;
+            noboostknob) arm $D/SysfsPoller.qml 'say([cf + "/boost", cf + "/policy0/boost"])' '""' ;;
+            noplugask) arm $D/SiliconService.qml '        if (Proto.limitsAreFirmware(helperClient.status)) {
+            root._plugDue = on;' '        if (false) {
+            root._plugDue = on;' ;;
+            nosleepagain) arm $D/SiliconService.qml '                    root._limitsAgain(status.values.caps, status);' '                    void 0;      // armed: never written again' ;;
+            stalelimit) arm $D/SiliconService.qml ' && (w === own || !Proto.limitsAreFirmware(status));' ';' ;;
+            lowestspeed) arm $D/SiliconModel.js 'genericGovernors(names) && name === "powersave"' 'false' ;;
+            nosmigate) arm $D/SiliconService.qml ': cardwire.holders.length > 0 && root._dState === "D0")' ': root._dState === "D0")' ;;
+            smiasleep) arm $D/SiliconService.qml ': cardwire.holders.length > 0 && root._dState === "D0")' ': cardwire.holders.length > 0)' ;;
             nosettle) arm $D/HelperClient.qml 'Timer { id: applySettle; interval: root.settleMs; onTriggered: root._pump() }' 'Timer { id: applySettle; interval: 1; onTriggered: root._pump() }' ;;
             silentwrite) arm $D/SiliconService.qml '            } else {
                 vm.fail("cpu", r.why, newer);
@@ -229,36 +273,37 @@ PY
             noexternal) arm $D/SiliconService.qml 'if (!fromWrite && prev !== null && !helperClient.pending) {' 'if (false) {' ;;
             statuspoll) arm $D/SiliconModel.js '    var statusMs = open ? 60000 : 300000;' '    var statusMs = open ? 2000 : 300000;' ;;
             freebattery) arm $D/SiliconService.qml '    ReadingBeat {
-        id: beat' '    Timer { interval: 1300; repeat: true; running: true; onTriggered: poller.pollBattery() }
+        id: beat' '    Timer { interval: 1300; repeat: true; running: true; onTriggered: root._readBattery() }
     ReadingBeat {
         id: beat' ;;
-            noknobs) arm $D/SysfsPoller.qml '        root.pollKnobs();
-' '' ;;
-            resumeapply) arm $D/SiliconService.qml 'const gone = Proto.changedKnobs(root._preSleep, status);' 'const gone = ["profile", "epp"];' ;;
+            noknobs) arm $D/SiliconService.qml '        poller.pollKnobs();
+        root._changed();' '        root._changed();' ;;
+            resumeapply) arm $D/SiliconService.qml 'const gone = Proto.changedKnobs(root._preSleep, status).filter(k => !Proto.limitsAreFirmware(status) || !k.startsWith("pl"));' 'const gone = ["profile", "epp"];' ;;
             holdstays) arm $D/SiliconService.qml '        PowerBus.dropAll("manual");' '        // armed: the hold stays' ;;
             nofallback) arm $D/SiliconService.qml '        if (!OsdBus.show(req))' '        if (false)' ;;
-            noacsignal) arm $D/SiliconService.qml '            root.acChanged(r.acChanged);' '' ;;
-            nostall) arm $D/PowerMath.js '        state.stalled = nowMs - state.stallSinceMs >= o.stallMs;' '        state.stalled = false;' ;;
-            stallsticks) arm $D/PowerMath.js '        state.stallSinceMs = 0;
+            noacsignal) arm $D/SiliconService.qml '        function onAcSwitched(on: bool): void { root.acChanged(on); }
+' '' ;;
+            nostall) arm $C/PowerMath.js '        state.stalled = nowMs - state.stallSinceMs >= o.stallMs;' '        state.stalled = false;' ;;
+            stallsticks) arm $C/PowerMath.js '        state.stallSinceMs = 0;
         state.stalled = false;
     }' '        state.stallSinceMs = 0;
     }' ;;
-            stallnow) arm $D/PowerMath.js '        state.stalled = nowMs - state.stallSinceMs >= o.stallMs;' '        state.stalled = true;' ;;
-            cpustrand) arm $D/SiliconService.qml '            const newer = helperClient.applyPending;' '            const newer = helperClient.pending;' ;;
+            stallnow) arm $C/PowerMath.js '        state.stalled = nowMs - state.stallSinceMs >= o.stallMs;' '        state.stalled = true;' ;;
+            cpustrand) arm $D/SiliconService.qml '            const newer = root._cpu.applyPending;' '            const newer = root._cpu.pending;' ;;
             limitflip) arm $D/SiliconService.qml '                if (!newer)
                     vm.settle("battery");' '                vm.settle("battery");' ;;
-            limitown) arm $D/SiliconService.qml 'const own = root._limitAsked.indexOf(s.limitPct);' 'const own = root._limitAsked.length === 1 ? root._limitAsked.indexOf(s.limitPct) : -1;' ;;
+            limitown) arm $D/SiliconService.qml 'const own = root._limitAsked.indexOf(r.limitPct);' 'const own = root._limitAsked.length === 1 ? root._limitAsked.indexOf(r.limitPct) : -1;' ;;
             resumelimit) arm $D/SiliconService.qml '                    root._limitAsked = root._limitAsked.concat([v.chargeLimit]);     // landing again is not news' '                    // armed: not remembered' ;;
             fullopen) arm $D/SiliconService.qml '        cardwire.refreshLive();' '        cardwire.refresh();' ;;
             noreassert) arm $D/SiliconService.qml '                    root._reassertLimit(status);' '                    ;' ;;
             resumewindow) arm $D/SiliconService.qml '            else if (!root._resuming())
-                root._osd(Model.osdLimit(s.limitPct));' '            else
-                root._osd(Model.osdLimit(s.limitPct));' ;;
+                root._osd(Model.osdLimit(r.limitPct));' '            else
+                root._osd(Model.osdLimit(r.limitPct));' ;;
             silentmux) arm $D/SiliconService.qml '                vm.fail("gpu", r.why);
                 root.writeRefused("mux", r.why);' '                vm.fail("gpu", r.why);' ;;
             ignorestale) arm $D/SiliconService.qml '            muxOutcomeSeenAt: st.muxOutcomeSeenAt,
-            ignoredApps: st.ignoredApps
-' '            muxOutcomeSeenAt: st.muxOutcomeSeenAt
+            ignoredApps: st.ignoredApps,
+' '            muxOutcomeSeenAt: st.muxOutcomeSeenAt,
 ' ;;
             autokeep) arm $D/SiliconService.qml '    function muxPromptShown() { return helperClient.queueMux("promptShown", ""); }' '    function muxPromptShown() { helperClient.queueMux("promptShown", ""); return helperClient.queueMux("confirm", ""); }' ;;
             noprompt) arm $D/SiliconService.qml '    function muxPromptShown() { return helperClient.queueMux("promptShown", ""); }' '    function muxPromptShown() { return true; }' ;;
@@ -281,21 +326,15 @@ PY
 ' '            muxOutcomeSeenAt: root.muxOutcomeSeenAt
 ' ;;
             noupower) arm $D/SiliconService.qml '        gdbus: root.upowerGdbus
-        batteryPath: root.upowerEnabled ? root._batteryPath : ""' '        gdbus: "/nonexistent/gdbus"
-        batteryPath: root.upowerEnabled ? root._batteryPath : ""' ;;
+        batteryPath: root.upowerEnabled && root.batteryReader ? root.batteryReader.path : ""' '        gdbus: "/nonexistent/gdbus"
+        batteryPath: root.upowerEnabled && root.batteryReader ? root.batteryReader.path : ""' ;;
             noevent) arm $D/SiliconService.qml '            if ((kind === "full" || kind === "chargeStop" || kind === "chargeDone") && root.upowerEnabled)
                 upower.refreshSoon();
 ' '' ;;
-            noresumeup) arm $D/SiliconService.qml '        poller.pollBattery();
-        if (root.upowerEnabled)
-            upower.refresh(true);
-        if (root.popupOpen)
-            poller.pollStats();
-    }' '        poller.pollBattery();
-        if (root.popupOpen)
-            poller.pollStats();
-    }' ;;
-            leaveedge) arm $D/SiliconService.qml '        if (root._atTarget === true && !at)
+            noresumeup) arm $D/SiliconService.qml '            upower.refresh(true);
+        if (root.popupOpen)' '            void 0;
+        if (root.popupOpen)' ;;
+            leaveedge) arm $D/SiliconService.qml '        if (root._atTarget && r.present && !r.atTarget)
             st.lastFullMs = Date.now();
 ' '' ;;
             upthrottle) arm $D/UpowerHistory.qml 'if (force !== true && root._lastAskMs > 0 && now - root._lastAskMs < root.minGapMs * 0.9)' 'if (false)' ;;
@@ -307,9 +346,10 @@ PY
             dockcounts) arm modules/common/system/DrmRules.js 'nvidia: vendor === NVIDIA_PCI_VENDOR' 'nvidia: true' ;;
             ownsmi) arm $D/CardwireParse.js 'var IGNORED_HOLDERS = INFRA_HOLDERS.concat(SESSION_HOLDERS, ["btop", "nvidia-smi", "quickshell"]);' 'var IGNORED_HOLDERS = INFRA_HOLDERS.concat(SESSION_HOLDERS, ["btop", "quickshell"]);' ;;
             noignorecfg) arm $D/SiliconService.qml '        ignoredHolders: cfg.config.gpu.ignoredHolders' '        ignoredHolders: null' ;;
-            nopower) arm $D/SiliconService.qml '        onChanged: root._onPowerEvent()' '        onChanged: void 0' ;;
-            nopgap) arm $D/SiliconService.qml '    property int powerEventGapMs: 1500' '    property int powerEventGapMs: 0' ;;
-            nopdebounce) arm $D/PowerEventWatcher.qml '                debounce.restart();' '                root.changed();' ;;
+            nopower) arm $C/BatteryData.qml '        root._eventReads++;
+        root.read();' '        void 0;' ;;
+            nopgap) arm $C/BatteryData.qml '    property int eventGapMs: 1500' '    property int eventGapMs: 0' ;;
+            nopdebounce) arm $C/PowerEventWatcher.qml '                debounce.restart();' '                root.changed(false);' ;;
             nomonitor) arm modules/common/system/DrmWatch.qml '            mon.enabled = true;' '            void 0;' ;;
             eventscan) arm modules/common/system/DrmWatch.qml '        debounce.restart();
     }
@@ -322,12 +362,13 @@ PY
                 arm $D/SiliconService.qml '        st.afterMuxMode = want === "dgpu" ? null : step;
         helperClient.queueMux("request", want);' '        root._afterAsked = want === "dgpu" ? null : step;
         helperClient.queueMux("request", want);'
-                arm $D/SiliconService.qml '            // (the mode asked for after the way back is the user'"'"'s ask, written where it was made: a reply does not touch it)
-            if (r.ok) {
-                vm.settle("gpu");' '            if (r.ok) {
+                arm $D/SiliconService.qml '            if (r.ok) {
+                if (!chained)
+                    vm.settle("gpu");' '            if (r.ok) {
                 if (r.op === "request")
                     st.afterMuxMode = r.want === "hybrid" ? root._afterAsked : null;
-                vm.settle("gpu");'
+                if (!chained)
+                    vm.settle("gpu");'
                 arm $D/SiliconService.qml '    property bool _changeQueued: false
 ' '    property bool _changeQueued: false
     property var _afterAsked: null
@@ -341,13 +382,15 @@ PY
             root._compute();
         }
     }
-    // An unkept' '            root._status = st;
+    Timer {
+        id: bootWrite' '            root._status = st;
             root._afterMuxMode = op.want === "hybrid" ? root._afterAsked : null;
             vm.settle("gpu");
             root._compute();
         }
     }
-    // An unkept'
+    Timer {
+        id: bootWrite'
                 arm $D/SiliconMock.qml '    property var _muxBehind: []' '    property var _afterAsked: null
     property var _muxBehind: []' ;;
             nosession | nosessionlogin) arm $D/CardwireParse.js 'var SESSION_HOLDERS = ["hyprland", "xwayland", "xorg", "systemd", "systemd-logind"];' 'var SESSION_HOLDERS = [];' ;;
@@ -361,9 +404,9 @@ PY
             kickmanual) arm $D/SiliconService.qml '        root._kickBefore = helperClient.status;' '        root._manualProfile();
         root._kickBefore = helperClient.status;' ;;
             viashown) arm $D/HelperClient.qml '        if (parsed.status && !via) {' '        if (parsed.status) {' ;;
-            norefreshdisplay) arm $D/SiliconService.qml '        poller.pollBattery();
+            norefreshdisplay) arm $D/SiliconService.qml '        root._readBattery();
         root._drm.rescan();
-        if (root.upowerEnabled)' '        poller.pollBattery();
+        if (root.upowerEnabled)' '        root._readBattery();
         if (root.upowerEnabled)' ;;
             noplug) arm $D/SiliconService.qml '    onAcChanged: on => root._onPlug(on)' '' ;;
             norebase) arm $D/SiliconService.qml ' || holds.rebase(name))' ')' ;;
@@ -433,16 +476,16 @@ upower_week_ms() {  # the fixture's newest point (the first tuple), in ms -- the
     local t; t=$(head -c 200 "$1/charge_week.txt" | grep -o 'uint32 [0-9]*' | head -1 | cut -d' ' -f2); echo "${t}000"
 }
 run_phase() {  # name needs_cardwire [label]
-    local name=$1 cw=$2 lbl=${3:-$1} cwpid="" qpid="" log LOGS XDG hb standin
-    # the MUX and boot phases always run the real helper (the stand-in has no shutdown or boot half, and stores its own boot
-    # set); every other phase the one the run was asked for
-    if [ "$name" = mux ] || [ "$name" = boot ] || [ "${HELPER:-}" = real ]; then
+    local name=$1 cw=$2 lbl=${3:-$1} cwpid="" ppdpid="" qpid="" log LOGS XDG hb standin sysroot= machine=
+    # the MUX, boot and AMD phases always run the real helper (the stand-in has no shutdown or boot half, stores its own boot
+    # set and is an Intel machine's); every other phase the one the run was asked for
+    if [ "$name" = mux ] || [ "$name" = boot ] || [ "$name" = amd ] || [ "${HELPER:-}" = real ]; then
         build_real_helper || { fail=1; return; }
         MUXBIN="$REALBIN"
         [ "${HELPER:-}" = real ] && HELPERBIN="$REALBIN"
     fi
     hb="$HELPERBIN"; standin="$STANDIN"
-    if [ "$name" = mux ] || [ "$name" = boot ]; then hb="$MUXBIN"; standin=0; fi
+    if [ "$name" = mux ] || [ "$name" = boot ] || [ "$name" = amd ]; then hb="$MUXBIN"; standin=0; fi
     log="$OUT/$lbl.log"
     LOGS="$LOGROOT/$lbl"
     rm -rf "$LOGS"; mkdir -p "$LOGS"
@@ -456,6 +499,7 @@ run_phase() {  # name needs_cardwire [label]
     printf '// the probe: nothing set, every value its seed\n{}\n' > "$XDG/config/quickshell/silicon.json"
     printf '{ "runId": "run-0", "runDir": "/nonexistent/run-0", "command": "true", "pid": 1, "startedAt": 1, "state": "finished", "exit": 0, "endedAt": 2 }\n' > "$XDG/state/lares/system-update/last-run.json"
     if [ "$name" = fan ]; then
+        printf '{ "fans": { "guard": true, "resumeKick": true } }\n' > "$XDG/config/quickshell/silicon.json"
         # the thermal baseline the guard starts from (the state it would have learned): for Balanced, a light load (buckets 0-2, the load index in
         # steps of 5) reads 55-60 degrees and a heavy one (index 50, buckets 9-11) 96; nothing for Quiet
         mkdir -p "$XDG/state/lares/silicon"
@@ -488,7 +532,48 @@ JSON
         rm -f "$T/class/drm/card1/gt/gt0/rc6_residency_ms" "$T/class/hwmon/hwmon4/name" "$T/class/power_supply/BAT0/charge_control_end_threshold" \
               "$T/devices/system/cpu/intel_pstate/max_perf_pct" "$T/devices/platform/asus-nb-wmi/gpu_mux_mode"
     fi
-    env -u HYPRLAND_INSTANCE_SIGNATURE \
+    if [ "$name" = amd ]; then
+        # amd-pstate in its active mode, k10temp, no RAPL limit, and asus-armoury's (written after the kernel's sources: helpers/silicon_helper/tests/amd.rs)
+        T="$FX/tree/sys"
+        rm -rf "$T/devices/system/cpu/intel_pstate" "$T/class/powercap" "$T/devices/virtual/powercap"
+        echo k10temp > "$T/class/hwmon/hwmon4/name"
+        echo 1 > "$T/devices/system/cpu/cpufreq/boost"
+        for p in "$T"/devices/system/cpu/cpufreq/policy*; do
+            echo 1 > "$p/boost"
+            echo "default performance balance_performance balance_power power custom dynamic" > "$p/energy_performance_available_preferences"
+        done
+        A="$T/devices/virtual/firmware-attributes/asus-armoury/attributes"
+        mkdir -p "$A/ppt_pl1_spl" "$A/ppt_pl2_sppt" "$T/class/firmware-attributes"
+        ln -sfn ../../devices/virtual/firmware-attributes/asus-armoury "$T/class/firmware-attributes/asus-armoury"
+        for w in ppt_pl1_spl/{current:45,default:45,min:15,max:80} ppt_pl2_sppt/{current:65,default:65,min:35,max:80}; do echo "${w#*:}" > "$A/${w%:*}_value"; done
+        echo 1 > "$T/class/power_supply/AC0/online"
+    fi
+    if [ "$name" = one ]; then
+        # a desktop: one card, AMD's (the phase puts others in its place), and what amdgpu tells of it
+        sysroot="$FX/tree/sys"
+        T="$sysroot/bus/pci/devices/0000:03:00.0"
+        mkdir -p "$T/hwmon/hwmon7" "$sysroot/bus/pci/devices/0000:00:02.0/tile0/gt0/gtidle"
+        for w in gpu_busy_percent=37 mem_info_vram_used=2147483648 mem_info_vram_total=8573157376 hwmon/hwmon7/name=amdgpu hwmon/hwmon7/temp1_input=54000 \
+                 hwmon/hwmon7/power1_average=83200000; do echo "${w#*=}" > "$T/${w%%=*}"; done
+        echo 1000 > "$sysroot/bus/pci/devices/0000:00:02.0/tile0/gt0/gtidle/idle_residency_ms"
+        printf '{ "version": 1, "cards": [{ "pci": "0000:03:00.0", "id": "1002:7480", "name": "Radeon RX 7600", "builtin": true, "separate": true }], "cannot": { "silicon.gpu": "one card" } }\n' > "$FX/machine.json"
+        machine="$FX/machine.json"
+    fi
+    if [ "$name" = daemon ] || [ "$name" = daemonhelper ]; then
+        sysroot="$FX/tree/sys"      # (the cores' files, where no helper names them)
+        PPD_STUB_LOG="$LOGS/ppd.log" python3 "$STUBS/ppd_stub.py" > "$OUT/ppdstub.out" 2>&1 &
+        ppdpid=$!
+        for _ in $(seq 1 50); do grep -q 'ppd-stub ready' "$OUT/ppdstub.out" 2> /dev/null && break; sleep 0.1; done
+        grep -q 'ppd-stub ready' "$OUT/ppdstub.out" || { echo "SILP ppd-stub FAIL  did not come up: $(head -3 "$OUT/ppdstub.out")"; fail=1; }
+        echo 0 > "$FX/tree/sys/class/power_supply/AC0/online"
+    fi
+    if [ "$name" = daemonhelper ]; then
+        # a kernel without the firmware's profiles (the phase puts them back)
+        rm -f "$FX/tree/sys/firmware/acpi/platform_profile_choices" "$FX/tree/sys/firmware/acpi/platform_profile"
+        mv "$FX/tree/sys/class/platform-profile" "$FX/tree/platform-profile"
+        gdbus call --session --dest org.lares.PpdStub --object-path /org/lares/ppd_stub --method org.lares.PpdStub.Own true > /dev/null
+    fi
+    env -u HYPRLAND_INSTANCE_SIGNATURE LARES_SYSFS_ROOT="$sysroot" LARES_MACHINE_FILE="$machine" \
         QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=rhi QT_QPA_PLATFORMTHEME= WAYLAND_DISPLAY= \
         QT_LOGGING_RULES="qt.qpa.services.warning=false" \
         XDG_CONFIG_HOME="$XDG/config" XDG_STATE_HOME="$XDG/state" XDG_CACHE_HOME="$XDG/cache" XDG_DATA_HOME="$XDG/data" \
@@ -512,6 +597,12 @@ JSON
         for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$cwpid" 2> /dev/null || break; sleep 0.2; done
         stop_pid "$cwpid"
         wait "$cwpid" 2> /dev/null
+    fi
+    if [ -n "$ppdpid" ]; then
+        gdbus call --session --dest org.lares.PpdStub --object-path /org/lares/ppd_stub --method org.lares.PpdStub.Quit > /dev/null 2>&1
+        for _ in 1 2 3 4 5; do kill -0 "$ppdpid" 2> /dev/null || break; sleep 0.1; done
+        stop_pid "$ppdpid"
+        wait "$ppdpid" 2> /dev/null
     fi
     # the probe's lines
     rl_clean "$log" | grep -a -oE 'qml: SILP .*' | sed "s/^qml: SILP /SILP $lbl: /"
@@ -544,7 +635,7 @@ JSON
     fi
 }
 
-PHASE_LIST="${PHASES:-main hidden nohelper mock boot mux update fan}"
+PHASE_LIST="${PHASES:-main hidden nohelper mock boot mux update fan amd one daemon daemonhelper}"
 if [ -d "$UPLOCAL" ] && [ -f "$UPLOCAL/charge_week.txt" ] && [ -f "$UPLOCAL/charge_all_oldest_first.txt" ] && [ -z "${NO_REAL_UPOWER:-}" ] && [ -z "${ARM:-}" ]; then
     case " $PHASE_LIST " in *" main "*) PHASE_LIST="${PHASE_LIST/main/main mainreal}" ;; esac
 fi
@@ -562,6 +653,9 @@ for ph in $PHASE_LIST; do
         update) run_phase update 0 ;;
         boot) run_phase boot 0 ;;
         fan) run_phase fan 0 ;;
+        amd) run_phase amd 0 ;;
+        one) run_phase one 0 ;;
+        daemon | daemonhelper) run_phase "$ph" 0 ;;
         *) echo "unknown phase $ph"; fail=1 ;;
     esac
 done
@@ -569,7 +663,7 @@ done
 # ---- the invariants: nothing real was touched --------------------------------------------------------------------
 inv() { if [ "$2" = ok ]; then echo "SILP invariant.$1 PASS${3:+  $3}"; else echo "SILP invariant.$1 FAIL  $(printf '%s' "$3" | cut -c1-300)"; fail=1; fi; }
 logs_of() { cat "$LOGROOT"/*/"$1" 2> /dev/null; }     # one stub's log across every phase
-refused=$(for f in "$LOGROOT"/*/*.log; do [ -f "$f" ] || continue; case "$(basename "$f")" in cardwire.log) continue ;; esac; grep -H REFUSED "$f"; done | head -3)
+refused=$(for f in "$LOGROOT"/*/*.log; do [ -f "$f" ] || continue; case "$(basename "$f")" in cardwire.log | ppd.log) continue ;; esac; grep -H REFUSED "$f"; done | head -3)
 [ -z "$refused" ] && inv "no-refusals" ok || inv "no-refusals" bad "$refused"
 [ -z "$(ls "$LOGROOT"/*/pw-play.log 2> /dev/null)" ] && inv "no-sound" ok || inv "no-sound" bad "$(logs_of pw-play.log | head -2)"
 pk="$(logs_of pkexec.log | grep -v -E ' (HANG|DELAY)( |$)')"
@@ -582,18 +676,22 @@ if [ -n "$pk" ]; then
     if printf '%s\n' "$pk" | awk '{print $2}' | grep -vqxF -e "$HELPERBIN" -e "${MUXBIN:-/nonexistent}"; then inv "pkexec-only-the-helper" bad ""; else inv "pkexec-only-the-helper" ok; fi
 fi
 if { logs_of busctl.log; logs_of gdbus.log; } | grep -q -- '--system'; then inv "no-system-bus" bad "$({ logs_of busctl.log; logs_of gdbus.log; } | grep -- '--system' | head -2)"; else inv "no-system-bus" ok; fi
-# cardwire is reached by exactly these calls: busctl get-property / call / set-property of ITS bus name on the
-# private bus, ONE gdbus monitor per phase, and (the probe's own) the stand-in's control calls
-bad_bus="$(logs_of busctl.log | grep -v -E '^[0-9]+ --user --json=short (get-property|call|set-property) org\.opengamingcollective\.cardwire /org/opengamingcollective/cardwire(/Gpu/[01])? org\.opengamingcollective\.cardwire\.' | head -2)"
-[ -z "$bad_bus" ] && inv "busctl-only-cardwire-calls" ok || inv "busctl-only-cardwire-calls" bad "$bad_bus"
-bad_gd="$(logs_of gdbus.log | grep -v -E '^[0-9]+ (monitor --session --dest org\.opengamingcollective\.cardwire$|call --session --dest org\.lares\.CardwireStub )' | head -2)"
+# cardwire and power-profiles-daemon are reached by exactly these calls: busctl get-property / call / set-property of their bus names on the
+# private bus, ONE gdbus monitor for each per phase, and (the probe's own) the stand-ins' control calls
+bad_bus="$(logs_of busctl.log | grep -v -E '^[0-9]+ --user --json=short (get-property|call|set-property) org\.opengamingcollective\.cardwire /org/opengamingcollective/cardwire(/Gpu/[01])? org\.opengamingcollective\.cardwire\.' \
+    | grep -v -E '^[0-9]+ --user --json=short (call|set-property) org\.freedesktop\.UPower\.PowerProfiles /org/freedesktop/UPower/PowerProfiles org\.freedesktop\.(DBus\.Properties GetAll s|UPower\.PowerProfiles ActiveProfile s) ' | head -2)"
+[ -z "$bad_bus" ] && inv "busctl-only-the-two-daemons" ok || inv "busctl-only-the-two-daemons" bad "$bad_bus"
+# where the helper has profiles, power-profiles-daemon is not even asked: asking starts it, and two keepers of one profile would undo each other
+beside="$(for l in main mainreal hidden fan amd; do grep -H PowerProfiles "$LOGROOT/$l/busctl.log" "$LOGROOT/$l/gdbus.log" 2> /dev/null; done | head -2)"
+[ -z "$beside" ] && inv "ppd-never-beside-the-helper" ok || inv "ppd-never-beside-the-helper" bad "$beside"
+bad_gd="$(logs_of gdbus.log | grep -v -E '^[0-9]+ (monitor --session --dest org\.(opengamingcollective\.cardwire|freedesktop\.UPower\.PowerProfiles)$|call --session --dest org\.lares\.(CardwireStub|PpdStub) )' | head -2)"
 # one monitor per SHELL: a phase that restarts the shell (the MUX one) announces how many it started
 over=""
 for d in "$LOGROOT"/*/; do
-    m="$(grep -c ' monitor ' "${d}gdbus.log" 2> /dev/null)"; n="$(cat "${d}instances" 2> /dev/null)"; n="${n:-0}"; [ "$n" -ge 1 ] || n=1
+    m="$(grep ' monitor ' "${d}gdbus.log" 2> /dev/null | awk '{print $NF}' | sort | uniq -c | sort -rn | awk 'NR == 1 {print $1}')"; n="$(cat "${d}instances" 2> /dev/null)"; n="${n:-0}"; [ "$n" -ge 1 ] || n=1
     [ "${m:-0}" -le "$n" ] || over="$over $(basename "$d"): $m monitors for $n shell(s)"
 done
-if [ -z "$bad_gd" ] && [ -z "$over" ]; then inv "gdbus-one-monitor-only" ok "one per shell"; else inv "gdbus-one-monitor-only" bad "${bad_gd}${over}"; fi
+if [ -z "$bad_gd" ] && [ -z "$over" ]; then inv "gdbus-one-monitor-only" ok "one per daemon and shell"; else inv "gdbus-one-monitor-only" bad "${bad_gd}${over}"; fi
 ul="$(logs_of unit.log | grep -v REFUSED)"
 if [ -n "$ul" ]; then
     if printf '%s\n' "$ul" | grep -v -- "--sysfs-root $FX/tree" | grep -q .; then inv "unit-only-on-the-fake-root" bad "$(printf '%s\n' "$ul" | grep -v -- "--sysfs-root $FX/tree" | head -2)"

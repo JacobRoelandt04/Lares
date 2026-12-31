@@ -180,6 +180,10 @@ Item {
     // (The aura's reach breathes to 1.3 of itself, gooey_field.frag: the tiles must hold the farthest it goes, or the shadow's rectangles cut it.)
     readonly property real _haloReach: Math.max(field._shadowOn ? field._reach : 0, field.auraReach > 0 ? 1.3 * (field.auraReach + field._bw) : 0)
 
+    // How far past the surface its edge is seen: the ring, the shadow to where its fall ends, the aura at its farthest.
+    readonly property real edgeReach: Math.max(field._bw, field._shadowOn ? field._reach + field._spread + field._bw : 0,
+                                               field.auraReach > 0 ? 1.3 * (field.auraReach + field._bw) : 0)
+
     // ---- THE AURA (gooey_field.frag, THE AURA): the halo lit with hues flowing round the outline. A host that plays one sets these;
     // at rest every one reads as it does here and the field draws no aura.
     //   auraLevel   0 .. 1, the envelope times the strength (0: no aura, the shader does not enter its branch)

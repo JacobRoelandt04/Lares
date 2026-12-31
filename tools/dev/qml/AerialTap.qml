@@ -22,6 +22,7 @@ Item {
     readonly property var wired: tap.override.wired !== undefined ? tap.override.wired : (tap.src ? tap.src.wired : null)
     readonly property var hotspot: tap.override.hotspot !== undefined ? tap.override.hotspot : (tap.src ? tap.src.hotspot : null)
     readonly property var bt: tap.override.bt !== undefined ? tap.override.bt : (tap.src ? tap.src.bt : null)
+    readonly property var vpn: tap.override.vpn !== undefined ? tap.override.vpn : (tap.src ? tap.src.vpn : null)
     readonly property var proton: tap.override.proton !== undefined ? tap.override.proton : (tap.src ? tap.src.proton : null)
     readonly property var catalog: tap.override.catalog !== undefined ? tap.override.catalog : (tap.src ? tap.src.catalog : null)
     readonly property var health: tap.override.health !== undefined ? tap.override.health : (tap.src ? tap.src.health : null)
@@ -213,6 +214,21 @@ Item {
         tap._rec("vpnDisconnect", []);
         if (tap.src)
             tap.src.vpnDisconnect();
+    }
+    function vpnRaise(uuid): void {
+        tap._rec("vpnRaise", [uuid]);
+        if (tap.src)
+            tap.src.vpnRaise(uuid);
+    }
+    function vpnDrop(uuid): void {
+        tap._rec("vpnDrop", [uuid]);
+        if (tap.src)
+            tap.src.vpnDrop(uuid);
+    }
+    function vpnAnswer(rid, secrets): void {
+        tap._rec("vpnAnswer", [rid, secrets]);
+        if (tap.src)
+            tap.src.vpnAnswer(rid, secrets);
     }
     function vpnSet(key, value): void {
         tap._rec("vpnSet", [key, value]);

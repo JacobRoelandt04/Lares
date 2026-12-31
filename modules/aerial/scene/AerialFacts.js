@@ -7,7 +7,7 @@
 //                              rates: [4 cell codes], usage: [4 cell codes], beacon: { on, ring }, btnLit,
 //                              label: { docked, name, lineA, lineB, via, hint, vpn, bt: [{ address, name, kind, battery, parts }] } }
 // THE LABEL (round 3): `bt` is the CONNECTED Bluetooth devices, the label's upper zone (by address: a stable order, so a row keeps its place while the others come and go);
-// `vpn` the tunnel is up (the label turns to chrome); `via` is printed for whatever is docked but the own hotspot.
+// `vpn` a tunnel that carries all traffic is up, whoever made it (the label turns to chrome); `via` is printed for whatever is docked but the own hotspot.
 //
 // The LEDs (the glow's indices): 0 the beacon, 1 the jack's green, 2 its amber, 3..7 the pads LINK ADDR GATEWAY DNS NET. A colour: 0 off, 1 ok, 2 warn, 3 error, 4 accent.
 // The cell codes are seg7.glsl's: 0-9 a digit, 10 the minus, 11 blank, 12 `d`, 13 `h`, + 16 for the decimal point after the cell.
@@ -164,7 +164,7 @@ function deviceSub(d) {
 
 function describe(facts, nowMs) {
     var f = facts || {};
-    var wifi = f.wifi || {}, bt = f.bt || {}, wired = f.wired || { jacks: [] }, hot = f.hotspot || {}, proton = f.proton || {}, health = f.health || { pads: [] };
+    var wifi = f.wifi || {}, bt = f.bt || {}, wired = f.wired || { jacks: [] }, hot = f.hotspot || {}, tun = f.vpn ? f.vpn.tunnel : {}, health = f.health || { pads: [] };
     var rates = f.rates || {}, usage = f.usage || {}, speed = f.speed || {}, air = f.airplane || {}, helper = f.helper || {};
     var jack = null;
     (wired.jacks || []).forEach(function (j) {
@@ -219,14 +219,15 @@ function describe(facts, nowMs) {
         label = { docked: true, name: "Wired", lineA: jack.speedMbps ? jack.speedMbps + " Mb/s" : "", lineB: jack.ip4 || "", via: "", hint: false };
         tunnelled = true;
     }
-    label.vpn = proton.state === "up";
-    if (label.vpn && tunnelled && proton.server)
-        label.via = "via " + (proton.server.country || "") + (proton.server.name ? " · " + proton.server.name : "");
+    // (a tunnel for its own networks only is named, but it covers nothing else: no chrome)
+    label.vpn = tun.state === "up" && tun.full === true;
+    if (tun.state === "up" && tunnelled)
+        label.via = "via " + (tun.by === "proton" ? tun.country + (tun.name ? " · " + tun.name : "") : tun.name);
     label.bt = labelDevices(bt);
     // nothing docked and nothing CAN be: the zone says why instead of asking for a drop (airplane: the card is out of its slot; the Wi-Fi latch is off)
     // (a dead helper first: every board fact is then stale, and a click only fails)
     var helperWord = helper.state === "failed" ? "Network helper not running" + (helper.error ? ": " + String(helper.error).replace(/\s+/g, " ").slice(0, 48) : "") : "";
-    label.idle = label.docked ? "" : (helperWord !== "" ? helperWord : (air.on ? "airplane mode" : (wifi.present !== false && wifi.radioOn === false ? "Wi-Fi is off" : "")));
+    label.idle = label.docked ? "" : (helperWord !== "" ? helperWord : f.lacks && f.lacks.manager ? "NetworkManager is not running" : f.lacks && f.lacks.wifi && !wifi.present ? "no Wi-Fi card" : (air.on ? "airplane mode" : (wifi.present !== false && wifi.radioOn === false ? "Wi-Fi is off" : "")));
     return {
         wifiOn: !!wifi.radioOn && !wifi.hardBlocked, wifiLocked: !!wifi.hardBlocked,
         btOn: !!bt.powered && !bt.hardBlocked, btLocked: !!bt.hardBlocked,
@@ -235,6 +236,7 @@ function describe(facts, nowMs) {
         beacon: { on: beaconOn, ring: ring }, btnLit: !!bt.discovering,
         label: label,
         wfm: macOf(wifi.permMac || wifi.mac), bdm: macOf(bt.address),
+        card: f.card || { name: "Wi-Fi card", model: "", fcc: "", print: [] },
         padStates: PADS.map(function (id) { return padById[id] ? padById[id].state : "unknown"; })
     };
 }

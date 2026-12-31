@@ -68,29 +68,31 @@ before any write (status unreadable) · 4 test mode as root.
   "status": {
     "features": {              // false = the knob is absent on this kernel: the shell hides it
       "profile": true, "epp": true, "turbo": true, "governor": true, "maxPerfPct": true,
-      "caps": true,            // RAPL writable AND the firmware's ceiling recorded (limits.capCeilW)
+      "caps": true,            // RAPL writable AND the firmware's ceiling recorded (limits.capCeilW), or
+                               // asus-armoury's limits ("AMD" below)
       "chargeLimit": true, "mux": true
     },
     "values": {
       "profile": "quiet",      // the kernel's name; null when absent
       "epp": "power",          // the same on every policy, else "mixed"; null when absent
-      "turbo": false,          // = !intel_pstate/no_turbo
+      "turbo": false,          // = !intel_pstate/no_turbo, else cpufreq/boost
       "governor": "powersave", // the same on every policy, else "mixed"
       "maxPerfPct": 100,
       "caps": {                // watts, from constraint_0 (PL1, long_term) and constraint_1 (PL2, short_term)
         "pl1W": 45, "pl2W": 115,                       // effective: the lower of the zones present
         "zones": { "msr": { "pl1W": 65, "pl2W": 115 }, "mmio": { "pl1W": 45, "pl2W": 115 } }
-      },                                               // a zone that is absent is null
+      },                                               // a zone that is absent is null; `zones` itself is null
+                                                       // where the limits are asus-armoury's
       "chargeLimit": 80,       // charge_control_end_threshold as read (any integer)
       "muxStored": "hybrid"    // gpu_mux_mode: 1 "hybrid", 0 "dgpu" -- the firmware's STORED setting
     },
     "lists": {                 // always the kernel's own lists, in the kernel's order
       "profiles": ["quiet", "balanced", "performance"],          // minus "custom"
-      "epps": ["performance", "balance_performance", "balance_power", "power"],   // minus "default"
+      "epps": ["performance", "balance_performance", "balance_power", "power"],   // minus "default", "custom", "dynamic"
       "governors": ["performance", "powersave"]
     },
     "limits": {
-      "capFloorW": 8,
+      "capFloorW": 8,                          // asus-armoury: a floor each, { "pl1": 15, "pl2": 35 }
       "capCeilW": { "pl1": 45, "pl2": 115 },   // the firmware's effective values recorded at boot,
                                                // before anything was written; null = not recorded
                                                // in this boot yet (caps then are NOT writable)
@@ -102,7 +104,7 @@ before any write (status unreadable) · 4 test mode as root.
                 "nvidia": "/dev/nvidia0", "powerState": "/sys/bus/pci/devices/0000:01:00.0/power_state" },
       "battery": "/sys/class/power_supply/BAT0",
       "ac": "/sys/class/power_supply/AC0",
-      "coretemp": "/sys/class/hwmon/hwmon6",   // the hwmon whose `name` is coretemp
+      "coretemp": "/sys/class/hwmon/hwmon6",   // the hwmon whose `name` is coretemp or k10temp
       "rc6": "/sys/class/drm/card1/gt/gt0/rc6_residency_ms",   // the i915 card's
       "cpufreq": "/sys/devices/system/cpu/cpufreq"             // policyN/ live here
     },
@@ -115,14 +117,32 @@ before any write (status unreadable) · 4 test mode as root.
     },
     "mux": {
       "stored": "hybrid",                // = values.muxStored
-      "wiringNow": "hybrid",             // from which eDP connector is connected (Intel card =
-                                         // hybrid, NVIDIA card = dgpu); null if neither reads
+      "wiringNow": "hybrid",             // from which eDP connector is connected (Intel's or
+                                         // AMD's graphics = hybrid, NVIDIA card = dgpu); null if neither reads
       "record": null                     // or the record below
     },
     "boot": { "id": "4d0c...", "applied": true }   // boot_id; silicon-boot ran in this boot
   }
 }
 ```
+
+### AMD
+
+- **Turbo** is cpufreq's one `boost` for all (1 is on). Each policy has a copy; the kernel brings them along with a write to the
+  one for all, so the copies are only read: turbo is on when the file for all says so and at least one copy does.
+- **The EPP list** of amd-pstate shrinks to `performance` while that is the governor. `lists.epps` has the four steps all the same: they
+  are what a request may ask for once it names another governor.
+- **`maxPerfPct`** is intel_pstate's alone: absent.
+- **Power limits.** AMD's RAPL has a counter and no limit that can be set, so `caps` is what the laptop's maker offers through the kernel: today
+  asus-armoury's `ppt_pl1_spl` (PL1) and `ppt_pl2_sppt` (PL2), and only where no RAPL zone is there. Its third, the peak, is never
+  written, as PL4 is not. Whole watts. Floor and ceiling are the kernel's `min_value` (8 at least) and `default_value`: another pair on the
+  battery than on the mains, so they are never put on record. The kernel cannot read the firmware's own number: `current_value` is the last one
+  written. So a value AT the ceiling means "nothing asked, the platform profile's own limits are in force", and `firmware` (or the ceiling's
+  number) gets there by putting the driver's copy back and writing the platform profile again; where nothing was asked, nothing is
+  written. A profile write drops the limits, so a limit the call does not name is written again after it. On some models the
+  firmware takes a limit only beside a custom fan curve: `io`, in those words.
+- Not offered: lenovo-wmi-other's limits (accepted only while the platform profile is `custom`, which Lares never sets), and whatever needs a module
+  that is not the kernel's (ryzen_smu).
 
 The MUX record (`/var/lib/silicon/mux.json`, also `status.mux.record`):
 
@@ -174,7 +194,7 @@ refuses the whole call (exit 2, every result `refused` or the offending code, no
   [pl1_w=<W>|firmware] [pl2_w=<W>|firmware]` — any subset, applied in this order: profile →
   governor → EPP → turbo → max_perf_pct → caps. Names from `status.lists` only (never `custom`,
   never `default`); `max_perf_pct` within `limits.maxPerfPct`; caps: `capFloorW <= W <= capCeilW`
-  for that PL, PL1 <= PL2 after the call, written to EVERY RAPL zone present (MSR and MMIO), PL4
+  for that PL, PL1 <= PL2 after the call, written to EVERY RAPL zone present (MSR and MMIO; else "AMD" above), PL4
   never; `firmware` = the recorded ceiling. EPP with the resulting governor `performance` →
   `locked`. A failed write does not stop the later knobs; each is read back.
 - `set-charge-limit 80|100` — `chargeLimit`; also stored for the next boot.

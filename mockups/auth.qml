@@ -15,6 +15,7 @@ import "modules/notifications/parts"
 import "modules/notifications/data"
 import "modules/auth"
 import "modules/auth/data"
+import "modules/shell"
 
 // =============================================================================
 // mockups/auth.qml -- the auth toast on the REAL bar engine.
@@ -87,6 +88,12 @@ MockupWindow {
     ]
 
     // ---- the stage's actors -------------------------------------------------------
+    // The shell's edge (shadow, ring) at its defaults, for the pill's plate (ShellServices feeds it in the shell).
+    ShellConfig {
+        id: edgeConfig
+        live: false
+    }
+    Binding { target: ShellEdge; property: "config"; value: edgeConfig.config }
     NotificationService {
         id: svc
         serverEnabled: false

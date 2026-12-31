@@ -41,9 +41,9 @@ notif_snapshot() {
     # AskpassSource; without it the scanner logs "Ignoring unresolvable import" and a probe's
     # log-clean rule fails although every check passed (measured).
     mkdir -p "$cfg/modules/auth" && cp -r "$ROOT/modules/auth/data" "$cfg/modules/auth/"
-    # The toast pill (ToastPill / ToastPillWindow) imports the OSD's pill (which imports the battery's) and the shell's scale: without them the scanner
-    # logs "Ignoring unresolvable import" and every probe that judges its log fails on a clean run.
-    mkdir -p "$cfg/modules/shell" && rsync -a --exclude data/sources --exclude data/OsdService.qml --exclude data/OsdConfig.qml "$ROOT/modules/osd" "$cfg/modules/" && cp -r "$ROOT/modules/shell/scale" "$cfg/modules/shell/"
+    # The toast pill's window (ToastPillWindow) imports the shell's scale: without it the scanner logs "Ignoring unresolvable import" and every
+    # probe that judges its log fails on a clean run.
+    mkdir -p "$cfg/modules/shell" && cp -r "$ROOT/modules/shell/scale" "$cfg/modules/shell/"
     cp -r "$ROOT/modules/shell/perf" "$cfg/modules/shell/"
     # ... and the pills' CursorCover (modules/shell/cursor, since the hoverCursor switch): the same scanner warning without it.
     cp -r "$ROOT/modules/shell/cursor" "$cfg/modules/shell/"

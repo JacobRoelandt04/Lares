@@ -48,6 +48,9 @@ MockupWindow {
         id: svc
         mock: !win.liveOn
         live: win.liveOn
+        config: win.cfg
+        // ltop is open here, with no owner to say so
+        Component.onCompleted: svc.holdRate()
     }
     property bool liveOn: false
     property bool liveArmed: false
@@ -156,10 +159,8 @@ MockupWindow {
             if (win.has("options"))
                 pop.act("options", "");
             // the list before its first scan landed (the skeleton)
-            if (win.has("pending")) {
+            if (win.has("pending"))
                 pop._listReady = false;
-                pop._procs = [];
-            }
             if (win.has("nocores"))
                 pop.act("core-graphs", "");
             if (win.has("detail"))

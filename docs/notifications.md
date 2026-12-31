@@ -66,7 +66,9 @@ a full disk, a USB drive, an update), so everything that wants attention comes t
   the group. **Clear all** clears everything; the same button offers **Undo** for `undoMs`.
 - Type to search: the query replaces the title and every group that matches opens. Escape clears the query, then closes the manager.
 - Keys: Up / Down move the highlight, Enter opens a group or acts on a card, Delete deletes, Ctrl+P pins.
-- The **Do not disturb** switch in the top row; or right click the bell.
+- The **Do not disturb** switch in the top row; or right click the bell. It also shows as on while an automatic hold (screen share,
+  fullscreen, or a `dnd.holdApps` window) is keeping toasts back; switching it off dismisses the active hold until that activity ends
+  and starts anew (a locked screen is never dismissed).
 - An empty manager shows today's wiki card; a click opens it in the clock's popup.
 
 ## What it shows and where the data comes from
@@ -82,10 +84,12 @@ a full disk, a USB drive, an update), so everything that wants attention comes t
   click what you missed. Check: `node tools/dev/notif_linkify_cases.js`, `tools/dev/notif_links_probe.sh`.
 - **What holds a toast back** (`modules/notifications/data/NotificationHolds.qml`): do-not-disturb, a fullscreen window, the screen
   being shared or recorded (a portal cast or a recorder process, read by the shell's one `ScreenShareWatch`,
-  `modules/common/system/`, which the idle auto layer reads too), the session being locked (told by the lock), and being away (no input for
-  `idleMs`: countdowns stop). One summary toast comes when a hold ends. A critical notification breaks do-not-disturb; the sources in
-  `dnd.breakthroughSources` do too.
-- **An app's own window focused**: its notification is filed silently (`focusSuppress`), except kitty's.
+  `modules/common/system/`, which the idle auto layer reads too), a focused `dnd.holdApps` window, the session being locked (told by
+  the lock), and being away (no input for `idleMs`: countdowns stop). One summary toast comes when a hold ends. A critical notification
+  breaks do-not-disturb; the sources in `dnd.breakthroughSources` do too. Active overridable holds (share, fullscreen, `holdApps`) show
+  **Do not disturb** as on in the manager and can be switched off from the manager, by right-clicking the bell, or via `ipc call
+  notifications dnd off|toggle` without affecting manual DND persistence; each dismissal clears when that activity ends.
+- **An app's own window focused**: its notification is filed silently (`focusSuppress`), except a terminal's.
 - **History**: `~/.local/state/lares/notifications/history.json` (`modules/notifications/data/NotificationStore.qml`).
 - **Sounds**: the first existing file of the urgency's list (`modules/notifications/data/NotificationSound.qml`).
 - **The shell's own sources** (`modules/notifications/sources/`, one host `NotificationSources.qml`):
@@ -108,8 +112,8 @@ a full disk, a USB drive, an update), so everything that wants attention comes t
   the body click is Open), *can be removed* (it was mounted, nothing is now, the drive is still there: no actions, goes after `safeSec` or with the drive)
   and, after Eject, "can be removed" again (it outlives the vanished drive by `safeSec`). Mount is `udisksctl mount -b` on every filesystem of the
   drive (udisks puts them under `/run/media/<user>`, where yazi's mount plugin can unmount them with `udisksctl unmount -b`); Open runs the
-  `usb.openCommand` setting (default: yazi in a kitty window, the Super+E window, `{path}` = the first mount point) DETACHED through the host
-  (`NotificationSources.run(argv, { detached: true })`); xdg-open is not used anywhere in the source. At the shell's start a drive that is already
+  `usb.openCommand` setting (default: `files` of `lares.jsonc`; `{path}` = the first mount point) DETACHED through the host
+  (`NotificationSources.run(argv, { detached: true })`). At the shell's start a drive that is already
   mounted gets its mounted card (the baseline announces no plain "connected"); the mounted card is not persisted, the start posts it again.
   A whole-disk filesystem (no partition table) mounts too, but yazi's plugin cannot unmount that case (it works on partitions).
 
@@ -139,14 +143,14 @@ every value in it is the default.
 | `retention` | history kept: `count` newest, none older than `days` (pinned never dropped) | 200, 7 |
 | `undoMs` | how long Undo is offered after a clear | 10000 |
 | `idleMs` | no input this long counts as away | 60000 |
-| `sounds` | per urgency, a list of files; the first that exists plays | `~/.local/share/sounds/notification.mp3`, ... |
+| `sounds` | per urgency, a list of files; the first that exists plays. Lares comes without a sound: until you put a file there it is silent | `~/.local/share/sounds/notification.mp3` |
 | `soundVolume` | 0 .. 1; -1 the stream's own level | -1 |
 | `dnd` | `remember` (across a restart), `hours` (`["22:30-07:00"]`: switched on and off by the clock, yours in between), `summary` (after a hold), `holdApps` (window classes that hold toasts while focused), `breakthroughSources`, `holdFullscreen`, `holdScreencast` | true, none, true, none; `clock`, `auth`; true, true |
-| `apps` | per app (desktop entry or name): `mute`, `urgency`, `group`, `timeoutMs`, `sound`, `breakDnd`, `drop`, `history`, `focusSuppress` | kitty not focus-suppressed; the network and Bluetooth applets dropped |
+| `apps` | per app (desktop entry or name): `mute`, `urgency`, `group`, `timeoutMs`, `sound`, `breakDnd`, `drop`, `history`, `focusSuppress` | the network and Bluetooth applets dropped |
 | `sources` | per shell source: the same rule keys (a `sound` is heard even where the source posts none), `enabled`, and the source's own keys -- calendar's `leadMin` (one or several), `allDayAt`, `calendars`; usb's `openAfterMount` | see the example |
 
 The toasts' and the manager's look and motion are tuned in `mockups/notifications.qml` (run it through `tools/dev/notifications_mockup.sh`);
-Save writes `modules/notifications/parts/NotificationStyle.qml`.
+The values are those of `modules/notifications/parts/NotificationStyle.qml`; Save brings yours to your shell.
 
 ## How it is built
 

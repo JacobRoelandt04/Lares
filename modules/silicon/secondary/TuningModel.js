@@ -1,4 +1,5 @@
 .pragma library
+.import "../data/SiliconModel.js" as Model
 
 // =============================================================================
 // TuningModel.js -- the words and the small rules of the CPU tuning panel. Pure, no Qt.
@@ -27,6 +28,8 @@
 //   small steps, one step at a time".
 //   The generic ones appear only in the passive mode ("intel_cpufreq"), where the list is the
 //   kernel's full one; the active mode lists exactly powersave and performance.
+//   amd-pstate is the same twice over: active lists the two and leaves the choice to the CPU, passive and
+//   guided (and acpi-cpufreq, the older driver) list the generic ones.
 // =============================================================================
 
 var EPP_ORDER = ["power", "balance_power", "balance_performance", "performance"];
@@ -40,8 +43,6 @@ var EPP_LABEL = {
 };
 
 var GOV_ORDER = ["powersave", "performance", "schedutil", "ondemand", "conservative", "userspace"];
-// Governors that exist only as the kernel's generic ones (never in intel_pstate's active mode).
-var GENERIC_ONLY = ["schedutil", "ondemand", "conservative", "userspace"];
 
 function _title(s) {
     var t = String(s === undefined || s === null ? "" : s).replace(/[_-]+/g, " ").trim();
@@ -67,17 +68,10 @@ function govTabs(names) {
     return orderedGovernors(names).map(function (g) { return { id: g, label: _title(g) }; });
 }
 
-// true when the list can only be the generic governors' (passive mode): intel_pstate's own active
-// mode never lists anything but powersave and performance.
-function isGeneric(names) {
-    var n = names || [];
-    return n.some(function (g) { return GENERIC_ONLY.indexOf(g) >= 0; });
-}
-
 // One line, at most ~50 characters: a 330 px column at the figure size holds ~59 of them in Inter and
 // ~51 in Audiowide (the user's dress for mockups), and a hint that elides says less than it should.
 function governorHint(name, names, hasEpp) {
-    var generic = isGeneric(names);
+    var generic = Model.genericGovernors(names);
     switch (name) {
     case "performance":
         if (generic)
@@ -104,9 +98,9 @@ function governorHint(name, names, hasEpp) {
 
 // The hover tip of the governor row: the thing the one-line hints cannot say.
 function governorTip(names, hasEpp) {
-    if (isGeneric(names))
+    if (Model.genericGovernors(names))
         return "The kernel's scaling governors for this CPU.\nThe line below the choice says what it does.";
-    return "intel_pstate's own two, not the generic\n"
+    return "The CPU driver's own two, not the generic\n"
         + "governors the names suggest. powersave lets the\n"
         + "CPU choose its speed" + (hasEpp ? ", steered by the\nenergy preference" : "")
         + "; performance holds the\ntop speed" + (hasEpp ? " and fixes the preference" : "") + ".";

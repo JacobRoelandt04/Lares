@@ -6,34 +6,37 @@ shell) and `modules/ltop/LtopPopup.qml` (the popup). User page: `docs/ltop.md`. 
 
 ## 1. Who does what
 
-- **ltopd** (Rust, root, `ltopd.socket` + `ltopd.service`) owns every reading: the totals every beat whoever listens,
-  the 30-minute history, the per-process rows while a client watches, the GPU guard, the per-process network (eBPF),
-  signals. It decides nothing about display: no sorting, filtering, tree, app grouping, units, colours.
+- **ltopd** (Rust, root, `ltopd.socket` + `ltopd.service`) owns every reading: the history's figures every beat whoever
+  listens, all the others for a tick a client gets, the per-process rows while one watches, the GPU guard, the
+  per-process network, signals. It decides nothing about display: no sorting, filtering, tree, app grouping, units, colours.
 - **The service** (QML) holds ONE connection, keeps the model the popup reads (processes by pid, the history rings
-  continued by every tick), asks for `watch` only while a popup shows the process list, and talks to the user (the
-  auth toast's password-only mode for a signal that needs it).
+  continued by every tick), and talks to the user (the auth toast's password-only mode for a signal that needs it). What a
+  popup shows it hears from it: `show(popup, { procs, cols, sensors })`, null as it goes. What ltopd is asked for is one
+  binding (`_asks`), said once a turn, a line a subject, only what changed; again after every `hello`.
 - **The popup** draws. Sorting, filtering, tree, app mode, presets and keys live in `modules/ltop/data/LtopModel.js`
   (pure); where everything goes in `modules/ltop/data/LtopLayout.js` (pure: btop's sizes in pixels, one plan of rects
   per box, the border labels' fit). A box draws its plan and decides no geometry of its own.
-- **The interval.** The service holds `rateHolds` (the owner holds one while its popup is ltop's) and sends `rate`
-  with the interval when it is under the beat and held, `rate 0` otherwise (and again after a reconnect's `hello`).
-  Over the beat the popup shows every n-th whole tick itself.
+- **The interval.** The service holds `rateHolds` (the owner holds one while its popup is ltop's) and asks for a tick
+  (`rate`) at the view's interval while it does; with none every 5 s in a lesson of the total power, else every 300 s.
 - **The view** the user leaves (boxes, preset, sort, reverse, mode, per-core, bytes, io mode, interface, auto, sync,
   columns, zoom, symbol, interval) is `$XDG_STATE_HOME/lares/ltop/view.json` (`{"v": 1, ...}`) beside `size.json`,
   written by the service (`saveView`, a second's debounce, flushed on destruction). `config/ltop.jsonc` is only the
   first open's.
 - **Per-process cpu rings.** While processes are watched the service keeps each pid's last 120 cpu figures
-  (`procSeriesNow(pid, n)`: the table's mini graphs, the detail's first graph), dropped on `gone` and when the watch ends.
+  (`procSeries(pid, n)`: the table's mini graphs, the detail's first graph), dropped on `gone` and when the watch ends. A
+  process whose row did not come stood still: its object stays the one it was, and its ring is filled up as it is read.
 
 - **Total power** (`modules/ltop/data/LtopPower.qml`, the rules `LtopPowerModel.js`): the service owns one and feeds
   it every tick. It publishes `powerW` (real, NaN = none), `powerKind` (`"sensor"` | `"battery"` | `"estimate"` | `""`)
   and `powerSource` (words for a hover: the sensor's name, "battery", "estimated from cpu + gpu + screen, learned 2 h",
   "... defaults (learns on battery)", "rough: ..." with no battery). The popup draws them and decides nothing.
-  `powerConfig` is config/ltop.jsonc `power` (`estimate`, `screenContent`). The screen term's sampler is
+  Its settings are config/ltop.jsonc `power` (`estimate`, `screenContent`). The screen term's sampler is
   `modules/common/system/ScreenLuma.qml` in each ShellScreen (internal panels only), asked through the service's
   `lumaWanted` / `lumaIntervalMs` and answering `takeLuma(v)` (mean linear luminance 0..1). The model is
   `$XDG_STATE_HOME/lares/ltop/power-model.json` (`{"v": 1, "seed", "S", "b", "n", "samples", "learnedS", "lumaMean",
-  "lumaN"}`); the mock never reads or writes it.
+  "lumaN", "plan"}`); the mock never reads or writes it. `plan` is the lessons' (LtopPowerModel.js "THE LESSONS"): the wall
+  time the next may begin (null: they are over), and hashes of the `place`s the model was taught in -- the kernel's
+  series, options and firmware (`hello`), `Machine.build`, the backlight's device, the panel's mode.
 
 ## 2. The socket
 
@@ -45,32 +48,29 @@ line, both ways, UTF-8. A client that lets 8 MiB queue up unread is dropped; a l
 
 | `t` | when | fields |
 |---|---|---|
-| `hello` | at connect | `v` (1), `beatMs`, `historyBeats`, `cpuName`, `cores`, `memTotal`, `host`, `clkTck`, `netPerProcess` (eBPF loaded), `kernel` |
-| `tick` | every beat (the same object to every client) | `seq`, `wall` (ms), `whole` (a whole beat, or a sub-beat a `rate` asked for), `cpu`, `mem`, `net`, `gpus`, `npus`, `sensors`, `power`, `procs` (null unless some client watches), `h` (whole beats only: this beat's history sample `{series: value}`: the same values the ring keeps, so a client continues the `history` answer with no copy of its own of the rule that picks them) |
-| `history` | answer | `seq` (the last tick in it), `len`, `series` `{name: [oldest .. newest]}` (null = no figure) |
+| `hello` | at connect | `v` (2), `beatMs`, `historyCap` (the rows the history holds; `historyBeats`: the same), `cpuName`, `cores`, `memTotal`, `host`, `clkTck`, `netPerProcess` (eBPF loaded), `netExclude` (eBPF traffic exclusion loaded), and which boot this is: `kernel`, `cmdline` (without where it was loaded from), `bios` |
+| `tick` | at the client's `rate`, and when it asks | `seq`, `wall` (ms), `whole` (on a whole beat), `cpu`, `mem`, `net`, `gpus`, `npus`, `sensors`, `power`, `procs` (null unless a client that gets this tick watches), `past` `{n, series: {name: [oldest .. newest] or one figure that stood through all}}`: the history's rows this client has not had (null: no figure) |
 | `detail` | answer | `pid`, `comm`, `state`, `status` (word), `elapsed` (s), `rss`, `pss`, `swap`, `readTotal`, `writeTotal`, `exe`, `cwd`, `ctxVoluntary`, `ctxInvoluntary`, `oomScore`, `cgroup`; or `gone: true` |
 | `signal` | answer | `id` (echoed), `pid`, `sig`, `ok`; `why` (words for the card); `needs: "password"` + `owner` when the asker's password is wanted; `dry` in a fixture |
+| `exclude` | answer to `exclude` / `excludePoll` | `ok`, `supported` (eBPF exclusion loaded), `gen` (bumps on rule changes), `ifaces` `{ "<name>": [totRx, totTx, exclRx, exclTx] }` read back-to-back |
 | `pong` | answer to `ping` | `seq` |
 | `error` | an unknown command | `why` |
 
 ### The tick's parts
 
-- `cpu`: `total` %, `fields` {user, nice, system, idle, iowait, irq, softirq, steal, guest, guest_nice} %, `cores` [%],
-  `freqMHz` (highest core), `freqAvgMHz`, `coreFreqMHz` [MHz|null], `load` [1, 5, 15], `uptime` s, `watts` (RAPL
-  package, null without it).
+- `cpu`: `total` %, `cores` [%], `freqMHz` (highest core), `load` [1, 5, 15], `uptime` s, `watts` (RAPL package, null
+  without it).
 - `mem`: `total used available cached free swapTotal swapUsed swapFree` bytes; `disks` [{mount, name, fstype, dev,
-  total, used, free, read B/s, write B/s, busy %, same}] (every physical mount; `same`: another mount of the same source
-  came first -- a btrfs subvolume); `devices` [{dev, model, size, rotational, read, write, busy}] (whole physical
-  disks).
-- `net`: `ifaces` [{name, kind wifi|wired|virtual, connected, down, up B/s, downTotal, upTotal, downTop, upTop, ipv4,
-  ipv6, mac, linkMbps}], `auto` (btop's pick: the connected interface with the most traffic).
-- `gpus` [{id, pci, vendor intel|amd|nvidia|other, driver, name, bootVga, display, state, runtime, users, attributes,
-  util %, vramUsed, vramTotal, gttUsed, tempC, watts, wattsMax, clockMHz, clockMaxMHz, memClockMHz, memUtil, pstate,
-  enc, dec, fan, engines {name: %}}]. Fields a card cannot give are absent.
+  total, used, free, read B/s, write B/s, busy %}] (every physical filesystem once: a btrfs subvolume of one that is there
+  is not another); `devices` [{dev, model, size, read, write, busy}] (whole physical disks).
+- `net`: `ifaces` [{name, kind wifi|wired|virtual, connected, down, up B/s, downTotal, upTotal, downTop, upTop, ipv4}],
+  `auto` (btop's pick: the connected interface with the most traffic).
+- `gpus` [{id, pci, vendor intel|amd|nvidia|other, driver, name, separate, display, state, runtime, users, util %, vramUsed,
+  vramTotal, tempC, watts, wattsMax, clockMHz, memClockMHz, memUtil, pstate, enc, dec, fan}]. Fields a card cannot give are
+  absent. `separate`: a card of its own; false for graphics in the processor, whose memory and power are the machine's.
   `state`: `asleep` (runtime-suspended: nothing read), `idle` (awake, but reading it could keep it awake: nothing read),
   `read`. `letGo: true` (only then present): idle because ltop is closed and the card is not busy (section 5's watch
-  rule), not because the guard forbids it. `users`: the real users of its nodes (the guard's list). `attributes`: whether its fdinfo gives per-process
-  busy time (null: not known yet; false: never -- i915 under GuC).
+  rule), not because the guard forbids it. `users`: the real users of its nodes (the guard's list).
 - `npus` [{id, driver, vendor, device, state asleep|awake, util %, freqMHz}].
 - `power` {totalW, source} (may be missing from an older ltopd): the whole machine's draw from a sensor, read on whole
   beats (a sub-beat repeats it). `source` `"psys"` (RAPL's platform domain, an energy counter differenced over the beat:
@@ -78,25 +78,35 @@ line, both ways, UTF-8. A client that lets 8 MiB queue up unread is dropped; a l
   power1_input, else power1_average); both null when the machine has no such sensor (the shell estimates). Never the
   battery, never a GPU's own hwmon, never an hwmon under a card the guard keeps untouched. The service shows it over
   every other figure.
-- `sensors`: `temps` [{id "<chip>/<label>", chip, label, c, crit, nvme}], `fans` [{id, rpm}], `cpu` {c, crit, id},
-  `coreTemps` [c per core|null], `battery` {percent, watts, seconds, status} | null.
-- `procs`: `new` [[pid, comm, cmd, user, uid, start s since boot, kernel thread]], `gone` [pid], `rows` [[pid, ppid,
-  state, cpu % of the WHOLE machine (to 0.001), mem bytes, threads, nice, read B/s|null, write B/s|null, gpu %|null, gpu mem
-  bytes|null, net down B/s|null, net up B/s|null, cpu ticks]]. A client upserts `new` (a second watcher makes every
-  process new again). Per-core CPU is the client's (x cores). null is "cannot know", never 0.
+- `sensors`: `cpu` {c, crit, id}, `battery` {percent, watts, seconds, status} | null; and while the client asks for the
+  sensors `temps` [{id "<chip>/<label>", chip, label, c, crit}] and `fans` [{id, rpm}].
+- `procs`: what CHANGED since the last tick with processes: `new` [[pid, comm, cmd, user, uid, start s since boot, kernel
+  thread]] (also a process that became another program), `gone` [pid], `rows` [[pid, ppid, state, cpu % of the WHOLE
+  machine (to 0.001), mem bytes, threads, nice, read B/s|null, write B/s|null, gpu %|null, gpu mem bytes|null, net down
+  B/s|null, net up B/s|null, cpu ticks]] of those with another figure than before. A client upserts all of it; every
+  process is new again when somebody starts to watch, and a tick with processes goes to all who do. A share needs two
+  looks: the first has zeros. Per-core CPU is the client's (x cores). null is "cannot know" or not asked for, never 0.
 
 ## 4. client -> ltopd
 
 | `cmd` | fields | effect |
 |---|---|---|
-| `watch` | `procs` bool | this client wants the process rows (the scan and the eBPF probes run while any client does) |
-| `history` | | one `history` answer |
+| `quiet` | `draws` [series] | the client speaks this protocol: no tick by itself. `draws`: which of the series that cost a reading of their own its graphs draw (section 7) |
+| `rate` | `ms` | a tick this often: 250, 500 (ltopd then reads the fast sources again between its beats: cpu, memory, disks' rates, network, processes; the rest is the last whole beat's), or so many whole beats, rounded up; 0: none. The first of a faster one comes at once. Each client has its own. With no rate under the beat ltopd stays at its beat (the user's rule, 2026-12-17: nothing runs faster in the background) |
+| `tick` | | one now, with the last beat's figures (the processes and what only a look needs are read for it) |
+| `watch` | `procs` bool, `cols` [`gpu`, `net`, `io`], `sensors` bool | what the client's ticks are for: the processes, with what those columns need (no `cols`: all), and every sensor. What comes into view comes at once |
 | `detail` | `pid` | one `detail` answer |
 | `signal` | `pid`, `sig` (number), `id`, `password` (only when an answer said `needs`) | one `signal` answer |
 | `ping` | | `pong` |
 | `open` | `on` bool | ltop is open on this client (dropped when the client goes). "Open" is any client saying so; with none, section 5's watch rule lets go of a dGPU that is not busy. The service says so while a popup holds the rate (`holdRate` / `releaseRate`) and again after every `hello` |
 | `gpuWatch` | `busyPct`, `windowS`, `resumeS` | the watch rule's numbers (config/ltop.jsonc `gpuWatch`), clamped to the spec (0-100, 5-600, 1-600); a number left out keeps its default; 30 / 60 / 10 until a client sends one, the last one sent wins. The service sends it after every `hello` and when the config changes |
-| `rate` | `ms` (0 takes the ask back) | while this client is connected and asks, ltopd beats every 250 or 500 ms (the ask rounded up the ladder 250 / 500 / the beat; the fastest client's ask wins). A sub-beat reads the cpu, memory, disks' rates, network and processes again and repeats the GPUs, sensors and NPUs of the last whole beat; it carries no `h`, so the history stays one sample a whole beat. With no ask ltopd stays at its beat: ltop asks only while its popup is open (the user's rule, 2026-12-17) |
+| `exclude` | `rules` | traffic exclusion rules for aerial (up to 64 strings or `{ process, cmd, dest, port }` objects; `[]` clears this client's rules). Replies with an `exclude` snapshot. Exclusion eBPF probes attach only while rules can match and never alter `ltop`'s own `net` or `procs` counts |
+| `excludePoll` | | returns a fresh `exclude` snapshot (`totRx, totTx` from `/proc/net/dev` and `exclRx, exclTx` from eBPF read back-to-back) |
+
+**The two protocols.** A client that never says `quiet` (a shell from before 2026-12-24) gets what it had: a tick a beat
+(faster at its `rate`) with every process's row, all sensors and that beat's row of the history as `h` {series: figure};
+and the whole past when it says `history` ({`t`: `history`, `len`, `series`}). The service reads both, so shell and daemon
+can be replaced in either order. `hello.v` says which the daemon speaks.
 
 ## 5. The GPU guard (`helpers/ltopd/src/guard.rs`)
 
@@ -133,8 +143,8 @@ administrator (group `wheel`) with their password (`password_auth.md`) -> sent. 
 
 ## 7. History series names
 
-`cpu.total`, `cpu.<field>`, `cpu.core.<n>`, `cpu.watts`, `cpu.freq`, `cpu.temp`, `mem.used|available|cached|free|swap`
-(% of total), `dev.<dev>.read|write|busy`, `disk.<mount>.read|write`, `net.<iface>.down|up`,
-`gpu.<id>.util|vram|memutil|watts|temp|clock`, `npu.<id>.util`, `temp.<sensor id>`, `fan.<id>`, `bat.percent|watts`,
-`power.total` (only where a sensor gives it).
-A series that appears late is padded with null at its start.
+`cpu.total`, `cpu.core.<n>`, `cpu.temp`, `mem.used|available|cached|free|swap` (% of total), `dev.<dev>.read|write`,
+`disk.<mount>.read|write`, `net.<iface>.down|up`, `gpu.<id>.util|vram|memutil|temp`, `npu.<id>.util`; and only while a
+client's `quiet` names them (`cpu.user`, `gpu.watts`: config/ltop.jsonc's graph words) `cpu.<field>` (user, nice, system,
+idle, iowait, irq, softirq, steal), `cpu.watts`, `cpu.freq`, `gpu.<id>.watts|clock`. One row a whole beat, 30 minutes.
+A series that appears late is null before that.

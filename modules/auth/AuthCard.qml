@@ -44,9 +44,6 @@ import "../lockscreen/popup"
 // DROP-IN. Sized through implicitHeight at the width it is given (implicitWidth
 // 340 when it is given none); needs no host id. `armTarget` names what the
 // pointer must be over to arm (the card itself; the pill hands its own box).
-// `ground` is the fill the card stands on (a toast's card, Theme.listBox; the
-// pill's surface): its buttons are raised from it and its field is carved
-// into it.
 // =============================================================================
 Item {
     id: root
@@ -70,7 +67,6 @@ Item {
     // Set by NotificationCard when the card is a toast's rich body: the whole
     // toast is what the pointer must be over. The pill hands `armTarget` instead.
     property Item hostCard: null
-    property color ground: Theme.listBox
     property string fontFamily: "Inter"
     // Sizes: the card's own, or `look`'s while a host hands one (a mockup's
     // panel writes into it and every card follows).
@@ -309,7 +305,6 @@ Item {
             id: field
             width: col.width
             lockState: ls
-            surfaceColor: root.ground
             fieldHeight: root.fieldHeight
             radius: root.fieldRadius
             dotSize: root.dotSize
@@ -363,7 +358,6 @@ Item {
         minWidth: 56
         radius: root.buttonRadius
         shadowWidth: 4
-        surfaceColor: root.ground
         plateauColor: Theme.buttonPlateau
         plateauHoverColor: Theme.buttonPlateauHover
         bevelColor: Theme.buttonBevel
@@ -371,6 +365,5 @@ Item {
         accentColor: Theme.accent
         accentHoverColor: Theme.accentHover
         accentBevelColor: Theme.accentBevel
-        shadowToAlpha: true
     }
 }

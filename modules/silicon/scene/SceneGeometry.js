@@ -11,6 +11,7 @@
 //     (`--check` fails when a shader is stale);
 //   - IsoCamera.js projects it for layout and hit-testing by arithmetic;
 //   - tools/silicon/make_silkscreen.py draws LABELS into the board-space mask.
+// SoloGeometry.js is this board without the card, for a machine whose graphics are in the processor: a change here moves that one too.
 // No Qt here: it runs under node.
 //
 // Groups (what moves a part; the shader applies the same transforms):
@@ -859,12 +860,16 @@ SEG7.forEach(function (d) {
         LABELS.push({ text: t, x: l.xEnd, z: l.z - 3.6, size: 2.2, rot: 0, anchor: "right", data: true });
     });
 })();
-// The chips' names, in the family's lettering. The GPU's goes under its label, where the board has room to spare. The CPU's has no such room under its label, so
-// the name takes the line beside the label, centred on it, from just right of it to short of the connector. Both are small, so they are printed in the deeper ink of data
-// (`data: true`), like the figures' captions: the ordinary lettering's light ink does not read at this size at the popup's 1x. The GPU's has zeros, so it takes the
-// board's figures' face (a plain zero in Material: Audiowide's slashed one reads as another digit at this size).
-LABELS.push({ text: "RTX 4060", x: 25.0, z: -21.0, size: 2.8, rot: 0, data: true, face: "figures" });
-LABELS.push({ text: "ULTRA 9 185H", x: -56.0, z: 54.0, size: 2.4, rot: 0, data: true });
+// The names that are the MACHINE'S, printed at run time (SilkPrint.qml): the ink's middle, the letters' size, and the box the ink may fill (mm; a
+// longer name is set smaller). The GPU's stands under its label, where the board has room to spare. The CPU's has no such room, so it takes the line
+// beside the label, from just right of it to short of the connector. Both are small, so they are in the deeper ink of data (`data`), like the
+// figures' captions: the ordinary lettering's light ink does not read at this size at the popup's 1x. The mainboard's is in the title block of
+// Blueprint's drawing sheet, which Material has not got (`sheetOnly`).
+var PRINTS = [
+    { key: "gpu", x: 25.0, z: -21.0, size: 2.8, w: 20.96, h: 2.76, data: true },
+    { key: "cpu", x: -56.0, z: 54.0, size: 2.4, w: 24.5, h: 2.38, data: true },
+    { key: "board", x: 30.5, z: 54.9, size: 1.7, w: 15.0, h: 1.7, data: false, sheetOnly: true }
+];
 
 // ---- anchors: where the holograms and beams start ------------------------------------
 var ANCHORS = {
@@ -875,6 +880,11 @@ var ANCHORS = {
     packPlus: [PACK.x1 + 2.2, 2.0, 33]
 };
 
+// The holograms the camera makes room for, the width the popup draws this board at (design px), and the name of its silkscreen's mask in assets/.
+var HOLOS = ["cpuHolo", "gpuHolo"];
+var WIDTH = 760;
+var MASK = "silkscreen";
+
 // Everything the scene draws lies inside this (the camera fits it; holograms add height).
 var BOUNDS = { min: [BOARD.x0, BOARD.y0, BOARD.z0], max: [BOARD.x1, 14, BOARD.z1] };
 
@@ -883,6 +893,6 @@ function json() {
         MAT: MAT, BOARD: BOARD, ZONE: ZONE, PKG: PKG, CORES: CORES, CARD: CARD, SLOT: SLOT, LATCH: LATCH,
         PACK: PACK, CELLS: CELLS, CELL_TOP: CELL_TOP, CELL_STOPS: CELL_STOPS, GROOVE: GROOVE, LENS: LENS, BLEND_K: BLEND_K, JACK: JACK, PLUG: PLUG, BARREL: BARREL, CABLE: CABLE, DIP: DIP,
         BRACKET: BRACKET, HDMI: HDMI, RAM: RAM, RIBBON: RIBBON, CABLE_FADE: CABLE_FADE, CONNECTOR: CONNECTOR, POLES: POLES,
-        LEVER: LEVER, SEG: SEG, SEG7: SEG7, MODE_LABELS: MODE_LABELS, MODE_LABEL: MODE_LABEL, FIGTEXT: FIGTEXT, GLYPHS: GLYPHS, LOCK: LOCK, PARTS: PARTS, TRACES: TRACES, LABELS: LABELS, ANCHORS: ANCHORS, BOUNDS: BOUNDS
+        LEVER: LEVER, SEG: SEG, SEG7: SEG7, MODE_LABELS: MODE_LABELS, MODE_LABEL: MODE_LABEL, FIGTEXT: FIGTEXT, GLYPHS: GLYPHS, LOCK: LOCK, PARTS: PARTS, TRACES: TRACES, LABELS: LABELS, PRINTS: PRINTS, ANCHORS: ANCHORS, HOLOS: HOLOS, WIDTH: WIDTH, MASK: MASK, BOUNDS: BOUNDS
     });
 }

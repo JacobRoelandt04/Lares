@@ -8,15 +8,13 @@ import "../modules/common/theme"
 // =============================================================================
 // Meter.qml -- a carved slot with a fill (the STYLE mockups' bar meter). `value` 0..1; the fill
 // takes the low -> high colour at its value (btop's gradient meters), or `color` when set.
-// `vertical` fills from the foot (the skeuomorphic core bank). `ground` is the colour the slot
-// sits on (a carved item's surfaceColor is the ground it sits on).
+// `vertical` fills from the foot (the skeuomorphic core bank).
 // =============================================================================
 Item {
     id: m
 
     property real value: 0.5
     property bool vertical: false
-    property color ground: Theme.listBox
     property color fill: m._grad(m.value)
     property real radius: Math.min(width, height) / 2
 
@@ -30,7 +28,6 @@ Item {
     ShadowBox {
         anchors.fill: parent
         baseRadius: m.radius
-        surfaceColor: m.ground
         backgroundColor: Theme.panelSunk
         shadowColor: Theme.border
         bevelColor: Theme.bevel

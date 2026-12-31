@@ -83,7 +83,8 @@ def smooth(a, lo, hi):
 class Canvas:
     """Float layers over a w x h mm rectangle, drawn in millimetres from its centre (x right, y down)."""
 
-    def __init__(self, w, h, seed=7, px=PX):
+    def __init__(self, w, h, seed=7, px=None):
+        px = px or PX                      # (read now: tools/bridge/phone_decor.py bakes a rough set at fewer texels)
         self.w, self.h = w, h
         self.k = px * HI
         self.W = int(round(w * px)) * HI
@@ -1034,21 +1035,68 @@ def redmagic(sk):
     return s
 
 
+def shell(sk, rgb, rough, metal, bare, tooth=0.0):
+    """A back of one plain material: its colour, whether any glass lies over it, and the fine even tooth of an anodised one."""
+    s = Canvas(sk["w"], sk["h"])
+    s.rgb[:] = np.asarray(rgb, np.float32)
+    s.rough[:] = rough
+    s.metal[:] = metal
+    s.bare[:] = bare
+    if tooth > 0:
+        t = ndimage.gaussian_filter(s.rng.standard_normal((s.H, s.W)).astype(np.float32), 0.6)
+        s.rgb *= (1.0 + tooth * t / max(1e-6, float(np.abs(t).max())))[:, :, None]
+    return s
+
+
+def proud_camera(s, base, L, ring_h):
+    """A camera whose ring the SHADER raises (BodyGeometry.js `ringH`): a ring of the shell's metal, polished, round a black pane;
+    the lens deep in it."""
+    x, y, r, rg = L["x"], L["y"], L["r"], L["glass"]
+    disc = s.circle(x, y, r)
+    s.proud += ring_h * s.soften(disc, 0.15)
+    s.paint(disc, rgb=shade(base, 1.10), rough=0.20, metal=1.0)
+    s.grain_round(disc, x, y, 0.6)
+    pane = s.circle(x, y, rg)
+    s.paint(pane, rgb=BLACK, rough=0.05, metal=0.0, grain=(0, 0))
+    s.bare[s.box(pane)] *= 1.0 - pane[s.box(pane)]
+    s.level(pane, -0.25, 0.12, relief=False)
+    barrel = s.circle(x, y, rg * 0.80)
+    s.paint(barrel, rgb=[0.011, 0.011, 0.013], rough=0.9)
+    s.cone(x, y, rg * 0.80, 2.2, "sink")
+    for rr, wd, c in ((0.66, 0.07, [0.085, 0.087, 0.10]), (0.50, 0.08, [0.10, 0.102, 0.116])):
+        s.paint(s.ring(x, y, rg * rr - wd, rg * rr + wd), rgb=c, rough=0.22)
+    eye = s.circle(x, y, rg * 0.34)
+    s.paint(eye, rgb=GLASS, rough=0.03)
+    s.dome(x, y, rg * 0.34, 0.18)
+    s.paint(s.circle(x, y, rg * 0.13), rgb=[0.006, 0.006, 0.008], rough=0.03)
+
+
+def lamp_and_mic(s, base, Fl, Mc):
+    """The lamp: a pale lens over its diodes, a thin metal rim. And the microphone's hole."""
+    if not Fl:                                               # (a drawn phone may have neither)
+        return
+    lamp = s.circle(Fl["x"], Fl["y"], Fl["r"])
+    s.paint(s.circle(Fl["x"], Fl["y"], Fl["r"] + 0.3), rgb=shade(base, 1.10), rough=0.2, metal=1.0)
+    s.paint(lamp, rgb=[0.93, 0.91, 0.82], rough=0.4, metal=0.0)
+    s.bare[s.box(lamp)] *= 1.0 - lamp[s.box(lamp)]
+    s.level(lamp, -0.15, 0.2, relief=False)
+    for rr in (0.45, 0.72):
+        s.paint(s.ring(Fl["x"], Fl["y"], Fl["r"] * rr - 0.05, Fl["r"] * rr + 0.05), rgb=[0.80, 0.78, 0.68])
+    s.paint(s.circle(Fl["x"], Fl["y"], Fl["r"] * 0.2), rgb=[0.99, 0.86, 0.42], rough=0.5)
+    if not Mc:
+        return
+    hole = s.circle(Mc["x"], Mc["y"], Mc["r"])
+    s.paint(hole, rgb=HOLE, rough=0.8, metal=0.0)
+    s.level(hole, -0.6, 0.1, relief=False)
+
+
 def plateau(sk):
     """A current flagship's back: a one-piece shell of matte anodised aluminium, bare (no glass over it); a camera
     plateau across its head and three lenses on that, which the SHADER raises (BodyGeometry.js `back.plateau`: here they
     are only painted, and shade what lies beside them); a frosted glass panel let into the back below."""
     B = sk["back"]
     base = sk["backBase"]
-    s = Canvas(sk["w"], sk["h"])
-    s.rgb[:] = np.asarray(base, np.float32)
-    s.rough[:] = 0.52
-    s.metal[:] = 1.0
-    s.bare[:] = 1.0
-    b = (slice(None), slice(None))                           # the anodising's fine, even tooth
-    tooth = ndimage.gaussian_filter(s.rng.standard_normal((s.H, s.W)).astype(np.float32), 0.6)
-    s.rgb *= (1.0 + 0.018 * tooth / max(1e-6, float(np.abs(tooth).max())))[:, :, None]
-
+    s = shell(sk, base, 0.52, 1.0, 1.0, tooth=0.018)
     T = B["plateau"]
     plat = s.rrect(T["x0"], T["y0"], T["x1"], T["y1"], T["r"])
     s.proud += T["h"] * s.soften(plat, 0.25)
@@ -1062,47 +1110,42 @@ def plateau(sk):
     s.bare[s.box(panel)] *= 1.0 - panel[s.box(panel)]
     s.level(panel, -0.03, 0.05, relief=False)
 
-    for L in B["lenses"]:                                    # a ring of the shell's metal, polished, round a black pane; the lens deep in it
-        x, y, r, rg = L["x"], L["y"], L["r"], L["glass"]
-        disc = s.circle(x, y, r)
-        s.proud += B["ringH"] * s.soften(disc, 0.15)
-        s.paint(disc, rgb=shade(base, 1.10), rough=0.20, metal=1.0)
-        s.grain_round(disc, x, y, 0.6)
-        pane = s.circle(x, y, rg)
-        s.paint(pane, rgb=BLACK, rough=0.05, metal=0.0, grain=(0, 0))
-        s.bare[s.box(pane)] *= 1.0 - pane[s.box(pane)]
-        s.level(pane, -0.25, 0.12, relief=False)
-        barrel = s.circle(x, y, rg * 0.80)
-        s.paint(barrel, rgb=[0.011, 0.011, 0.013], rough=0.9)
-        s.cone(x, y, rg * 0.80, 2.2, "sink")
-        for rr, wd, c in ((0.66, 0.07, [0.085, 0.087, 0.10]), (0.50, 0.08, [0.10, 0.102, 0.116])):
-            s.paint(s.ring(x, y, rg * rr - wd, rg * rr + wd), rgb=c, rough=0.22)
-        eye = s.circle(x, y, rg * 0.34)
-        s.paint(eye, rgb=GLASS, rough=0.03)
-        s.dome(x, y, rg * 0.34, 0.18)
-        s.paint(s.circle(x, y, rg * 0.13), rgb=[0.006, 0.006, 0.008], rough=0.03)
-
-    Fl, Ld, Mc = B["flash"], B["lidar"], B["mic"]
-    lamp = s.circle(Fl["x"], Fl["y"], Fl["r"])               # the lamp: a pale lens over its diodes, a thin metal rim
-    s.paint(s.circle(Fl["x"], Fl["y"], Fl["r"] + 0.3), rgb=shade(base, 1.10), rough=0.2, metal=1.0)
-    s.paint(lamp, rgb=[0.93, 0.91, 0.82], rough=0.4, metal=0.0)
-    s.bare[s.box(lamp)] *= 1.0 - lamp[s.box(lamp)]
-    s.level(lamp, -0.15, 0.2, relief=False)
-    for rr in (0.45, 0.72):
-        s.paint(s.ring(Fl["x"], Fl["y"], Fl["r"] * rr - 0.05, Fl["r"] * rr + 0.05), rgb=[0.80, 0.78, 0.68])
-    s.paint(s.circle(Fl["x"], Fl["y"], Fl["r"] * 0.2), rgb=[0.99, 0.86, 0.42], rough=0.5)
+    for L in B["lenses"]:
+        proud_camera(s, base, L, B["ringH"])
+    Ld = B["lidar"]
     scan = s.circle(Ld["x"], Ld["y"], Ld["r"])               # the depth scanner: a black window
     s.paint(scan, rgb=BLACK, rough=0.06, metal=0.0)
     s.bare[s.box(scan)] *= 1.0 - scan[s.box(scan)]
     s.level(scan, -0.1, 0.1, relief=False)
-    hole = s.circle(Mc["x"], Mc["y"], Mc["r"])
-    s.paint(hole, rgb=HOLE, rough=0.8, metal=0.0)
-    s.level(hole, -0.6, 0.1, relief=False)
+    lamp_and_mic(s, base, B["flash"], B["mic"])
     return s
 
 
+def plain(sk):
+    """Nobody's phone in particular: one sheet of frosted glass, a pill of polished glass with two cameras on it (the shader raises
+    the pill and the rings), the lamp and a microphone beside it. A phone somebody drew (modules/bridge/body/PhoneDesign.js) is one of
+    these too, and says what its back (`finish`) and its bump (`bump`) are made of."""
+    B = sk["back"]
+    base = sk["backBase"]
+    F = B.get("finish") or {"rough": 0.46, "metal": 0.0, "bare": 0.0, "tooth": 0.0}
+    P = B.get("bump") or {"rgb": shade(base, 0.80), "rough": 0.16, "metal": 0.0, "bare": 0.0}
+    s = shell(sk, base, F["rough"], F["metal"], F["bare"], F["tooth"])
+    T = B["plateau"]
+    pill = s.rrect(T["x0"], T["y0"], T["x1"], T["y1"], T["r"])
+    s.proud += T["h"] * s.soften(pill, 0.25)
+    s.paint(pill, rgb=P["rgb"], rough=P["rough"], metal=P["metal"])
+    s.bare += (P["bare"] - s.bare) * pill
+    for L in B["lenses"]:
+        proud_camera(s, sk["frame"], L, B["ringH"])
+    lamp_and_mic(s, sk["frame"], B["flash"], B["mic"])
+    return s
+
+
+BACKS = {"redmagic10s": redmagic, "plateau": plateau, "plain": plain}
+
+
 def build(name, sk):
-    canvas = redmagic(sk) if sk["back"]["kind"] == "redmagic10s" else plateau(sk)
+    canvas = BACKS[sk["back"]["kind"]](sk)
     out = canvas.back_images()
     out.update(frame_images(sk))
     return out

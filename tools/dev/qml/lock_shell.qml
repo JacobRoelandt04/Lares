@@ -5,7 +5,6 @@ import Quickshell
 import Quickshell.Wayland
 
 import "modules/bar/gooey"
-import "modules/common/locale"
 import "modules/common/theme"
 import "modules/lockscreen"
 import "modules/weather/data"
@@ -40,9 +39,6 @@ ShellRoot {
 
     settings.watchFiles: false
 
-    LocaleConfig {
-        id: localeConfig
-    }
     BatteryData {
         id: batteryData
     }
@@ -80,7 +76,6 @@ ShellRoot {
         updates: updatesStub
         mpd: mpdStub
         wikiService: wiki
-        locale: localeConfig
     }
 
     Region {

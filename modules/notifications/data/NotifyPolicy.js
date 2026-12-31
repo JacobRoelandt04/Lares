@@ -97,18 +97,14 @@ var _DEFAULTS = {
     idleMs: 60000,
     sounds: {
         low: [],
-        normal: ["~/.local/share/sounds/notification.mp3",
-                 "/usr/share/sounds/notification.mp3"],
-        critical: ["~/.local/share/sounds/notification-critical.mp3",
-                   "~/.local/share/sounds/notification.mp3",
-                   "/usr/share/sounds/notification.mp3"]
+        normal: ["~/.local/share/sounds/notification.mp3"],
+        critical: ["~/.local/share/sounds/notification-critical.mp3", "~/.local/share/sounds/notification.mp3"]
     },
     dnd: { remember: true, hours: [], summary: true, holdApps: [], breakthroughSources: ["clock", "auth"], holdFullscreen: true, holdScreencast: true },
     // The OSD tells the network and the bluetooth news (modules/osd: Wi-Fi, VPN, wired, "connection failed", devices), so the
     // applets that told it too say nothing at all: `drop` files nothing and shows nothing. nm-applet's
     // posts carry the desktop entry and the app name below; blueman's the app name "Blueman".
     apps: {
-        kitty: { focusSuppress: false },
         "org.freedesktop.network-manager-applet": { drop: true },
         "NetworkManager Applet": { drop: true },
         "nm-applet": { drop: true },

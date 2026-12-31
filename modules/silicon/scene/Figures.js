@@ -54,10 +54,11 @@ function loadText(pct) {
 function tempText(c) {
     return _num(c) ? String(Math.max(0, Math.min(999, Math.round(c)))) : "---";
 }
-// the three strings, keyed as the displays' `key`s are, from the view model's `cpu` (null before the first reading)
-function cpuFigures(cpu) {
+// the strings, keyed as the displays' `key`s are, from the view model's `cpu` (null before the first reading) and `igpu` (the graphics' load, a display of
+// SoloGeometry's alone)
+function cpuFigures(cpu, igpu) {
     var c = cpu || {};
-    return { cpuClock: clockText(c.clockMHz), cpuLoad: loadText(c.loadPct), cpuTemp: tempText(c.tempC) };
+    return { cpuClock: clockText(c.clockMHz), cpuLoad: loadText(c.loadPct), cpuTemp: tempText(c.tempC), gpuLoad: loadText(igpu && _num(igpu.busy) ? igpu.busy * 100 : null) };
 }
 
 // everything the scene's displays are told, from `figures` (null before the first reading): every display's codes in

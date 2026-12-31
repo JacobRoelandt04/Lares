@@ -25,6 +25,10 @@ import "data/PickerModel.js" as Model
 // THE TILES: an emoji is a colour glyph (Noto Color Emoji at `profile.glyph` logical px: the font's bitmaps are 136 px, so the
 // glyph stays sharp up to ~100 logical px at any shell scale); a symbol is plain text; an alt code carries its code(s) under it;
 // a kaomoji is one elided line. A tile the tray holds carries an accent badge with its count.
+// Tile glyphs draw with `Text.NativeRendering` sized by the ancestor `ScaleRoot` magnification (`_nativeK`, counter-scaled by
+// `1 / _nativeK` so glyphs land 1:1 on device pixels without bilinear stretch): Qt 6's `QSGDistanceFieldGlyphCache` (the default
+// `Text.QtRendering`) suffers O(N^2) atlas re-uploads as hundreds of unique symbols or thousands of Nerd icons enter one font's
+// cache during scrolling (200-1000 ms stalls per frame on Symbols and Nerd), whereas the native glyph cache stays O(1).
 //
 // THE CLEAR CONTROL (`clearSec`): one UndoDrainButton at the right end of a section's header (the Recent one, or -- while an Undo is on offer
 // and the Recent section is gone -- the header that took its place, at the same y). Headers are pooled rows, so the button is not one of them:
@@ -48,7 +52,6 @@ Item {
     // { "<char>": count } of what the tray holds.
     property var trayCounts: ({})
     property color boxColor: Theme.listBox
-    property color surfaceColor: Theme.surface
 
     signal hovered(int i)
     signal picked(int i, bool shift, bool ctrl)
@@ -77,6 +80,16 @@ Item {
     readonly property real _radius: grid.style ? grid.style.boxRadius : 14
     // The carve's rim: the inset shadow's width, and how far the VIEWPORT stands inside the box at its top and foot.
     readonly property real _rim: 3
+    DeviceScale {
+        id: devScale
+    }
+    // Ancestor ScaleRoot magnification (1 when unscaled): NativeRendering rasterises at font.pixelSize * window.dpr, so sizing
+    // the tile Text by this factor and counter-scaling by 1 / factor lands 1:1 on device pixels without bilinear softness.
+    readonly property real _nativeK: {
+        const w = grid.Window.window;
+        const dpr = w && w.devicePixelRatio > 0 ? w.devicePixelRatio : 1;
+        return Math.max(0.5, devScale.value / dpr);
+    }
 
     // ---- scrolling to a place ------------------------------------------------------------
     function _clampY(y) {
@@ -158,7 +171,6 @@ Item {
         baseWidth: width
         baseHeight: height
         baseRadius: grid._radius
-        surfaceColor: grid.surfaceColor
         backgroundColor: grid.boxColor
         bevelColor: Theme.bevel
         shadowColor: Theme.border
@@ -209,7 +221,6 @@ Item {
                 baseWidth: width
                 baseHeight: height
                 baseRadius: grid.style ? grid.style.wellRadius : 10
-                surfaceColor: "transparent"
                 backgroundColor: Theme.panelSunk
                 bevelColor: Theme.bevel
                 shadowColor: Theme.border
@@ -248,6 +259,15 @@ Item {
                     readonly property var row: grid.layoutObj && slot.ri < grid.layoutObj.rows.length ? grid.layoutObj.rows[slot.ri] : null
                     readonly property bool isHead: slot.row !== null && slot.row.kind === "head"
                     readonly property bool isTiles: slot.row !== null && slot.row.kind === "tiles"
+                    // Row-constant profile & column count hoisted onto the slot so same-section rebinds leave tile geometry and fonts untouched.
+                    readonly property string profile: slot.isTiles ? slot.row.profile : ""
+                    readonly property int cols: slot.isTiles ? slot.row.cols : 1
+                    readonly property bool emoji: slot.profile === "emoji"
+                    readonly property bool alt: slot.profile === "alt"
+                    readonly property bool wide: slot.profile === "wide"
+                    readonly property bool nerd: slot.profile === "nerd"
+                    readonly property real glyphPx: !grid.style ? 22 : slot.emoji ? grid.style.emojiGlyph : slot.alt ? grid.style.altGlyph : slot.wide ? grid.style.wideGlyph
+                        : slot.nerd ? grid.style.nerdGlyph : grid.style.symbolGlyph
                     y: slot.row ? slot.row.y : 0
                     width: view.contentWidth
                     height: slot.row ? slot.row.h : 0
@@ -264,70 +284,73 @@ Item {
                         color: Theme.textMuted
                     }
 
-                    Repeater {
-                        model: slot.isTiles ? grid.layoutObj.maxCols : 0
-                        delegate: Item {
-                            id: tile
-                            required property int index
-                            readonly property var it: slot.isTiles && tile.index < slot.row.n ? grid.layoutObj.flat[slot.row.start + tile.index] : null
-                            readonly property string profile: slot.isTiles ? slot.row.profile : ""
-                            readonly property real x0: slot.isTiles ? Math.round(grid.layoutObj.pad + tile.index * grid.layoutObj.inner / slot.row.cols) : 0
-                            readonly property real x1: slot.isTiles ? Math.round(grid.layoutObj.pad + (tile.index + 1) * grid.layoutObj.inner / slot.row.cols) : 0
-                            readonly property int count: tile.it ? (grid.trayCounts[tile.it.ch] || 0) : 0
-                            x: tile.x0
-                            width: tile.x1 - tile.x0
-                            height: slot.height
-                            visible: tile.it !== null
+                    // Keep the maxCols delegates alive across header rows (toggling visibility, not model count) so scrolling across
+                    // section headers never destroys and recreates a row of tiles.
+                    Item {
+                        anchors.fill: parent
+                        visible: slot.isTiles
 
-                            readonly property bool emoji: tile.profile === "emoji"
-                            readonly property bool alt: tile.profile === "alt"
-                            readonly property bool wide: tile.profile === "wide"
-                            readonly property bool nerd: tile.profile === "nerd"
-                            readonly property real glyphPx: !grid.style ? 22 : tile.emoji ? grid.style.emojiGlyph : tile.alt ? grid.style.altGlyph : tile.wide ? grid.style.wideGlyph
-                                : tile.nerd ? grid.style.nerdGlyph : grid.style.symbolGlyph
+                        Repeater {
+                            model: grid.layoutObj ? grid.layoutObj.maxCols : 0
+                            delegate: Item {
+                                id: tile
+                                required property int index
+                                readonly property var it: slot.isTiles && tile.index < slot.row.n ? grid.layoutObj.flat[slot.row.start + tile.index] : null
+                                readonly property real x0: grid.layoutObj ? Math.round(grid.layoutObj.pad + tile.index * grid.layoutObj.inner / slot.cols) : 0
+                                readonly property real x1: grid.layoutObj ? Math.round(grid.layoutObj.pad + (tile.index + 1) * grid.layoutObj.inner / slot.cols) : 0
+                                readonly property int count: tile.it ? (grid.trayCounts[tile.it.ch] || 0) : 0
+                                x: tile.x0
+                                width: tile.x1 - tile.x0
+                                height: slot.height
+                                visible: tile.it !== null
 
-                            Text {
-                                id: glyph
-                                // An alt tile keeps its glyph above the caption; the others centre theirs.
-                                x: tile.wide ? 10 : 0
-                                width: tile.wide ? tile.width - 20 : tile.width
-                                height: tile.alt ? tile.height - 16 : tile.height
-                                horizontalAlignment: tile.wide ? Text.AlignLeft : Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                                elide: tile.wide ? Text.ElideRight : Text.ElideNone
-                                text: tile.it ? (tile.it.tonable ? Model.toned(tile.it.ch, grid.tone, grid.tones) : tile.it.ch) : ""
-                                font.family: tile.emoji ? "Noto Color Emoji" : tile.nerd ? grid.nerdFamily : grid.fontFamily
-                                font.pixelSize: tile.glyphPx
-                                color: Theme.textPrimary
-                            }
-                            Text {
-                                visible: tile.alt
-                                x: 0
-                                y: tile.height - 18
-                                width: tile.width
-                                horizontalAlignment: Text.AlignHCenter
-                                text: tile.it ? Model.codesCaption(tile.it) : ""
-                                font.family: "Inter"
-                                font.pixelSize: grid.style ? grid.style.altCaption : 10
-                                color: Theme.textFaint
-                            }
-                            // The tray's badge: how many times this one is in the pick.
-                            Rectangle {
-                                visible: tile.count > 0
-                                readonly property real s: grid.style ? grid.style.badgeSize : 14
-                                x: tile.width - s - 3
-                                y: 3
-                                width: s
-                                height: s
-                                radius: s / 2
-                                color: Theme.accent
                                 Text {
-                                    anchors.centerIn: parent
-                                    text: tile.count
+                                    id: glyph
+                                    objectName: "pickerGlyph"
+                                    // An alt tile keeps its glyph above the caption; the others centre theirs.
+                                    x: slot.wide ? 10 : 0
+                                    width: (slot.wide ? tile.width - 20 : tile.width) * grid._nativeK
+                                    height: (slot.alt ? tile.height - 16 : tile.height) * grid._nativeK
+                                    scale: 1 / grid._nativeK
+                                    transformOrigin: Item.TopLeft
+                                    renderType: Text.NativeRendering
+                                    horizontalAlignment: slot.wide ? Text.AlignLeft : Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    elide: slot.wide ? Text.ElideRight : Text.ElideNone
+                                    text: tile.it ? (tile.it.tonable ? Model.toned(tile.it.ch, grid.tone, grid.tones) : tile.it.ch) : ""
+                                    font.family: slot.emoji ? "Noto Color Emoji" : slot.nerd ? grid.nerdFamily : grid.fontFamily
+                                    font.pixelSize: Math.max(1, Math.round(slot.glyphPx * grid._nativeK))
+                                    color: Theme.textPrimary
+                                }
+                                Text {
+                                    visible: slot.alt
+                                    x: 0
+                                    y: tile.height - 18
+                                    width: tile.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: slot.alt && tile.it ? Model.codesCaption(tile.it) : ""
                                     font.family: "Inter"
-                                    font.pixelSize: 9
-                                    font.bold: true
-                                    color: Theme.textOnAccent
+                                    font.pixelSize: grid.style ? grid.style.altCaption : 10
+                                    color: Theme.textFaint
+                                }
+                                // The tray's badge: how many times this one is in the pick.
+                                Rectangle {
+                                    visible: tile.count > 0
+                                    readonly property real s: grid.style ? grid.style.badgeSize : 14
+                                    x: tile.width - s - 3
+                                    y: 3
+                                    width: s
+                                    height: s
+                                    radius: s / 2
+                                    color: Theme.accent
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: tile.count > 0 ? tile.count : ""
+                                        font.family: "Inter"
+                                        font.pixelSize: 9
+                                        font.bold: true
+                                        color: Theme.textOnAccent
+                                    }
                                 }
                             }
                         }
@@ -356,7 +379,7 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        cursorShape: grid._cellAtViewport(mouse.mouseX, mouse.mouseY) >= 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
+        cursorShape: mouse.containsMouse && grid._cellAtViewport(mouse.mouseX, mouse.mouseY) >= 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
         onPositionChanged: m => {
             // A resting pointer's hover is delivered again every frame: only a pointer that MOVED counts.
             if (m.x === grid._lastPos.x && m.y === grid._lastPos.y)
@@ -406,8 +429,6 @@ Item {
             text: "Clear"
             undoText: "Undo"
             drainMs: grid.undoMs
-            surfaceColor: grid.boxColor
-            shadowToAlpha: true
             fontFamily: grid.fontFamily
             fontPixelSize: 11
             drainWidth: 5

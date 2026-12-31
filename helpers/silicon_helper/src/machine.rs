@@ -2,15 +2,18 @@
 //! type or by content, never assumed. A knob a kernel renames or drops simply is not there
 //! (its feature is false): that is never an error and never a guess.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::fsx::{intersect, is_prefixed_number, list_dir, parse_u64, read_opt, tokens};
 use crate::gpu::{self, Dgpu};
+use crate::knobs::Knob;
 use crate::roots::Roots;
 use crate::state::{BootMark, CapsRecord, MuxRecord, State, Wiring};
 
+/// Microwatts in a watt: RAPL counts the first, asus-armoury the second.
+pub const UW: u64 = 1_000_000;
 /// The lowest a power cap may be set: 8 W.
-pub const CAP_FLOOR_UW: u64 = 8_000_000;
+pub const CAP_FLOOR_UW: u64 = 8 * UW;
 
 /// A knob that is one file per cpufreq policy: the governor, the EPP.
 #[derive(Debug, Clone)]
@@ -31,6 +34,38 @@ pub struct ProfileKnob {
     pub choices: Vec<String>,
     /// The same on every handler, else `custom` (the kernel's own word for "not one profile").
     pub value: String,
+}
+
+/// The two files that switch turbo, and which way round each says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TurboFile {
+    /// intel_pstate's `no_turbo`: 1 is off.
+    NoTurbo,
+    /// cpufreq's own `boost` (amd-pstate, acpi-cpufreq): 1 is on.
+    Boost,
+}
+
+impl TurboFile {
+    /// The file's text for turbo on (or off).
+    pub fn text(self, on: bool) -> &'static str {
+        if on == (self == TurboFile::Boost) {
+            "1"
+        } else {
+            "0"
+        }
+    }
+
+    /// What the file's text says; `None` for a text that is neither.
+    pub fn on(self, text: &str) -> Option<bool> {
+        [true, false].into_iter().find(|on| self.text(*on) == text)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Turbo {
+    pub file: PathBuf,
+    pub kind: TurboFile,
+    pub on: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -65,6 +100,42 @@ pub struct Zone {
     pub pl2_uw: u64,
 }
 
+/// One power limit asus-armoury keeps, in whole watts. The kernel cannot read the firmware's own number: `now` is what was last
+/// written, and `own` the value the driver starts with, so the two being equal means that nothing is asked and the platform
+/// profile's own limit is in force.
+#[derive(Debug, Clone)]
+pub struct PptLimit {
+    pub file: PathBuf,
+    pub now: u64,
+    pub own: u64,
+    pub min: u64,
+}
+
+impl PptLimit {
+    /// The limit somebody asked for, if there is one.
+    pub fn asked(&self) -> Option<u64> {
+        (self.now != self.own).then_some(self.now)
+    }
+}
+
+/// An ASUS laptop's limits where RAPL has none to set (every AMD one): SPL is the sustained power, SPPT the burst. The kernel's own
+/// names call them pl1 and pl2 too. The third, FPPT, is left alone as PL4 is.
+#[derive(Debug, Clone)]
+pub struct Ppt {
+    pub pl1: PptLimit,
+    pub pl2: PptLimit,
+}
+
+impl Ppt {
+    pub fn of(&self, knob: Knob) -> &PptLimit {
+        if knob == Knob::Pl1 {
+            &self.pl1
+        } else {
+            &self.pl2
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Battery {
     /// `/sys/class/power_supply/BATn`, as reported.
@@ -93,10 +164,11 @@ pub struct Machine {
     pub profile: Option<ProfileKnob>,
     pub governor: Option<PolicyKnob>,
     pub epp: Option<PolicyKnob>,
-    /// (`no_turbo` file, turbo is on)
-    pub turbo: Option<(PathBuf, bool)>,
+    pub turbo: Option<Turbo>,
     pub max_perf: Option<MaxPerf>,
     pub zones: Vec<Zone>,
+    /// Only where there is no RAPL zone.
+    pub ppt: Option<Ppt>,
     pub battery: Option<Battery>,
     pub mux: Option<MuxKnob>,
     pub wiring: Option<Wiring>,
@@ -116,7 +188,24 @@ pub struct Machine {
     pub notes: Vec<String>,
 }
 
-fn policy_knob(roots: &Roots, attr: &str, list_attr: &str, drop: &[&str], mixed: &str) -> Option<PolicyKnob> {
+const EPP_ATTR: &str = "energy_performance_preference";
+/// The steps every EPP driver has.
+const EPP_STEPS: [&str; 4] = ["performance", "balance_performance", "balance_power", "power"];
+/// Words of a driver's EPP list that are no step: an alias, amd-pstate's word for a number, and its own following of the platform profile.
+const EPP_NOT_A_STEP: [&str; 3] = ["default", "custom", "dynamic"];
+
+/// amd-pstate shortens its EPP list to `performance` while that is the policy's governor. The steps are there again with the next
+/// governor, so a request that changes both must not be judged by the short list.
+fn whole_epp_list(dir: &Path, list: Vec<String>) -> Vec<String> {
+    let short = list == ["performance"] && read_opt(&dir.join("scaling_governor")).as_deref() == Some("performance");
+    if short {
+        EPP_STEPS.map(String::from).to_vec()
+    } else {
+        list
+    }
+}
+
+fn policy_knob(roots: &Roots, attr: &str, list_attr: &str, mixed: &str) -> Option<PolicyKnob> {
     let base = roots.sys_path("devices/system/cpu/cpufreq");
     let mut files: Vec<(PathBuf, String)> = Vec::new();
     let mut choices: Option<Vec<String>> = None;
@@ -124,7 +213,10 @@ fn policy_knob(roots: &Roots, attr: &str, list_attr: &str, drop: &[&str], mixed:
         let dir = base.join(name);
         let (Some(current), Some(list)) = (read_opt(&dir.join(attr)), read_opt(&dir.join(list_attr))) else { continue };
         let mut list = tokens(&list);
-        list.retain(|t| !drop.contains(&t.as_str()));
+        if attr == EPP_ATTR {
+            list.retain(|t| !EPP_NOT_A_STEP.contains(&t.as_str()));
+            list = whole_epp_list(&dir, list);
+        }
         if list.is_empty() {
             continue;
         }
@@ -179,13 +271,23 @@ fn discover_profile(roots: &Roots) -> Option<ProfileKnob> {
     Some(ProfileKnob { files, choices, value })
 }
 
-fn discover_turbo(roots: &Roots) -> Option<(PathBuf, bool)> {
-    let file = roots.sys_path("devices/system/cpu/intel_pstate/no_turbo");
-    match read_opt(&file)?.as_str() {
-        "0" => Some((file, true)),
-        "1" => Some((file, false)),
-        _ => None,
+/// intel_pstate's `no_turbo`, or cpufreq's own `boost`. The latter has a copy per policy, which another program may have switched off
+/// while the one for all still says on: turbo is on if any core has it. A write to the one for all brings every copy along.
+fn discover_turbo(roots: &Roots) -> Option<Turbo> {
+    let cpu = roots.sys_path("devices/system/cpu");
+    let files = [(TurboFile::NoTurbo, "intel_pstate/no_turbo"), (TurboFile::Boost, "cpufreq/boost")];
+    let (kind, file, text) = files.into_iter().find_map(|(k, f)| Some((k, cpu.join(f), read_opt(&cpu.join(f))?)))?;
+    let mut on = kind.on(&text)?;
+    if kind == TurboFile::Boost {
+        let base = cpu.join("cpufreq");
+        let copies: Vec<String> = list_dir(&base)
+            .iter()
+            .filter(|n| is_prefixed_number(n, "policy"))
+            .filter_map(|n| read_opt(&base.join(n).join("boost")))
+            .collect();
+        on &= copies.is_empty() || copies.iter().any(|t| t == "1");
     }
+    Some(Turbo { file, kind, on })
 }
 
 fn discover_max_perf(roots: &Roots) -> Option<MaxPerf> {
@@ -231,6 +333,19 @@ fn discover_zones(roots: &Roots) -> Vec<Zone> {
     zones
 }
 
+fn ppt_limit(roots: &Roots, name: &str) -> Option<PptLimit> {
+    let dir = roots.sys_path(&format!("class/firmware-attributes/asus-armoury/attributes/{name}"));
+    let watts = |file: &str| read_opt(&dir.join(file)).and_then(|t| parse_u64(&t));
+    let own = watts("default_value")?.min(watts("max_value")?);
+    let min = watts("min_value")?.max(CAP_FLOOR_UW / UW);
+    // (no room below the firmware's own: nothing to set)
+    (min < own).then_some(PptLimit { file: dir.join("current_value"), now: watts("current_value")?, own, min })
+}
+
+fn discover_ppt(roots: &Roots) -> Option<Ppt> {
+    Some(Ppt { pl1: ppt_limit(roots, "ppt_pl1_spl")?, pl2: ppt_limit(roots, "ppt_pl2_sppt")? })
+}
+
 fn discover_battery(roots: &Roots) -> Option<Battery> {
     let class = roots.sys_path("class/power_supply");
     list_dir(&class).into_iter().filter(|n| is_prefixed_number(n, "BAT")).find_map(|name| {
@@ -252,13 +367,14 @@ fn discover_ac(roots: &Roots) -> Option<PathBuf> {
         .find(|dir| read_opt(&dir.join("type")).as_deref() == Some("Mains"))
 }
 
+/// The CPU's own sensor, whose first input is the package: Intel's `coretemp`, AMD's `k10temp`.
 fn discover_coretemp(roots: &Roots) -> Option<PathBuf> {
     let class = roots.sys_path("class/hwmon");
     list_dir(&class)
         .into_iter()
         .filter(|n| is_prefixed_number(n, "hwmon"))
         .map(|n| class.join(n))
-        .find(|dir| read_opt(&dir.join("name")).as_deref() == Some("coretemp"))
+        .find(|dir| matches!(read_opt(&dir.join("name")).as_deref(), Some("coretemp" | "k10temp")))
 }
 
 /// The MUX: asus-armoury's `gpu_mux_mode` when the kernel has it (it must offer 0 and 1),
@@ -321,19 +437,16 @@ impl Machine {
         let mark = noted(&mut notes, st.mark());
         let mux_record = noted(&mut notes, st.mux());
         let cpufreq = Some(roots.sys_path("devices/system/cpu/cpufreq")).filter(|p| p.is_dir());
+        let zones = discover_zones(roots);
+        let ppt = if zones.is_empty() { discover_ppt(roots) } else { None };
         Machine {
             profile: discover_profile(roots),
-            governor: policy_knob(roots, "scaling_governor", "scaling_available_governors", &[], "mixed"),
-            epp: policy_knob(
-                roots,
-                "energy_performance_preference",
-                "energy_performance_available_preferences",
-                &["default"],
-                "mixed",
-            ),
+            governor: policy_knob(roots, "scaling_governor", "scaling_available_governors", "mixed"),
+            epp: policy_knob(roots, EPP_ATTR, "energy_performance_available_preferences", "mixed"),
             turbo: discover_turbo(roots),
             max_perf: discover_max_perf(roots),
-            zones: discover_zones(roots),
+            zones,
+            ppt,
             battery: discover_battery(roots),
             mux: discover_mux(roots),
             wiring: gpu::wiring_now(roots),
@@ -364,6 +477,7 @@ impl Machine {
             turbo: None,
             max_perf: None,
             zones: Vec::new(),
+            ppt: None,
             battery: None,
             mux: None,
             wiring: None,
@@ -379,9 +493,13 @@ impl Machine {
         }
     }
 
-    /// The firmware's PL1/PL2 as `boot-apply` recorded them in THIS boot, before anything was
-    /// written: the lower of the zones recorded. `None` when there is no record for this boot.
+    /// The firmware's PL1/PL2. RAPL's as `boot-apply` recorded them in THIS boot, before anything was
+    /// written: the lower of the zones recorded, `None` when there is no record for this boot. asus-armoury
+    /// says its own, for the power source the machine is on.
     pub fn ceilings(&self) -> Option<(u64, u64)> {
+        if let Some(p) = &self.ppt {
+            return Some((p.pl1.own * UW, p.pl2.own * UW));
+        }
         let rec = self.caps_record.as_ref()?;
         if self.boot_id.as_deref() != Some(rec.boot_id.as_str()) {
             return None;
@@ -390,14 +508,23 @@ impl Machine {
         Some((zones.iter().map(|z| z.pl1_uw).min()?, zones.iter().map(|z| z.pl2_uw).min()?))
     }
 
-    /// Caps are writable: a package zone is there AND the firmware's limits are on record for
-    /// this boot AND they sit at or above the floor.
-    pub fn caps_ready(&self) -> bool {
-        !self.zones.is_empty() && self.ceilings().is_some_and(|(p1, p2)| p1 >= CAP_FLOOR_UW && p2 >= CAP_FLOOR_UW)
+    /// The lowest PL1 and PL2 that may be asked for.
+    pub fn floors(&self) -> (u64, u64) {
+        self.ppt.as_ref().map_or((CAP_FLOOR_UW, CAP_FLOOR_UW), |p| (p.pl1.min * UW, p.pl2.min * UW))
     }
 
-    /// The limits in force: the lower of the zones present.
+    /// Caps are writable: a package zone (or asus-armoury's limits) is there AND the firmware's limits are
+    /// known (RAPL's: on record for this boot) AND they sit at or above the floor.
+    pub fn caps_ready(&self) -> bool {
+        let (f1, f2) = self.floors();
+        (self.ppt.is_some() || !self.zones.is_empty()) && self.ceilings().is_some_and(|(p1, p2)| p1 >= f1 && p2 >= f2)
+    }
+
+    /// The limits in force: the lower of the zones present. asus-armoury's: what was asked, else the ceiling.
     pub fn effective_caps(&self) -> Option<(u64, u64)> {
+        if let Some(p) = &self.ppt {
+            return Some((p.pl1.now * UW, p.pl2.now * UW));
+        }
         Some((self.zones.iter().map(|z| z.pl1_uw).min()?, self.zones.iter().map(|z| z.pl2_uw).min()?))
     }
 
@@ -497,8 +624,8 @@ mod tests {
         for (p, _) in m.epp.iter().flat_map(|k| &k.files) {
             check(Class::Epp, p);
         }
-        if let Some((p, _)) = &m.turbo {
-            check(Class::Turbo, p);
+        if let Some(t) = &m.turbo {
+            check(Class::Turbo, &t.file);
         }
         if let Some(mp) = &m.max_perf {
             check(Class::MaxPerf, &mp.file);
@@ -506,6 +633,9 @@ mod tests {
         for z in &m.zones {
             check(Class::Rapl, &z.pl1_file);
             check(Class::Rapl, &z.pl2_file);
+        }
+        for l in m.ppt.iter().flat_map(|p| [&p.pl1, &p.pl2]) {
+            check(Class::Ppt, &l.file);
         }
         if let Some(b) = &m.battery {
             check(Class::ChargeLimit, &b.file);

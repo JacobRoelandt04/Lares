@@ -159,6 +159,14 @@ import "../../common/scroll"
 // ratio -- never its parent's (a board read at 1.35 does not make its tuning card 1.35: GooeyBody.ownScale). A child's content that
 // declares a `renderScale` is handed its own (`detailRenderScale`), so its textures are made at the ratio it is drawn at.
 //
+// THE FIT. No popup is larger than the screen. One that asks for more than its bar has room for (hostRoom's `out`, and the edge between the bars at
+// its ends) is drawn that much smaller, whole: `GooeyBody.fit` is a factor on its ratio, 1 wherever it fits, so on such a screen nothing is
+// different. A content that sizes itself to `hostRoom` never needs it. A DETAIL goes to the side it asks for; where that has no room, to
+// the side that has (the other end, then away from the bar), and only where none has is it drawn smaller, up to the bar there. The side is
+// chosen when it opens and stays. A popup that may leave its detail too little says how large the detail gets (`detailSize`, its own
+// optional member, in the detail's units): then the two fit together from the open on, by where the popup rests and, only if that is not
+// enough, by how large it is drawn. Nothing moves when the detail comes out.
+//
 // THE RATIOS (lares.jsonc `scale.bar` / `scale.popup`). The engine works in its FRAME's
 // units. A host that draws the popups (and the bar) a little larger or smaller than the rest says so with `popupRatio` and
 // `barRatio` (1 and 1, the default and every mockup's, draws the engine at its design size, to the byte), and every body hosts its content in a
@@ -423,20 +431,20 @@ import "../../common/scroll"
 //
 // THE FLOATING POPUP. A popup that opens with no shell to hang from is a pill like the OSD: it exists on its own, attached to nothing,
 // floating around the same areas where it would normally appear; when the shell is back it reattaches seamlessly, with a small
-// translation. The rule keys on ONE fact, read when a popup OPENS: `floatWanted`, no shell to hang from -- this screen's focused
-// window is fullscreen (`fullscreenHere`) or the bars are hidden (`barsHidden`; the popups of a hidden shell look exactly the same as the
+// translation. The rule keys on ONE fact, read when a popup OPENS: `floatWanted`, no shell to hang from -- this screen shows a
+// fullscreen window (`fullscreenHere`) or the bars are hidden (`barsHidden`; the popups of a hidden shell look exactly the same as the
 // fullscreen ones) -- not on the module, so a key that opens a popup tomorrow gets it for free. Such a popup is `floating`: it stands
 // `floatGap` off the SCREEN's edge it would hang from and at least that far off the other three (the toast pill's margin, the same for
 // every one of these popups; `_floatDelta`, the whole body shifted, `floatF` x the
-// shift), is drawn as a FREE body (no join with a bar,
-// no snapping: a pill of the shell's material), and its children with it. The host puts its window on the Overlay layer while one is out
+// shift), is drawn ADRIFT (GooeyGeometry.js: no join with a bar,
+// no snapping: a pill of the shell's material), and its details with it: the chain is joined to itself as it is on a bar. The host puts its window on the Overlay layer while one is out
 // (`floatOverlay`) and draws the bars away (the pill is alone on the video). With the bars hidden over ordinary windows the window on Top would
 // show it as well, but a window that goes fullscreen under it is told to the shell after it happened, and on Top the popup would be gone for one frame of that. When `floatWanted` goes false it slides home
 // on `floatSlideMs` (`floatF` 1 -> 0, one clock) and is an ordinary popup again (one that stands over a window going fullscreen, or back, with the bars
 // hidden, stands where it stands: the fact has not changed); one that opens with `floatWanted` false never floats, whatever happens to the window
-// later. Popups in front of a window that goes fullscreen stay where they are.
-// THE WAY HOME: a popup sliding home is free until `floatF` is `floatJoinAt`, and from there its joins come in with the slide (`join` on the body, 0 .. 1, GooeyGeometry.js), so it
-// reaches its bar joined; freed at the end of the slide instead, its corners against the bar turned into the join in one frame (a pop at the end of a motion that had all but stopped).
+// later. A popup that is out when a window goes fullscreen stays where it is, under that window (`popupCovered`), and floats when its key is pressed.
+// THE WAY HOME: a popup sliding home is adrift until `floatF` is `floatJoinAt`, and from there its joins come in with the slide (`join` on the body, 0 .. 1, GooeyGeometry.js), so it
+// reaches its bar joined; adrift to the end of the slide instead, its corners against the bar turned into the join in one frame (a pop at the end of a motion that had all but stopped).
 // The bars leave the screen's edge on a clock of their own and a floating box stands `floatGap` off the edge WHATEVER the bars' thickness, so with the bars waiting for the window to be
 // lowered (`floatHomeWaitMs`, the host's) the slide waits too: gone ahead of them it would first run towards the edge they have not left yet, 7 px the wrong way.
 // NOTHING TRAVELS OVER A FULLSCREEN WINDOW, nor with the bars hidden: without the context the rest of the shell provides, a translation
@@ -721,7 +729,7 @@ Item {
     // The default of every GooeyBar's `thickness` (and so of its `reserve`)
     // and of its `radius`; nothing is placed by these numbers themselves.
     property real thickness: 40
-    property real maxR: 20
+    property real maxR: ShellEdge.radius
     // What a host is scaling the whole engine by. The engine itself has no
     // texture that could go soft; content that captures itself (the reel's
     // rounded end) reads this. DEVICE px per popup CONTENT px: a host with a popup ratio sets it to its frame's x that ratio.
@@ -982,7 +990,9 @@ Item {
     // its layer's keyboard focus to (the popup's, unless its keys were let go).
     readonly property string keyboardFocus: {
         const rank = { none: 0, onDemand: 1, exclusive: 2 };
-        let k = engine.popupKeyboardHeld;
+        let k = engine.popupCovered ? "none" : engine.popupKeyboardHeld;
+        if (engine.fullscreenHere)
+            return k;           // the lane and the reels hang from bars that are under that window
         for (const o of [engine.laneKeyboard, engine.reelKeyboard])
             if (rank[o] > rank[k])
                 k = o;
@@ -1073,8 +1083,20 @@ Item {
     readonly property var reelCast: reelCastLayer
 
     // ---- The floating popup (see the header) --------------------------------------------------------------------
-    // The host: this screen's focused window is fullscreen (ShellFrame, from the shell's one FocusedScreen).
+    // The host: this screen shows a fullscreen window (ShellFrame, from the shell's one FocusedScreen).
     property bool fullscreenHere: false
+    // THE POPUP UNDER IT: the open popup stood on its bar when the window went fullscreen. It stays as it is, unseen, and is there again when the
+    // fullscreen ends; until then it is nobody's: no key, no Escape, no pointer (the host's part), and whoever asks for a popup opens one over
+    // the window, its own owner too (`dropCovered`).
+    readonly property bool popupCovered: engine.fullscreenHere && engine._primary.live && !engine._primary.floating
+    function dropCovered(): void {
+        if (!engine.popupCovered)
+            return;
+        const P = engine._primary;
+        for (const C of engine._descendants(P).reverse())
+            engine._finishClose(C);
+        engine._finishClose(P);
+    }
     // The host: the bars are hidden by the toggle. Nothing to hang from here either: a popup floats as it does over a fullscreen window.
     property bool barsHidden: false
     readonly property bool floatWanted: engine.fullscreenHere || engine.barsHidden
@@ -1122,6 +1144,12 @@ Item {
         } else {
             engine._slideHome();
         }
+        // (after this turn: a lock over the fullscreen window opens its own popup in it, and that one covers nothing)
+        Qt.callLater(engine._giveOwed);
+    }
+    function _giveOwed() {
+        if (!engine.fullscreenHere && !engine.popupOpen && engine._stack.length > 0)
+            engine._giveBack();
     }
     function _slideHome() {
         for (const S of [slotA, slotB])
@@ -1137,10 +1165,15 @@ Item {
     }
     // How far a slot floats (0..1): its own floatF, a child's its chain's primary's (a child floats with its parent).
     function _floatOf(S) {
+        const P = engine._chainRoot(S);
+        return P ? Math.max(0, Math.min(1, P.floatF)) : 0;
+    }
+    // The popup a detail, or a detail of a detail, hangs from in the end; a popup's own is itself. Null: its parent is gone.
+    function _chainRoot(S) {
         let P = S;
         for (let n = 0; P && P.isChild && n < 8; n++)
             P = P.parentSlot;
-        return P && !P.isChild ? Math.max(0, Math.min(1, P.floatF)) : 0;
+        return P && !P.isChild ? P : null;
     }
     // A FLOATING POPUP IS A PILL: its shape is that of the OSD pill or of a toast sliding offscreen, with practically no deforming; its
     // border radius is capped. A docked popup's corners are its SURFACE TENSION (Geo.tensionRadii):
@@ -1500,11 +1533,9 @@ Item {
             return;
         }
 
-        // Out DOCKED since before the window went fullscreen (the header): it stands under that window. It goes unseen, and the new one does not wait for it.
-        if (engine.fullscreenHere && !P.floating) {
-            for (const C of engine._descendants(P).reverse())
-                engine._finishClose(C);
-            engine._finishClose(P);
+        // Under the fullscreen window (popupCovered): it goes unseen, and the new one does not wait for it.
+        if (engine.popupCovered) {
+            engine.dropCovered();
             engine._openFresh(P, ownerId, info, barId, localCenter, w, h, cornerAnim2D, contentComponent, widthFrom);
             return;
         }
@@ -1570,21 +1601,12 @@ Item {
         engine._changedAt = Date.now();
         // A popup that joined THE STACK gives the place back to the one it covered (not with `noStack`; one whose bar is gone is
         // passed over for the one under it).
-        if (!(opts && opts.noStack) && engine.stackJoiners.indexOf(P.ownerId) >= 0) {
-            const rest = engine._stack.slice();
-            while (rest.length > 0) {
-                const back = rest.pop();
-                if (!track.getBarInfoById(back.barId))
-                    continue;
-                engine._stack = rest;
-                engine._restoring = true;
-                engine.open(back.ownerId, back.barId, back.localCenter, back.w, back.h, back.cornerAnim2D, back.contentComponent, back.widthFrom);
-                engine._restoring = false;
-                return;
-            }
-        }
-        // a close that gives nothing back closes for good: nothing stays remembered under no popup
-        engine.dropStack();
+        const joiner = !(opts && opts.noStack) && engine.stackJoiners.indexOf(P.ownerId) >= 0;
+        if (joiner && engine._giveBack())
+            return;
+        // a close that gives nothing back closes for good: nothing stays remembered under no popup -- but one that waits for the fullscreen's end
+        if (!(joiner && engine._owesCovered()))
+            engine.dropStack();
         // Waiting for the old one to go (NOTHING TRAVELS OVER A FULLSCREEN WINDOW): nobody has seen it, so it is gone now, and what it waited for is the primary again.
         if (P.openAfter) {
             const O = P.openAfter;
@@ -1619,12 +1641,34 @@ Item {
     property var stackJoiners: []
     property int stackDepth: 4
     readonly property string stackedOwnerId: engine._stack.length > 0 ? engine._stack[engine._stack.length - 1].ownerId : ""
-    property var _stack: []               // oldest first: { ownerId, barId, localCenter, w, h, cornerAnim2D, contentComponent, widthFrom }
+    property var _stack: []               // oldest first: { ownerId, barId, localCenter, w, h, cornerAnim2D, contentComponent, widthFrom, covered }
     property var _lastOpen: null          // the same record for the last open() of the live primary
     property bool _restoring: false
 
     function dropStack(): void {
         engine._stack = [];
+    }
+    // Opens the last of the remembered popups whose bar is still there; false: none. ONE THAT WAS UNDER A FULLSCREEN WINDOW when the joiner
+    // covered it (`covered`) was not on screen, and does not come back on it while that window is there: it keeps its place in the stack, and
+    // the end of the fullscreen gives it back (_shellBack) as it would have uncovered it.
+    function _giveBack(): bool {
+        const rest = engine._stack.slice();
+        while (rest.length > 0) {
+            const back = rest.pop();
+            if (!track.getBarInfoById(back.barId))
+                continue;
+            if (back.covered && engine.fullscreenHere)
+                return false;
+            engine._stack = rest;
+            engine._restoring = true;
+            engine.open(back.ownerId, back.barId, back.localCenter, back.w, back.h, back.cornerAnim2D, back.contentComponent, back.widthFrom);
+            engine._restoring = false;
+            return true;
+        }
+        return false;
+    }
+    function _owesCovered(): bool {
+        return engine.fullscreenHere && engine._stack.some(e => e.covered);
     }
 
     function _stackOnOpen(ownerId, barId, localCenter, w, h, cornerAnim2D, contentComponent, widthFrom) {
@@ -1638,7 +1682,7 @@ Item {
             } else {
                 const rest = engine._stack.filter(e => e.ownerId !== ownerId);
                 if (covers && engine._lastOpen && engine._lastOpen.ownerId === P.ownerId) {
-                    rest.push(engine._lastOpen);
+                    rest.push(Object.assign({ covered: engine.popupCovered }, engine._lastOpen));
                     while (rest.length > Math.max(1, engine.stackDepth))
                         rest.shift();
                 }
@@ -1766,18 +1810,17 @@ Item {
             engine._reelChainWaits = true;
             return;
         }
-        const edge = engine._resolveSide(P.edge, side || "far");
-        const along = edge === "top" || edge === "bottom";
+        const want = engine._resolveSide(P.edge, side || "far");
         // The anchor, the inset and the least length it opens at are the PARENT's content's numbers, in its units (THE RATIOS).
         const pk = P.ratio > 0 ? P.ratio : 1;
-        const offset = anchor ? (along ? anchor.x : anchor.y) * pk : 0;
+        C.anchorPoint = anchor ? Qt.point(anchor.x * pk, anchor.y * pk) : Qt.point(0, 0);
 
-        if (C.live && C.parentSlot === P && C.edge === edge) {
+        if (C.live && C.parentSlot === P && C.wantEdge === want) {
             // Everything about where it sits eases from where it is drawn now -- unless nothing is drawn yet (_childUndrawn).
             const undrawn = engine._childUndrawn(C);
             if (!undrawn)
                 engine._beginChildSlide(C);
-            C.anchorOffset = offset;
+            C.anchorOffset = engine._anchorOn(C.edge, C.anchorPoint);
             C.anchorAt = engine._anchorAtOf(opts);
             C.openAt = engine._openAtOf(opts, C.anchorAt);
             C.openMin = Math.max(0, Number(opts.openMin) || 0) * pk;
@@ -1804,21 +1847,25 @@ Item {
         // The close runs on its own forward curve (closeCurve), which only _finishClose
         // clears: left set, this open would run t to 1 ON THE CLOSE CURVE and end open, at
         // full opacity, with no height.
-        const reverse = C.phase === "closing" && C.parentSlot === P && C.edge === edge
+        const reverse = C.phase === "closing" && C.parentSlot === P && C.wantEdge === want
             && engine._childExtent(C) > 1e-3;
         const extentNow = reverse ? Math.min(1, engine._childExtent(C)) : 0;
         const wasClosing = C.phase === "closing";
         C.stop();
         C.parentSlot = P;
         C.ownerId = childOwnerId;
-        C.edge = edge;
+        C.wantEdge = want;
+        if (!reverse) {
+            C.edge = want;
+            C.fit = 1;
+        }
         C.askAlong = w;
         C.askOut = h;
         C.inset = Math.max(0, Number(opts.inset) || 0) * pk;
         C.overhang = !!opts.overhang;
         C.widthFrom = opts.widthFrom === undefined ? engine.childWidthFrom : opts.widthFrom;
         C.key = opts.key;
-        C.anchorOffset = offset;
+        C.anchorOffset = engine._anchorOn(C.edge, C.anchorPoint);
         C.anchorAt = engine._anchorAtOf(opts);
         C.openAt = engine._openAtOf(opts, C.anchorAt);
         C.openMin = Math.max(0, Number(opts.openMin) || 0) * pk;
@@ -1842,6 +1889,8 @@ Item {
             C.t = 0;
         C.component = component;
         engine._assignKey(C);
+        if (!reverse)
+            engine._chooseSide(C);
         if (!reverse && C.t === 0)
             C.overshoot = engine._childOvershootFor(C);
         C.phase = "opening";
@@ -3963,7 +4012,7 @@ Item {
     // size re-aims the trip, one that arrives at that size leaves it alone (_contentResized). A first-ever travel has no
     // memory and is aimed from what is loaded.
     property var _restSizes: ({})     // ownerId -> [{ comp, iw, ih, ratio }], mutated in place (nothing binds to it)
-    function _rememberSize(S) {
+    function _rememberSize(S, info) {
         const it = S.contentItem;
         if (S.swapping || S.isChild || S.isLane || S.isOsd || !it || !S.component || S.ownerId === undefined || S.ownerId === "")
             return;
@@ -3976,15 +4025,16 @@ Item {
         if (!(iw > 0 && ih > 0))
             return;
         // (In the content's own units, with the ratio it was laid out under: the destination's, when a travel aims at it.)
+        const ratio = S.ratio / S.fit * engine._fitOf(S, info, iw, ih);
         const list = engine._restSizes[S.ownerId] || (engine._restSizes[S.ownerId] = []);
         for (const e of list)
             if (e.comp === S.component) {
                 e.iw = iw;
                 e.ih = ih;
-                e.ratio = S.ratio;
+                e.ratio = ratio;
                 return;
             }
-        list.push({ comp: S.component, iw: iw, ih: ih, ratio: S.ratio });
+        list.push({ comp: S.component, iw: iw, ih: ih, ratio: ratio });
     }
     function _rememberedSize(ownerId, comp) {
         const list = engine._restSizes[ownerId];
@@ -4029,7 +4079,10 @@ Item {
     // content's own shift says everything. Where the drag leaves the box is
     // placed when it ends (_livePlaced).
     function _placeTargets(S, info, live) {
-        engine._rememberSize(S);
+        // (while a travel's old content is still the one loaded, it keeps its own)
+        if (!S.swapping && S.contentItem)
+            S.fit = engine._fitOf(S, info, S.contentItem.implicitWidth, S.contentItem.implicitHeight);
+        engine._rememberSize(S, info);
         // The content's shift is along the SCREEN axis; the track runs against
         // it on the bottom and left edges.
         const shift = engine._contentShift(S);
@@ -4045,6 +4098,151 @@ Item {
         S.fullW = t.fullW;
         S.fullH = t.fullH;
         S.originBox = t.originBox;
+        if (S === engine._primary && childSlot.live && childSlot.parentSlot === S)
+            engine._refitChild(childSlot, live);
+    }
+
+    // ---- THE FIT (header) --------------------------------------------------
+    // How much smaller w x h is drawn to go into roomW x roomH: 1 where it goes in.
+    function _shrink(w, h, roomW, roomH) {
+        return Math.max(0.1, Math.min(1, w > roomW + 0.5 ? roomW / w : 1, h > roomH + 0.5 ? roomH / h : 1));
+    }
+    // The most a popup may reach out of the bar `info`: the other axis of the screen less the bar on the far edge, less 12.
+    function _roomOut(info) {
+        const vertical = info.edge === "left" || info.edge === "right";
+        const opposite = { top: "bottom", bottom: "top", left: "right", right: "left" }[info.edge];
+        return (vertical ? track.w : track.h) - info.thickness - track.edgeThickness(opposite) - 12;
+    }
+    // The screen a popup and its details have: less the bars on its edges, or, for one that floats (THE FLOATING POPUP), `floatGap` off all four.
+    function _standsFree(S) {
+        const P = engine._chainRoot(S);
+        return !!P && P.floating && engine.floatWanted;
+    }
+    function _screenOf(S) {
+        const m = engine._standsFree(S) ? engine.floatGap : -1, t = e => m >= 0 ? m : track.edgeThickness(e);
+        return { x0: t("left"), y0: t("top"), x1: track.w - t("right"), y1: track.h - t("bottom") };
+    }
+    // What a primary has of it: along its bar (the stretch it is clamped to), out of the bar for itself, and for itself with a detail further out.
+    function _roomsOf(S, info) {
+        const lim = engine._limits(info);
+        if (!engine._standsFree(S))
+            return { lim: lim, out: engine._roomOut(info), outBoth: engine._roomOut(info) + 12 };
+        const m = engine.floatGap, out = (info.edge === "left" || info.edge === "right" ? track.w : track.h) - 2 * m;
+        return { lim: { min: lim.min + Math.max(0, m - engine._endInsets(info.edge).lo), max: lim.max - Math.max(0, m - engine._endInsets(info.edge).hi), loBar: false, hiBar: false },
+                 out: out, outBoth: out };
+    }
+    // The most a popup of `ownerId` out of the bar `barId` can be, { w, h } in its content's units at its own ratio: for a content the user resizes, which
+    // asks for less then instead of being drawn smaller (PopupOwner.room). Null: no such bar.
+    function roomFor(ownerId: string, barId: string): var {
+        const info = track.getBarInfoById(barId);
+        if (!info)
+            return null;
+        const own = engine.popupScales ? engine.popupScales[ownerId] : undefined, k = typeof own === "number" && own > 0 ? own : engine._pr;
+        const lim = engine._limits(info), along = Math.floor((lim.max - lim.min) / k), out = Math.floor(engine._roomOut(info) / k);
+        return info.edge === "left" || info.edge === "right" ? { w: out, h: along } : { w: along, h: out };
+    }
+    // A primary's, for a content of iw x ih of its own units. Only a popup's: the lane, the OSD and the reel's strips are no larger than their bars' room
+    // by their own rules.
+    function _fitOf(S, info, iw, ih) {
+        if (S.isLane || S.isOsd || S.isReel || S.isFlourish || S.isChild || engine._pinnedOf(S) || !(iw > 0 && ih > 0))
+            return 1;
+        const k = S.ratio / S.fit;
+        const vertical = info.edge === "left" || info.edge === "right";
+        const along = (vertical ? ih : iw) * k, out = (vertical ? iw : ih) * k;
+        const room = engine._roomsOf(S, info), roomA = room.lim.max - room.lim.min;
+        const alone = engine._shrink(along, out, roomA, room.out), d = engine._detailOf(S, vertical);
+        // (beside it, or further out than it, whichever leaves the two larger)
+        return !d ? alone : Math.min(alone, Math.max(engine._shrink(along + d.along, 0, roomA, 1), engine._shrink(0, out + d.out, 1, room.outBoth)));
+    }
+    // The detail a primary's content says it may show, in the frame's units at its full size: along the bar and out of it. Null: it says none.
+    function _detailOf(S, vertical) {
+        const z = S.isLane || S.isOsd || S.isReel || S.isFlourish || S.isChild || S.swapping || !S.contentItem ? undefined : S.contentItem.detailSize;
+        if (!z || !(z.width > 0 && z.height > 0))
+            return null;
+        const k = engine.detailRatio(S.ownerId);
+        return { along: (vertical ? z.height : z.width) * k, out: (vertical ? z.width : z.height) * k };
+    }
+    // The stretch of its edge a primary `along` x `out` rests in: all of it, or, where its detail has room neither further out nor at an end of it as
+    // it would rest, less the detail's length at the end the detail asks for.
+    function _limitsBeside(S, info, all, center, along, out) {
+        const vertical = info.edge === "left" || info.edge === "right";
+        const d = engine._detailOf(S, vertical), f = S.fit > 0 ? S.fit : 1;
+        if (!d)
+            return all;
+        const room = engine._roomsOf(S, info), lim = room.lim;
+        if (out + d.out * f <= room.outBoth + 0.5)
+            return all;
+        const p = Math.max(lim.min, Math.min(lim.max - along, center - along / 2));
+        const before = p - lim.min, after = lim.max - (p + along);
+        if (Math.max(before, after) >= d.along * f - 0.5)
+            return all;
+        // (the track runs against the screen on the bottom and left edges)
+        const side = S.contentItem.secondarySide, against = info.edge === "bottom" || info.edge === "left";
+        const atEnd = side === "start" ? against : side === "end" ? !against : after >= before;
+        return atEnd ? { min: lim.min, max: Math.max(lim.min + along, lim.max - d.along * f), loBar: lim.loBar, hiBar: false }
+                     : { min: Math.min(lim.max - along, lim.min + d.along * f), max: lim.max, loBar: false, hiBar: lim.hiBar };
+    }
+    // A detail's, on the side `edge` of its parent at rest (`pb`); `least`: a size it may not have yet and is judged by.
+    function _childFitOn(C, edge, pb, least) {
+        const it = C.contentItem;
+        const k = C.ratio / C.fit;
+        const w = Math.max(least ? least.width : 0, C.askAlong !== null && C.askAlong !== undefined ? C.askAlong : it ? it.implicitWidth : 0) * k;
+        const h = Math.max(least ? least.height : 0, C.askOut !== null && C.askOut !== undefined ? C.askOut : it ? it.implicitHeight : 0) * k;
+        const s = engine._screenOf(C), ins = Math.max(0, C.inset);
+        if (edge === "left" || edge === "right")
+            return engine._shrink(w, h, (edge === "left" ? pb.x0 - s.x0 : s.x1 - pb.x1) + ins, s.y1 - s.y0);
+        return engine._shrink(w, h, s.x1 - s.x0, (edge === "top" ? pb.y0 - s.y0 : s.y1 - pb.y1) + ins);
+    }
+    function _parentRest(C) {
+        const P = C.parentSlot;
+        if (!P || !P.restBox)
+            return P ? engine._heldBoxOf(P) : null;
+        // (a detail of a detail stands beside a box that floated with its own parent)
+        return !P.isChild && engine._standsFree(P) ? engine._floatMoved(P.restBox, engine._floatDelta(P.restBox, P.edge, 1)) : P.restBox;
+    }
+    // The anchor along the side `edge`.
+    function _anchorOn(edge, p) {
+        return edge === "top" || edge === "bottom" ? p.x : p.y;
+    }
+    // Nothing of it is drawn yet: the side it opens on. The one it asked for wherever it fits there; else the first that has room, the opposite
+    // one before the others; else the roomiest. Never the side its parent itself hangs by. Judged by the size its popup says it gets (`detailSize`):
+    // a list that is still being built is a line high.
+    function _chooseSide(C) {
+        const pb = engine._parentRest(C), P = C.parentSlot;
+        if (!pb)
+            return;
+        const opposite = { top: "bottom", bottom: "top", left: "right", right: "left" };
+        const held = P.isChild ? opposite[P.edge] : P.edge;
+        const least = P.contentItem && P.contentItem.detailSize ? P.contentItem.detailSize : null;
+        let best = C.wantEdge, fit = engine._childFitOn(C, C.wantEdge, pb, least);
+        for (const e of [opposite[C.wantEdge], "bottom", "top", "left", "right"]) {
+            if (fit >= 1)
+                break;
+            const f = e === held ? 0 : engine._childFitOn(C, e, pb, least);
+            if (f > fit + 0.02) {
+                best = e;
+                fit = f;
+            }
+        }
+        C.edge = best;
+        C.fit = engine._childFitOn(C, best, pb);
+        C.anchorOffset = engine._anchorOn(best, C.anchorPoint);
+    }
+    // It is out, and it or its parent changed its size: the same side, as large as goes there now.
+    function _refitChild(C, live) {
+        const pb = engine._parentRest(C);
+        if (!pb)
+            return;
+        if (engine._childUndrawn(C)) {
+            engine._chooseSide(C);
+            return;
+        }
+        const f = engine._childFitOn(C, C.edge, pb);
+        if (Math.abs(f - C.fit) < 1e-4)
+            return;
+        if (live !== true)
+            engine._beginChildSlide(C);
+        C.fit = f;
     }
 
     // The same, only computed: `S` is a slot or anything with its `edge`, asked
@@ -4059,7 +4257,8 @@ Item {
         const lim = engine._limits(info);
         const minLimit = lim.min, maxLimit = lim.max;
         const pinned = engine._pinnedOf(S);
-        const rest = engine._restPlace(info, lim, engine._anchoredCenter(info, S, shift, size.along), size.along, wall, pinned);
+        const center = engine._anchoredCenter(info, S, shift, size.along);
+        const rest = engine._restPlace(info, engine._limitsBeside(S, info, lim, center, size.along, size.out), center, size.along, wall, pinned);
         // What the OSD pushed it by (THE OSD SLOT), along the track.
         const oy = engine._yieldTrack(S, info);
         const targetP = rest.p + oy, ws = rest.wall;
@@ -4191,7 +4390,8 @@ Item {
             return null;
         const lane = S.isLane || S.isOsd;
         const lim = engine._limits(info);
-        const p = engine._restPlace(info, lim, engine._anchoredCenter(info, S, lane ? 0 : engine._shiftValue(shift), a), a,
+        const center = engine._anchoredCenter(info, S, lane ? 0 : engine._shiftValue(shift), a);
+        const p = engine._restPlace(info, engine._limitsBeside(S, info, lim, center, a, engine._asked(S).out), center, a,
                                     undefined, engine._pinnedOf(S)).p + engine._yieldTrack(S, info);
         let b = engine._boxAt(info, p, a, lane ? engine._asked(S).out : 0);
         if (S.isOsd) {
@@ -5633,7 +5833,6 @@ Item {
         const lim = engine._limits(info);
         const l0 = engine._screenAlong(e, lim.min), l1 = engine._screenAlong(e, lim.max);
         const t = info.thickness;
-        const opposite = { top: "bottom", bottom: "top", left: "right", right: "left" }[e];
         // In the CONTENT's units (THE RATIOS): every length and position, over the content's ratio; `restAt` takes and gives them.
         const k = S.ratio > 0 ? S.ratio : 1;
         return {
@@ -5641,7 +5840,7 @@ Item {
             center: engine._screenAlong(e, engine._anchoredCenter(info, S, 0, vertical ? b.y1 - b.y0 : b.x1 - b.x0)) / k,
             lo: Math.min(l0, l1) / k,
             hi: Math.max(l0, l1) / k,
-            out: ((vertical ? track.w : track.h) - t - track.edgeThickness(opposite) - 12) / k,
+            out: engine._roomOut(info) / k,
             a0: (vertical ? b.y0 : b.x0) / k,
             a1: (vertical ? b.y1 : b.x1) / k,
             face: (e === "top" || e === "left" ? t : (vertical ? track.w : track.h) - t) / k,
@@ -6105,9 +6304,20 @@ Item {
             return;
         }
         if (engine._childUndrawn(C)) {
+            engine._chooseSide(C);
             engine._openUndrawnAt(C);
             engine.layout();
             return;
+        }
+        // It began before its content knew its size, and nothing of it was to be seen yet: the side is still open.
+        if (C.spanLast && (C.spanLast.along < 1 || C.spanLast.out < 1)) {
+            const was = C.edge;
+            engine._chooseSide(C);
+            if (C.edge !== was)
+                C.spanLast = null;
+        } else {
+            // (no slide of its own: the one below carries the new size)
+            engine._refitChild(C, true);
         }
         const se = Geo.ease(engine.migrateEasingIndex, C.slideT, 0);
         const last = C.spanLast;
@@ -6298,13 +6508,13 @@ Item {
 
     // THE SKY (GooeyGeometry.js): the body beyond the screen's edge a bar's outer face lies on, for a bar with `sky` -- one gigantic
     // popup above the bars off-screen, for any edge. Far larger than the screen, so the fillets at both ends of
-    // any bar have it behind them.
-    function _skyBoxOf(edge) {
+    // any bar have it behind them. `out`: how far beyond (barsAway).
+    function _skyBoxOf(edge, out) {
         const W = track.w, H = track.h, S = 4096;
-        return edge === "top" ? { x0: -S, y0: -S, x1: W + S, y1: 0 }
-             : edge === "bottom" ? { x0: -S, y0: H, x1: W + S, y1: H + S }
-             : edge === "left" ? { x0: -S, y0: -S, x1: 0, y1: H + S }
-             : { x0: W, y0: -S, x1: W + S, y1: H + S };
+        return edge === "top" ? { x0: -S, y0: -S, x1: W + S, y1: -out }
+             : edge === "bottom" ? { x0: -S, y0: H + out, x1: W + S, y1: H + S }
+             : edge === "left" ? { x0: -S, y0: -S, x1: -out, y1: H + S }
+             : { x0: W + out, y0: -S, x1: W + S, y1: H + S };
     }
 
     function layout() {
@@ -6323,6 +6533,7 @@ Item {
         const barIndex = {};
         const slotIndex = new Map();
         engine._flourishDirty = false;
+        const out = engine.barsOut;
         for (let i = 0; i < engine.barsList.length; i++) {
             const bar = engine.barsList[i];
             if (!bar || !(bar.absW > 0) || !(bar.absH > 0))
@@ -6333,14 +6544,17 @@ Item {
             // screen's edge (under the main bar's face, on the bottom bar's: those two run to the screen's corners) moved with the face it
             // stops at -- left where it was, the two bars' corner would be a join across a gap of the fix, and the windows' lower corners would show
             // up to 1.3 px of background at Hyprland's 1.5. The mask and the corners keep the bar's own rect.
-            const fix = engine.edgeFix ? Number(engine.edgeFix[bar.edge]) || 0 : 0;
-            const fixOf = e => (engine.edgeFix ? Number(engine.edgeFix[e]) || 0 : 0);
+            // THE BARS LEAVE WITH THEIR EDGE (barsAway): the whole bar, its outer face and its sky too, `out` px further off the screen.
+            const fixOf = e => (engine.edgeFix ? Number(engine.edgeFix[e]) || 0 : 0) - out;
+            const fix = fixOf(bar.edge);
             const side = bar.edge === "left" || bar.edge === "right";
-            const f = { x0: b.x0 - (bar.edge === "right" ? fix : 0), y0: b.y0 - (bar.edge === "bottom" ? fix : 0) + (side && b.y0 > 0.5 ? fixOf("top") : 0),
-                        x1: b.x1 + (bar.edge === "left" ? fix : 0), y1: b.y1 + (bar.edge === "top" ? fix : 0) - (side && b.y1 < track.h - 0.5 ? fixOf("bottom") : 0) };
+            const f = { x0: b.x0 - (bar.edge === "right" ? fix : bar.edge === "left" ? out : 0),
+                        y0: b.y0 - (bar.edge === "bottom" ? fix : bar.edge === "top" ? out : 0) + (side && b.y0 > 0.5 ? fixOf("top") : 0),
+                        x1: b.x1 + (bar.edge === "left" ? fix : bar.edge === "right" ? out : 0),
+                        y1: b.y1 + (bar.edge === "top" ? fix : bar.edge === "bottom" ? out : 0) - (side && b.y1 < track.h - 0.5 ? fixOf("bottom") : 0) };
             bodies.push({ id: "bar:" + bar.barId, x0: f.x0, y0: f.y0, x1: f.x1, y1: f.y1,
                           r: bar.radius, mobile: false, square: engine._barSquare(b),
-                          skyBox: bar.sky ? engine._skyBoxOf(bar.edge) : undefined });
+                          skyBox: bar.sky ? engine._skyBoxOf(bar.edge, out) : undefined });
             if (bar.inputMask !== false)
                 maskRects.push(bar.maskBox ? engine._asBox(bar.maskBox) : b);
             if (ink) {
@@ -6457,9 +6671,10 @@ Item {
                 body.free = true;
                 engine._collapseSliver(body, S.edge);
             }
-            // a floating popup (and its children) is related to nothing: no join with a bar, no snapping; on the way home its joins come in (THE WAY HOME, header)
+            // a floating popup and its details are related to each other and to nothing else: no join with a bar, no snapping; on the way home
+            // the joins with the bars come in (THE WAY HOME, header)
             if (ff > engine.floatJoinAt)
-                body.free = true;
+                body.adrift = engine._bodyIdOf(engine._chainRoot(S));
             else if (ff > 0)
                 body.join = 1 - Geo.smoothstep(0, engine.floatJoinAt, ff);
             // (Hung from a popup's foot the lane is its CHILD, below; beside it the two are peers -- also while the stack folds INTO this
@@ -7675,6 +7890,14 @@ Item {
     // mockup, any frame at Hyprland's scale 1): the bars are drawn at their own thickness.
     property var edgeFix: ({ top: 0, right: 0, bottom: 0, left: 0 })
     onEdgeFixChanged: engine._requestBarsRelayout()
+    // How far the bars are on their way out, 0 .. 1 (the host makes them thinner as they go: at 1 they are gone). THE BARS LEAVE WITH THEIR
+    // EDGE: a bar at its last px would still throw its whole shadow and ring on the screen, a band along the edge that then goes in one
+    // frame; so it is also drawn beyond the screen's edge, by as much as those reach, and they leave with it. (Not faded: the edge is one
+    // for all the field draws, and a popup that floats, or stays out while the bars go, keeps its own.) Only the drawn body moves.
+    property real barsAway: 0
+    onBarsAwayChanged: engine._requestBarsRelayout()
+    // ... in px: what stands on a bar moves off with it by this (the host's rows)
+    readonly property real barsOut: engine.barsAway * field.edgeReach
     property color borderColor: Theme.shellBorder
     // What the field runs its fragment shader on, in px^2, the shape's tiles and the shadow's (GooeyField): the edge's cost, for the probes.
     readonly property real shapeArea: field.shapeArea

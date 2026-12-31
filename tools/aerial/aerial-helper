@@ -18,6 +18,7 @@ THE LAWS THIS FILE KEEPS:
 import sys
 import os
 import json
+import secrets
 import time
 import re
 import socket
@@ -232,10 +233,11 @@ def kill_group(p, sig=signal.SIGKILL):
 class Run:
     """A request a Task yields: run a program, collect its output, give back (rc, out, err, timedout)."""
 
-    def __init__(self, argv, timeout_s=10.0, feed=None, env=None):
+    def __init__(self, argv, timeout_s=10.0, feed=None, env=None, text=None):
         self.argv = argv
         self.timeout_s = timeout_s
         self.feed = feed          # argv of a producer whose stdout is the child's stdin
+        self.text = text          # or a few words of our own for it (a secret: never an argument)
         self.env = env
         self.proc = None
         self.finished = False
@@ -251,12 +253,18 @@ class Run:
             if self.feed:
                 feeder = subprocess.Popen(self.feed, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
                 stdin = feeder.stdout
+            elif self.text is not None:
+                stdin = subprocess.PIPE
             p = subprocess.Popen(self.argv, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
                                  start_new_session=True)
             if feeder is not None:
                 feeder.stdout.close()
+            elif self.text is not None:
+                p.stdin.write(self.text.encode("utf-8"))
+                p.stdin.close()
         except Exception as e:
-            GLib.idle_add(lambda: task.step((127, "", "%s" % e, False)) and False)
+            why = "%s" % e          # (`e` is gone once this block is left, and the lambda runs after it)
+            GLib.idle_add(lambda: task.step((127, "", why, False)) and False)
             return
         self.proc = p
         self.feeder = feeder
@@ -586,6 +594,7 @@ def on_nm_owner(owner):
         PROFILE_RAW.clear()
         PROFILES_LOAD["listed"] = False
         PROFILES_LOAD["pending"] = set()
+        vpn_forget()
         mark_net()
         mark("profiles")
 
@@ -698,7 +707,20 @@ def parse_profile(path, raw):
             "ip4method": str(ip4.get("method", "")), "metered": METERED.get(int(c.get("metered", 0) or 0), "unknown"),
             "macPolicy": mac or "default", "band": str(w.get("band", "") or ""),
             "bssid": mac_of(":".join("%02X" % b for b in bssid)) if isinstance(bssid, (bytes, bytearray)) and len(bssid) == 6 else "",
-            "ifname": str(c.get("interface-name", "") or ""), "eap": eap, "powersave": int(w.get("powersave", 0) or 0)}
+            "ifname": str(c.get("interface-name", "") or ""), "eap": eap, "powersave": int(w.get("powersave", 0) or 0),
+            "vpn": vpn_facts(ctype, raw)}
+
+
+def vpn_facts(ctype, raw):
+    """What a VPN profile is: its kind (the plugin's name, or `wireguard`) and whether it means to carry ALL traffic. None for any other."""
+    if ctype not in ("vpn", "wireguard"):
+        return None
+    kind = "wireguard" if ctype == "wireguard" else str(raw.get("vpn", {}).get("service-type", "")).rsplit(".", 1)[-1]
+    full = not (raw.get("ipv4", {}).get("never-default") and raw.get("ipv6", {}).get("never-default", True))
+    if ctype == "wireguard":
+        ips = [str(a) for peer in raw.get("wireguard", {}).get("peers", []) or [] for a in peer.get("allowed-ips", []) or []]
+        full = full and any(a.endswith("/0") or a == "0.0.0.0/1" for a in ips)
+    return {"kind": kind, "full": bool(full)}
 
 
 def cert_path(v):
@@ -862,6 +884,7 @@ def build_wifi():
     ls = int(w.get("LastScan", -1))
     scanning = bool(SCAN["asked"]) and time.time() - SCAN["since"] / 1000.0 < 12
     dev["bitrate"] = int(w.get("Bitrate", 0) or 0)
+    dev["capabilities"] = int(w.get("WirelessCapabilities", 0) or 0)
     dev["radioOn"] = bool(man.get("WirelessEnabled", False))
     dev["country"] = REG["country"]
     auuid = str(P.get(dev["activeConnection"], {}).get(NM_ACTIVE, {}).get("Uuid", "")) if dev["activeConnection"] else ""
@@ -1332,6 +1355,12 @@ def hotspot_mutator(msg):
     return mutate
 
 
+def new_hotspot(msg):
+    """The settings of a hotspot that is not there yet. What is not asked for is made up: never an open network, that nobody chose."""
+    psk = msg.get("psk") or "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789") for _ in range(14))
+    return ap_settings(msg.get("ssid") or "Hotspot", psk, msg.get("band"))
+
+
 @command
 def cmd_hotspot_config(msg, reply):
     """Save the hotspot's name / password / band WITHOUT starting it: the profile `uuid` (or the first AP-mode one), else a new one."""
@@ -1343,9 +1372,7 @@ def cmd_hotspot_config(msg, reply):
         if prof["mode"] != "ap":
             return reply(False, "not an access point profile")
         return merge_update(prof["uuid"], hotspot_mutator(msg), lambda ok, error=None, data=None: reply(ok, error, data or {"uuid": prof["uuid"]}))
-    if not msg.get("ssid"):
-        return reply(False, "a new hotspot needs a name")
-    s = ap_settings(msg["ssid"], msg.get("psk"), msg.get("band"))
+    s = new_hotspot(msg)
     new_uuid = str(s["connection"]["uuid"])
     nm_call(NM_PATH + "/Settings", NM_SETTINGS, "AddConnection", "a{sa{sv}}", (dbus.Dictionary(s, signature="sa{sv}"),),
             lambda path: reply(True, data={"uuid": new_uuid, "created": True}), nm_err(reply))
@@ -1375,8 +1402,7 @@ def cmd_hotspot(msg, reply):
             return reply(False, "not an access point profile")
         return activate_on(prof, wp, "/", lambda active: reply(True, data={"active": str(active), "uuid": prof["uuid"]}), reply,
                            mutate=hotspot_mutator(msg) if msg.get("ssid") or msg.get("psk") or msg.get("band") else None)
-    ssid = msg.get("ssid") or "laptop-hotspot"
-    s = ap_settings(ssid, msg.get("psk"), msg.get("band"))
+    s = new_hotspot(msg)
     uuid = str(s["connection"]["uuid"])
     nm_call(NM_PATH, NM_IF, "AddAndActivateConnection2", "a{sa{sv}}ooa{sv}",
             (dbus.Dictionary(s, signature="sa{sv}"), dbus.ObjectPath(wp), dbus.ObjectPath("/"), a_sv()),
@@ -1844,6 +1870,232 @@ def cmd_agent_reply(msg, reply):
     else:
         p["reply"](val)
     reply(True)
+
+
+# ---- the VPNs NetworkManager holds itself --------------------------------------------------------------------------------------
+# A saved VPN (a plugin's: OpenVPN, vpnc, ...; or WireGuard) is raised by NetworkManager like any connection. What differs is its password: NetworkManager asks a
+# SECRET AGENT for one it does not hold, and nobody else is one on a bare Hyprland. The helper is that agent ONLY while a VPN it was asked to raise is coming up,
+# and answers for that VPN alone: any other question goes on to whoever else is registered (nm-applet, a desktop's own).
+# As measured against NetworkManager 1.58 (tools/dev/aerial_vpn_real.sh): it asks first with no leave to ask the user (flags 4: what do you hold?), then with it (5); a
+# password the server refused, typed or held, is a plain end with the reason "unknown" (OpenVPN's), or another question (NEW).
+VPN_AGENT_IF = NM_NAME + ".SecretAgent"
+VPN_AGENT_PATH = NM_PATH + "/SecretAgent"
+VPN_MAY_ASK, VPN_NEW = 1, 2                          # NMSecretAgentGetSecretsFlags
+VPN_ASK_MS = int(os.environ.get("AERIAL_VPN_ASK_MS", "110000"))
+VPN_REASONS = {0: "unknown", 1: "none", 2: "user", 3: "device-gone", 4: "service-stopped", 5: "ip-config", 6: "timeout", 7: "start-timeout",
+               8: "start-failed", 9: "no-secrets", 10: "login-failed", 11: "removed", 12: "dependency", 13: "device-failed", 14: "device-gone"}
+VPN_OWN_WINDOW = ("openconnect",)                    # signs in on a web page of its plugin's: no password to type here
+# `wants`: uuid -> the attempt that is out; `doubt`: the VPNs whose last password failed (the kept one is not tried again); `ask`: the open question
+VPN = {"agent": None, "on": False, "rid": 0, "wants": {}, "doubt": set(), "ask": None}
+
+
+class NoSecrets(dbus.DBusException):
+    _dbus_error_name = VPN_AGENT_IF + ".NoSecrets"
+
+
+class UserCanceled(dbus.DBusException):
+    _dbus_error_name = VPN_AGENT_IF + ".UserCanceled"
+
+
+class VpnAgent(dbus.service.Object):
+    @dbus.service.method(VPN_AGENT_IF, in_signature="a{sa{sv}}osasu", out_signature="a{sa{sv}}", async_callbacks=("reply_cb", "error_cb"))
+    def GetSecrets(self, connection, path, setting, hints, flags, reply_cb, error_cb):
+        try:
+            vpn_secrets(plain(connection), str(setting), [str(h) for h in hints], int(flags), reply_cb, error_cb)
+        except Exception as e:
+            log("error", "a VPN's secrets: %s" % type(e).__name__)
+            error_cb(NoSecrets("none"))
+
+    @dbus.service.method(VPN_AGENT_IF, in_signature="os", out_signature="")
+    def CancelGetSecrets(self, path, setting):
+        vpn_ask_drop()
+
+    # what the user typed is kept by us, once it has proved right (on_active_state)
+    @dbus.service.method(VPN_AGENT_IF, in_signature="a{sa{sv}}o", out_signature="")
+    def SaveSecrets(self, connection, path):
+        pass
+
+    @dbus.service.method(VPN_AGENT_IF, in_signature="a{sa{sv}}o", out_signature="")
+    def DeleteSecrets(self, connection, path):
+        pass
+
+
+def vpn_agent(on, then):
+    """Registered or not, then `then()`. A refusal is no fault of the VPN's: one that needs no password comes up without an agent."""
+    if on == VPN["on"]:
+        return then()
+    if VPN["agent"] is None:
+        VPN["agent"] = VpnAgent(BUS, VPN_AGENT_PATH)
+    VPN["on"] = on
+
+    def bad(e):
+        VPN["on"] = False
+        log("warn", "the secret agent: %s" % dbus_text(e))
+        then()
+    nm_call(NM_PATH + "/AgentManager", NM_NAME + ".AgentManager", "Register" if on else "Unregister", "s" if on else "", ("org.lares.aerial",) if on else (),
+            then, bad)
+
+
+def vpn_flags(st, setting):
+    """{secret's name: its flags} as the profile says them (1: kept for this user, 2: asked every time, 4: not needed)."""
+    d = st.get(setting, {})
+    d = d.get("data", {}) if setting == "vpn" else d
+    return {k[:-6]: int(v) for k, v in d.items() if k.endswith("-flags") and str(v).isdigit()}
+
+
+def vpn_keys(st, setting, hints):
+    """The names of the secrets to ask for: the ones the plugin hints at, else the ones the profile marks as not held by NetworkManager."""
+    if setting == "wireguard":
+        return ["private-key"]
+    asked = [h for h in hints if not h.startswith("x-")]
+    return asked or sorted(k for k, f in vpn_flags(st, setting).items() if f & 3 and not f & 4) or ["password"]
+
+
+def vpn_secrets(st, setting, hints, flags, reply_cb, error_cb):
+    uuid = str(st.get("connection", {}).get("uuid", ""))
+    want = VPN["wants"].get(uuid)
+
+    def none():
+        error_cb(NoSecrets("none"))
+    if want is None or setting not in ("vpn", "wireguard") or vpn_facts(setting, st)["kind"] in VPN_OWN_WINDOW:
+        return none()
+    keys = vpn_keys(st, setting, hints)
+    want.update(setting=setting, flags=vpn_flags(st, setting))
+
+    def answer(vals):
+        body = {"secrets": dbus.Dictionary(vals, signature="ss")} if setting == "vpn" else vals
+        reply_cb(dbus.Dictionary({setting: a_sv(body)}, signature="sa{sv}"))
+
+    def ask():
+        if not flags & VPN_MAY_ASK:
+            return none()
+        vpn_ask_drop()
+        VPN["rid"] += 1
+        rid = VPN["rid"]
+        VPN["ask"] = {"rid": rid, "uuid": uuid, "keys": keys, "answer": answer, "error": error_cb,
+                      "tid": GLib.timeout_add(VPN_ASK_MS, guarded(lambda: (vpn_ask_drop(), False)[1]))}
+        words = [re.sub(r"^x-[a-z-]+:", "", h) for h in hints if h.startswith("x-")]
+        emit({"t": "vpn_ask", "rid": rid, "uuid": uuid, "keys": keys, "message": words[0] if words else ""})
+    if flags & VPN_NEW or uuid in VPN["doubt"] or want.get("looked"):
+        return ask()
+    want["looked"] = True
+
+    def look():
+        got = {}
+        for k in keys:
+            rc, out, _err, _to = yield Run(["secret-tool", "lookup"] + vpn_attrs(uuid, setting, k), timeout_s=60)
+            if rc != 0 or not out:
+                return None
+            got[k] = out
+        return got
+
+    def looked(got, _cancelled):
+        if not got:
+            return ask()
+        want["gave"] = True
+        answer(got)
+    # (a locked keyring is left alone: a lookup would open its own window, behind the lock screen after a boot)
+    keyring_locked(lambda locked: ask() if locked else Task(look(), looked))
+
+
+def vpn_attrs(uuid, setting, key):
+    """Where nm-applet and nm-connection-editor keep the same secret in the keyring: what they stored is found, and they find ours."""
+    return ["connection-uuid", uuid, "setting-name", setting, "setting-key", key]
+
+
+def vpn_ask_drop(why="cancel"):
+    q, VPN["ask"] = VPN["ask"], None
+    if q is None:
+        return None
+    GLib.source_remove(q["tid"])
+    emit({"t": "vpn_ask", "rid": 0, "uuid": q["uuid"], "keys": [], "message": ""})
+    if why == "cancel":
+        q["error"](UserCanceled("no answer"))
+    return q
+
+
+def vpn_forget():
+    """NetworkManager went: nothing is asked for any more, and the next one does not know the agent."""
+    VPN["on"] = False
+    VPN["wants"].clear()
+    vpn_ask_drop()
+
+
+@command
+def cmd_vpn_up(msg, reply):
+    """`vpn_up {uuid}`: the reply says NetworkManager took it on; `vpn_end` follows if it does not come up."""
+    prof = profile_by_uuid(str(msg.get("uuid", "")))
+    if prof is None or not prof["vpn"]:
+        return reply(False, "no such VPN")
+    want = {"path": ""}
+    VPN["wants"][prof["uuid"]] = want
+
+    def asked(active):
+        want["path"] = str(active)
+        reply(True)
+
+    def refused(e):
+        VPN["wants"].pop(prof["uuid"], None)
+        vpn_rest()
+        reply(False, dbus_text(e))
+    # (the device and the specific object are NetworkManager's to pick, for WireGuard too)
+    vpn_agent(True, lambda: nm_call(NM_PATH, NM_IF, "ActivateConnection", "ooo", (dbus.ObjectPath(prof["path"]), dbus.ObjectPath("/"), dbus.ObjectPath("/")),
+                                    asked, refused, timeout=30.0))
+
+
+@command
+def cmd_vpn_answer(msg, reply):
+    q = VPN["ask"]
+    if q is None or q["rid"] != msg.get("rid"):
+        return reply(False, "no such question (answered, cancelled or timed out)")
+    vals = msg.get("secrets")
+    want = VPN["wants"].get(q["uuid"], {})
+    if not isinstance(vals, dict):
+        want["declined"] = True
+        vpn_ask_drop()
+        return reply(True)
+    vals = {k: str(vals.get(k, "")) for k in q["keys"]}
+    vpn_ask_drop("answered")
+    want.update(typed=vals, gave=True)
+    q["answer"](vals)
+    reply(True)
+
+
+def vpn_rest():
+    if not VPN["wants"]:
+        vpn_agent(False, lambda: None)
+
+
+@guarded
+def on_active_state(state, reason, path=None):
+    uuid = next((u for u, w in VPN["wants"].items() if w["path"] == str(path)), None)
+    if uuid is None or int(state) not in (2, 4):         # activated, deactivated
+        return
+    want = VPN["wants"].pop(uuid)
+    if int(state) == 2:
+        VPN["doubt"].discard(uuid)
+        vpn_keep(uuid, want)
+    else:
+        if want.get("gave"):
+            VPN["doubt"].add(uuid)
+        emit({"t": "vpn_end", "uuid": uuid, "reason": "user" if want.get("declined") else VPN_REASONS.get(int(reason), "unknown"), "gave": bool(want.get("gave"))})
+    vpn_rest()
+
+
+def vpn_keep(uuid, want):
+    """What was typed and let the VPN up goes to the keyring, where the profile says it is kept for this user; asked every time (2) is asked every time."""
+    prof = profile_by_uuid(uuid) or {}
+    keep = {k: v for k, v in want.get("typed", {}).items() if want["flags"].get(k, 0) & 1}
+
+    def store():
+        for k, v in keep.items():
+            label = "--label=NetworkManager: %s, %s" % (prof.get("id", uuid), k)
+            rc, _out, err, _to = yield Run(["secret-tool", "store", label, "xdg:schema", "org.freedesktop.NetworkManager.Connection"] +
+                                           vpn_attrs(uuid, want["setting"], k), timeout_s=60, text=v)
+            if rc != 0:
+                log("warn", "the VPN's password is not kept: %s" % (err.strip()[:120] or rc))
+    if keep:
+        keyring_locked(lambda locked: None if locked else Task(store(), lambda _r, _c: None))
 
 
 # ---- the keyring ---------------------------------------------------------------------------------------------------------------
@@ -2559,6 +2811,7 @@ def cleanup():
 
 def main():
     global BUS, LOOP
+    os.environ["PATH"] = os.environ.get("PATH", os.defpath) + ":/usr/sbin:/sbin"        # Debian's iw, off a user's PATH
     addr = None
     args = sys.argv[1:]
     while args:
@@ -2589,6 +2842,7 @@ def main():
         BUS.add_signal_receiver(on_new_connection, "NewConnection", NM_SETTINGS)
         BUS.add_signal_receiver(on_connection_removed, "ConnectionRemoved", NM_SETTINGS)
         BUS.add_signal_receiver(on_connection_updated, "Updated", NM_SETCONN, path_keyword="path")
+        BUS.add_signal_receiver(on_active_state, "StateChanged", NM_ACTIVE, path_keyword="path")
         BUS.add_signal_receiver(on_bz_added, "InterfacesAdded", OBJMAN, bus_name=BLUEZ_NAME)
         BUS.add_signal_receiver(on_bz_removed, "InterfacesRemoved", OBJMAN, bus_name=BLUEZ_NAME)
         BUS.watch_name_owner(NM_NAME, on_nm_owner)

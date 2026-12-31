@@ -684,12 +684,15 @@ FocusScope {
         } else if (k === Qt.Key_Backspace) {
             if (popup.query !== "")
                 popup.setQuery(popup.query.slice(0, -1));
-        } else if (!ctrl && !alt && popup._printable(e)) {
-            // A leading space types nothing; Ctrl+Space marks.
-            if (!(e.text === " " && popup.query === ""))
-                popup.setQuery(popup.query + e.text);
-        } else
+        } else if (!ctrl && !alt && popup._printable(e))
+            popup._type(e.text);
+        else
             e.accepted = false;
+    }
+    // A leading space types nothing; Ctrl+Space marks.
+    function _type(text) {
+        if (!(text === " " && popup.query === ""))
+            popup.setQuery(popup.query + text);
     }
     function handleRelease(e) {
         if (e.isAutoRepeat)
@@ -701,6 +704,12 @@ FocusScope {
     }
     Keys.onPressed: e => popup.handleKey(e)
     Keys.onReleased: e => popup.handleRelease(e)
+    KeySink {
+        onTyped: text => {
+            if (!menu.open)
+                popup._type(text);
+        }
+    }
 
     // ---- Layout -------------------------------------------------------------------------------
     // Everything is laid out at the size the popup ASKED for, never at the
@@ -852,7 +861,6 @@ FocusScope {
         glyph: ""
         escapeClears: false
         fontFamily: popup.fontFamily
-        surfaceColor: Theme.listBox
         // Deferred: the Escape goes on to the popup's own handler, which must
         // still find the rename open and leave it alone.
         onEscaped: Qt.callLater(() => popup._endRename(false))

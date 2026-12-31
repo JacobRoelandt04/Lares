@@ -14,13 +14,15 @@ import "QrCode.js" as Qr
 // zone, so these two colours are the one place the panels hold a literal (they are the scanner's, not the shell's).
 //
 // SHARP: a module is a whole number of DEVICE pixels (never under 3), so every edge of the path lies on a pixel boundary and two rows
-// never meet on a fraction (two antialiased shapes that meet on a line do not sum to one). The code fits `maxSize` x `maxSize`.
+// never meet on a fraction (two antialiased shapes that meet on a line do not sum to one). The paper is `side` x `side`; what whole modules
+// leave of it goes to the light zone around the code.
 // =============================================================================
 Item {
     id: qr
 
     property string text: ""
-    property real maxSize: 188
+    property real side: 188
+    property real radius: 8
     property int quiet: 4
     property color ink: "#101014"
     property color paper: "#FFFFFF"
@@ -34,19 +36,19 @@ Item {
     readonly property string why: !qr.code ? "" : (qr.code.ok ? "" : qr.code.why)
 
     readonly property real _dpr: dev.value
-    readonly property real _m: qr.ok ? Math.max(3, Math.floor(qr.maxSize * qr._dpr / (qr.modules + 2 * qr.quiet))) / qr._dpr : 0
-    readonly property real _side: qr.ok ? (qr.modules + 2 * qr.quiet) * qr._m : 0
+    readonly property real _m: qr.ok ? Math.max(3, Math.floor(qr.side * qr._dpr / (qr.modules + 2 * qr.quiet))) / qr._dpr : 0
+    // the code's first module, on a whole device pixel
+    readonly property real _at: qr.ok ? Math.floor((qr.side - qr.modules * qr._m) / 2 * qr._dpr) / qr._dpr : 0
 
-    implicitWidth: Math.ceil(qr._side)
-    implicitHeight: Math.ceil(qr._side)
+    implicitWidth: qr.ok ? qr.side : 0
+    implicitHeight: qr.ok ? qr.side : 0
     visible: qr.ok
 
     DeviceScale { id: dev }
 
     ShadowBox {
         anchors.fill: parent
-        baseRadius: 8
-        surfaceColor: Theme.listBox
+        baseRadius: qr.radius
         backgroundColor: qr.paper
         bevelColor: Theme.bevel
         shadowColor: Theme.border
@@ -63,7 +65,7 @@ Item {
             strokeWidth: -1
             fillRule: ShapePath.WindingFill
             PathSvg {
-                path: qr.ok ? Qr.svgPath(qr.code, qr._m, qr.quiet * qr._m, qr.quiet * qr._m) : ""
+                path: qr.ok ? Qr.svgPath(qr.code, qr._m, qr._at, qr._at) : ""
             }
         }
     }

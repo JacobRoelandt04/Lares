@@ -5,6 +5,7 @@ import QtQuick.Shapes
 
 import "../common/theme"
 import "../common/components"
+import "../common/locale"
 
 // =============================================================================
 // ScreentimeRibbon.qml -- one day as a histogram in a carved groove: the day
@@ -106,7 +107,6 @@ Item {
         width: root.width
         height: root.stripHeight
         baseRadius: 8
-        surfaceColor: Theme.surface
         bevelColor: Theme.bevel
         shadowColor: Theme.border
         backgroundColor: Theme.panelSunk
@@ -144,7 +144,7 @@ Item {
             readonly property real _cx: root._xOf(root._ticks[tick.index])
             x: Math.round(Math.max(0, Math.min(root.width - width, tick._cx - width / 2)))
             y: root.stripHeight + root.labelGap
-            text: Qt.formatTime(new Date(root._ticks[tick.index]), "HH:mm")
+            text: Notation.text(root._ticks[tick.index], "HH:mm")
             color: Theme.textFaint
             font.family: root.fontFamily
             font.pixelSize: root.labelSize

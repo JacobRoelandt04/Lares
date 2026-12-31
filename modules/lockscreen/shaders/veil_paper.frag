@@ -1,4 +1,5 @@
 #version 440
+#extension GL_GOOGLE_include_directive : enable
 // =============================================================================
 // veil_paper.frag -- PAPER LAYERS: a bed and four sheets of the shell's material, cut
 // along the contours of one soft field, stacked with real shadows between them.
@@ -13,10 +14,8 @@
 // and a hairline of shade along those that face away, and the plateau colour between,
 // deeper toward the bottom. A ripple's slope shades a sheet's face and swells its edge.
 //
-// ENTRANCE (presence < 1): every sheet is also cut by a front -- a disc of radius R_j
-// round the popup and its bar -- that sweeps outward and ends at the screen's corner;
-// sheet j starts a little after j - 1, so the sheets are laid down one over the last,
-// each with the edge, shadow and bevel of a sheet of paper, never a fade.
+// The bed rolls out from the shell as the sheets form at their contours.
+// It rolls back as they peel away, each with its own edge and shadow.
 //
 // Pixel size from a LINEAR coordinate (dFdx of p.x), never from a composed distance.
 // =============================================================================
@@ -157,6 +156,8 @@ void layer(inout vec4 pm, float sd, vec2 n, float shV, float slope, vec3 col, fl
 }
 
 
+#include "veil_backdrop.glsl"
+
 void main() {
     vec2 p = qt_TexCoord0 * size;
     px = max(length(vec2(dFdx(p.x), dFdy(p.x))), 1e-4);
@@ -208,5 +209,7 @@ void main() {
         sh *= step(0.0, dS);
         pm = pm * (1.0 - sh) + vec4(cShc.rgb * sh, sh);
     }
-    fragColor = pm * qt_Opacity;
+    // A sheet can overhang the bed as it peels away. Cover their union.
+    float inside = max(sdB, max(max(sd.x, sd.y), max(sd.z, sd.w)));
+    fragColor = overDesktop(pm, clamp(0.5 + inside / px, 0.0, 1.0));
 }

@@ -1,4 +1,5 @@
 .pragma library
+.import "../../common/locale/Notation.js" as Notation
 .import "Markets.js" as Markets
 .import "StocksFormat.js" as Fmt
 
@@ -6,7 +7,7 @@
 // StockSeries.js -- a Chart (detail) or a value series (summary) as a spec for
 // TimelineChart.
 //
-//     detailSpec(chart, holding, opts)   opts: { range: "1D".."MAX", avgExtends: "auto", maxTicks: 12, plotPx: 456 }
+//     detailSpec(chart, holding, opts)   opts: { range: "1D".."MAX", avgExtends: "auto", maxTicks: 12, plotPx: 456, style (Notation.style) }
 //     summarySpec(series, opts)          opts: { range: "1D" | "5D" | "1M" | "6M" | "YTD" | "1Y" | "5Y" | "ALL", investedExtends: "auto", maxTicks, plotPx }
 //     skeletonSpec(opts)                 opts: { id: "price" }  -- the loading picture
 //
@@ -57,8 +58,6 @@
 // what a scrub reads. Longer ranges have no empty slot (a slot is a point).
 // =============================================================================
 
-var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-var WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 var SLOT_1D_MS = 5 * 60000;
 // The extended hours' line against the session's, and every dashed join's
 // dash (in line widths: 4.5 px on, 3 off at the detail's 1.5).
@@ -89,20 +88,20 @@ function _parts(ms, off) {
 }
 
 // The tick rule per range: a period key per slot, a tick where it changes.
-function _tickRule(range) {
+function _tickRule(range, style) {
     switch (range) {
     case "1D":
         return { key: function (p) { return p.day + "T" + Math.floor(p.h / 2); },
-                 text: function (p) { return _pad2(p.h) + ":" + _pad2(p.mi); },
+                 text: function (p) { return Notation.clock(p.h, p.mi, style); },
                  steps: [1, 2, 3, 6], unit: function (p) { return p.h / 2; } };
     case "5D":
         return { key: function (p) { return p.day; },
-                 text: function (p) { return WEEKDAYS[p.wd]; },
+                 text: function (p) { return Notation.DAYS[p.wd]; },
                  steps: [1, 2, 5], unit: function (p) { return p.d; } };
     case "1M":
         return { key: function (p) { return p.day; },
                  need: function (p) { return p.wd === 1; },
-                 text: function (p) { return p.d + " " + MONTHS[p.mo]; },
+                 text: function (p) { return Notation.day(p.d, p.mo, style); },
                  steps: [1, 2, 4], unit: function (p) { return p.d; } };
     case "5Y":
     case "MAX":
@@ -112,7 +111,7 @@ function _tickRule(range) {
                  steps: [1, 2, 5, 10, 20], unit: function (p) { return p.y; } };
     default:        // 6M, YTD, 1Y
         return { key: function (p) { return p.y + "-" + p.mo; },
-                 text: function (p) { return MONTHS[p.mo]; },
+                 text: function (p) { return Notation.MONTHS[p.mo]; },
                  steps: [1, 2, 3, 6], unit: function (p) { return p.mo; } };
     }
 }
@@ -148,7 +147,7 @@ function _spaced(ticks, n, plotPx) {
 // parts: [parts | null] per slot. The first slot is never a tick (it is the
 // range's own start, not a period's). A year rule over less than two years
 // has one tick at most: it takes the months instead.
-function _ticks(parts, range, maxTicks, plotPx) {
+function _ticks(parts, range, maxTicks, plotPx, style) {
     if (range === "5Y" || range === "MAX" || range === "ALL") {
         var a = null, b = null;
         for (var q = 0; q < parts.length; q++)
@@ -159,14 +158,14 @@ function _ticks(parts, range, maxTicks, plotPx) {
         if (a && b && (b.y - a.y) * 12 + b.mo - a.mo < 24)
             range = "1Y";
     }
-    var rule = _tickRule(range), out = [], prev = null, prevDay = null;
+    var rule = _tickRule(range, style), out = [], prev = null, prevDay = null;
     for (var i = 0; i < parts.length; i++) {
         var p = parts[i];
         if (!p)
             continue;
         var k = rule.key(p);
         if (range === "1D" && prevDay !== null && p.day !== prevDay)
-            out.push({ i: i, text: WEEKDAYS[p.wd] + " " + rule.text(p), u: rule.unit(p), pri: 1 });
+            out.push({ i: i, text: Notation.DAYS[p.wd] + " " + rule.text(p), u: rule.unit(p), pri: 1 });
         else if (prev !== null && k !== prev && (!rule.need || rule.need(p)))
             out.push({ i: i, text: rule.text(p), u: rule.unit(p) });
         prev = k;
@@ -418,7 +417,7 @@ function detailSpec(chart, holding, opts) {
     if (anySell)
         spec.series.push({ id: "sells", kind: "marks", values: sells, glyphs: gs, color: "sell" });
 
-    spec.xTicks = _ticks(parts, range, opts.maxTicks, opts.plotPx);
+    spec.xTicks = _ticks(parts, range, opts.maxTicks, opts.plotPx, opts.style);
     spec.yMinSpan = Math.abs(last) * 0.01;
     return spec;
 }
@@ -510,7 +509,7 @@ function summarySpec(series, opts) {
     for (var k = 0; k < n; k++)
         parts.push(series.days && series.days[k] ? _parts(Markets.dayMs(series.days[k]), 0)
                                                  : _parts(series.t[k], off));
-    spec.xTicks = _ticks(parts, range, opts.maxTicks, opts.plotPx);
+    spec.xTicks = _ticks(parts, range, opts.maxTicks, opts.plotPx, opts.style);
     spec.yMinSpan = Math.abs(last) * 0.01;
     return spec;
 }

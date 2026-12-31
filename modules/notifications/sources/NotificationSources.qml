@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 
 import "../../common/components"
+import "../../common/system"
 import "SourceSettings.js" as Settings
 
 // =============================================================================
@@ -26,10 +27,11 @@ import "SourceSettings.js" as Settings
 //   service      the NotificationService: where the settings come from (its `config.sources`,
 //                notifications.jsonc hot) and, through NotificationBus, where every post goes
 //   updates, battery, stocks, calendar, osd
-//                the services (SystemUpdateService, SiliconBatteryAdapter, StocksService,
+//                the services (SystemUpdateService, BatteryData, StocksService,
 //                CalendarService, OsdService); null = that source is off
-//   ownerOf      function (ownerKey) -> the focused screen's owner of that key, or null: how a
-//                card's "Open" reaches a popup ("update", "silicon", "stocks")
+//   ownerOf      function (ownerKey) -> the focused screen's owner of that key, or null (its module is
+//                switched off): how a card's "Open" reaches a popup ("update", "silicon", "stocks")
+//   batteryPopupOpen   the popup that shows the battery is open: its cards file silently
 //   runner       the shell's CommandRunner (live runs it, a mock only records): the commands a
 //                CLICK asks for. null = a process of the host's own
 //
@@ -38,7 +40,7 @@ import "SourceSettings.js" as Settings
 // them, a bad value named in the log and left at the default). The shared pieces: `clock` (one
 // BoundaryClock, so every wall-time deadline of every source follows a suspend), `state` (what the
 // sources remember between runs, sources.json), `exec` (a program that must be heard back from),
-// `open(key)`, `run(argv)`.
+// `canOpen(key)`, `open(key)`, `run(argv)`.
 // =============================================================================
 Item {
     id: hub
@@ -49,6 +51,8 @@ Item {
     property var service: null
     property var updates: null
     property var battery: null
+    property bool batteryPopupOpen: false
+    property var hibernateCommand: []
     property var stocks: null
     property var calendar: null
     property var osd: null
@@ -63,6 +67,8 @@ Item {
     property bool persist: true
     property string stateDir:
         (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/lares/notifications"
+    // What opens a folder when a source names nothing of its own: lares.jsonc `files`.
+    property var filesCommand: [RepoRoot.opener, "files", "{path}"]
     // Read-only facts of the machine, overridable for a probe.
     property string uptimePath: "/proc/uptime"
     property string bootIdPath: "/proc/sys/kernel/random/boot_id"
@@ -110,6 +116,8 @@ Item {
     BatteryNotifier {
         host: hub
         battery: hub.battery
+        attended: hub.batteryPopupOpen
+        hibernateCommand: hub.hibernateCommand
     }
     StocksNotifier {
         host: hub
@@ -154,6 +162,9 @@ Item {
     }
 
     // The popup of an owner on the focused screen (a card's "Open"). False: nobody to open it.
+    function canOpen(key) {
+        return !!hub.ownerOf && !!hub.ownerOf(key);
+    }
     function open(key) {
         const o = hub.ownerOf ? hub.ownerOf(key) : null;
         if (!o || typeof o.open !== "function")

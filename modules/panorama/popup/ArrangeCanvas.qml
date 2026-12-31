@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
 
 import "../../common/theme"
 import "../../common/components"
@@ -40,7 +41,6 @@ Item {
     property string fontFamily: "Inter"
     property string selected: ""
     property color ground: Theme.listBox
-    property color cardSurface: Theme.surface
     property bool floatRunning: true                // the host's word that the card is on screen (not parked): the float stops with it
     readonly property alias floatClock: tilesClock
 
@@ -109,49 +109,29 @@ Item {
 
     readonly property var _chips: root._tiles.filter(t => t.kind === "chip")
 
-    // ---- cast chips: a capable TV not being cast waits in the parked row (CastChip). Off (no `castEnabled`): none of this exists ----
-    readonly property bool _castHold: !!root.service && (root.service.castPhase === "opening" || root.service.castPhase === "starting")
-    readonly property var _castDevs: {
-        const s = root.service;
-        if (!s || !s.castEnabled)
-            return [];
-        const up = ["streaming", "restarting", "stopping"].indexOf(s.castPhase) >= 0;
-        return (s.castDevices || []).filter(d => d.capable && !(up && d.id === s.castActiveDevice)).map(d => ({ id: d.id, name: d.name }));
-    }
-    // the chips' ids, kept by value so a chip (its confirm step) is never rebuilt by a re-read of the list
-    property var _castIds: []
-    function _syncCast(): void {
-        const n = root._castDevs.map(d => d.id);
-        if (JSON.stringify(n) !== JSON.stringify(root._castIds))
-            root._castIds = n;
-    }
-    on_CastDevsChanged: root._syncCast()
-    function _castName(id: string): string {
-        const d = root._castDevs.find(x => x.id === id);
-        return d ? d.name : id;
-    }
-    // the parked row's room: the chips of displays that are off, and the cast chips' confirm step (reserved while a TV is listed)
-    readonly property real _rowH: root._castIds.length > 0 ? Math.max(root.style.parkedHeight, root.style.castRowHeight) : (root._chips.length > 0 ? root.style.parkedHeight : 0)
+    // The scan button stays reachable even when there are no receivers.
+    readonly property bool _casting: !!root.service && root.service.castEnabled
+    readonly property bool _castHold: root._casting && (root.service.castPhase === "opening" || root.service.castPhase === "starting")
+    readonly property bool _castUp: root._casting && ["streaming", "restarting", "stopping"].includes(root.service.castPhase)
+    readonly property var _castIds: root._casting && !root._castUp ? root.service.castDevices.filter(d => d.capable).map(d => d.id) : []
+    readonly property real _available: Math.max(0, root.width - 2 * root.style.canvasPad)
+    readonly property int _columns: Math.max(1, Math.floor((root._available + root.style.chipGap) / (root.style.castChipWidth + root.style.chipGap)))
+    readonly property int _parkColumns: Math.max(1, Math.floor((root._available + root.style.chipGap) / (root.style.chipWidth + root.style.chipGap)))
+    readonly property real _offHeight: !root._chips.length ? 0 : root.style.parkedHeight
+        + (Math.ceil(root._chips.length / root._parkColumns) - 1) * (root.style.chipHeight + root.style.chipGap)
+    readonly property real _castHeader: root._casting ? root.style.buttonHeight + 14 : 0
+    readonly property real _rowH: root._offHeight + root._castHeader + (root._castIds.length ?
+        Math.ceil(root._castIds.length / root._columns) * (root.style.castRowHeight + root.style.chipGap) + 4 : 0)
     function _castSlot(i: int): rect {
-        return Qt.rect(root.style.canvasPad + root._chips.length * (root.style.chipWidth + root.style.chipGap) + i * (root.style.castChipWidth + root.style.chipGap),
-                       root.stageHeight + Math.round((root._rowH - root.style.chipHeight) / 2), root.style.castChipWidth, root.style.chipHeight);
-    }
-    readonly property rect _castRow: Qt.rect(root.style.canvasPad, root.stageHeight + 8, Math.max(0, root.width - 2 * root.style.canvasPad), Math.max(0, root._rowH - 16))
-    // Escape puts a chip's confirm step back
-    function cancelCast(): bool {
-        let any = false;
-        for (let i = 0; i < castChips.count; i++) {
-            const c = castChips.itemAt(i) as CastChip;
-            if (c && c.confirming) {
-                c.cancel();
-                any = true;
-            }
-        }
-        return any;
+        const gap = root.style.chipGap;
+        const w = Math.floor((root._available + gap) / root._columns) - gap;
+        return Qt.rect(root.style.canvasPad + i % root._columns * (w + gap),
+                       root.stageHeight + root._offHeight + root._castHeader + Math.floor(i / root._columns) * (root.style.castRowHeight + gap),
+                       w, root.style.castRowHeight);
     }
 
     // the parked row's line fades (a presence); the card's height is the step
-    property real _parkedF: root._rowH > 0 ? 1 : 0
+    property real _parkedF: root._offHeight > 0 ? 1 : 0
     Behavior on _parkedF {
         NumberAnimation {
             duration: root.style.fadeMs
@@ -235,8 +215,9 @@ Item {
     function _restOf(t: var): rect {
         if (t.kind === "chip") {
             const i = root._chips.findIndex(c => c.name === t.name);
-            return Qt.rect(root.style.canvasPad + i * (root.style.chipWidth + root.style.chipGap),
-                           root.stageHeight + Math.round((root._rowH - root.style.chipHeight) / 2), root.style.chipWidth, root.style.chipHeight);
+            return Qt.rect(root.style.canvasPad + i % root._parkColumns * (root.style.chipWidth + root.style.chipGap),
+                           root.stageHeight + Math.round((root.style.parkedHeight - root.style.chipHeight) / 2)
+                           + Math.floor(i / root._parkColumns) * (root.style.chipHeight + root.style.chipGap), root.style.chipWidth, root.style.chipHeight);
         }
         let r = t.rect, off = 0;
         if (t.kind === "ghost" && root._lapTile) {
@@ -248,6 +229,8 @@ Item {
     }
     // where the facts put a display's tile (the popup anchors the side popup on it, never on the drawn, swaying card)
     function restRect(name: string): rect {
+        if (name.startsWith("cast:"))
+            return root._castSlot(Math.max(0, root._castIds.indexOf(name.slice(5))));
         const t = root._byName[name];
         return t ? root._restOf(t) : Qt.rect(0, 0, 0, 0);
     }
@@ -258,7 +241,6 @@ Item {
         baseRadius: root.style.cardRadius
         bevelWidth: 1
         shadowWidth: 3
-        surfaceColor: root.cardSurface
         backgroundColor: root.ground
         bevelColor: Theme.bevel
         shadowColor: Theme.border
@@ -336,7 +318,6 @@ Item {
                 clock: tilesClock
                 order: dt.index
                 seed: root._seedOf(dt.modelData)
-                ground: root.ground
                 fontFamily: root.fontFamily
                 style: root.style
                 z: dt.lifted ? 3 : (dt.ghost ? 0 : (dt.internal ? 1.5 : 1))
@@ -355,23 +336,118 @@ Item {
             }
         }
 
-        // the TVs the scan found (CastChip): above the tiles, in the parked row
+        Item {
+            id: castBar
+            visible: root._casting
+            x: root.style.canvasPad
+            y: root.stageHeight + root._offHeight
+            width: root._available
+            height: root._castHeader
+            readonly property bool scanning: root._casting && root.service.castScanning
+            readonly property real reserve: (scan.visible || stop.visible ? scan.width : 0) + 2 * root.style.chipGap
+
+            // Cut the divider around the words. The action occupies its right end,
+            // leaving the title centred across the entire canvas.
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(0, heading.x - root.style.chipGap)
+                height: 1
+                color: Theme.border
+            }
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                x: heading.x + heading.width + root.style.chipGap
+                width: Math.max(0, parent.width - x - (scan.visible || stop.visible ? scan.width + root.style.chipGap : 0))
+                height: 1
+                color: Theme.border
+            }
+            Text {
+                id: heading
+                objectName: "castScanStatus"
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: Math.min(implicitWidth, Math.max(0, parent.width - 2 * castBar.reserve))
+                elide: Text.ElideRight
+                color: Theme.textMuted
+                font.family: root.fontFamily
+                font.pixelSize: root.style.tileLabelSize
+                font.bold: true
+                text: {
+                    if (!root._casting)
+                        return "";
+                    const s = root.service;
+                    if (s.castActive) {
+                        const name = s.castNameOf("cast:" + s.castActiveDevice);
+                        return (name ? name + " · " : "") + s.castStatusText(s.castActiveDevice);
+                    }
+                    if (castBar.scanning)
+                        return "Scanning for TVs…";
+                    if (s.cast.scanError)
+                        return "Miracast scan failed";
+                    return root._castIds.length ? "Cast" : "No receivers found";
+                }
+            }
+            PanoButton {
+                id: scan
+                objectName: "castScan"
+                visible: root._casting && !root.service.castActive
+                enabled: !castBar.scanning
+                width: 30
+                height: root.style.buttonHeight
+                x: parent.width - width
+                anchors.verticalCenter: parent.verticalCenter
+                Accessible.name: "Scan for TVs"
+                onClicked: root.service.castKeeper.rescan()
+                Text {
+                    anchors.centerIn: parent
+                    text: String.fromCodePoint(0xF0450)
+                    font.family: "Symbols Nerd Font"
+                    font.pixelSize: root.style.castMarkSize
+                    color: castBar.scanning ? Theme.accent : Theme.textPrimary
+                    RotationAnimator on rotation {
+                        running: scan.visible && castBar.scanning && !root.service.castActive
+                        from: 0
+                        to: 360
+                        duration: 1100
+                        loops: Animation.Infinite
+                    }
+                }
+            }
+            PanoButton {
+                id: stop
+                objectName: "castQuickStop"
+                // A scan can finish after the click and lose the chip that was showing Cancel.
+                visible: root._castUp || (root._castHold && !root._castIds.includes(root.service.castActiveDevice))
+                x: scan.x
+                width: scan.width
+                height: scan.height
+                anchors.verticalCenter: parent.verticalCenter
+                text: String.fromCodePoint(0xF04DB)
+                Accessible.name: "Stop casting"
+                fontFamily: "Symbols Nerd Font"
+                fontPixelSize: root.style.castMarkSize
+                horizontalPadding: 0
+                bold: false
+                onClicked: root.service.castStop()
+            }
+        }
         Repeater {
-            id: castChips
-            model: root._castIds
+            model: ScriptModel { values: root._castIds }
             delegate: CastChip {
                 id: cc
                 required property string modelData
                 required property int index
-                z: cc.confirming ? 5 : 2
                 service: root.service
                 style: root.style
                 fontFamily: root.fontFamily
-                ground: root.ground
+                clock: tilesClock
+                order: root._names.length + cc.index
+                seed: root._seedOf(cc.modelData)
                 deviceId: cc.modelData
-                deviceName: root._castName(cc.modelData)
+                deviceName: root.service ? root.service.castNameOf("cast:" + cc.modelData) : ""
+                selected: root.selected === "cast:" + cc.modelData
                 slot: root._castSlot(cc.index)
-                row: root._castRow
+                onConfigure: root.selectRequested(cc.selected ? "" : "cast:" + cc.deviceId)
             }
         }
     }
@@ -404,7 +480,8 @@ Item {
         interval: root.service && root.service.settings ? root.service.settings.identifyDelayMs : 250
         onTriggered: if (root.service && root.service.identify !== root._hoverName) root.service.setIdentify(root._hoverName)
     }
-    Component.onDestruction: if (root.service && root.service.identify !== "") root.service.setIdentify("")
+    // only the ring this canvas lit: the prewarm's unseen copy goes while the open popup may hold one
+    Component.onDestruction: if (root._hoverName !== "" && root.service && root.service.identify === root._hoverName) root.service.setIdentify("")
 
     // ---- the drag --------------------------------------------------------------------------------------------------------------------------
     property string _drag: ""                      // the tile under the pointer's press ("" none)

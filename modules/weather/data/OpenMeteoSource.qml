@@ -13,15 +13,16 @@ import Quickshell.Io
 // matches them verbatim:
 //
 //   forecast     current + hourly (16 d) + daily incl. moonrise/moonset/moon_phase,
-//                sunshine, visibility and cloud-cover ranges; timezone=Europe/Brussels;
+//                sunshine, visibility and cloud-cover ranges; timezone=auto, the zone of the
+//                place: the answer names it (THE ZONE'S OFFSETS, below);
 //                elevation passed when known (Open-Meteo corrects T and p to it),
 //                models=<config's model>
 //   air quality  CAMS: current + hourly pollutants, EAQI per pollutant, six
 //                pollen species, uv; 5 days
 //   belaqi       when aqiIndex is "belaqi": IRCEL's forecast WMS, a
 //                GetFeatureInfo point value for today, +1 and +2, handed on as
-//                airQuality.belaqi = { "YYYY-MM-DD": index }. Auxiliary: a
-//                failed day is simply absent.
+//                airQuality.belaqi = { "YYYY-MM-DD": index }. Belgium only.
+//                Auxiliary: a failed day is simply absent.
 //
 // The source has no cache of its own (WeatherService keeps one per location)
 // and no clock of its own: the service calls scheduleForecast(delayMs) /
@@ -47,7 +48,7 @@ Item {
     // ---- Outputs -----------------------------------------------------------
     property var forecast: null            // the parsed forecast response, or null
     property var airQuality: null          // the parsed air-quality response (+ belaqi), or null
-    readonly property bool loading: forecastProc.running || aqProc.running || belaqiProc.running
+    readonly property bool loading: forecastProc.running || zoneProc.running || aqProc.running || belaqiProc.running
     property string lastError: ""
     signal fetched(string kind)            // "forecast" | "airQuality"
     signal failed(string kind, string error)
@@ -69,11 +70,11 @@ Item {
         "https://api.open-meteo.com/v1/forecast?latitude=" + root.lat + "&longitude=" + root.lon
         + (root.elevation !== null ? "&elevation=" + root.elevation : "")
         + "&current=" + root.forecastCurrent + "&hourly=" + root.forecastHourly + "&daily=" + root.forecastDaily
-        + "&timezone=Europe%2FBrussels&forecast_days=16&models=" + root.model
+        + "&timezone=auto&forecast_days=16&models=" + root.model
     readonly property string airQualityUrl: !root.hasPlace ? "" :
         "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=" + root.lat + "&longitude=" + root.lon
         + "&current=" + root.airQualityCurrent + "&hourly=" + root.airQualityHourly
-        + "&timezone=Europe%2FBrussels&forecast_days=5"
+        + "&timezone=auto&forecast_days=5"
 
     function belaqiUrl(dateKey) {
         const f = x => String(Number(x.toFixed(4)));
@@ -111,7 +112,7 @@ Item {
     function stop() {
         root._gen++;
         forecastTimer.stop(); aqTimer.stop();
-        forecastProc.running = false; aqProc.running = false; belaqiProc.running = false;
+        forecastProc.running = false; zoneProc.running = false; aqProc.running = false; belaqiProc.running = false;
         root._belaqiDates = []; root._aqPending = null;
     }
 
@@ -148,6 +149,18 @@ Item {
     Connections {
         target: forecastProc
         function onExited(code) { root._forecastDone(forecastProc.gen, code, fcOut.text, fcErr.text); }
+    }
+    Process {
+        id: zoneProc
+        property int gen: 0
+        property var answer: null
+        property real fromS: 0
+        running: false
+        stdout: StdioCollector { id: zoneOut }
+    }
+    Connections {
+        target: zoneProc
+        function onExited() { root._zoneDone(zoneProc.gen, zoneProc.answer, zoneProc.fromS, zoneOut.text); }
     }
     Process {
         id: aqProc
@@ -196,10 +209,43 @@ Item {
             root.scheduleForecast(root.retryMs);
             return;
         }
-        root.forecast = r.obj;
+        if (r.obj.timezone === "Europe/Brussels") root._publishForecast(r.obj);
+        else root._askZone(r.obj);
+    }
+    function _publishForecast(obj) {
+        root.forecast = obj;
         root.lastError = "";
         root.fetched("forecast");
         root.scheduleForecast(root.forecastEveryMs);
+    }
+
+    // THE ZONE'S OFFSETS. The answer has one offset, the zone's now; a clock change inside its 16 days it does not tell, and QML's
+    // JavaScript knows no zone but the machine's. `date` does: the offset of every half hour of the days, folded into its steps
+    // (WeatherModel.js, `zone`). A system without that zone says +0000: then the answer's own offset stands for all of them.
+    function _askZone(obj) {
+        const off = Number(obj.utc_offset_seconds) || 0;
+        zoneProc.answer = obj;
+        zoneProc.fromS = Math.floor(Date.parse(obj.daily.time[0] + "T00:00:00Z") / 1000) - off;
+        zoneProc.gen = root._gen;
+        zoneProc.command = ["sh", "-c", "seq -f @%.0f \"$2\" 1800 \"$3\" | TZ=\"$1\" date -f - +%z | uniq -c", "sh",
+            String(obj.timezone), String(zoneProc.fromS), String(zoneProc.fromS + 17 * 86400)];
+        zoneProc.running = true;
+    }
+    function _zoneDone(gen, obj, fromS, out) {
+        if (gen !== root._gen) return;
+        const steps = [];
+        let t = fromS, now = null;
+        for (const line of out.trim().split("\n")) {
+            const m = /^\s*(\d+) ([+-])(\d\d)(\d\d)$/.exec(line);
+            if (!m) continue;
+            const off = (m[2] === "-" ? -1 : 1) * (Number(m[3]) * 3600 + Number(m[4]) * 60);
+            if (t * 1000 <= Date.now()) now = off;
+            steps.push(t * 1000 + ":" + off);
+            t += Number(m[1]) * 1800;
+        }
+        const says = Number(obj.utc_offset_seconds) || 0;
+        obj.zone_offsets = now === says ? steps.join(" ") : "0:" + says;
+        root._publishForecast(obj);
     }
 
     function _airQualityDone(gen, code, out, err) {
@@ -212,7 +258,7 @@ Item {
             root.scheduleAirQuality(root.retryMs);
             return;
         }
-        if (root.aqiIndex === "belaqi") {
+        if (root.aqiIndex === "belaqi" && r.obj.timezone === "Europe/Brussels") {
             // Hold the publish until the three WMS answers are in (or failed).
             root._aqPending = r.obj;
             root._belaqi = {};

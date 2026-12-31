@@ -8,6 +8,7 @@
 //                                      the islands' free ends `shift` along the edge (THE OLED SHIFT, below)
 //   windowReserve(edgeReserve, slim, border, k, shown)   what the shell takes from the compositor's work area, compositor px
 //   lengthsFor(cfg, name, W, widths)   the three island lengths of an output (in BAR units: see THE BAR'S RATIO)
+//   needed(cfg, name)                  the width they fit in at their least (what the automatic scale asks: ShellScale)
 //   place(ids, widths, length, o)      where a zone's modules stand in its island
 //   budget(list, slots)        the engine's body arithmetic for the layout
 //   SHADOW_PRESETS, BORDER_WIDTH   the shell's edge (below): what `shadow` and `border` mean in lares.jsonc
@@ -112,6 +113,13 @@ function modulesOf(v) {
     return r;
 }
 
+// The modules whose icon can be left out (lares.jsonc `hidden`): the ones a key can open. The clock holds the workspaces and the lock's popup, the
+// window title the tray; the reels are only their icon (`modules` switches those off).
+var HIDEABLE = ["theme", "notes", "llm", "weather", "stocks", "player", "volume", "aerial", "bridge", "panorama", "silicon", "update", "notifications"];
+// The popups `outlets` can put on a slim bar, by their owner's name; the last four have no button, so "top" is no place for them.
+var OUTLETS = ["clock", "weather", "stocks", "player", "audio", "aerial", "bridge", "panorama", "silicon", "update", "notifications", "theme", "notes", "llm",
+               "ltop", "launcher", "clipboard", "picker"];
+var BUTTONLESS = ["ltop", "launcher", "clipboard", "picker"];
 // The module that takes the island's remainder (the title's slot; the workspaces' groove).
 var FLEX = { left: "windowtray", centre: "clock", right: "" };
 // What the title's slot is squeezed to at the least when the screen is too small for the islands. Its CAP is `titleSlot`
@@ -124,6 +132,11 @@ var CLOCK_SLOT_W = 64;
 function workspacesWidth(cfg) {
     return cfg.workspacesWidth > 0 ? cfg.workspacesWidth : Math.round(2 * cfg.workspacesPitch + CLOCK_SLOT_W + 100 * cfg.workspacesScale);
 }
+// The special workspace's mark past the groove's end (SpecialMark.qml): the room it takes, `widths.mark`, 0 while there is none. It belongs to the
+// clock's module and is never squeezed.
+function markOf(widths) {
+    return widths && widths.mark > 0 ? widths.mark : 0;
+}
 // At the least: pitch 32, two dots to a half.
 function workspacesMin(cfg) {
     return Math.round(2 * 32 + CLOCK_SLOT_W + 100 * cfg.workspacesScale);
@@ -131,7 +144,7 @@ function workspacesMin(cfg) {
 // The least a flex module is given. The title's slot is given what the title wants when that is under TITLE_MIN: the island
 // follows the title, so a short title is a short slot, not one padded to 120.
 function flexMin(cfg, id, widths) {
-    return id === "windowtray" ? Math.min(TITLE_MIN, widthOf(id, widths, cfg)) : id === "clock" ? Math.min(workspacesMin(cfg), workspacesWidth(cfg)) : 0;
+    return id === "windowtray" ? Math.min(TITLE_MIN, widthOf(id, widths, cfg)) : id === "clock" ? Math.min(workspacesMin(cfg), workspacesWidth(cfg)) + markOf(widths) : 0;
 }
 
 // The nominal width of each module (px): what the real items measure to, for a node
@@ -222,8 +235,12 @@ function defaults(c) {
         zones: { left: ZONE_DEFAULTS.left.slice(), centre: ZONE_DEFAULTS.centre.slice(), right: ZONE_DEFAULTS.right.slice() },
         // islands[output] = { left, centre, right } in px; "default" for any output not named.
         islands: {},
-        // Where notes and the LLM open: a bar and where along it (0 = its start on the screen: the top of a side bar).
-        outlets: { notes: { bar: "left", along: 0 }, llm: { bar: "left", along: 0 }, ltop: { bar: "bottom", along: 0 } },
+        // The modules whose icon is left out; `order`: the zones with them in it.
+        hidden: [],
+        order: { left: ZONE_DEFAULTS.left.slice(), centre: ZONE_DEFAULTS.centre.slice(), right: ZONE_DEFAULTS.right.slice() },
+        // Where a popup opens that does not hang from its button: a slim bar and where along it (0 = its start on the screen: the top of a side bar).
+        outlets: { notes: { bar: "left", along: 0 }, llm: { bar: "left", along: 0 }, ltop: { bar: "bottom", along: 0 },
+                   launcher: { bar: "bottom", along: 0.5 }, clipboard: { bar: "bottom", along: 0.5 }, picker: { bar: "bottom", along: 0.5 } },
         // THE SHELL'S EDGE (above): the halo, and the ring (BORDER_WIDTH px) -- the defaults since 2026-12.
         shadow: shadowOf(undefined, k.halo),
         border: borderOf(undefined),
@@ -338,17 +355,38 @@ function merge(inp, c, off) {
         }
     }
     if (o.outlets && typeof o.outlets === "object") {
-        for (const k of ["notes", "llm", "ltop"]) {
+        for (const k of OUTLETS) {
             const e = o.outlets[k];
-            // ltop has no button to hang from: "top" is no place for it.
-            if (e && typeof e === "object" && typeof e.bar === "string" && !(k === "ltop" && e.bar === "top"))
+            if (e && typeof e === "object" && typeof e.bar === "string" && !(BUTTONLESS.indexOf(k) >= 0 && e.bar === "top"))
                 d.outlets[k] = { bar: e.bar, along: Math.max(0, Math.min(1, _num(e.along, 0))) };
         }
     }
-    if (off)
-        for (const z of ZONES)
-            d.zones[z] = d.zones[z].filter(id => off[id] !== true);
+    if (Array.isArray(o.hidden))
+        d.hidden = HIDEABLE.filter(id => o.hidden.some(h => (ID_ALIAS[h] || h) === id));
+    d.order = d.zones;
+    d.zones = { left: [], centre: [], right: [] };
+    for (const z of ZONES)
+        d.zones[z] = d.order[z].filter(id => d.hidden.indexOf(id) < 0 && (!off || off[id] !== true));
     return d;
+}
+
+// Where the icon of a hidden module would stand: { zone, x }, the seam between its neighbours that are there. In a zone with nothing left in it
+// there is no island to hang from: the end of the nearest one.
+function seamOf(cfg, id, placed) {
+    let z = ZONES.find(k => cfg.order[k].indexOf(id) >= 0) || "left";
+    const list = cfg.order[z], i = list.indexOf(id);
+    if (cfg.zones[z].length === 0) {
+        z = z !== "centre" && cfg.zones.centre.length > 0 ? "centre" : ZONES.find(k => cfg.zones[k].length > 0) || "left";
+        const first = cfg.zones[z][0], last = cfg.zones[z][cfg.zones[z].length - 1];
+        return { zone: z, x: z === "right" ? (placed[first] ? placed[first].x : 0) : placed[last] ? placed[last].x + placed[last].width : 0 };
+    }
+    for (let k = i + 1; k < list.length; k++)
+        if (placed[list[k]])
+            return { zone: z, x: placed[list[k]].x };
+    for (let k = i - 1; k >= 0; k--)
+        if (placed[list[k]])
+            return { zone: z, x: placed[list[k]].x + placed[list[k]].width };
+    return { zone: z, x: 0 };
 }
 
 // The workspaces ({ id, screen }) of one screen, and of the always shown ids the ones that are on no other screen.
@@ -389,7 +427,7 @@ function widthOf(id, widths, cfg) {
         return isFinite(t) && t > 0 ? Math.min(Math.ceil(t), cfg.titleSlot) : cfg.titleSlot;
     }
     if (id === "clock")
-        return workspacesWidth(cfg);
+        return workspacesWidth(cfg) + markOf(widths);
     const w = widths ? Number(widths[id]) : NaN;
     return isFinite(w) && w > 0 ? w : NOMINAL[id];
 }
@@ -417,21 +455,38 @@ function _deficit(cfg, L, W) {
     return L.centre + 2 * (Math.max(L.left, L.right) + cfg.minVoid) - W;
 }
 
-// The three island lengths of an output: the config's (this output's, else "default"'s), each
-// missing one the natural length; then made to fit the screen -- the voids at least minVoid -- by
-// taking the deficit from the flex modules first (the workspaces' groove, then the title's slot),
-// and only then from all three evenly. `widths` are the modules' measured widths.
-function lengthsFor(cfg, name, W, widths) {
+// The lengths an output's islands want: the config's (this output's, else "default"'s), each missing one the natural length.
+function _wanted(cfg, name, widths) {
     const own = cfg.islands[name] || {};
     const def = cfg.islands["default"] || {};
     const L = {};
     for (const z of ZONES)
         L[z] = Math.round(own[z] || def[z] || naturalLength(cfg, z, widths));
-    // The least an island can be: its other modules and padding, and its flex module at its least.
-    const least = z => {
-        const f = FLEX[z];
-        return f ? naturalLength(cfg, z, widths) - widthOf(f, widths, cfg) + flexMin(cfg, f, widths) : L[z];
-    };
+    return L;
+}
+// The least an island can be: its other modules and padding, and its flex module at its least.
+function _least(cfg, z, L, widths) {
+    const f = FLEX[z];
+    return f ? Math.min(L[z], naturalLength(cfg, z, widths) - widthOf(f, widths, cfg) + flexMin(cfg, f, widths)) : L[z];
+}
+
+// The width (bar px) an output's bar fits in: every island at its least, the voids at minVoid. By the modules' NOMINAL widths, so the scale that
+// comes of it (ShellScale: "auto") stands still while a title or a badge changes.
+function needed(cfg, name) {
+    const L = _wanted(cfg, name, null);
+    return ZONES.reduce((sum, z) => sum + _least(cfg, z, L, null), 2 * cfg.minVoid);
+}
+
+// The three island lengths of an output: what they want, made to fit the screen -- the voids at least minVoid -- by
+// taking the deficit from the flex modules first (the workspaces' groove, then the title's slot),
+// and only then from all three evenly. `widths` are the modules' measured widths. Centred, the flex modules give what keeps the centre
+// island in the middle; with nothing left to give it leaves the middle (centreAt) before a button is squeezed. `mark` (there while it has any
+// room) goes along, so that the groove's mark and its island move on one clock.
+function lengthsFor(cfg, name, W, widths) {
+    const L = _wanted(cfg, name, widths);
+    if (markOf(widths) > 0)
+        L.mark = markOf(widths);
+    const least = z => _least(cfg, z, L, widths);
     let d = _deficit(cfg, L, W);
     // The centre island's groove first, then the left island's title slot (the wider side of the
     // default config, so the one that decides a centred layout).
@@ -445,6 +500,12 @@ function lengthsFor(cfg, name, W, widths) {
         const need = z === "left" && cfg.centre === "centred" ? Math.ceil(d / 2) : d;
         L[z] -= Math.max(0, Math.min(need, L[z] - least(z)));
         d = _deficit(cfg, L, W);
+    }
+    d = L.left + L.centre + L.right + 2 * cfg.minVoid - W;
+    if (d > 0) {
+        const give = Math.min(d, L.left - least("left"));
+        L.left -= give;
+        d -= give;
     }
     if (d > 0) {
         const f = Math.max(0.2, 1 - d / (L.left + L.centre + L.right));
@@ -460,7 +521,7 @@ function centreAt(cfg, W, L) {
         const x = Math.round(L.left + (W - L.left - L.right - L.centre) / 2);
         return { x: x, voidLeft: x - L.left, voidRight: W - L.right - (x + L.centre) };
     }
-    const x = Math.round((W - L.centre) / 2);
+    const x = Math.max(L.left + cfg.minVoid, Math.min(W - L.right - cfg.minVoid - L.centre, Math.round((W - L.centre) / 2)));
     return { x: x, voidLeft: x - L.left, voidRight: W - L.right - (x + L.centre) };
 }
 
@@ -472,6 +533,9 @@ function lengthsAt(from, to, t) {
     const k = t >= 1 ? 1 : (t > 0 ? t : 0);
     for (const z of ZONES)
         out[z] = k >= 1 ? to[z] : (k <= 0 ? from[z] : Math.round(from[z] + (to[z] - from[z]) * k));
+    const m = markOf(from) + (markOf(to) - markOf(from)) * k;
+    if (m > 0)
+        out.mark = Math.round(m);
     return out;
 }
 
@@ -480,7 +544,7 @@ function sameLengths(a, b) {
     for (const z of ZONES)
         if (!a || !b || a[z] !== b[z])
             return false;
-    return true;
+    return markOf(a) === markOf(b);
 }
 
 // The input region the islands need while their lengths move: for each island (barId), the rect (screen px) that

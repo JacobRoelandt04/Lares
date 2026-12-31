@@ -7,13 +7,14 @@ import Quickshell
 import "modules/panorama/data"
 import "modules/panorama/popup"
 import "modules/panorama/secondary"
+import "modules/shell/scale"
 
 // panorama_cast_ui_probe.qml -- the cast chip, the TV's tile and its detail on the mock service, driven by REAL pointer events (QtTest):
 //   off      "cast": false: no chip, no mark, no scan (a census of the popup's items), the popup's picture the same with and without a cast service
 //            (the runner compares the two PNGs this writes: PCU_TMP/off_a.png, off_b.png)
 //   chip     a found TV is ONE chip in the parked row; the row appears in ONE step of implicitHeight
-//   confirm  a click: the confirm step in the reserved room (the popup's height and the laptop's tile do not move), the honest Wi-Fi line, a
-//            Cast button; leaving the chip or Escape puts it back
+//   scan     progress, settings and the one-click cast action stay available as discovery refreshes
+//   setup    future picture and mirror settings persist without starting a stream
 //   connect  the cast's words in the chip ("Preparing…", "Connecting…", "Negotiating…"), no tile yet, no keep prompt
 //   tile     the TV is a tile with the cast mark and its name, the chip is gone, ONE step of implicitHeight
 //   detail   the Cast block (state with the mode, Stop casting), no brightness / VRR / bit depth, Mirror stays; a quality change is a draft until
@@ -50,6 +51,7 @@ Window {
         fontFamily: "Inter"
         width: implicitWidth
         height: implicitHeight
+        headerless: true
         parked: true
     }
     Loader {
@@ -144,7 +146,6 @@ Window {
     function chip(): var {
         return win.find(popup, "castChip");
     }
-
     // implicitHeight, sampled every frame while `act` runs: the number of changes
     property var _samples: []
     FrameAnimation {
@@ -173,7 +174,10 @@ Window {
 
     function grab(name: string): void {
         let done = false;
-        popup.grabToImage(r => {
+        if (!Quickshell.env("PCU_TMP"))
+            return;
+        const item = name.startsWith("side") ? sideLoader.item : popup;
+        item.grabToImage(r => {
             r.saveToFile(Quickshell.env("PCU_TMP") + "/" + name);
             done = true;
         });
@@ -279,6 +283,32 @@ Window {
     function run(): void {
         win.wait(1800);                                   // the tiles are dealt in, then held (parked)
 
+        // A setup label only earns a second line when it adds information.
+        svc.load("integrated");
+        const detail = sideLoader.item as DisplaySettings;
+        detail.secondaryKey = svc.displays[0].name;
+        win.wait(250);
+        win.grab("integrated.png");
+        win.grab("side-laptop.png");
+        const laptopSize = win.findShown(detail, "laresScale");
+        win.check(!!laptopSize && laptopSize.current === "default", "scale: physical display starts configured");
+        win.click(laptopSize);
+        win.wait(200);
+        win.check(laptopSize.open && detail.handleEscape() && !laptopSize.open, "scale: Escape closes the size list");
+        laptopSize.chosen("1.25");
+        win.check(ShellScale.choice(detail.scaleId) === 1.25 && !svc.dirty, "scale: immediate, outside the display trial");
+        laptopSize.chosen("default");
+        win.check(ShellScale.choice(detail.scaleId) === null, "scale: back to the file");
+        win.check(svc.setupName === svc.displays[0].label && popup._captionH === 0, "panel: no duplicate setup label");
+        win.check(!popup.hints.length && !!win.textLike(detail, "HDMI is off"), "panel: the routine HDMI explanation lives in the laptop detail");
+        svc.setupName = "Travel";
+        win.check(popup._caption === "Travel", "panel: a custom setup name stays");
+        svc.diagnostics = svc.diagnostics.concat([{ id: "mode-failed", kind: "mode-failed", severity: "error", title: "Mode rejected", body: "Try another mode." }]);
+        win.check(popup.hints.length === 1 && popup.hints[0].id === "mode-failed", "panel: an actionable warning stays in view");
+        win.grab("warning.png");
+        svc.load("laptop");
+        detail.secondaryKey = null;
+
         // ---- off
         win.check(win.count(popup, "castChip") === 0 && win.symbols(popup) === 0, "off: no chip, no cast mark anywhere in the popup (a census)");
         popup.selected = "eDP-1";
@@ -296,42 +326,38 @@ Window {
         win.grab("off_b.png");
 
         // ---- chip: the config turns it on, the scan runs, ONE chip
-        let st = win.stepsOf(() => { svc.castConfig = true; }, 700);
+        cm.scanMs = 400;
+        let st = win.stepsOf(() => { svc.castConfig = true; }, 850);
         win.check(win.scans === 1 && svc.castDevices.length === 2, "chip: the scan ran once and found two devices (" + win.scans + ")");
         win.check(win.count(popup, "castChip") === 1 && win.chip().deviceName === win.tvName, "chip: ONE chip, for the capable TV (the phone has none)");
-        win.check(popup.implicitHeight === h0 + popup.style.castRowHeight, "chip: the parked row's room is reserved (" + (popup.implicitHeight - h0) + " px)");
-        win.check(st.popup === 1, "chip: implicitHeight changed in exactly ONE step (" + st.popup + ")");
-
-        // ---- confirm
-        const lap0 = win.canvas.restRect("eDP-1"), ph = popup.implicitHeight;
-        const chip = win.chip();
-        win.click(chip);
+        win.check(popup.implicitHeight === h0 + win.canvas._rowH && st.popup === 2, "chip: one height step each for scan and results (" + st.popup + ")");
+        const chip = win.chip(), scan = win.findShown(popup, "castScan");
+        const pre = sideLoader.item as DisplaySettings;
+        cm.scanMs = 600;
+        win.click(scan);
+        win.wait(120);
+        win.check(svc.castScanning && !scan.enabled && !!win.textLike(popup, "Scanning"), "scan: manual refresh shows progress");
+        win.grab("scan.png");
+        win.until(() => !svc.castScanning, 1500);
+        win.check(scan.enabled && win.scans === 2 && !win.textLike(popup, "Scanning"), "scan: refresh available again when idle");
+        win.click(win.findShown(chip, "castSettings"));
+        pre.secondaryKey = popup.secondaryKey;
         win.wait(150);
-        const bt = win.findShown(popup, "castButton");
-        win.check(chip.confirming && !!bt, "confirm: a click turns the chip into its confirm step");
-        const rowW = win.canvas.width - 2 * popup.style.canvasPad;
-        win.check(chip.width === rowW && chip.height >= 56, "confirm: it takes the parked row (" + chip.width + " x " + chip.height + ")");
-        win.check(!!win.textLike(popup, "Wi-Fi can drop for a few seconds."), "confirm: the honest line about the pairing is there");
-        win.check(popup.implicitHeight === ph && JSON.stringify(win.canvas.restRect("eDP-1")) === JSON.stringify(lap0), "confirm: nothing under it moved (the height and the laptop's tile)");
-        win.check(!!bt && bt.y + bt.height <= chip.height && bt.x + bt.width <= chip.width, "confirm: the Cast button is inside the chip");
-        // leaving puts it back
-        tc.mouseMove(win.contentItem, 4, 4);
-        win.wait(200);
-        win.check(!chip.confirming, "confirm: leaving the chip cancels it");
-        win.click(chip);
-        win.wait(150);
-        win.check(chip.confirming && popup.handleEscape() === true && !chip.confirming, "confirm: Escape puts it back (and is taken)");
-        win.check(popup.handleEscape() === false, "confirm: the next Escape is not taken (nothing is open)");
-
-        // ---- connect: the cast's words in the chip, no tile yet, no keep prompt
+        win.check(popup.secondaryOpen && pre.beforeCast && !!win.findShown(pre, "castRes") && !!win.findShown(pre, "castFps")
+                  && !!win.findShown(pre, "castBitrate") && !!win.findShown(pre, "castMirror"), "setup: all picture controls and mirror before casting");
+        pre.setQ("res", "1280x720");
+        win.check(pre.qNow.res === "1280x720" && cm.startCalls === 0, "setup: changing quality leaves the laptop alone");
+        pre.setQ("res", "1920x1080");
+        pre.setQ("fps", 30);
+        win.check(!popup.handleEscape() && popup.stepBack() && !popup.secondaryOpen && !popup.stepBack(), "setup: Escape closes settings");
         cm.script("ok");
         cm.stepMs = 250;
-        win.click(chip);
-        win.wait(150);
-        const bt2 = win.findShown(popup, "castButton");
         win._samples = [];
         sampler.running = true;
-        win.click(bt2);
+        win.click(win.findShown(chip, "castButton"));
+        win.check(svc.castActive, "connect: one click on the icon starts casting");
+        if (!svc.castActive)
+            return;
         const seen = {};
         let tileEarly = false;
         const hConn = popup.implicitHeight;
@@ -363,7 +389,7 @@ Window {
         win.check(!!tile && tile.cast === true && tile.label === win.tvName, "tile: the TV is a normal tile with its name (" + (tile ? tile.label : "none") + ")");
         win.check(!!tile && win.symbols(tile) >= 1, "tile: the cast mark is drawn in its corner");
         win.check(win.count(popup, "castChip") === 0, "tile: the chip is gone");
-        win.check(win.canvas._rowH === 0 && tileSteps === 1 && svc.phase === "idle", "tile: the parked row went in ONE step of implicitHeight, from the click to the tile (" + tileSteps + ")");
+        win.check(win.canvas._rowH === win.canvas._castHeader && tileSteps === 1 && svc.phase === "idle", "tile: the parked row went in ONE step of implicitHeight, from the click to the tile (" + tileSteps + ")");
         win.check(!!win.canvas.tileItem("eDP-1") && win.canvas.tileItem("eDP-1").carry.cy > tile.carry.cy, "tile: placed ABOVE the laptop");
 
         // ---- detail
@@ -381,8 +407,23 @@ Window {
         win.check(!!sec && !!win.findShown(sec, "castRes") && !win.findShown(sec, "resolutionDropdown") && !win.textLike(sec, "Rotation") && !win.textLike(sec, "Refresh"),
                   "detail: ONE resolution, the stream's; no Refresh and no Rotation of a display that is a stream");
         win.check(!!sec && !win.findShown(sec, "applyToStream"), "detail: no Apply to stream while nothing is changed");
+        const sizes = win.findShown(sec, "castRes"), rates = win.findShown(sec, "castFps"), bits = win.findShown(sec, "castBitrate");
+        win.check(sizes.options.length === 5 && sizes.options.some(o => o.key === "1366x768") && !sizes.options.some(o => o.key === "3840x2160")
+                  && rates.options.map(o => o.key).join() === "24,25,30", "detail: only offered sizes and frame rates, no 1080p60 on this TV");
+        win.click(sizes);
+        win.wait(250);
+        win.check(sizes.open && sec.handleEscape() && !sizes.open, "detail: Escape closes the stream size menu");
+        win.until(() => !win.textLike(sec, "960 × 540"), 1000);
+        win.click(bits);
+        win.wait(250);
+        win.check(bits.open && bits.options.some(o => o.key === "20M") && sec.handleEscape() && !bits.open, "detail: bitrate through 20M, Escape closes its menu");
+        win.until(() => !win.textLike(sec, "20M"), 1000);
         const ups0 = win.ups;
-        st = win.stepsOf(() => { sec.setQ("fps", 60); }, 500);
+        st = win.stepsOf(() => { sec.setQ("res", "1280x720"); }, 500);
+        win.check(rates.options.map(o => o.key).join() === "24,25,30,60", "detail: 720p also offers 60");
+        tc.mouseClick(rates, rates.width * 0.875, rates.height / 2);
+        win.wait(150);
+        win.check(sec.qNow.fps === 60, "detail: 60 fps selected");
         const ap = win.findShown(sec, "applyToStream");
         win.check(!!ap && st.side === 1, "detail: a changed quality offers Apply to stream, the side popup's height steps once (" + st.side + ")");
         win.check(win.ups === ups0 && svc.castPhase === "streaming", "detail: nothing restarted before the button");
@@ -400,21 +441,170 @@ Window {
         win.until(() => svc.castPhase === "idle", 5000);
         win.wait(400);
         win.check(!win.canvas.tileItem("LARES-CAST-1") || !win.canvas.tileItem("LARES-CAST-1").visible, "stop: the TV's tile is gone");
-        win.check(win.count(popup, "castChip") === 1 && !popup.secondaryOpen, "stop: the chip is back and the detail is closed");
+        win.check(win.count(popup, "castChip") === 1 && !popup.secondaryOpen && popup.selected === "", "stop: the chip is back and the detail is closed");
         win.check(cm.figures.holds === 0 && cm.stats === null, "figures: released with the cast's detail, nothing published any more (holds " + cm.figures.holds + ")");
 
         // ---- failure: the reason in the chip, then the chip is back
         cm.script("refused");
         svc.castKeeper.noticeMs = 900;
         const chip2 = win.chip();
-        win.click(chip2);
-        win.wait(150);
-        win.click(win.findShown(popup, "castButton"));
-        win.until(() => chip2.notice !== "", 5000);
+        win.click(win.findShown(chip2, "castButton"));
+        win.until(() => svc.castNotice !== null, 5000);
         win.check(chip2.notice === "Refused by the TV" && !!win.textLike(chip2, "Refused by the TV"), "failure: the chip says why (" + chip2.notice + ")");
         win.check(win.count(popup, "castChip") === 1 && svc.castPhase === "idle", "failure: the output is closed, the chip stays");
         win.until(() => chip2.notice === "", 3000);
         win.check(chip2.notice === "" && !!win.textLike(chip2, win.tvName), "failure: after its time the chip is back with the TV's name");
+
+        // Moonlight is available during discovery, alongside Miracast.
+        win.grab("miracast.png");
+        cm.devices = [{ id: "moonlight", name: "Moonlight", capable: true, protocol: "moonlight" }].concat(cm.devices);
+        cm.stepMs = 160;
+        cm.scanMs = 5000;
+        cm.script("ok");
+        win.wait(150);
+        win.grab("choices.png");
+        const host = win.chip(), starts = cm.startCalls;
+        win.check(host.deviceId === "moonlight" && win.count(popup, "castButton") === 2, "moonlight: both routes available");
+        const title = win.findShown(popup, "castScanStatus"), face = win.findShown(host, "receiverFace");
+        win.check(title.text === "Cast" && Math.abs(2 * title.x + title.width - title.parent.width) <= 1
+                  && title.x + title.width < scan.x, "divider: centred title leaves the scan button clear");
+        win.check(win.symbols(host) === 1 && win.textLike(host, "Moonlight").x === 0, "chip: only the cast icon beside the name");
+        popup.parked = false;
+        win.wait(850);
+        const first = face ? face.poseY : 0;
+        win.check(!!face && face.clock === win.canvas.floatClock && win.until(() => face.poseY !== first, 800),
+                  "float: the receiver moves on the display clock");
+        win.grab("floating.png");
+        win.click(win.findShown(host, "castSettings"));
+        pre.secondaryKey = popup.secondaryKey;
+        win.wait(290);
+        win.check(popup.secondaryOpen, "float: the moving receiver accepts a settings click");
+        popup.parked = true;
+        win.wait(120);
+        win.grab("selected.png");
+        const mirror = win.findShown(pre, "castMirror");
+        const tvSize = win.findShown(pre, "laresScale");
+        win.check(!!tvSize && tvSize.current === "auto", "scale: fit the TV before casting");
+        win.click(tvSize);
+        win.wait(220);
+        win.click(win.textLike(pre, "75%"));
+        win.wait(320);
+        win.check(tvSize.current === "0.75" && !pre.menuOpen, "scale: pick a receiver size with the pointer");
+        const tvRate = win.findShown(pre, "castBitrate");
+        win.click(tvRate);
+        win.wait(220);
+        win.grab("side-bitrates.png");
+        const high = win.textLike(pre, "40M");
+        if (high)
+            win.click(high);
+        win.wait(320);
+        win.check(!!high && !pre.menuOpen && pre.qNow.bitrate === "40M", "moonlight: highest bitrate is reachable before casting");
+        if (pre.menuOpen)
+            pre.handleEscape();
+        pre.setQ("bitrate", "10M");
+        win.check(pre.beforeCast && pre.moonlight && pre.qNow.res === "1280x720" && pre.qNow.fps === 60
+                  && pre.qNow.bitrate === "10M" && !mirror.checked, "moonlight: starts at 720p60, 10M, extended");
+        // Deliberately give the receivers opposite values. The new value
+        // must already be in place on the first frame after the switch.
+        svc.castSave(win.tv, null, true);
+        const cover = win.find(pre, "detailCover");
+        pre.secondaryKey = "cast:" + win.tv;
+        win.check(!!cover && pre.secondarySwapsInPlace(pre.secondaryKey) && pre.moonlight
+                  && win.until(() => cover.opacity > 0, 400), "detail: one curtain covers the controls on a switch");
+        pre.secondaryKey = "cast:moonlight";
+        win.wait(300);
+        win.check(pre.moonlight && !mirror.checked && mirror.position === 0 && !cover.visible, "detail: fast return cancels the previous target");
+        pre.secondaryKey = "cast:" + win.tv;
+        win.check(win.until(() => pre.receiver === win.tv, 600) && mirror.checked && mirror.position === 1,
+                  "detail: the next receiver starts on without rolling through the previous value");
+        pre.secondaryKey = "cast:moonlight";
+        win.check(win.until(() => pre.moonlight, 600) && !mirror.checked && mirror.position === 0,
+                  "detail: returning to the first receiver starts off");
+        win.wait(250);
+        svc.castSave(win.tv, null, false);
+        pre.setQ("res", "1920x1080");
+        pre.setQ("fps", 30);
+        pre.setQ("bitrate", "14M");
+        win.click(mirror);
+        win.wait(200);
+        win.check(mirror.checked && svc.castKeeper.preferences("moonlight").mirror, "moonlight: mirror saved before casting");
+        win.click(mirror);
+        win.wait(200);
+        win.check(!mirror.checked && cm.startCalls === starts && !svc.castActive && !svc.displays.some(d => d.cast), "moonlight: setup alone starts nothing");
+        win.grab("side-before.png");
+        const both = cm.devices;
+        cm.devices = both.concat([{ id: "another", name: "Another TV", capable: true, protocol: "wfd" }]);
+        win.wait(100);
+        const kept = win.chip() === host && popup.secondaryOpen && pre.qNow.bitrate === "14M";
+        win.check(kept, "moonlight: scan keeps the button and settings");
+        if (!kept)
+            return;
+        const last = win.canvas._castSlot(2);
+        win.check(last.width > 0 && last.x + last.width <= win.canvas.width - popup.style.canvasPad &&
+                  last.y >= win.canvas._castSlot(0).y + last.height && last.y + last.height <= win.canvas.implicitHeight,
+                  "moonlight: third receiver fits below the first two");
+        cm.devices = both;
+        win.wait(100);
+        win.click(scan);
+        win.wait(100);
+        win.check(cm.scanning && popup.secondaryOpen, "moonlight: scan in progress with settings open");
+        win.click(win.findShown(host, "castButton"));
+        win.until(() => cm.step === "desktop", 1800);
+        win.check(!cm.scanning && host.status === "Select Desktop on TV", "moonlight: fallback while waiting");
+        win.grab("remote.png");
+        win.until(() => svc.castPhase === "streaming", 2000);
+        win.wait(300);
+        win.check(cm.monitor === "LARES-CAST-1" && !cm.startOpts.audio && cm.startOpts.bitrate === "14M" &&
+                  cm.startOpts.res === "1920x1080" && cm.startOpts.fps === 30 && svc.castDisplayName === cm.monitor &&
+                  !!win.canvas.tileItem(cm.monitor), "moonlight: preselected picture on its own desktop");
+        win.check(popup.secondaryKey === cm.monitor, "moonlight: settings follow the new tile");
+        pre.secondaryKey = svc.castDisplayName;
+        win.wait(200);
+        win.check(tvSize.current === "0.75" && !pre.qDirty && cm.startCalls === starts + 1,
+                  "scale: the receiver keeps its size on its new connector without a restart");
+        tvSize.chosen("auto");
+        win.check(ShellScale.choice("cast:moonlight") === null, "scale: automatic again");
+        win.grab("extended.png");
+        win.grab("side-up.png");
+        win.check(!win.findShown(pre, "castFigures") && !!win.findShown(pre, "castMirror"), "moonlight: mirror available, no Miracast stats");
+        win.click(win.findShown(pre, "castAudio"));
+        pre.setQ("bitrate", "10M");
+        win.click(win.findShown(pre, "applyToStream"));
+        win.until(() => cm.startCalls > starts + 1 && svc.castPhase === "streaming", 3500);
+        win.check(cm.startCalls === starts + 2 && cm.startOpts.bitrate === "10M" && cm.startOpts.audio === true, "moonlight: one reconnect for new bitrate and sound");
+        win.click(win.findShown(pre, "castMirror"));
+        win.until(() => cm.monitor === "eDP-1" && svc.castPhase === "streaming", 3500);
+        win.check(cm.monitor === "eDP-1" && svc.castMirrored, "moonlight: switch to mirror");
+        win.wait(300);
+        win.grab("mirror.png");
+        const stop = win.findShown(popup, "castQuickStop");
+        win.check(!!stop, "moonlight: stop stays available");
+        if (!stop)
+            return;
+        win.click(stop);
+        win.until(() => svc.castPhase === "idle", 1500);
+        win.check(!svc.castActive && cm.state === "idle" && svc.castKeeper.preferences("moonlight").mirror, "moonlight: host stops and mirror sticks");
+        cm.devices = [];
+        win.wait(150);
+        win.check(!!win.textLike(popup, "No receivers found") && scan.visible && scan.enabled, "scan: empty result still offers refresh");
+        win.grab("empty.png");
+
+        // A TV that drops out of the scan immediately after the user chose it can still be cancelled.
+        cm.devices = both.filter(d => d.id === win.tv);
+        win.wait(150);
+        win.click(scan);
+        win.click(win.findShown(win.chip(), "castButton"));
+        win.wait(100);
+        win.check(cm.scanning && svc.castActive && svc.castPhase === "opening", "scan: Miracast click is held");
+        cm.devices = [];
+        cm.finishScan();
+        win.wait(120);
+        const cancel = win.findShown(popup, "castQuickStop");
+        win.check(!!cancel && svc.castActive, "scan: cancellation survives a missing receiver");
+        if (cancel)
+            win.click(cancel);
+        win.until(() => !svc.castActive, 1500);
+        win.check(!svc.castActive, "scan: missing receiver stops cleanly");
     }
     Timer {
         interval: 200

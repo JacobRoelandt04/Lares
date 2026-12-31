@@ -261,7 +261,6 @@ MockupWindow {
                         width: 316
                         height: 60
                         baseRadius: 14
-                        surfaceColor: Theme.surface
                         bevelColor: Theme.bevel
                         shadowColor: Theme.border
                         backgroundColor: Theme.listBox
@@ -362,7 +361,6 @@ MockupWindow {
                         width: 136
                         height: 106
                         baseRadius: 14
-                        surfaceColor: Theme.surface
                         bevelColor: Theme.bevel
                         shadowColor: Theme.border
                         backgroundColor: tile.index === tiles.secondaryKey && tiles.secondaryOpen ? Theme.headerBox : Theme.listBox
@@ -478,7 +476,7 @@ MockupWindow {
 
             GooeyBar {
                 id: topL
-                engine: engine
+                engine: win.target
                 barId: "topL"
                 edge: "top"
                 rawPos: 0
@@ -499,12 +497,12 @@ MockupWindow {
             }
             GooeyBar {
                 id: topR
-                engine: engine
+                engine: win.target
                 visible: win.withTopRight
                 barId: "topR"
                 edge: "top"
                 rawPos: 700
-                rawLen: engine.w - 700
+                rawLen: topR.engine.w - 700
                 BarChip {
                     x: 60
                     text: "CALENDAR"
@@ -518,7 +516,7 @@ MockupWindow {
             }
             GooeyBar {
                 id: rightT
-                engine: engine
+                engine: win.target
                 visible: win.withRightTop
                 barId: "rightT"
                 edge: "right"
@@ -532,12 +530,12 @@ MockupWindow {
             }
             GooeyBar {
                 id: rightB
-                engine: engine
+                engine: win.target
                 visible: win.withRightBottom
                 barId: "rightB"
                 edge: "right"
                 rawPos: 460
-                rawLen: engine.h - 460
+                rawLen: rightB.engine.h - 460
                 BarChip {
                     x: 60
                     text: "NOTIFS"
@@ -546,7 +544,7 @@ MockupWindow {
             }
             GooeyBar {
                 id: bottomBar
-                engine: engine
+                engine: win.target
                 visible: win.withBottom
                 barId: "bottom"
                 edge: "bottom"
@@ -573,7 +571,7 @@ MockupWindow {
             }
             GooeyBar {
                 id: leftBar
-                engine: engine
+                engine: win.target
                 visible: win.withLeft
                 barId: "left"
                 edge: "left"

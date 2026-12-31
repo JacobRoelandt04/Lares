@@ -40,6 +40,8 @@ import "modules/shell"
 // exactly false). lares-supervise reads it as it starts the shell and passes LARES_FILE_ROOT=0 -- the one thing Quickshell's scanner
 // can read before the stub exists, and the scan is what `qs:` needs; a start by hand says it the same way. The log says
 // `LARES root file|qs` and, once the services are up, `LARES start root=<ms> load=<ms> services=<ms>` (ShellMain).
+//
+// LARES_UNSEEN (`lares doctor`): the body is ShellUnseen.qml, the same shell on mock services with no window of a compositor's.
 // =============================================================================
 ShellRoot {
     id: root
@@ -51,16 +53,17 @@ ShellRoot {
     // The stub's first JS (a property's initial value is evaluated as the object is built): the start of `LARES start root=`.
     readonly property real startMs: Date.now()
     property var main: null
+    readonly property string body: Quickshell.env("LARES_UNSEEN") ? "ShellUnseen" : "ShellMain"
 
     function _build(comp: var, scheme: string): void {
         if (comp.status !== Component.Ready) {
-            console.warn("LARES root " + scheme + ": ShellMain did not load: " + comp.errorString());
+            console.warn("LARES root " + scheme + ": " + root.body + " did not load: " + comp.errorString());
             return;
         }
         const t = Date.now();
         root.main = comp.createObject(root, { startMs: root.startMs, buildMs: t });
         if (!root.main) {
-            console.warn("LARES root " + scheme + ": ShellMain was not created: " + comp.errorString());
+            console.warn("LARES root " + scheme + ": " + root.body + " was not created: " + comp.errorString());
             return;
         }
         root.main.rootMs = Date.now() - root.startMs;
@@ -86,10 +89,10 @@ ShellRoot {
     Component.onCompleted: {
         root._earlyReserve();
         const file = Quickshell.env("LARES_FILE_ROOT") !== "0";
-        let url = Qt.resolvedUrl("modules/shell/ShellMain.qml");
+        let url = Qt.resolvedUrl("modules/shell/" + root.body + ".qml");
         if (file) {
             const dir = String(Quickshell.shellDir).replace(/\/+$/, "");
-            url = "file://" + encodeURI(dir).replace(/#/g, "%23").replace(/\?/g, "%3F") + "/modules/shell/ShellMain.qml";
+            url = "file://" + encodeURI(dir).replace(/#/g, "%23").replace(/\?/g, "%3F") + "/modules/shell/" + root.body + ".qml";
         }
         console.log("LARES root " + (file ? "file" : "qs"));
         const comp = Qt.createComponent(url);

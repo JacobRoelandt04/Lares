@@ -6,8 +6,8 @@
     by_templates(title, snap, ...)  -> the same two answers from the page's own {{Pkg}} / {{AUR}} templates
 
 The commands, argv lists with the secret-free environment (env.child_env), never a shell:
-    pacman -Qq                                              every installed package (explicit and dependencies)
-    pacman -Slq                                             every package the sync databases offer (about 15 000 names)
+    the system's package manager (tools/lib/packages.py)    every installed package (explicit and dependencies)
+    pacman -Slq | apt-cache pkgnames                        every package the system offers (Arch: about 15 000 names)
     systemctl list-unit-files --state=enabled --no-legend --no-pager           the system's enabled units
     systemctl --user list-unit-files --state=enabled --no-legend --no-pager    and the user's
 
@@ -17,14 +17,18 @@ per page, so callers spend a small budget of them). The title's first path segme
 subpage `Systemd/Timers` is about systemd. A unit `nginx.service` is about `Nginx` the same way (the suffix and a
 template `@` are dropped).
 
-A machine with no pacman (or a probe's PATH without one) gives an empty snapshot; nothing here raises.
+The pages go by a program's name, and so do Arch's packages. Elsewhere a package is often called otherwise (docker.io, firefox-esr) or there is no
+list (NixOS), so there the commands on the PATH count as installed too. A system that does not say what it offers (Fedora, openSUSE) finds the
+new ones by the pages' templates. Nothing here raises. tools/dev/wiki_installed_cases.py has the systems side by side.
 """
+import os
 import re
 import shutil
 import subprocess
 import time
 
-from . import env
+from . import env              # (it puts tools/lib on the path)
+import packages as system      # noqa: E402  (tools/lib/packages.py)
 
 _UNIT_SUFFIX = re.compile(r"\.(service|socket|timer|path|target|mount|automount|swap|slice|scope)$")
 
@@ -51,14 +55,28 @@ def _lines(text):
     return [l.strip() for l in (text or "").splitlines() if l.strip()]
 
 
+def _commands():
+    out = set()
+    for d in os.get_exec_path():
+        try:
+            out.update(norm(n) for n in os.listdir(d))
+        except OSError:
+            pass
+    return out
+
+
 def packages():
-    """{name} of every installed package."""
-    return {norm(n) for n in _lines(_run(["pacman", "-Qq"]))}
+    """{name} of everything installed: Arch's packages; elsewhere the system's own and the commands."""
+    try:
+        own = {norm(name) for name, _ in system.installed(env=env.child_env())}
+    except (OSError, subprocess.SubprocessError):
+        own = set()
+    return own if own and system.manager() == "pacman" else own | _commands()
 
 
 def repo_packages():
-    """{name} of every package the sync databases offer."""
-    return {norm(n) for n in _lines(_run(["pacman", "-Slq"], timeout=60))}
+    """{name} of every package the system offers; empty where it has no quick answer."""
+    return {norm(n) for n in _lines(_run(["pacman", "-Slq"], timeout=60) or _run(["apt-cache", "pkgnames"], timeout=60))}
 
 
 def enabled_units(user=False):

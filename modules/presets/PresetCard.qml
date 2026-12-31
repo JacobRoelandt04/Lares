@@ -130,8 +130,6 @@ Item {
             anchors.fill: parent
             baseRadius: card.style.cardRadius
             raised: true
-            shadowToAlpha: true
-            surfaceColor: Theme.surface
             backgroundColor: Theme.surface
             bevelColor: Theme.bevel
             shadowColor: Theme.shadowDeep
@@ -189,7 +187,6 @@ Item {
                 face: card.row ? card.row.face : null
                 style: card.style
                 appLookup: card.appLookup
-                ground: Theme.surface
             }
         }
 
@@ -241,8 +238,6 @@ Item {
                 undoText: "Undo"
                 drainMs: card.service ? card.service.undoMs : 5000
                 fontFamily: card.fontFamily
-                surfaceColor: Theme.surface
-                shadowToAlpha: true
                 onUndoClicked: {
                     if (card.service)
                         card.service.undo(card.name);

@@ -737,6 +737,10 @@ ShellRoot {
             pageB.viewMode = "home";
         }, 150));
         add(w => !!probe.findObj(pageB, "homeEntry_Documents") ? true : "wait");
+        // out and in again, now that the list is there and longer than the page: no binding loop (the run fails on one)
+        add(probe.after(() => { pageB.viewMode = "system"; }, 100));
+        add(probe.after(() => { pageB.viewMode = "home"; }, 100));
+        add(w => !!probe.findObj(pageB, "homeEntry_Documents") ? true : "wait");
         add(probe.after(() => {
             const docRow = probe.findObj(pageB, "homeEntry_Documents");
             if (docRow)

@@ -371,7 +371,7 @@ def snapshot_shorts(files):
 
 def on_ac():
     """True when any mains supply is online, or when the machine has none to ask (a desktop)."""
-    base = os.environ.get("LARES_POWER_SUPPLY_DIR") or "/sys/class/power_supply"
+    base = os.environ.get("LARES_POWER_SUPPLY_DIR") or os.path.join(os.environ.get("LARES_SYSFS_ROOT") or "/sys", "class/power_supply")
     seen = False
     try:
         names = sorted(os.listdir(base))

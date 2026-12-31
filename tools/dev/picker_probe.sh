@@ -5,7 +5,7 @@
 # plain line; and the fetch tool's own unit check (tools/dev/picker_nerd_check.py: the coverage filter, the version read from the font).
 #
 #   tools/dev/picker_probe.sh                 PICKER RESULT PASS | FAIL (<n>/<n> checks)
-#   ARM=nopaste|wrongtone|nodigitjump|nameonenter|ctrlglyph|reask|refetch|nofilter|nofailline|nomissing|clearalltabs|copypastes tools/dev/picker_probe.sh
+#   ARM=nopaste|wrongtone|nodigitjump|nameonenter|ctrlglyph|reask|refetch|nofilter|nofailline|nomissing|clearalltabs|copypastes|qtrendering|hoverensure tools/dev/picker_probe.sh
 #
 # The REAL PickerPopup + PickerService + ClipboardService (no watcher) in a hidden window; wl-copy, hyprctl and curl are STUBS first on PATH
 # (tools/dev/qml/picker_probe.qml has the checks; the curl stub serves tools/dev/fixtures/glyphnames-3.5.1.json, the bytes
@@ -24,6 +24,8 @@
 #   nomissing    a missing data file says nothing (error stays empty)           -> `PKM FAIL missing data: the service says what happened`
 #   clearalltabs Clear takes every tab's records out, not only this tab's       -> `PK FAIL Clear empties only this tab's recents`
 #   copypastes   picker.jsonc's "copy" sends the paste key all the same         -> `PK FAIL config: pick 'copy': no paste key`
+#   qtrendering  tile glyphs fall back to distance-field Text.QtRendering       -> `PK FAIL scroll: tile glyphs use NativeRendering`
+#   hoverensure  pointer hover calls moveTo (ensureVisible) and kills flings    -> `PK FAIL scroll: gesture fling under resting pointer coasts without snapping back`
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 . tools/dev/result_lib.sh
@@ -31,6 +33,7 @@ D="$(mktemp -d "${SCRATCH:-/tmp}/pk.XXXXXX")"
 trap '[ -n "${KEEP:-}" ] || rm -rf "$D"' EXIT
 S=modules/picker/data/PickerService.qml
 P=modules/picker/PickerPopup.qml
+G=modules/picker/PickerGrid.qml
 T=tools/picker/nerd_fetch.py
 ARMCMD="" NEEDLE=""
 case "${ARM:-}" in
@@ -59,6 +62,10 @@ case "${ARM:-}" in
                 NEEDLE="PK FAIL config: pick 'copy': no paste key" ;;
     nomissing) ARMCMD="grep -q 'root.error = \"The emoji and symbol data is missing' $S && sed -i 's|root.error = \"The emoji and symbol data is missing or out of date: tools/picker/build_data.py makes it\";|root.error = \"\";|' $S && grep -q 'root.error = \"\";' $S"
                NEEDLE="PKM FAIL missing data: the service says what happened" ;;
+    qtrendering) ARMCMD="grep -q 'renderType: Text.NativeRendering' $G && sed -i 's|renderType: Text.NativeRendering|renderType: Text.QtRendering|' $G && grep -q 'renderType: Text.QtRendering' $G"
+                 NEEDLE="PK FAIL scroll: tile glyphs use NativeRendering" ;;
+    hoverensure) ARMCMD="grep -q 'onHovered: i => popup.hoverTo(i)' $P && sed -i 's|onHovered: i => popup.hoverTo(i)|onHovered: i => popup.moveTo(i)|' $P && grep -q 'onHovered: i => popup.moveTo(i)' $P"
+                 NEEDLE="PK FAIL scroll: gesture fling under resting pointer coasts without snapping back" ;;
     *) echo "unknown ARM=$ARM"; exit 2 ;;
 esac
 # the stubs: wl-copy keeps what it was fed, hyprctl answers the active window and records a dispatch

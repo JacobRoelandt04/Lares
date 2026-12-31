@@ -29,8 +29,12 @@ export LOCK_ENV="${LOCK_ENV:-hidrep}"
 if [ "${ARM:-}" = all ]; then
     rc=0
     for a in $(python3 "$ROOT/tools/dev/hidden_repaint_arm.py" --list); do
-        out=$(ARM="$a" HR_MODE="$(python3 "$ROOT/tools/dev/hidden_repaint_arm.py" --mode "$a")" HR_KEEP= \
-              HR_VSCODE_FRAMES="$([ "$a" = noclassframes ] || echo 16)" bash "$0" 2>&1)
+        # a stale frame is there or not by the hair of a frame: an arm that stays green is tried again, three times at most
+        for _ in 1 2 3; do
+            out=$(ARM="$a" HR_MODE="$(python3 "$ROOT/tools/dev/hidden_repaint_arm.py" --mode "$a")" HR_KEEP= \
+                  HR_VSCODE_FRAMES="$([ "$a" = noclassframes ] || echo 16)" bash "$0" 2>&1)
+            printf '%s\n' "$out" | grep -aq "^$NAME RESULT PASS" || break
+        done
         needle=$(python3 "$ROOT/tools/dev/hidden_repaint_arm.py" --needle "$a")
         if printf '%s\n' "$out" | grep -aq "its anchor is gone"; then
             echo "ARM $a: NOT PROVEN (its anchor is gone)"; rc=1

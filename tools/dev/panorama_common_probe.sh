@@ -14,9 +14,12 @@
 #     noall        the read says `monitors`, not `monitors all`                   -> "the read asks for monitors all" FAILS
 #     nobarscreens displayFor answers a screen that has no shell window (bars.outputs)   -> "displayFor: a screen with no shell window" FAILS
 #     wsfocused    a workspace event lands on the focused monitor, whatever its home -> "bounce: LOCK-1's workspace never reads" FAILS
+#     staging      a session restore's staging workspaces count as special ones    -> "a restore's staging left out" FAILS
+#     specialback  a read begun before a special workspace went brings it back     -> "does not bring it back" FAILS
 #     nodefer      a workspace event is decided at once, not at the end of its turn -> "bounce, a new workspace" FAILS
 #   DRM (DrmWatch on a fake /sys and a udevadm stand-in)
 #     nvidiaany    any card's HDMI-A counts as the NVIDIA fact                    -> "evdi and the iGPU never count" FAILS
+#     forgetport   the machine file's word on a card that is off does not count    -> "no when that card was seen without a port" FAILS
 #     eventscan    every udev event is a scan of its own                          -> "a burst is one scan" FAILS
 #     nousbfilter  a usb `change` is a scan too                                   -> "usb change is no scan" FAILS
 #     alwaysask    systemctl is asked at every scan, dock or not                  -> "systemctl only with a dock" FAILS
@@ -62,6 +65,8 @@ case "${ARM:-}" in
     mirrorid)    arm modules/common/system/OutputRecord.js '        mirrorOf: _sourceName(m.mirrorOf, all),' '        mirrorOf: isMirror(m) ? String(m.mirrorOf) : "",'; PARTS=focus ;;
     noall)       arm modules/common/system/FocusedScreen.qml '"hyprctl -j monitors all; echo' '"hyprctl -j monitors; echo'; PARTS=focus ;;
     nobarscreens) arm modules/common/system/FocusedScreen.qml '        if (!own || own.length === 0 || own.indexOf(at) >= 0)' '        if (true)'; PARTS=focus ;;
+    staging)     arm modules/common/system/HyprWs.js '(?!lsr-)' ''; PARTS=focus ;;
+    specialback) arm modules/common/system/FocusedScreen.qml ' && !newer(root._evWsGone[HyprWs.key(wss[i])])' ''; PARTS=focus ;;
     nodefer)     arm modules/common/system/FocusedScreen.qml '            Qt.callLater(root._settleWorkspaces);' '            root._settleWorkspaces();'; PARTS=focus ;;
     wsfocused)   arm modules/common/system/FocusedScreen.qml '            const name = home !== undefined && root._index(home) >= 0 ? home : root._focusName();' '            const name = root._focusName();'; PARTS=focus ;;
     nvidiaany)   arm modules/common/system/DrmRules.js '        if (c.nvidia && c.type === "HDMI-A" && c.status === "connected")' '        if (c.type === "HDMI-A" && c.status === "connected")'; PARTS=drm ;;
@@ -76,6 +81,7 @@ case "${ARM:-}" in
             return;
 ' ''; PARTS=drm ;;
     alwaysask)   arm modules/common/system/DrmWatch.qml '            if (!p.displayLinkUsb) {' '            if (false) {'; PARTS=drm ;;
+    forgetport)  arm modules/common/system/DrmRules.js 'var portless = nvidia.length > 0' 'var portless = false'; PARTS=drm ;;
     nomonitor)   arm modules/common/system/DrmWatch.qml '            mon.enabled = true;' '            void 0;'; PARTS=drm ;;
     nocoalesce)  arm modules/panorama/data/DdcClient.qml '        if (root._setting[connector] === true) {' '        if (false) {'; PARTS=ddc ;;
     nocache)     arm modules/panorama/data/DdcClient.qml '            if (c && Date.now() - c.at < root.cacheMs)' '            if (false)'; PARTS=ddc ;;

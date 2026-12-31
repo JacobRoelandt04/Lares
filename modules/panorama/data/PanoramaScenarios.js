@@ -526,7 +526,7 @@ function build(id) {
         s.outs.push(fixture("tv")); s.data = _c(DATA_MIRROR);
         conns.push(_usb("HDMI-A-1", "nvidia", "connected"));
     } else if (id === "integrated") {
-        s.gpuMode = "integrated";
+        s.gpuMode = "integrated"; dl.hdmiAsleep = true;
     } else if (id === "dlNoService") {
         dl.displayLinkUsb = true; dl.displayLinkActive = false; dl.displayLinkSince = 1;
     } else if (id === "connectedOff") {

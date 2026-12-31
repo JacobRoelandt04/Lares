@@ -89,7 +89,7 @@ def label_cell(G, path, axes, size_per_mm, text, sign):
 
 
 def main():
-    G = ms.geometry()
+    G = ms.geometry(ms.GEOMS[0])
     Gl, M = G["GLYPHS"], G["MODE_LABEL"]
     t = Gl["texels"]
     cw, chh = int(round(Gl["cell"][0] * t)), int(round(Gl["cell"][1] * t))

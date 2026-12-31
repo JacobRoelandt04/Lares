@@ -9,6 +9,10 @@ Everything sits on one surface. Containers, fields and status cards are **carved
 outside). Buttons **stand proud** of it (`ShadowBox` raised, `RaisedButton`: a drop shadow outside, a highlight inside). Same colours and
 easings both ways; the spreads differ (shadow 5 and highlight 1.5 on buttons, 3 and 1 on containers).
 
+What hangs from a bar or floats over a window is the surface itself: flat, corners of 20, a ring just outside it and one shadow round both
+(`ShellEdge`, from lares.jsonc's `shadow` and `border`). A popup, a toast, the OSD's pill and the password card over a game are one look: the
+field draws the popups, `ShellPlate` everything outside it.
+
 A category's colour lives in the inset shadow of its header and in the stripe of its rows. One fact gets one mark, never a second coloured one.
 A box that meets a container's corner takes the container's radius, so the two curves are one: 14 normally, 10 in compact views.
 
@@ -40,8 +44,9 @@ Never animate a colour: ease the fraction (hover, done) and mix two tokens with 
 
 ## Type and figures
 
-- The font is the user's (`font` in lares.jsonc); a component's own default is `Inter`. Titles 16 bold, body 12, figures 11 (10 in compact views),
-  terminal text Consolas bold 12.
+- The faces come with the shell (`assets/fonts/`; `Fonts` loads the ones the machine has not installed). The font is the user's (`font` in
+  lares.jsonc); a component's own default is `Inter`. Titles 16 bold, body 12, figures 11 (10 in compact views), code and terminal text
+  `Fonts.mono` bold 12: Consolas where it is installed, else the system's monospace.
 - Figures never jitter: each sits in its own fixed slot (`DownloadStats`, `DigitCells`), counts right-aligned against their total. A number that
   stands alone and does not change is plain Text.
 - Figures change together: one beat per data source, and a slow figure changes on a fast one's beat, never between two.
@@ -62,6 +67,7 @@ Never animate a colour: ease the fraction (hover, done) and mix two tokens with 
 
 ## Words
 
+- Text only where it is strictly needed: a title, a name, a value, a short state, a question. Shape, place and motion come first.
 - A title says what happens now, in the user's terms: downloading is not installing.
 - No subtitle that repeats the title or says nothing ("checked just now" under "Update complete").
 - A prompt uses the tool's own words; the hint stands in the placeholder, once.
@@ -69,6 +75,6 @@ Never animate a colour: ease the fraction (hover, done) and mix two tokens with 
 ## Restraint
 
 Make an element that is already there do the work before adding a new one: the icon is the link. A control shows what it is by its shape, label
-and state, never by a tooltip or a second glyph. Hover answers with a short fade, nothing more.
+and state, never by a second glyph. Hover answers with a short fade; what then still needs words gets one line after a rest (`HoverTip`).
 
 Mockup panels have their own layout rules: [contracts/mockup_framework.md](contracts/mockup_framework.md), "The panel standard".

@@ -183,16 +183,7 @@ def save_png(rgb, dst):
 
 
 def bold_font(px):
-    path = subprocess.run(["fc-match", "-f", "%{file}", "Inter:bold"], capture_output=True,
-                          text=True).stdout.strip()
-    for i in range(0, 32):
-        try:
-            f = ImageFont.truetype(path, px, index=i)
-        except OSError:
-            break
-        if f.getname()[1].lower() == "bold":
-            return f
-    return ImageFont.truetype(path, px)
+    return ImageFont.truetype(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "assets", "fonts", "Inter-Bold.ttf"), px)
 
 
 def monogram_mask(txt):

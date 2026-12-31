@@ -24,7 +24,7 @@ import "UsbDrives.js" as Usb
 //   mounted     "SanDisk Ultra mounted", "at /run/media/user/TESTDRIVE", Open and Unmount; the body click is Open. ANY
 //               partition mounted, by this card or by anything else. The card is `kept` (the manager refuses to delete it and
 //               shakes) for as long as the drive is mounted, and not persisted (the start posts it again). Open = the
-//               `openCommand` setting (yazi in a kitty window, like Super+E), started detached through the host.
+//               `openCommand` setting, else the shell's file manager (lares.jsonc `files`), started detached through the host.
 //               Unmount = `udisksctl unmount -b` on each mounted filesystem.
 //   removable   "SanDisk Ultra can be removed", "Every filesystem on it is unmounted": nothing is mounted any more (by anyone) and the drive is
 //               still there. No actions; it stays `safeSec` seconds (0: until the drive is pulled) and goes with the drive.
@@ -284,7 +284,7 @@ SourceBase {
     }
 
     function _openAt(path) {
-        src.host.run(Usb.openArgv(src.settings.openCommand, path), { detached: true });
+        src.host.run(Usb.openArgv(src.settings.openCommand.length > 0 ? src.settings.openCommand : src.host.filesCommand, path), { detached: true });
     }
 
     // Unmount: every mounted filesystem (`udisksctl unmount -b`, the way yazi's plugin does it); the card follows the machine.

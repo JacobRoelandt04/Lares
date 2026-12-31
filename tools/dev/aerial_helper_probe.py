@@ -277,7 +277,107 @@ def main():
 
 
 SECRETS = ["fake-home-psk-1", "fake-cafe-psk", "fake-psk-07", "fake-printer-psk", "fake-hidden-psk", "fake-eap-pass", "fake-hotspot-psk",
-           "fake-spot-psk", "fake-corp-eap", "fake-sae-psk", "wrong-psk-9"]
+           "fake-spot-psk", "fake-corp-eap", "fake-sae-psk", "wrong-psk-9", "fake-vpn-word", "wrong-vpn-word"]
+
+
+def vpn_cases(fake, h):
+    """The VPNs NetworkManager holds itself; the same on a real NetworkManager: tools/dev/aerial_vpn_real.sh."""
+    def add(name, **o):
+        fake.ctl(op="vpn_add", vpn=dict(o, id=name, right="fake-vpn-word"))
+        h.wait(lambda _o: profile(h, name) is not None, 4)
+        return uuid_of(h, name)
+
+    def log(what):
+        return [x[1:] for x in fake.state()["log"] if x[0] == what]
+
+    def store():
+        p = os.path.join(STUBDIR, "keyring_store.json")
+        return json.load(open(p)) if os.path.exists(p) else []
+
+    def up(u):
+        return lambda o: o.get("t") == "active" and any(a["uuid"] == u and a["state"] == "activated" for a in o["v"])
+
+    def asks(u):
+        return lambda o: o.get("t") == "vpn_ask" and o["uuid"] == u and o["rid"]
+    kept, every, plain, silent = add("Office", flags=1), add("Token", flags=2, full=False), add("Plain", flags=0), add("Silent", flags=0, silent=True)
+    wg = add("House", type="wireguard")
+    kinds = {n: (profile(h, n) or {}).get("vpn") for n in ("Office", "Token", "House", "HomeNet-AP 1")}
+    check("vpn: the profiles say their kind and whether all traffic is meant", kinds == {
+        "Office": {"kind": "openvpn", "full": True}, "Token": {"kind": "openvpn", "full": False}, "House": {"kind": "wireguard", "full": False}, "HomeNet-AP 1": None}, kinds)
+    m = h.mark()
+    r = h.call("vpn_up", uuid=plain)
+    e = h.wait(up(plain), 4, m)
+    act = {a["id"]: a for a in (e or {"v": []})["v"]}
+    check("vpn: one whose password NetworkManager holds comes up with no question", r and r["ok"] and e and act["Plain"]["vpn"] and not h.evs("vpn_ask", m), (r, act))
+    check("vpn: it has the default route, over the Wi-Fi's device", act.get("Plain", {}).get("default4") and act["Plain"]["devices"] == ["wlp47s0"], act)
+    time.sleep(0.3)
+    check("vpn: the secret agent is there only while one is coming up", log("secret_agent") == [[True], [False]], log("secret_agent"))
+    r = h.call("deactivate", uuid=plain)
+    check("vpn: down, and the Wi-Fi stays joined", r and r["ok"] and h.wait(lambda o: o.get("t") == "active" and [a["id"] for a in o["v"] if a["default4"]] == ["HomeNet-AP 1"], 4, m), h.last("active"))
+    # a wrong password, then the right one, then the keyring's
+    m = h.mark()
+    h.call("vpn_up", uuid=kept)
+    q = h.wait(asks(kept), 4, m)
+    check("vpn: a password kept for the user is asked for, by its name in the profile", q and q["keys"] == ["password"], q)
+    r = h.call("vpn_answer", rid=(q or {}).get("rid", 0) + 7, secrets={"password": "wrong-vpn-word"})
+    check("vpn: an answer to another question is refused", r and not r["ok"], r)
+    h.call("vpn_answer", rid=(q or {}).get("rid"), secrets={"password": "wrong-vpn-word"})
+    e = h.wait(lambda o: o.get("t") == "vpn_end", 4, m)
+    check("vpn: a wrong password ends it, and the end says one was given", e and e["uuid"] == kept and e["gave"] and e["reason"] == "unknown", e)
+    check("vpn: a wrong password is not kept", store() == [], [i["attrs"] for i in store()])
+    m = h.mark()
+    h.call("vpn_up", uuid=kept)
+    q = h.wait(asks(kept), 4, m)
+    h.call("vpn_answer", rid=(q or {}).get("rid"), secrets={"password": "fake-vpn-word"})
+    check("vpn: the right one brings it up", h.wait(up(kept), 4, m) is not None)
+    time.sleep(0.5)
+    want = {"xdg:schema": "org.freedesktop.NetworkManager.Connection", "connection-uuid": kept, "setting-name": "vpn", "setting-key": "password"}
+    check("vpn: it is kept where nm-applet keeps it", [i["attrs"] for i in store()] == [want] and store()[0]["secret"] == "fake-vpn-word", [i["attrs"] for i in store()])
+    argv = open(os.path.join(STUBDIR, "secret-tool.log")).read()
+    check("vpn: the password is never an argument of a program", "fake-vpn-word" not in argv, argv)
+    h.call("deactivate", uuid=kept)
+    m = h.mark()
+    h.call("vpn_up", uuid=kept)
+    check("vpn: the next time the keyring answers and nobody is asked", h.wait(up(kept), 4, m) is not None and not h.evs("vpn_ask", m), h.evs("vpn_ask", m))
+    h.call("deactivate", uuid=kept)
+    # asked every time
+    n = len(store())
+    m = h.mark()
+    h.call("vpn_up", uuid=every)
+    q = h.wait(asks(every), 4, m)
+    h.call("vpn_answer", rid=(q or {}).get("rid"), secrets={"password": "fake-vpn-word"})
+    e = h.wait(up(every), 4, m)
+    time.sleep(0.4)
+    check("vpn: one that asks every time is not kept, and for its own networks only it takes no default route",
+          e and len(store()) == n and [a["id"] for a in e["v"] if a["default4"]] == ["HomeNet-AP 1"], (len(store()), n, e))
+    h.call("deactivate", uuid=every)
+    # put away, and left alone
+    m = h.mark()
+    h.call("vpn_up", uuid=every)
+    q = h.wait(asks(every), 4, m)
+    h.call("vpn_answer", rid=(q or {}).get("rid"), secrets=None)
+    e = h.wait(lambda o: o.get("t") == "vpn_end", 4, m)
+    check("vpn: a question put away ends it as the user's own doing", e and e["reason"] == "user" and ["org.freedesktop.NetworkManager.SecretAgent.UserCanceled"] in log("get_secrets_error"), e)
+    m = h.mark()
+    h.call("vpn_up", uuid=every)
+    e = h.wait(lambda o: o.get("t") == "vpn_end", 5, m)
+    gone = h.last("vpn_ask", m)
+    check("vpn: a question nobody answers is taken back, and it ends for want of a password", e and e["reason"] == "no-secrets" and gone and gone["rid"] == 0, (e, gone))
+    m = h.mark()
+    h.call("vpn_up", uuid=silent)
+    e = h.wait(lambda o: o.get("t") == "vpn_end", 4, m)
+    check("vpn: a server that does not answer is said as that", e and e["reason"] == "timeout" and not e["gave"], e)
+    m = h.mark()
+    r = h.call("vpn_up", uuid=wg)
+    e = h.wait(up(wg), 4, m)
+    check("vpn: WireGuard comes up on a device of its own", r and r["ok"] and e and [a["devices"] for a in e["v"] if a["uuid"] == wg] == [["wg-t"]], (r, e))
+    h.call("deactivate", uuid=wg)
+    r = h.call("vpn_up", uuid=uuid_of(h, "HomeNet-AP 1"))
+    check("vpn: only a VPN is raised this way", r and not r["ok"] and r["error"] == "no such VPN", r)
+    time.sleep(0.4)
+    check("vpn: at the end no agent is left registered", log("secret_agent")[-1:] == [[False]], log("secret_agent")[-2:])
+    for u in (kept, every, plain, silent, wg):
+        fake.ctl(op="profile_remove", uuid=u)
 
 
 def keyring_cases(fake):
@@ -364,7 +464,7 @@ def run(fake, srv, port, base, cat_src):
 
     # -- start ------------------------------------------------------------------------------------------------------------------
     t0 = time.time()
-    h = Helper(fake, ["--check-url", base + "/nm-check.txt"], env={"AERIAL_AGENT_TIMEOUT_MS": "1500", "AERIAL_PAD_RETRY_MS": "120"})
+    h = Helper(fake, ["--check-url", base + "/nm-check.txt"], env={"AERIAL_AGENT_TIMEOUT_MS": "1500", "AERIAL_PAD_RETRY_MS": "120", "AERIAL_VPN_ASK_MS": "1500"})
     first = h.wait(lambda o: True, 5)
     check("the first line is hello with v 1 and a pid", first and first.get("t") == "hello" and first.get("v") == 1 and first.get("pid") == h.proc.pid, first)
     w = h.wait(lambda o: o.get("t") == "wifi" and len(o.get("aps", [])) >= 10 and o.get("device") and o["device"].get("ip4"), 10)
@@ -384,6 +484,7 @@ def run(fake, srv, port, base, cat_src):
     check("wifi: the device carries iface, MACs, driver, address, gateway, DNS", w["device"]["iface"] == "wlp47s0" and
           w["device"]["driver"] == "iwlwifi" and w["device"]["permHwAddress"] == "02:AE:00:00:00:06" and
           w["device"]["ip4"]["gateway"] == "192.0.2.1" and w["device"]["ip4"]["dns"] == ["198.51.100.5", "198.51.100.6"], w["device"])
+    check("wifi: the device says what its card can do, as NetworkManager has it", w["device"]["capabilities"] == 0x2fff, w["device"])
     check("wifi: the active AP is the connected HomeNet-AP's BSSID", w["activeAp"] in [a["bssid"] for a in home], w["activeAp"])
     dv = h.last("devices")["v"]
     ifs = {d["iface"]: d for d in dv}
@@ -405,6 +506,8 @@ def run(fake, srv, port, base, cat_src):
     act = h.last("active")["v"]
     check("active: the Wi-Fi profile is activated and default", any(a["id"] == "HomeNet-AP 1" and a["state"] == "activated" and a["default4"] for a in act), act)
     info("helper RSS after start: %d kB" % h.rss_kb())
+
+    vpn_cases(fake, h)
 
     # -- scan -------------------------------------------------------------------------------------------------------------------
     m = h.mark()
@@ -578,6 +681,22 @@ def run(fake, srv, port, base, cat_src):
     ns = [p for p in h.last("profiles")["v"] if p["ssid"] == "New-Spot"]
     check("hotspot on with ssid / psk / band and no profile creates the AP profile", r and r["ok"] and r["data"].get("created") and len(ns) == 1 and
           ns[0]["mode"] == "ap" and ns[0]["band"] == "a", (r, ns))
+    h.call("hotspot", on=False)
+    time.sleep(0.4)
+    # a machine that never had one: started bare, saved bare
+    for how, cmd, more in (("started", "hotspot", {"on": True}), ("saved", "hotspot_config", {})):
+        for p in [p for p in h.last("profiles")["v"] if p["mode"] == "ap"]:
+            h.call("delete", uuid=p["uuid"])
+        h.wait(lambda o: o.get("t") == "profiles" and not any(p["mode"] == "ap" for p in o["v"]), 4, h.mark() - 0)
+        time.sleep(0.4)
+        r = h.call(cmd, **more)
+        time.sleep(0.5)
+        ns = [p for p in h.last("profiles")["v"] if p["mode"] == "ap"]
+        word = h.call("secrets", uuid=ns[0]["uuid"]) if len(ns) == 1 else None
+        psk = word["data"]["psk"] if word and word["ok"] else ""
+        SECRETS.append(psk or "no-password")
+        check("the first hotspot, %s with nothing said: a plain name and a password of its own, never open" % how, r and r["ok"] and len(ns) == 1 and
+              ns[0]["ssid"] == "Hotspot" and ns[0]["security"] == "wpa2" and len(psk) == 14, (r, [(p["ssid"], p["security"]) for p in ns], len(psk)))
     h.call("hotspot", on=False)
     time.sleep(0.4)
 

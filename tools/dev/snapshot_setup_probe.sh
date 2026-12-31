@@ -66,13 +66,13 @@ exit 1
 STUB
 chmod +x "$W/stubs/"*
 SNAPREL=tools/snapshot/root
-run_setup() {   # run_setup <name>: lares setup against the world $W/w-<name> (root prefix, home, /sys/block)
+run_setup() {   # run_setup <name>: lares setup (.out) and lares setup R5 (.step) against the world $W/w-<name> (root prefix, home, /sys/block)
     local w="$W/w-$1"
     mkdir -p "$w/home" "$w/root" "$w/sys"
     env -i PATH="$W/stubs:/usr/bin:/bin" HOME="$w/home" XDG_RUNTIME_DIR="$W/rt" LARES_ROOT_PREFIX="$w/root" LARES_REPO="$W/repo" \
         LARES_ROOT_FSTYPE="$(cat "$w/fstype" 2> /dev/null || echo ext2/ext3)" LARES_ROOT_SUBVOL="$(cat "$w/subvol" 2> /dev/null || true)" \
         LARES_SYS_BLOCK="$w/sys" LARES_SYSTEMCTL="$W/stubs/systemctl" TRIMSTATE="$w/trim" \
-        timeout 90 "$W/repo/tools/shell/lares" setup > "$W/$1.out" 2>&1
+        bash -c 'timeout 90 "$1/tools/shell/lares" setup > "$2.out" 2>&1; timeout 90 "$1/tools/shell/lares" setup R5 > "$2.step" 2>&1' _ "$W/repo" "$W/$1"
 }
 world() {   # world <name> <what...>: tool btrfstool hooks oldhooks repo index rescue timeshift config deployed olddeployed snapper snapcfg snappac pendingrb hdd ssd trimon btrfs
     local n=$1 w="$W/w-$1" x; shift
@@ -139,16 +139,16 @@ for n in none nodeploy_cfg deployed halfhooks halftool nosnap norescue fine fine
     run_setup "$n"
 done
 todos() { grep -acE '^  TO DO ' "$1"; }
-check "nothing installed, no config: a dash row, not a TO DO, and the R5 step is printed" bash -c '
-    grep -aqE "^  - +R5 system snapshots +not installed \(optional" "$1" && grep -aq "^R5  SYSTEM SNAPSHOTS" "$1" && ! grep -aqE "^  TO DO +R5" "$1"' _ "$W/none.out"
+check "nothing installed, no config: a dash row, not a TO DO, and the R5 step is printed when asked for" bash -c '
+    grep -aqE "^  - +R5 system snapshots +not installed \(optional" "$1" && ! grep -aq "^R5  " "$1" && grep -aq "^R5  SYSTEM SNAPSHOTS" "$2" && ! grep -aqE "^  TO DO +R5" "$1"' _ "$W/none.out" "$W/none.step"
 check "with config/snapshots.jsonc the same state is a TO DO (one more than without)" bash -c '
     grep -aqE "^  TO DO +R5 system snapshots +not installed" "$1" && [ "$(grep -acE "^  TO DO " "$1")" -eq "$(( $(grep -acE "^  TO DO " "$2") + 1 ))" ]' _ "$W/nodeploy_cfg.out" "$W/none.out"
 check "no deployed snapshot: the installer line says to deploy first, and prints no path" bash -c '
     b=$(awk "/^R5  /{on=1; print; next} /^R[0-9]+  /{on=0} on" "$1")
-    printf "%s\n" "$b" | grep -aq "(after .lares deploy.: the installer comes from" && ! printf "%s\n" "$b" | grep -aqE "^      sudo .*install.sh"' _ "$W/none.out"
+    printf "%s\n" "$b" | grep -aq "(after .lares deploy.: the installer comes from" && ! printf "%s\n" "$b" | grep -aqE "^      sudo .*install.sh"' _ "$W/none.step"
 check "a deployed snapshot: the installer and the uninstaller are the snapshot copy (not the repo)" bash -c '
     d="$2/home/.local/state/lares/shell/current/tools/snapshot/root"
-    grep -aqx "      sudo $d/install.sh" "$1" && grep -aqx "      sudo $d/uninstall.sh" "$1"' _ "$W/deployed.out" "$W/w-deployed"
+    grep -aqx "      sudo $d/install.sh" "$1" && grep -aqx "      sudo $d/uninstall.sh" "$1"' _ "$W/deployed.step" "$W/w-deployed"
 check "the tool without its hooks is half installed: TO DO, names the hooks" bash -c 'grep -aE "^  TO DO +R5" "$1" | grep -aq "pacman hooks are missing"' _ "$W/halfhooks.out"
 check "hooks without the tool is half installed: TO DO" bash -c 'grep -aE "^  TO DO +R5" "$1" | grep -aq "hooks are in /etc/pacman.d/hooks but the tool is not"' _ "$W/halftool.out"
 check "installed with no snapshot yet: a dash row naming lares snapshot create, no TO DO" bash -c 'grep -aE "^  - +R5" "$1" | grep -aq "no snapshot yet: lares snapshot create"' _ "$W/nosnap.out"
@@ -158,19 +158,19 @@ check "fine: an ok row with the count and the newest, no R5 step, nothing about 
 check "fine with Timeshift installed: only the Timeshift removal is printed, marked irreversible, three commands in order" bash -c '
     grep -aq "^    Timeshift, LAST" "$1" && grep -aq "IRREVERSIBLE" "$1" && ! grep -aq "^R5  SYSTEM" "$1" &&
     [ "$(grep -aE "^      sudo (timeshift --delete-all|rm -rf /timeshift|pacman -Rns timeshift)$" "$1" | tr "\n" "|")" = "      sudo timeshift --delete-all|      sudo rm -rf /timeshift|      sudo pacman -Rns timeshift|" ]' _ "$W/fineshift.out"
-check "no Timeshift on the machine: nothing about it is printed" bash -c '! grep -aqi "timeshift" "$1"' _ "$W/none.out"
+check "no Timeshift on the machine: nothing about it is printed" bash -c '! grep -aqi "timeshift" "$1" "$2"' _ "$W/none.out" "$W/none.step"
 check "an SSD that takes discards with fstrim.timer off: an informational TRIM row with the command and the honest cause" bash -c '
     grep -aE "^  - +SSD TRIM" "$1" | grep -aq "sudo systemctl enable --now fstrim.timer" && grep -aE "^  - +SSD TRIM" "$1" | grep -aq "before its first TRIM" && ! grep -aE "^  TO DO +SSD" "$1"' _ "$W/ssdoff.out"
 check "with fstrim.timer enabled the TRIM row is ok" bash -c 'grep -aqE "^  ok +SSD TRIM +fstrim.timer is enabled" "$1"' _ "$W/ssdon.out"
 check "a spinning disk: no TRIM row" bash -c '! grep -aq "SSD TRIM" "$1"' _ "$W/none.out"
 check "btrfs root before deploying backend_btrfs.py: refuses to print the stale restic install.sh" bash -c '
-    b=$(awk "/^R5  /{on=1; print; next} /^R[0-9]+  /{on=0} on" "$1")
+    b=$(awk "/^R5  /{on=1; print; next} /^R[0-9]+  /{on=0} on" "$2")
     grep -aE "^  - +R5 system snapshots +btrfs root: the restic installer is not for this machine" "$1" &&
-    ! printf "%s\n" "$b" | grep -aqE "^      sudo .*(install|uninstall)\.sh"' _ "$W/btrfs_stale_deploy.out"
+    ! printf "%s\n" "$b" | grep -aqE "^      sudo .*(install|uninstall)\.sh"' _ "$W/btrfs_stale_deploy.out" "$W/btrfs_stale_deploy.step"
 check "btrfs root without snapper (nosnapper): names pacman -S snapper and prints no restic rescue/offsite lines" bash -c '
     grep -aE "^  - +R5 system snapshots +btrfs root: snapper is not installed" "$1" &&
-    grep -aq "^      sudo pacman -S snapper$" "$1" &&
-    ! grep -aqE "lares snapshot rescue|proton-drive|lares snapshot offsite" "$1"' _ "$W/btrfs_nosnapper.out"
+    grep -aq "^      sudo pacman -S snapper$" "$2" &&
+    ! grep -aqE "lares snapshot rescue|proton-drive|lares snapshot offsite" "$1" "$2"' _ "$W/btrfs_nosnapper.out" "$W/btrfs_nosnapper.step"
 check "btrfs root without snapper root config (noconfig): names /etc/snapper/configs/root" bash -c '
     grep -aE "^  - +R5 system snapshots +btrfs root: snapper has no .root. config" "$1"' _ "$W/btrfs_noconfig.out"
 check "btrfs root with old restic part (F1 oldpart): TO DO row and prints the btrfs R5 installer" bash -c '
@@ -188,8 +188,8 @@ check "btrfs root with snap-pac: prints sudo pacman -Rns snap-pac and the btrfs 
     grep -aqx "      sudo $d/install.sh" "$1"' _ "$W/btrfs_snappac.out" "$W/w-btrfs_snappac"
 check "btrfs root, clean (btrfs-none): optional dash row, btrfs R5 header, no restic rescue/Proton lines" bash -c '
     grep -aE "^  - +R5 system snapshots +not installed \(optional; btrfs snapshots via snapper" "$1" &&
-    grep -aq "^R5  SYSTEM SNAPSHOTS (btrfs / snapper)" "$1" &&
-    ! grep -aqE "lares snapshot rescue|proton-drive|lares snapshot offsite" "$1"' _ "$W/btrfs_clean.out"
+    grep -aq "^R5  SYSTEM SNAPSHOTS (btrfs / snapper)" "$2" &&
+    ! grep -aqE "lares snapshot rescue|proton-drive|lares snapshot offsite" "$1" "$2"' _ "$W/btrfs_clean.out" "$W/btrfs_clean.step"
 check "btrfs root without hooks (halfhooks): TO DO naming missing pacman hooks" bash -c '
     grep -aE "^  TO DO +R5 system snapshots +installed, the pacman hooks are missing" "$1"' _ "$W/btrfs_halfhooks.out"
 check "btrfs root fine: ok row, no R5 section printed" bash -c '
@@ -212,10 +212,10 @@ check "btrfs root with Timeshift + snap-pac: btrfs R5 commands run as printed in
     ( cd "$3" && PATH="$3/stubs:/usr/bin:/bin" bash "$3/btrfs_cmds.sh" > /dev/null 2>&1 )
     d="$2/home/.local/state/lares/shell/current/tools/snapshot/root"
     exp=$(printf "%s\n" "sudo pacman -Rns snap-pac" "sudo $d/install.sh" "lares snapshot create" "lares snapshot status" "sudo timeshift --delete-all" "sudo rm -rf /timeshift" "sudo pacman -Rns timeshift" "sudo $d/uninstall.sh")
-    [ "$(cat "$STUBLOG")" = "$exp" ]' _ "$W/btrfs_shift.out" "$W/w-btrfs_shift" "$W"
+    [ "$(cat "$STUBLOG")" = "$exp" ]' _ "$W/btrfs_shift.step" "$W/w-btrfs_shift" "$W"
 # the printed R5 step, as printed: every command line goes to a stub that writes it down
 export STUBLOG="$W/stub.log"; : > "$STUBLOG"
-awk '/^R5  /{on=1; print; next} /^R[0-9]+  /{on=0} on' "$W/shift.out" | grep -aE '^      (sudo |lares |proton-drive )' | sed 's/^ *//' > "$W/cmds.sh"
+awk '/^R5  /{on=1; print; next} /^R[0-9]+  /{on=0} on' "$W/shift.step" | grep -aE '^      (sudo |lares |proton-drive )' | sed 's/^ *//' > "$W/cmds.sh"
 ( cd "$W" && PATH="$W/stubs:/usr/bin:/bin" bash "$W/cmds.sh" > /dev/null 2>&1 )
 EXPECT="sudo $W/w-shift/home/.local/state/lares/shell/current/tools/snapshot/root/install.sh
 lares snapshot create

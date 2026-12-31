@@ -119,6 +119,8 @@ function _device(raw) {
             batteryTempC: typeof f.batteryTempC === "number" && isFinite(f.batteryTempC) ? f.batteryTempC : null,
             // "none" | "mtp" | "ptp" | ...: what the phone's USB does at an unlock ("" = not read)
             usbUnlocked: _str(f.usbUnlocked),
+            // the phone's own screen in its own pixels, null when it has not been asked yet
+            screen: _isObj(f.screen) && _num(f.screen.w) > 0 && _num(f.screen.h) > 0 ? { w: _num(f.screen.w), h: _num(f.screen.h) } : null,
             at: _num(f.at)
         };
     }
@@ -283,6 +285,12 @@ function isLive(job) {
 function canOf(d, ak) {
     var c = d && d.can && d.can[ak] ? d.can[ak] : null;
     return c || { ok: false, why: "", hint: "", via: "" };
+}
+
+// How many times as long as it is wide the device's own screen is, whichever way up it is counted; 0 while nobody has asked it.
+function screenAspect(d) {
+    var s = d && d.facts ? d.facts.screen : null;
+    return s ? Math.max(s.w, s.h) / Math.min(s.w, s.h) : 0;
 }
 
 // ---- actions ---------------------------------------------------------------------------------------------------------
@@ -601,7 +609,7 @@ function stateLine(d, jobs) {
 
 function configDefaults() {
     return {
-        files: { usbMount: "/mnt/android", open: ["kitty", "-o", "background_opacity=0.75", "--title", "yazi", "yazi", "{path}"], sendDir: "/sdcard/Download",
+        files: { usbMount: "/mnt/android", open: [], sendDir: "/sdcard/Download",
                  pickDir: "~" },
         mirror: {
             usb: { maxSize: 0, bitRate: "", maxFps: 0 },
@@ -619,6 +627,7 @@ function configDefaults() {
         cast: { closeAfterS: 120, reloadOnResize: true, desktopScale: 1.0, desktopMinDp: 320, desktopMinPx: 640, unlock: "start+touch",
                 keys: { back: "Left", home: "Down", recents: "Right" }, sleepAtEnd: true, holdMin: 30, landscapePort: "right" },
         relight: true,
+        cable: true,
         // the key held for the free look: "alt" | "ctrl" | "shift" | "off"
         lookKey: "alt",
         devices: {}
@@ -653,7 +662,7 @@ function parseConfig(raw) {
     var d = configDefaults();
     var o = _obj(raw);
     var f = _obj(o.files), m = _obj(o.mirror), a = _obj(o.adb), s = _obj(o.shots), fl = _obj(o.flip), c = _obj(o.cast);
-    // files.open: any list of texts; `{path}` is replaced where it stands (in an element too), and added at the end when no element names it
+    // files.open: [] is the shell's own way to open a folder (BridgeService.filesCommand), else any list of texts; `{path}` is replaced where it stands (in an element too), and added at the end when no element names it
     // (openArgv; the tool's argv.open_argv is the same rule)
     var open = _strs(f.open);
     if (open.length === 0)
@@ -698,6 +707,7 @@ function parseConfig(raw) {
             landscapePort: _oneOf(c.landscapePort, ["right", "left"], d.cast.landscapePort)
         },
         relight: _bool(o.relight, d.relight),
+        cable: _bool(o.cable, d.cable),
         lookKey: _oneOf(o.lookKey, ["alt", "ctrl", "shift", "off"], d.lookKey),
         devices: devs
     };

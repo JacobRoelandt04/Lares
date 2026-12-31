@@ -62,8 +62,6 @@ Item {
         baseHeight: height
         baseRadius: 12
         raised: true
-        shadowToAlpha: true
-        surfaceColor: Theme.surface
         bevelColor: Theme.buttonBevel
         shadowColor: Theme.buttonShadow
         backgroundColor: Theme.buttonPlateau
@@ -88,7 +86,6 @@ Item {
                 baseWidth: width
                 baseHeight: height
                 baseRadius: 9
-                surfaceColor: "transparent"
                 backgroundColor: Theme.panelSunk
                 bevelColor: Theme.bevel
                 shadowColor: Theme.border

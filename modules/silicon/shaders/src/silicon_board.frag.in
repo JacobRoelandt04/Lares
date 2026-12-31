@@ -172,7 +172,7 @@ vec4 shadeHit(vec3 ro, vec3 rd) {
     // stand ON a surface darken it); -1 anything else, which has no contact darkening
     int lvl = -1;
     if (hN.y > 0.5)
-        lvl = hPart == PART_BOARD ? 0 : (hPart == PART_CARDPCB ? 1 : ((hPart == PART_RAMPCBA || hPart == PART_RAMPCBB) ? 2 : (hPart == PART_PACKTRAY ? 3 : -1)));
+        // @@AOLEVEL
     if (lvl >= 0) {
         if (view.w > 0.5 && lvl == 0)
             sf.lit = dot(sf.n, l) > 0.0 ? 1.0 - sceneShadow(sf.p + sf.n * 0.03, l) : 0.0;

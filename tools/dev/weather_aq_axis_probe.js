@@ -16,7 +16,7 @@ const Astro = load("Astro.js");
 const WM = load("WeatherModel.js", { Scales });
 const WS = load("WeatherSeries.js", { Scales, WM, Astro });
 
-const F = { hour: ms => String(new Date(ms).getUTCHours()), conc: (v, p) => String(v), concUnit: p => "ug/m3", percent: v => String(v), units: {} };
+const F = { hourOfDay: h => String(h), conc: (v, p) => String(v), concUnit: p => "ug/m3", percent: v => String(v), units: {} };
 const DAY0 = Date.UTC(2026, 8, 16);
 // a day of 24 hours; `fn(i)` the pollutant's value at hour i
 function model(fn) {

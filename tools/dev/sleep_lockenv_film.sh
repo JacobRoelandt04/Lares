@@ -95,12 +95,10 @@ for arm in $(echo "${ARM:-}" | tr ',' ' '); do
         lates0) a1_patch modules/lockscreen/lock/DesktopLayer.qml '        } else {
             root._s0Alpha = 1;
         }
-        root._blurActive = true;
-        root._warm = false;
-        root._stillOn = true;' '        } else {
+        root._stillOn = true;
+        root._warm = false;' '        } else {
             lateS0Arm.start();
         }
-        root._blurActive = true;
         root._warm = false;' && a1_patch modules/lockscreen/lock/DesktopLayer.qml '    Timer {
         id: armCover' '    Timer {
         id: lateS0Arm

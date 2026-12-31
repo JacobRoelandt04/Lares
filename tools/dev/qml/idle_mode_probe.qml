@@ -13,7 +13,7 @@ import "modules/common/system"
 //
 // The rule under test: off and soft dim by the SAME engine (SoftIdle: 0.7 at dimAfter, 0.5 at deepAfter, ContentHold pausing it, the away rule, the
 // resume on activity); off holds nothing (no Wayland inhibitor, no hard lock), so hypridle goes on to suspend; normal and hard dim nothing.
-// IDLEM_MACHINE=desktop (the runner's second run, a /sys with no laptop panel): soft needs no brightness script there, and the EXTERNAL displays
+// IDLEM_MACHINE=desktop (the runner's second run, a /sys with no laptop panel): soft needs no brightnessctl there, and the EXTERNAL displays
 // are dimmed (DdcDim is active and takes the engine's idle level); on the laptop they are not.
 Window {
     id: win
@@ -69,8 +69,8 @@ Window {
     property int mark: 0
     readonly property var seq: Quickshell.env("IDLEM_MACHINE") === "desktop" ? win.desktopSeq : win.laptopSeq
     readonly property var desktopSeq: [
-        { act: () => { svc.softReason = "the brightness script is not there"; }, cond: () => PanelBacklight.scanned,
-          then: () => win.check("a desktop: soft needs no script (it has no panel to dim)", svc.panelless && svc.softAvailable && svc.setMode("soft") && svc.mode === "soft", svc.panelless + " " + svc.softAvailable + " " + svc.mode) },
+        { act: () => { svc.softReason = "brightnessctl is not installed"; }, cond: () => PanelBacklight.scanned,
+          then: () => win.check("a desktop: soft needs no brightnessctl (it has no panel to dim)", svc.panelless && svc.softAvailable && svc.setMode("soft") && svc.mode === "soft", svc.panelless + " " + svc.softAvailable + " " + svc.mode) },
         { act: () => { svc.setMode("off"); svc.soft.setIdle(true, false); }, cond: () => svc.ddc.want === 1,
           then: () => win.check("a desktop: the external displays are dimmed at dimAfter", svc.ddc.active && svc.ddc.want === 1, svc.ddc.active + " " + svc.ddc.want) },
         { act: () => { svc.soft.setIdle(true, true); }, cond: () => svc.ddc.want === 2, then: () => win.check("a desktop: deep at deepAfter", svc.ddc.want === 2, svc.ddc.want) },
@@ -94,8 +94,8 @@ Window {
         // ----- normal and hard dim nothing, with the idleness at its deepest
         ...win.stillCase("normal"),
         ...win.stillCase("hard"),
-        // ----- off where the dimming cannot run (no brightness script): nothing dims, nothing breaks
-        { act: () => { svc.setMode("off"); svc.softReason = "the brightness script is not there"; win.mark = win.steps(); svc.soft.setIdle(true, true); }, wait: 10,
+        // ----- off where the dimming cannot run (no brightnessctl): nothing dims, nothing breaks
+        { act: () => { svc.setMode("off"); svc.softReason = "brightnessctl is not installed"; win.mark = win.steps(); svc.soft.setIdle(true, true); }, wait: 10,
           then: () => win.check("off with soft unavailable: no dimming (the engine is off)", !svc.dims && !svc.soft.active && win.steps() === win.mark && svc.soft.level === 0, win.steps() + " " + win.mark) },
         { act: () => { svc.softReason = ""; svc.soft.setIdle(false, false); } , wait: 3 }
     ]

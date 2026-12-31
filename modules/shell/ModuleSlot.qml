@@ -20,7 +20,7 @@ Item {
     y: 0
     width: slot.host.wOf(slot.moduleId)
     height: slot.host.topThickness
-    visible: slot.host.moduleOn(slot.moduleId)
+    visible: slot.host.slotShown(slot.moduleId)
 
     // The part of the slot that is the button (a child of the slot): the slot itself, the clock's box in the workspaces' groove.
     property Item clickBox: slot

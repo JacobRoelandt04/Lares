@@ -15,6 +15,7 @@ import "modules/bridge/body"
 //
 //   POSES="-1 0.06 0.14 0.25 0.36 0.44 0.5"   SKIN=<skin>   SCALE=1|1.25|2 (a ScaleRoot: the shell's own magnifier)
 //   OUT=<png>   CELLS_BACK=1 puts every free cell on its back face first   BUSY=1 lights what lights up
+//   ASPECT=<n>   the phone's own screen, n times as long as wide (a skin with `fits` takes its height from it)
 //   TILT=<degrees> tips every held pose about the stage's horizontal axis (90 shows the bottom wall, -90 the top one)
 // Prints BBS lines.
 // =============================================================================
@@ -29,7 +30,7 @@ Window {
     readonly property bool busy: Quickshell.env("BUSY") === "1"
     readonly property real tilt: parseFloat(Quickshell.env("TILT") || "0")
     readonly property var n: ({ swaps: 0, waited: 0 })
-    readonly property int cellW: 320
+    readonly property int cellW: 342
     readonly property int cellH: 664
 
     width: Math.ceil(root.poses.length * root.cellW * root.factor)
@@ -72,6 +73,7 @@ Window {
                         width: root.cellW
                         height: root.cellH
                         skin: root.skin
+                        screenAspect: parseFloat(Quickshell.env("ASPECT") || "0")
                         pinTurn: root.poses[cell.index]
                         pinTilt: root.tilt
                         wired: true
@@ -101,7 +103,6 @@ Window {
                                                     height: 68
                                                     raised: true
                                                     baseRadius: 14
-                                                    surfaceColor: Theme.listBox
                                                 }
                                                 Text { text: tile.modelData; color: Theme.textPrimary; font.pixelSize: 11; width: 68; horizontalAlignment: Text.AlignHCenter }
                                             }

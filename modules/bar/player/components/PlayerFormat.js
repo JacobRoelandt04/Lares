@@ -1,4 +1,5 @@
 .pragma library
+.import "../../../common/locale/Notation.js" as Notation
 
 // =============================================================================
 // PlayerFormat.js -- the player's small text helpers, one place.
@@ -42,13 +43,12 @@ function plural(n, word) {
 }
 
 // "2015-08-28" -> "28 Aug 2015", "2015-08" -> "Aug 2015", "2015" -> "2015", anything else as it came.
-function dateText(d) {
+function dateText(d, style) {
     var s = String(d || "").trim();
     var m = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(s);
     if (!m) return s;
-    var mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     if (!m[2]) return m[1];
     var mi = parseInt(m[2], 10) - 1;
     if (mi < 0 || mi > 11) return m[1];
-    return (m[3] ? parseInt(m[3], 10) + " " : "") + mon[mi] + " " + m[1];
+    return m[3] ? Notation.day(parseInt(m[3], 10), mi, style, m[1]) : Notation.MONTHS[mi] + " " + m[1];
 }

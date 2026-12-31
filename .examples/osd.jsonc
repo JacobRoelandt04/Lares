@@ -46,9 +46,9 @@
     // "target" is the display the keys set: "pointer" (the one the pointer is on) | "focused" | "panel" (always the laptop's own).
     "brightness": { "device": "", "step": 0.05, "fineStep": 0.01, "gamma": 2.0, "floorRaw": 1, "target": "pointer" },
 
-    // The media keys (play / pause, next, previous): "mpd" (the player) | "auto" (the player while it plays or is paused with a song; else
-    // whatever else plays -- a browser, a video -- through playerctl).
-    "media": { "keys": "mpd" },
+    // The media keys (play / pause, next, previous) and the song's card: "auto" (the player that is on the record: player.jsonc others; when
+    // none is, whatever else plays, a video in a browser too) | "mpd" (never another program).
+    "media": { "keys": "auto" },
 
     // SCREENSHOTS (tools/osd/shot.sh and their card).
     "capture": {
@@ -64,19 +64,17 @@
         "click": "edit"
     },
 
-    // The keyboard backlight (4 stops on this laptop); the Fn key is watched too. "device": "" on a machine that has none (a desktop):
-    // nothing watches for one then.
-    "kbd": { "device": "asus::kbd_backlight" },
+    // The keyboard backlight; the Fn key is watched too. "device": "auto" (the first light /sys/class/leds has with kbd_backlight in its
+    // name), such a name ("asus::kbd_backlight"), or "" to have none looked for.
+    "kbd": { "device": "auto" },
 
     // The lock keys card: the keys it shows, in that order. ["caps"] on a keyboard with no number pad: no Num key on the card, and a Num Lock
     // change (another keyboard's) shows nothing.
     "lockkeys": { "keys": ["caps", "num"] },
 
-    // The layout card. "keyboard": "main" (the one hyprctl devices marks main) or a
-    // keyboard's name. "codes" names the short code per layout name Hyprland reports
-    // (added to the built-in table; an unlisted "English (US)" shows "US", an unlisted
-    // "Belgian" shows "BE").
-    "layout": { "keyboard": "main", "codes": { "English (US)": "US", "Belgian": "BE" } },
+    // The layout card. "keyboard": "main" (the one hyprctl devices marks main) or a keyboard's name. The card shows the layout's own short
+    // code (us -> US, de -> DE); "codes" names another one per layout name Hyprland reports: { "English (Dvorak)": "DV" }.
+    "layout": { "keyboard": "main", "codes": {} },
 
     // Per kind: where it is shown and for how long.
     //   route "osd"           the on-screen display
@@ -119,7 +117,7 @@
         "capture":    { "route": "osd", "ms": 0 },
         "battery":    { "route": "osd", "ms": 0 },
         "power":      { "route": "osd", "ms": 0 },
-        // the dictation's live words (Ctrl+fn+F10: the focused window's sound; Alt+fn+F10: a question for the local model); "off" hides
+        // the dictation's live words (`dictate-source`: the focused window's sound; `dictate-ask`: a question for the local model); "off" hides
         // the card (the transcript still goes to the clipboard, the question still to the model)
         "caption":    { "route": "osd", "ms": 0 },
         "generic":    { "route": "off", "ms": 0 }

@@ -25,6 +25,7 @@ import "modules/notifications/data/NotifyPolicy.js" as Policy
 //   L10 a rule's breakDnd passes DND and no hold     L11 a rule's sound is heard over a post that asks for none, and nothing else is
 //   L12 dnd.holdApps holds, dnd.summary              L13 screen: the named display, its fullscreen, the focused one while it is gone
 //   L14 dnd.hours: the clock switches, a hand stands until the next start or end     L15 a word that is none is the default
+//   L16 active overridable holds show DND on (dndActive), toggling off dismisses them while the activity continues and re-arms on the next one; locked is never dismissed
 //   L8 its source's last word without `live` (the batch's result) is an ordinary toast again, in the manager's group
 // =============================================================================
 ShellRoot {
@@ -171,6 +172,15 @@ ShellRoot {
         const quiet = !svc.toasts.shown.some(u => root.rec(u) && root.rec(u).sourceId === "notifications");
         root.check("L12 a window of holdApps holds toasts, its end tells, summary off does not", g1 && told && quiet, JSON.stringify([g1, told, quiet]));
 
+        const overOwn = (cls, rule) => {
+            svc.holds.fakeActiveWindow = { cls: cls, initialClass: "", title: "", pid: 1 };
+            const t = svc._decide({ uid: "x", origin: "dbus", appName: cls, desktopEntry: cls, urgency: "normal" }, rule, {}, false).toast;
+            svc.holds.fakeActiveWindow = null;
+            return t;
+        };
+        const own = [overOwn("firefox", null), overOwn("foot", null), overOwn("foot", { focusSuppress: true }), overOwn("firefox", { focusSuppress: false })];
+        root.check("L12b an app's own window in front files its post, a terminal's does not, a rule says otherwise", JSON.stringify(own) === '["file","show","file","show"]', JSON.stringify(own));
+
         conf({ toasts: { floodCount: 0 }, screen: "B" });
         focusSrc.setMonitors([{ name: "A" }, { name: "B" }]);
         focusSrc.setFocused("A");
@@ -216,6 +226,56 @@ ShellRoot {
         const m = Policy.merge({ toasts: { swipe: { right: "x", left: "file" } }, manager: { openGroup: "x", swipe: { left: 3 } }, bell: { ring: "no" } });
         root.check("L15 a word that is none is the default", m.toasts.swipe.right === "file" && m.toasts.swipe.left === "file" && m.manager.openGroup === "latest"
                    && m.manager.swipe.left === "delete" && m.bell.ring === "always", JSON.stringify(m.manager));
+
+        // L16: active overridable holds surface as dndActive; setDnd(false)/toggleDnd() dismisses them without touching manual DND persistence,
+        // re-arms when the activity ends and starts anew, and never dismisses locked.
+        conf({ toasts: { floodCount: 0 }, dnd: { summary: false, holdApps: ["game.exe", "obs"] } });
+        svc.setDnd(false);
+        svc.holds.screencast = true;
+        const aOn = svc.dndActive && !svc.dnd && svc.holdReason === "screencast";
+        const d1Held = !shown(plainPost("d1"));
+        svc.toggleDnd();
+        const aOff = !svc.dndActive && !svc.dnd && svc.holdReason === "" && svc.holds.screencast;
+        const d2Shown = shown(plainPost("d2"));
+        svc.holds.screencast = false;
+        svc.holds.screencast = true;
+        const aRearm = svc.dndActive && svc.holdReason === "screencast" && !shown(plainPost("d3"));
+        svc.holds.screencast = false;
+        root.check("L16a screencast shows DND active, toggle off dismisses while still sharing, next share re-arms",
+                   aOn && d1Held && aOff && d2Shown && aRearm, JSON.stringify([aOn, d1Held, aOff, d2Shown, aRearm]));
+
+        // Multi-hold single toggle + subsequent new hold + holdApps switch + locked immunity + manual setDnd(true)
+        svc.holds.screencast = true;
+        svc.holds.fullscreen = true;
+        svc.setDnd(false);
+        const bothOff = !svc.dndActive && svc.holdReason === "";
+        svc.holds.fullscreen = false;
+        svc.holds.fullscreen = true;
+        const fsNew = svc.dndActive && svc.holdReason === "fullscreen";
+        svc.holds.fullscreen = false;
+        svc.holds.screencast = false;
+        svc.holds.fakeActiveWindow = { cls: "game.exe", initialClass: "", title: "", pid: 1 };
+        const app1 = svc.dndActive && svc.holdReason === "app";
+        svc.setDnd(false);
+        const appOff = !svc.dndActive && svc.holdReason === "";
+        svc.holds.fakeActiveWindow = { cls: "obs", initialClass: "", title: "", pid: 2 };
+        const app2 = svc.dndActive && svc.holdReason === "app";
+        svc.holds.fakeActiveWindow = null;
+        svc.holds.locked = true;
+        const lockNotDnd = !svc.dndActive && svc.holdReason === "locked";
+        svc.setDnd(false);
+        const lockStays = svc.holdReason === "locked";
+        svc.holds.locked = false;
+        svc.holds.screencast = true;
+        svc.setDnd(false);
+        svc.setDnd(true);
+        const manualOn = svc.dnd && svc.dndActive && svc.holdReason === "screencast";
+        svc.holds.screencast = false;
+        const manualStays = svc.dnd && svc.dndActive && svc.holdReason === "";
+        svc.setDnd(false);
+        root.check("L16b multi-hold dismiss, new hold re-engages, holdApps switch, locked immune, manual DND persists past share",
+                   bothOff && fsNew && app1 && appOff && app2 && lockNotDnd && lockStays && manualOn && manualStays && !svc.dndActive,
+                   JSON.stringify([bothOff, fsNew, app1, appOff, app2, lockNotDnd, lockStays, manualOn, manualStays, svc.dndActive]));
 
         console.log("LIVE RESULT " + (root.fails === 0 ? "PASS" : "FAIL") + " (" + (root.checks - root.fails) + "/" + root.checks + " checks)");
         Qt.quit();

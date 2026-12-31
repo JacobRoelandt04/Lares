@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:cap="urn:oasis:names:tc:emergency:cap:1.2">
+  <entry>
+    <cap:polygon>63.744869,8.276984 63.744869,8.276984 63.74476,8.276642 63.5922,8.5632 63.68,9.0648 63.7733,9.5882 63.879,9.8772 63.9943,10.0302 63.9943,10.0302 64.1828,9.4457 64.1829,9.445234 64.238011,9.273501 64.24012,9.267761 64.251135,9.233595 64.238006,9.204846 64.237995,9.204821 64.132354,8.955382 64.132336,8.955333 64.132346,8.955282 64.132496,8.954646 64.132532,8.954455 64.132549,8.954262 64.132547,8.954067 64.132526,8.953874 64.132487,8.953684 64.132429,8.953498 64.132353,8.953319 64.08685,8.858512 64.08685,8.858512 63.859667,8.385167 63.745833,8.28 63.744869,8.276984 63.744869,8.276984</cap:polygon>
+    <cap:areaDesc>Froeya - Halten</cap:areaDesc>
+    <cap:event>Gale</cap:event>
+    <cap:sent>2026-12-25T07:59:46+00:00</cap:sent>
+    <cap:expires>2026-12-26T05:00:00+00:00</cap:expires>
+    <cap:onset>2026-12-25T08:00:00+00:00</cap:onset>
+    <cap:certainty>Likely</cap:certainty>
+    <cap:severity>Moderate</cap:severity>
+    <cap:urgency>Future</cap:urgency>
+    <cap:scope>Public</cap:scope>
+    <cap:message_type>Update</cap:message_type>
+    <cap:status>Actual</cap:status>
+    <cap:identifier>2.49.0.1.578.0.20261225075821.013</cap:identifier>
+    <title>Yellow Wind Warning issued for Norway - Froeya - Halten</title>
+  </entry>
+</feed>

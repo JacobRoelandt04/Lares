@@ -23,17 +23,18 @@
 // shares bought on the ex-date get none, shares sold on it still do.
 //
 // AVERAGE COST in three layers, carried side by side: native (the quote's own
-// unit, fees in), EUR at that day's FX, and real = EUR x HICP(latest) /
-// HICP(month). A buy adds n p + f to each; a sell realises (n p - f) - avg x n
+// unit, fees in), exchanged into the totals' currency (`input.currency`; the
+// names with an E) at that day's FX, and real = that x HICP(latest) / HICP(month). A buy adds n p + f to each; a sell realises (n p - f) - avg x n
 // per layer and takes avg x n off the basis; an over-sell is an `errors` line
 // and is skipped; shares reaching zero close the position (a later buy
 // reopens it; what was realised stays). Fees live INSIDE cost and proceeds,
 // so a total never subtracts them again.
 //
-// FX is euro per unit of the major currency (<CCY>EUR=X): a day's rate is the
+// FX (`input.fx`, Markets.fxFeed) is the totals' currency per unit of the major one: a day's rate is the
 // close of the nearest trading day at or before it (a Sunday trade takes
 // Friday's), the first close before the history starts. Minor units (GBp)
-// carry their scale (0.01) beside the rate. HICP: a month after the last
+// carry their scale (0.01) beside the rate. HICP (`input.hicp`, a country's
+// monthly price index, whoever published it): a month after the last
 // published one deflates by 1, before the first by the first, and a missing
 // month in between carries the previous one forward.
 //
@@ -101,7 +102,8 @@ function _ctx(input) {
     return {
         input: input,
         now: input.nowMs,
-        w: (typeof input.withholding === "number" && isFinite(input.withholding)) ? input.withholding : 0.30,
+        base: input.currency,
+        w: (typeof input.withholding === "number" && isFinite(input.withholding)) ? input.withholding : 0,
         fx: {},
         hicp: hicp,
         months: months,
@@ -110,7 +112,7 @@ function _ctx(input) {
 }
 
 function _fxAt(ctx, code, day) {
-    if (!code || code === "EUR")
+    if (!code || code === ctx.base)
         return 1;
     var f = ctx.input.fx && ctx.input.fx[code];
     if (!f)
@@ -130,7 +132,7 @@ function _hicpAt(ctx, month) {
     return ctx.hicp[ms[_idxAt(ms, month)]];
 }
 
-// Today's euros per euro of `day`.
+// Today's money per unit of `day`'s.
 function _defl(ctx, day) {
     if (!ctx.months.length)
         return 1;
@@ -152,7 +154,7 @@ function _replay(h, ctx, errors) {
     var q = input.quotes ? input.quotes[sym] : null;
     var hist = input.history ? input.history[sym] : null;
     var meta = hist && hist.meta ? hist.meta : null;
-    var raw = (q && q.currency) || (meta && meta.currency) || "EUR";
+    var raw = (q && q.currency) || (meta && meta.currency) || ctx.base;
     var cur = Markets.normCurrency(raw);
     var off = (q && typeof q.gmtoffset === "number") ? q.gmtoffset : (meta ? meta.gmtoffset : 0);
 
@@ -214,16 +216,16 @@ function _replay(h, ctx, errors) {
         var fx = _fxAt(ctx, cur.code, a.date);
         var dfl = _defl(ctx, a.date);
         var feeE = fee * k * fx;
-        var eur;
+        var amount;
         if (a.type === "buy") {
             var costN = n * p + fee;
-            eur = costN * k * fx;
+            amount = costN * k * fx;
             st.bN += costN;
-            st.bE += eur;
-            st.bR += eur * dfl;
-            st.bought += eur;
-            st.boughtR += eur * dfl;
-            st.net += eur;
+            st.bE += amount;
+            st.bR += amount * dfl;
+            st.bought += amount;
+            st.boughtR += amount * dfl;
+            st.net += amount;
             st.S += nA;
             st.closedOn = "";
         } else {
@@ -233,12 +235,12 @@ function _replay(h, ctx, errors) {
                 continue;
             }
             var procN = n * p - fee;
-            eur = procN * k * fx;
+            amount = procN * k * fx;
             var part = Math.min(1, nA / st.S);
             var cN = st.bN * part, cE = st.bE * part, cR = st.bR * part;
-            st.net -= eur;
-            st.rE += eur - cE;
-            st.rR += eur * dfl - cR;
+            st.net -= amount;
+            st.rE += amount - cE;
+            st.rR += amount * dfl - cR;
             st.bN -= cN;
             st.bE -= cE;
             st.bR -= cR;
@@ -255,7 +257,7 @@ function _replay(h, ctx, errors) {
         st.nActs++;
         st.trades.push({ type: a.type, date: a.date, shares: n, price: p, fees: fee,
                          comment: a.comment ? String(a.comment) : "", sharesAdj: nA, priceAdj: pA,
-                         fx: fx, eur: eur });
+                         fx: fx, amount: amount });
         st.steps.push({ day: a.date, S: st.S, net: st.net });
     }
     return st;
@@ -277,7 +279,7 @@ function _holding(st, ctx, cfg) {
     var price = q && _num(q.price) ? q.price : lt.last;
     var prev = q && _num(q.prevClose) ? q.prevClose : lt.prev;
     var fxNow = 1, fxPrev = 1;
-    if (st.code !== "EUR") {
+    if (st.code !== ctx.base) {
         var f = ctx.input.fx ? ctx.input.fx[st.code] : null;
         var today0 = Markets.dayKey(now, st.off);
         fxNow = f && _num(f.now) ? f.now : _fxAt(ctx, st.code, today0);
@@ -351,7 +353,7 @@ var SUM_KEYS = ["value", "prevValue", "dayGain", "unrealised", "unrealisedReal",
 function compute(input) {
     var ctx = _ctx(input || {});
     var errors = [];
-    var out = { asOfMs: ctx.now, holdings: [], closed: [], errors: errors, anyHeldOpen: false,
+    var out = { asOfMs: ctx.now, currency: ctx.base, holdings: [], closed: [], errors: errors, anyHeldOpen: false,
                 hicpLatest: ctx.months.length ? ctx.months[ctx.months.length - 1] : "" };
     for (var s = 0; s < SUM_KEYS.length; s++)
         out[SUM_KEYS[s]] = 0;
@@ -368,9 +370,9 @@ function compute(input) {
             errors.push(st.label + ": no valid actions; skipped");
             continue;
         }
-        if (st.code !== "EUR" && !(ctx.input.fx && ctx.input.fx[st.code]) && !missingFx[st.code]) {
+        if (st.code !== ctx.base && !(ctx.input.fx && ctx.input.fx[st.code]) && !missingFx[st.code]) {
             missingFx[st.code] = true;
-            errors.push("no " + st.code + " to EUR rate yet: " + st.code + " holdings are not counted");
+            errors.push("no " + st.code + " to " + ctx.base + " rate yet: " + st.code + " holdings are not counted");
         }
         var hd = _holding(st, ctx, cfg);
         (hd.shares > 0 ? out.holdings : out.closed).push(hd);
@@ -391,7 +393,7 @@ function compute(input) {
 // -----------------------------------------------------------------------------
 // Value vs invested (the summary chart). `invested` is NET INVESTED (a
 // stepped line, so the gap between value and invested is the gain): every buy's cost with its fees minus every sell's proceeds net of
-// fees, each in EUR at its day's FX, dividends not in it. It steps on action
+// fees, each at its day's FX, dividends not in it. It steps on action
 // days and goes below zero once more has come out than went in.
 //
 //   "1M" "6M" "YTD"   business days, forward-filled (a holiday repeats the
@@ -587,8 +589,9 @@ function _todayLines(input, p) {
         var hd = p.holdings[i];
         var q = input.quotes ? input.quotes[hd.symbol] : null;
         var cur = Markets.normCurrency(hd.currency);
-        var f = cur.code !== "EUR" && input.fx ? input.fx[cur.code] : null;
-        var fxPrev = cur.code === "EUR" ? 1 : (f && _num(f.prev) ? f.prev : (f && _num(f.now) ? f.now : NaN));
+        var home = cur.code === input.currency;
+        var f = !home && input.fx ? input.fx[cur.code] : null;
+        var fxPrev = home ? 1 : (f && _num(f.prev) ? f.prev : (f && _num(f.now) ? f.now : NaN));
         lines.push({ S: _const(hd.shares), net: _const(0), scale: cur.scale, off: 0,
                      sp: q && q.spark ? q.spark : NO_SPARK, pre: _const(hd.prevClose),
                      fxSp: f && f.spark ? f.spark : NO_SPARK, fxPre: _const(fxPrev), i: -1, fi: -1 });
@@ -605,7 +608,7 @@ function _fiveDayLines(ctx, runs) {
     for (var i = 0; i < runs.length; i++) {
         var st = runs[i];
         var q5 = sp5[st.sym];
-        var fq5 = st.code !== "EUR" ? sp5[Markets.fxSymbol(st.code)] : null;
+        var pair = Markets.fxPair(st.code, ctx.base);
         var sp = q5 && q5.spark ? q5.spark : NO_SPARK;
         lines.push({
             S: (function (s) { return function (day) { return _stepAt(s, day).S; }; })(st),
@@ -617,7 +620,7 @@ function _fiveDayLines(ctx, runs) {
                     return _num(c) ? c : first;
                 };
             })(st, sp.c.length ? sp.c[0] : NaN),
-            fxSp: fq5 && fq5.spark ? fq5.spark : NO_SPARK,
+            fxSp: pair ? Markets.fxSpark(pair, sp5[pair.symbol]) : NO_SPARK,
             fxPre: (function (s) {
                 return function (day) { return _fxAt(ctx, s.code, Markets.addDays(day, -1)); };
             })(st),

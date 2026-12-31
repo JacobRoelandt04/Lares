@@ -60,6 +60,14 @@ Scope {
         python: root.dir + "/python-stub"
         ledRoot: root.dir
     }
+    // ... and with "auto": the one the machine file names (the runner's)
+    KbdLightSource {
+        id: autoLight
+        live: !root.bare
+        python: root.dir + "/python-stub-auto"
+        brightnessctl: "true"
+        ledRoot: root.dir + "/leds"
+    }
     Component.onCompleted: {
         if (root.bare)
             return;
@@ -104,6 +112,9 @@ Scope {
                 root.check("a stream switched off while the config loads starts nothing", w.indexOf("off") < 0, w.join(" "));
                 root.check("a stream given another command while the config loads starts that one, once", w.filter(x => x === "second").length === 1 && w.indexOf("first") < 0, w.join(" "));
                 root.check("no keyboard light: no helper", w.indexOf("helper") < 0, w.join(" "));
+                root.check("the light of the machine file is watched", autoLight.led === "tpacpi::kbd_backlight"
+                           && w.indexOf("auto:" + root.dir + "/leds/tpacpi::kbd_backlight/brightness_hw_changed") >= 0, autoLight.led + " " + w.join(" "));
+                root.check("... and takes a key", autoLight.adjust(-1) && autoLight.raw === 1 && autoLight.max === 2, autoLight.raw + "/" + autoLight.max);
                 root._late = true;
                 root._tries = 0;
                 return;

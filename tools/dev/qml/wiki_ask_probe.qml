@@ -47,9 +47,28 @@ Window {
         configPath: win.dir + "/wiki.jsonc"
         command: ["sh", "-c", 'echo "$*" >> "$WASK_DIR/tool.log"; case "$1" in batch) sleep 20;; esac', "stub"]
         notifier: notifier
+        modelCommand: ["true"]
         pinClock: true
         nowMs: 1800000000000
         onOpenRequested: tab => win.opened = win.opened.concat([tab])
+    }
+
+    // the same on a machine without a model: nothing to process with, so no question
+    QtObject {
+        id: noModelNotifier
+        property int posts: 0
+        signal action(string key, string id)
+        function notify(key: string, spec: var): void { noModelNotifier.posts++; }
+    }
+    WikiService {
+        stateDir: win.dir + "/state2"
+        cacheDir: win.dir + "/cache2"
+        configPath: win.dir + "/wiki.jsonc"
+        command: ["true"]
+        notifier: noModelNotifier
+        modelCommand: ["false"]
+        pinClock: true
+        nowMs: 1800000000000
     }
 
     readonly property real h: 3600000
@@ -89,6 +108,7 @@ Window {
           check: () => { const a = notifier.asks("discover")[0].spec.actions; return a.length === 3 && a[0].id === "default" && a[1].id === "process" && a[1].label === "Process 30 now" && a[2].id === "later" && a[2].label === "Later"; },
           detail: () => JSON.stringify(notifier.asks("discover")[0].spec.actions) },
         { name: "(settle)", ms: 300 },
+        { name: "without a model nothing is asked", after: 0, check: () => noModelNotifier.posts === 0, detail: () => noModelNotifier.posts + " asks" },
 
         { name: "a body click opens the wiki on the tab and starts nothing", act: () => { win.opened = []; notifier.action("refill-discover", "default"); }, after: 150,
           check: () => JSON.stringify(win.opened) === '["discover"]' && !svc.batch.running && !svc.batchPending && svc.askState.discover.answered === false && svc.askState.discover.later === false,

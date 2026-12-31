@@ -5,6 +5,7 @@ dark, rendered offscreen with that theme in force.
     python3 tools/dev/theme_pair_sheet.py <outdir>                 every theme on disk: <outdir>/sheet_<theme>.png, png/<state>.png, logs/
     THEMES="riso paper" python3 tools/dev/theme_pair_sheet.py <outdir>
     STATES="rest open-weather" ...                                 some of the states below (default: all)
+    THEME_FILES="/path/gruvbox.json"                               these theme files instead (one `themectl import` made), into the copy only
     JOBS=<n> (4)
 
 Ends in THEME_PAIR_SHEET RESULT PASS|FAIL (FAIL: a state drew no picture; its log is named). The world is tools/dev/sheet_render.py's (one
@@ -162,7 +163,10 @@ def inner(out):
             return 1
         open(rel, "w", encoding="utf-8").write(t.replace(old, new))
     SR.apply_holds()
-    themes = (os.environ.get("THEMES") or " ".join(n[:-5] for n in sorted(os.listdir("themes")) if n.endswith(".json"))).split()
+    given = os.environ.get("THEME_FILES", "").split()
+    for f in given:
+        shutil.copy2(f, "themes/")
+    themes = (" ".join(os.path.basename(f)[:-5] for f in given) or os.environ.get("THEMES") or " ".join(n[:-5] for n in sorted(os.listdir("themes")) if n.endswith(".json"))).split()
     states = (os.environ.get("STATES") or " ".join(STATES)).split()
     if "rest" not in states:
         states.insert(0, "rest")

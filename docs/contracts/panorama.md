@@ -244,8 +244,8 @@ is skipped while that window is frozen.
 
 ## 9. Cast (`tools/panorama/lares-cast`, `modules/panorama/data/CastService.qml`)
 
-A cast streams ONE output to a Miracast sink. The tool is Lares' own (`tools/panorama/wfd/`: `link.py` the Wi-Fi, `rtsp.py` the TV's dialogue as a pure state
-machine, `sender.py` the recorder and the encoder, `figures.py`, `session.py` the order of it all; `lares-cast` is the command). What was measured, the law of
+A cast streams ONE output to a Miracast sink or a paired Moonlight client. The Miracast tool is Lares' own (`tools/panorama/wfd/`: `link.py` the Wi-Fi, `rtsp.py` the TV's dialogue as a pure state
+machine, `capture.c` the recorder, `sender.py` the pipeline, `rtp.py` packet delivery, `figures.py`, `session.py` the order of it all; `lares-cast` is the command). What was measured, the law of
 the Wi-Fi card above all: `docs/agent_added_files_and_folders/panorama/CAST.md`. Panorama owns the display (create, rule, place, remove); the tool shows an
 output by name and never creates or removes one.
 
@@ -253,22 +253,43 @@ output by name and never creates or removes one.
 
 | verb | does |
 |---|---|
+| `lares-cast hosts` | Returns Miracast `senderModes`, `watchTV` for a fixed TV, and a `moonlight` device for a paired host on a private LAN. An automatic profile also requires one matching, reachable TV. |
+| `lares-cast start --device moonlight --monitor <output> [--res WxH] [--fps N] [--bitrate 10M] [--audio]` | Starts a view-only Sunshine Desktop with sound off by default. TERM or INT stops the host. |
 | `lares-cast scan [--seconds N=8]` | `{"devices":[{"id":"wfd:<MAC>","name","protocol":"wfd","capable":bool,"note"}]}`; `capable`: its Wi-Fi Display element says it takes a picture |
 | `lares-cast start --device wfd:<MAC> (--monitor <output> \| --stand-in <output>) [--res WxH] [--fps N=30] [--bitrate 8M] [--no-audio] [--audio-device X]` | JSON lines (below) in the foreground until the cast ends or the tool gets TERM / INT. `--monitor`: show this one. `--stand-in`: the output to show is not made yet; the trial takes this one and `want-output` asks for the real one |
 
-On stdin while it runs, an object a line: `{"output": NAME}` (show this one from now on; also the answer to `want-output`), `{"bitrate": "6M"}`. Both restart
+**Moonlight.** The helper `moonlight.py` emits `trial` while starting, `launch` when trying the configured TV
+and `desktop` when waiting for a manual connection. Only Sunshine's client connection event means `streaming`.
+The client requests quality. Only when the chosen LG profile has opted in via `--picture` can the launcher
+update the app's four streaming fields. It waits for the app to leave the running list and checks for one
+numeric entry per key before an atomic replacement with the same group and mode 0660. A successful write
+or match emits `mode` with the requested size and rate. A successful launch without a connection gets
+one further attempt after seven seconds. Stop cancels the waits.
+Missing access or an unknown file format leaves quality to the TV. The host caps bitrate in either case.
+There is no output request, live bitrate command or Miracast stats stream. The host
+exits on disconnect, stop, failure or a 90-second wait at the remote step. A launch failure leaves that step
+available. Setup and pairing are separate terminal actions described in [Panorama](../panorama.md).
+
+**Miracast.** On stdin while it runs, an object a line: `{"output": NAME}` (show this one from now on; also the answer to `want-output`), `{"bitrate": "6M"}`. Both restart
 the encoder only: no pairing. The end of stdin is no order.
 
 `start` events: `{"event":"state","state":"scanning|connecting|negotiating|streaming|stopping|ended"}` (never backwards within an attempt), `{"event":"step","step":<below>}`,
-`{"event":"want-output"}`, `{"event":"mode","width","height","fps"}` (what the TV agreed to), `{"event":"stats",...}` (once a second while it streams: THE FIGURES), `{"event":"hold","ok","why"}`
+`{"event":"want-output"}`, `{"event":"mode","width","height","fps","choices"}` (what the TV agreed to), `{"event":"stats",...}` (once a second while it streams: THE FIGURES), `{"event":"hold","ok","why"}`
 (the roaming lock), `{"event":"lost"}` (a stream that was up is gone and is made again), `{"event":"retry","n":N}` (another pairing follows; the states start again at scanning),
 `{"event":"failed","reason","detail"}`, and last `{"event":"ended","code":N}` (0 after a stop, 1 after a failure). A refusal is `{"event":"error","reason":"monitor|device|usage|scan","detail"}`, exit 2 (1 for `scan`).
+
+The negotiated mode carries `choices` keyed by resolution, then fps, with the maximum Mbit/s for each. Only progressive
+widescreen modes in the baseline profile's CEA, VESA and handheld masks and within its level are listed. The native byte
+alone never enables a mode. The [H.264 limits](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/h264_levels.c)
+are 14 Mbit/s at level 3.1 and 20 at the other levels used here. When available the sender negotiates at least 3.2 so a
+bitrate change can stay on the same link. A retry clears the previous offer. The detail uses the negotiated mode as its
+starting point even when the saved preference asks for more.
 
 THE STEPS. Each has its own deadline and its own second try; the whole way to the first picture ends at 120 s whatever happens (`late`).
 
 | step | within | what | when it fails |
 |---|---|---|---|
-| `trial` | 6 s | the very command line of the cast makes a picture into a port of this machine | `capture`, with the program's own words; the Wi-Fi and the TV were not touched |
+| `trial` | 10 s build, 6 s trial | compile the recorder once in the private cast directory, then send a picture over loopback with the cast's actual pipeline | `capture` before any Wi-Fi or TV changes |
 | `card` | 25 s | the laptop's Wi-Fi is up; a card due for a crash is attached anew (R9); 10 s have passed since the last link to a TV ended (`REST_S`, also one of an earlier run: `link-ended` beside the log) | `wifi`; without R9 the pairing goes on and its crash is not counted as a try |
 | `find` | 15 s | on as soon as the TV is seen | `not-found` |
 | `pair` | 20 s, at once when the link is dropped | the direct link, through NetworkManager, bound to the tool's bus connection: a killed tool leaves no link | `card` and `activation`: one more pairing; `refused`: the end |
@@ -285,7 +306,7 @@ PAIRINGS: 2 in all. A stream that held 60 s has earned the second tries again. N
   the current network's `bssid` in wpa_supplicant's memory: no reconnect, gone at the next connection by itself, so there is no record and nothing to restore. The
   user's own lock is left alone.
 - RIGHTS: Get and Set of wpa_supplicant's properties over D-Bus (`org.lares.cast.conf`) and the start of `lares-wifi-renew.service` (a polkit rule: that unit, that
-  verb, this user, on the active local session). Both are root step R9 of `lares setup`.
+  verb, this user, on the active local session). Both are root step R9 of `lares setup`; on another maker's card it holds the first alone.
 - THE FIGURES: one `stats` a beat (`LARES_CAST_BEAT`, 1 s), on the beat's grid from the moment the stream came up, all of them in one event; nothing before the stream is up, nothing between a lost link and the next stream. A key is there once its figure has been HAD in this cast (no source: no key, ever); a live figure not known right now is null. The tool's cost: ~0.1 % of a core.
 
   | key | what | from |
@@ -299,7 +320,24 @@ PAIRINGS: 2 in all. A stream that held 60 s has earned the second tries again. N
   | `rttMs` | mean round trip of the ICMP echoes of the last 3 s, one a second to the address the stream goes to ("RTP target"); a TV that answered none of the first ten is asked no more | a ping socket (no root) |
   | `signalDbm`, `linkMbps` | the TV's signal here, the rate the card sends at; every 5th beat | `iw dev <group> station dump` (a read: no scan) |
 
-  NOT among them, because it would be untrue: the picture's way to the glass (the TV's own buffer tells nobody), what the TV lost (its RTCP reports go to a port ffmpeg holds and never reads), the Wi-Fi's retries and losses (`tx retries` / `tx failed`: iwlwifi marks every frame of an aggregate it reclaims as delivered).
+  NOT among them, because it would be untrue: the picture's way to the glass (the TV's own buffer tells nobody), what the TV lost (RTCP receiver reports go unread), the Wi-Fi's retries and losses (`tx retries` / `tx failed`: iwlwifi marks every frame of an aggregate it reclaims as delivered).
+- CAPTURE. One `ext-image-copy-capture` session per recorder, on the exact named output. The compositor supplies the physical
+  dimensions and two alternating XRGB or ARGB shared buffers carry the picture to a raw NUT stream. Only a completed buffer
+  can be sent again when damage is late or the image is still. The sender's figures count the resulting encoded frames.
+  The recorder takes the output name, rate, target width and target height. With libswscale 9 or later it converts
+  same-aspect reductions with an even height and a width divisible by 32 to tightly packed YUV420P planes before writing.
+  Reuse the conversion until another copy completes. For other cases send the original BGR0 image. FFmpeg still
+  fits and pads the image as needed. Its input probe is short because the NUT header already describes the frames.
+  Unsupported formats, transforms and missing outputs fail explicitly. Never fall back to per-frame region requests on a
+  scaled display. `tools/dev/cast_capture_probe.sh` checks the wire requests and session destruction at both rates.
+- DELIVERY. Both the local trial and the stream pipe ffmpeg's flushed MPEG-TS to one worker. It sends 1–7 whole TS packets per
+  [RTP datagram](https://www.rfc-editor.org/rfc/rfc2250.html), retaining only a partial 188-byte packet, and sends
+  [sender reports](https://www.rfc-editor.org/rfc/rfc3550.html) when SETUP includes a control port. A keyframe can briefly fill
+  the wireless send queue. The worker waits up to 500 ms for room for the same datagram. A timeout or permanent error ends
+  that sender. At stop the transcript records the longest interval between successful media datagram sends and the
+  start of that gap relative to the sender's first packet. This includes sound when enabled. The `pressure` case in
+  `tools/dev/cast_tool_probe.sh` checks recovery, gap measurement and timeout.
+  `tools/dev/cast_latency.py` compares the last packet of each frame against ffmpeg's RTP muxer on loopback. `--arm` restores the wait and must fail.
 - THE LOG: `~/.local/state/lares/cast/cast.log` (the run before: `cast-prev.log`): the steps, the whole dialogue with the TV, the encoder's command line and last
   words, every event but the figures, and at the end the cast in one line (`average held 754 s, reconnects 0, 29.9 fps, dropped 3, ...`).
 - STOP: TERM or INT ends any step at once; the TV is told, then the encoder, the link and the lock go, in that order. A stop before the picture is no failure.
@@ -308,19 +346,38 @@ PAIRINGS: 2 in all. A stream that held 60 s has earned the second tries again. N
 ### 9.2 The service (`CastService`; `CastMock` has the same surface, scripted)
 
 `live` (false: a host that forgets reaches nothing), `enabled`, `toolPath`, `scanSeconds` | `devices` (facts `{id, name, protocol, capable, note}`), `scanning`, `scanError`, `scan(): bool`
-| `state` (`idle` `connecting` `negotiating` `streaming` `stopping` `failed`; the tool's scanning is `connecting`), `device`, `monitor`, `mode` (`{width,height,fps}` or null), `failure` (`{reason, detail}` or null), `retried`, `step` (the tool's, "" when it has said none)
+| `state` (`idle` `connecting` `negotiating` `streaming` `stopping` `failed`; the tool's scanning is `connecting`), `device`, `monitor`, `mode` (`{width,height,fps,choices}` or null), `failure` (`{reason, detail}` or null), `retried`, `step` (the tool's, "" when it has said none)
 | `stats` (the figures as CastParse.js `figures` keeps them: null, or `{age, reconnects, <the keys had>}`), `holdStats()`, `releaseStats()`: published once a beat ONLY while somebody holds them (CastStats.qml), null otherwise; a lost link and the end blank the live ones and leave the totals; a new cast to the same display keeps the keys with nothing in them
-| `start(deviceId, monitorName, opts): bool` (opts: `res`, `fps`, `bitrate`, `audio: false`, `audioDevice`, `standIn` (with `monitorName` "": the output is asked for later); refused while a cast or a scan runs or while not live), `show(monitorName)` (another output from now on; the answer to `outputWanted`), `setBitrate(rate)`, `stop()`, `clearFailure()` (failed -> idle)
+| `start(deviceId, monitorName, opts): bool` (opts: `res`, `fps`, `bitrate`, `audio`, `audioDevice`, `standIn` (with `monitorName` "": the output is asked for later); refused while a cast or a scan runs or while not live), `show(monitorName)` (another output from now on; the answer to `outputWanted`), `setBitrate(rate)`, `stop()`, `clearFailure()` (failed -> idle)
 | signals `outputWanted` (the TV has set up: make its display and `show` it), `started(deviceId, monitorName)` (the stream is up: first `streaming`), `ended(reason)` (exactly once per accepted start: `"stopped"`, `"failed"`, `"peer-gone"`), and `stateChanged`.
 
 One `start()` is one run of the tool, never restarted (no backoff); the tool's own single retry shows as `retried`. A scan while casting, a cast while scanning and a second start are refused. After `ended` the state is `idle` (stopped) or `failed` (until `clearFailure()` or the next start).
 The reading rules are `CastParse.js` (a pure reducer, shared with the mock; `tools/dev/cast_parse_cases.js`).
+
+**Restarting the shell.** ShellServices sets `handover` for the live service. `lares-cast-session start` gives one cast a
+detached owner and a shell-bound client. They carry only control lines over a Linux abstract socket scoped to the user,
+runtime directory and Hyprland session. Both peers verify the other user's ID. No owner remains at idle.
+An explicit `{"stop":true}` asks the tool to end immediately. Losing the client during a stream leaves 15 seconds for
+`attach`. Losing it during setup or reconnection ends the attempt. The standalone command still owns its stream directly.
+
+When casting becomes available, `CastKeeper` calls `rejoin()` before publishing output names or scanning.
+`ScreenShareWatch` follows `CastService.joining` during that check and Panorama's `castActive` throughout a cast.
+This keeps the notification and idle rules independent of the recorder process name.
+`resume` gives the replacement shell the device, name and current output, followed by the mode if available and the streaming state.
+The same tool continues to publish its figures. `rejoined(false)` resumes ordinary startup on a miss or a two-second timeout.
+The `handoff`, `abandoned` and `orphaned` tool cases exercise both ends of the grace period. CastService cases s14 and s15 check both routes.
+
 Checks: `tools/dev/cast_tool_probe.sh` (the real tool and ffmpeg against a simulated Wi-Fi and TV on a private bus: `fixtures/cast/fake_air.py`), `tools/dev/cast_service_probe.sh` (offscreen, stub tool), `node tools/dev/cast_parse_cases.js [--arms]`.
 
 ## 10. Casting from the Displays view (the engine's cast displays, `CastKeeper.qml`, the chip and the tile)
 
-The user's call: found TVs appear as a PARKED CHIP beside the canvas; a click starts the cast and the TV becomes a NORMAL display tile (drag, scale, mode,
-mirror). Default for a new TV: EXTEND, centred ABOVE the laptop. The whole feature is behind `panorama.jsonc` `"cast": false` (off until the user's own try).
+With `"cast": true` Panorama checks `hosts` alongside Wi-Fi Direct discovery. A paired Moonlight entry
+comes first and keeps its own identity, even when the TV also advertises Miracast. Its cast button interrupts
+discovery via `finishScan()`. A Miracast click waits for discovery to finish. For an automatic profile,
+probe only the selected local address on TCP 9922, twice at most, with no login, wake or app command.
+Check again before starting Sunshine. A manual pairing skips the TV check. Refresh a known fixed TV on
+opening the view, every 12 seconds while open and idle, and on return to idle in the view.
+A handover reclaims the current connector or mirror without launching the app a second time.
 
 ### 10.1 A cast display is a headless output the ENGINE makes
 
@@ -329,7 +386,7 @@ mirror). Default for a new TV: EXTEND, centred ABOVE the laptop. The whole featu
 | output | `LARES-CAST-<n>` (n from 1, the lowest free), a Hyprland headless output made by `hl.exec_cmd("hyprctl output create headless NAME")` (the compositor's child; it is listed a moment later and `monitor.added` applies the resolved setup) and removed by `hyprctl output remove NAME` |
 | identity | `cast:<device id>` (e.g. `cast:wfd:02:AE:00:00:0A:01`), never `headless:<name>`: a setup is remembered PER TV. The Output record carries `castId` (the engine's name -> identity table; the service copies it from the state file's `cast.outputs`); `identityOf` returns it first |
 | kind / label | `portKind` "cast", port word "Cast" (the service labels the display with the TV's name); never DDC (`neverDdc`, `brightnessTarget` kind "none") |
-| default spec | a never-seen cast identity: enabled, mode `1920x1080@60`, scale 1, centred above the laptop (the existing `defaultPosition`: its foot on the laptop's top edge, on top of whatever stands in that column), not mirrored; its stored spec may carry `cast: { res, fps, bitrate, audio }` (the stream's quality; defaults 1920x1080 / 30 / "8M" / audio on) |
+| default spec | Extended above the laptop at scale 1. Miracast uses a 1920×1080@60 desktop with a separate 1080p30 / 8M stream and audio on by default. Moonlight starts at 720p60 / 10M with audio off and matches its desktop to the requested stream. The stored spec carries `cast: { res, fps, bitrate, audio }`. |
 | workspaces | an external like any other: alone it takes 3 and 4. With real externals shown those pick first (one real: 3 to it, 4 to the cast); a stored split always wins |
 | mirror | **A CAST THAT MIRRORS HAS NO OUTPUT** (2026-11-23). `spec.mirror` true on the cast identity is the KEEPER's to read (`mirrorWanted`): it asks the engine for no output and streams the INTERNAL one; switched on while a cast runs, the output is REMOVED between the stop and the start, switched off it is made again. A cast output that exists is never sent `disabled` nor `mirror` (`specOn` / `specMirror` in both twins: `liveDiff`, `ruleOf` / `luaRule`, `splitOf`), because an output that is off or mirrors cannot be removed (`hyprctl output remove`: "output not found", FACT G5) and one switched off in the handler of its own `monitor.added` is a `wl_output` born and gone in milliseconds: every client binding it dies (the 13:38:38 crash: hyprpaper, the browser, the terminals, the shell). The TV is then shown by a STAND-IN display record (`PanoramaStaging.castStandIn`, name `LARES-CAST-0`, `mirrorOf` the laptop, `standIn: true`), so the canvas, the detail and the set's key still know it |
 | toasts / trial | a cast never raises the never-seen "connected" toast, the "disconnected" toast or a keep prompt: starting is the user's click, stopping is the revert. Other foreign headless outputs behave as ever |
@@ -345,13 +402,20 @@ Engine API (by `hyprctl eval`, EngineLink `castOpen` / `castClose` / `castKeep`;
 
 The table (name -> identity) and the kept names live in `$XDG_RUNTIME_DIR/lares/panorama-cast.json`, read back at a reload (a fresh Lua state), so a reload keeps a live cast's output. State file: `cast: { outputs: { name: identity }, keep: [names] }`.
 A cast-named output with no table entry is NO DISPLAY to either reader (the engine's `read_outputs`, the service's `_withDrivers`): a leftover takes no workspace and no tile until the sweep has it. The safety rule of `monitor.removed` does not count a cast output as a screen that is on.
-THE CRASH-SAFE RULE: the engine cannot see the stream, so a cast output nobody keeps is swept: the shell tells it `cast_keep([])` at its start (a restarted shell has no live cast) and after every end.
+The engine cannot see the stream. After checking for a surviving cast, the shell keeps its extended output by name.
+A mirror or idle shell sends `cast_keep([])`, as does the keeper after every end. If no shell returns, the detached
+owner sends the empty list for an abandoned extended output so the engine's normal sweep can remove it.
 
 ### 10.2 The service surface (PanoramaService and PanoramaMock, the same names)
 
-`cast` (the CastService / CastMock; null = no casting; ShellServices hands it over) | `castEnabled` (config `"cast": true` AND `cast !== null` AND the engine active) | `castDevices` (the cast service's devices, `capable` flagged; `[]` while off) | `castState`, `castDevice`, `castFailure`, `castMode` (the cast service's) | `castPhase` (`idle` `opening` `starting` `streaming` `stopping` `restarting`), `castOutput` (the output's name), `castActiveDevice`, `castActive`, `castWorking` (it is being made or made again, the stream not up: from the click until it streams, has failed or was stopped; a lost link, a restart; also a cast something else started on the cast service; never with casting off), `castStats` / `castHoldStats()` / `castReleaseStats()` (the cast service's figures), `castNotice` (`{ device, text }` for 6 s after a cast that did not hold) | `castStatusText(deviceId)` (CastParse `stepText`: "Preparing…" "Looking for the TV…" "Connecting…" "Negotiating…" "Starting the picture…" "Retrying…"; "Casting" "Stopping…" "Restarting…") | `castNoticeFor(deviceId)` | `castNameOf(identity)` | `castStart(deviceId): bool` (a refusal leaves its reason as the device's notice; a start during the popup's scan is ACCEPTED and begins when the scan ends, "Waiting for the scan…") | `castDismissNotice()` | `castMirrored` (the cast has no output: it mirrors), `castDisplayName` (its output, or the stand-in), `castSetMirror(on)` (stores the TV's mirror; the keeper gives the running stream its other output: no trial, no pairing) | `castStop()` | `castQualityOf(name)` | `castApplyQuality(q)` (saves the quality in the setup's spec; a new bitrate goes to the running stream, anything else is ONE stop and ONE start) | `castKeeper`, `configObject` (for probes).
+`cast` (the CastService / CastMock; null = no casting; ShellServices hands it over) | `castEnabled` (config `"cast": true` AND `cast !== null` AND the engine active) | `castDevices` (the cast service's devices, `capable` flagged; `[]` while off) | `castState`, `castDevice`, `castFailure`, `castMode` (the cast service's) | `castPhase` (`idle` `opening` `starting` `streaming` `stopping` `restarting`), `castOutput` (the output's name), `castActiveDevice`, `castActive`, `castWorking` (it is being made or made again, the stream not up: from the click until it streams, has failed or was stopped; a lost link, a restart; also a cast something else started on the cast service; never with casting off), `castStats` / `castHoldStats()` / `castReleaseStats()` (the cast service's figures), `castNotice` (`{ device, text }` for 6 s after a cast that did not hold) | `castStatusText(deviceId)` (CastParse `stepText`: "Preparing…" "Looking for the TV…" "Connecting…" "Negotiating…" "Starting the picture…" "Retrying…"; "Casting" "Stopping…" "Restarting…") | `castNoticeFor(deviceId)` | `castNameOf(identity)` | `castStart(deviceId): bool` (a refusal leaves its reason as the device's notice; a start during the popup's scan is ACCEPTED and begins when the scan ends, "Waiting for the scan…") | `castDismissNotice()` | `castMirrored` (the cast has no output: it mirrors), `castDisplayName` (its output, or the stand-in), `castSetMirror(on)` (stores the TV's mirror; moves the stream to its other output without a layout trial) | `castStop()` | `castQualityOf(name)` | `castApplyQuality(q)` (saves the quality in the setup's spec; only a Miracast bitrate change can be applied without reconnecting) | `castKeeper`, `configObject` (for probes).
 
-`CastKeeper` owns the ORDER of a cast (one per service). THE DISPLAY COMES LAST: finding the TV, pairing and the dialogue touch no display, so workspaces 3 and 4 stay where they are through every try that fails.
+`castSave(device, q, mirror)` edits the setup for the physical displays plus that receiver. `PanoramaStaging.saveCast`
+uses a stand-in to resolve the same identity before connection and during streaming. It repositions neighbours
+on a size change. The stand-in never reaches Hyprland. `CastKeeper.preferences` uses the last successful
+Miracast offer per device from `panorama/receivers.json` or the sender's modes before the first handshake.
+
+`CastKeeper` owns the order. The following Miracast sequence leaves workspaces alone until the TV asks for a picture.
 
 - EXTENDED: `castStart` -> `cast.start(device, "", quality + standIn)` (the stand-in is the internal output) -> `outputWanted` -> `openOutput(identity)` -> the output is LISTED and the resolved setup has LANDED (`liveDiff` of the plan against it says "") -> `keepNames([name])` -> `cast.show(name)` -> `started`. An output that is not there within 10 s (`openWaitMs`) stops the cast ("The display could not be made").
 - MIRRORED (the TV's stored setup says so: `storedFor(identity)`): no `openOutput` at all, `cast.start(device, the internal output, quality)`; `virtual` is true.
@@ -360,12 +424,34 @@ THE CRASH-SAFE RULE: the engine cannot see the stream, so a cast output nobody k
 - THE END (ANY reason) -> `closeOutput(name)` ONCE and `keepNames([])`; the layout falls back to the remaining set by the normal resolve. A failure leaves a notice for 6 s (CastParse `failureText`) and then clears the cast service's failure.
 - A TOOL THAT HANGS: no picture for 150 s (`pictureMs`, over the tool's own 120) stops it, and a stop it does not end within 5 s (`stopMs`) closes the output all the same.
 
-Scan: `cast.scan()` when the view opens and casting is on, at most once per 30 s, never while casting.
+Moonlight Extend opens the output first and waits for the resolved plan to land before starting Sunshine.
+Mirror names the enabled internal output directly. Switching or applying picture changes reconnects once.
+An extended quality change reuses the same connector. Losing the capture source stops Moonlight.
+For automatic Moonlight on Wi-Fi, watch the bound interface's wpa_supplicant state on D-Bus.
+The observation is read-only. Only a client disconnect within 8 s of an interruption during
+streaming can spend the single recovery attempt. A scan alone does nothing. Emit `lost`, wait
+up to 6 s for association, and check the same supplicant network object, route, IPv4 address
+and selected TV before `retry`. Reopen only a still-running Moonlight app. Keep Sunshine and
+the output alive, with a 20 s recovery budget and no manual fallback. The next `streaming`
+resumes the existing cast. Stop, sleep and loss of the source still cancel it.
+See `tools/dev/moonlight_probe.py` for the private-bus cases.
+For both routes the sleep watcher requests a stop before suspend and again on resume if needed.
+Automatic discovery on opening the view is limited to once every 30 s. `rescan()` skips that interval.
+Both paths refuse overlapping scans or scanning during a cast.
 There is no keep trial anywhere in a cast's start.
 
 ### 10.3 The popup
 
-`CastChip` (one per capable device not being cast) sits in the parked row; the row's height `castRowHeight` is reserved while a device is listed, so the confirm step (the honest line "Wi-Fi can drop for a few seconds." and **Cast**) opens in place with nothing moving. Leaving the chip or Escape puts it back. While it connects the chip shows the cast's words and the TV is no tile yet; once the stream is up the TV is a normal tile with a cast mark and its name and the chip is gone. Its detail (`DisplaySettings`) has a Cast block: the state line with the mode (the caption's note is how long it streams, and "reconnected once"), **Stop casting**, the stream's figures (`CastFigures`: two columns, built only for a cast display, it holds the figures while it exists; one that is not known right now is "–"), resolution / frame rate / bitrate / sound as a DRAFT until **Apply to stream**; no brightness, VRR, bit depth, colour or On; Mirror stays, and for a cast it acts at once (`castSetMirror`: no Apply, no keep toast); a detail open on the cast follows its display to its new name (`PanoramaPopup._castName`). A click on a chip that shows a notice dismisses it and opens the confirm step. With casting off nothing here exists (no chip, no scan, no engine call; the popup's picture is the same).
+The refresh icon stays accessible even with an empty list. It spins and disables itself only during discovery.
+`ScriptModel` keeps each `CastChip` by receiver id. The cards share the display tiles’ float clock.
+Refresh or Stop sits at the right end of the Cast divider. The cast icon starts immediately. The name and mode
+select `cast:<id>` in `DisplaySettings`, where picture and mirror choices save immediately.
+A `SwapCurtain` covers the controls while the receiver changes. Switches snap to its saved values underneath.
+The chip shows progress or failure. A connected TV becomes a normal tile with a cast mark. An open detail
+follows it across connector changes. The stop icon stays in the heading. The live detail adds **Stop casting**,
+a draft until **Apply to stream**, and Miracast figures only when available. Mirror acts immediately.
+The cast tile offers scale and workspace assignment when extended. Brightness, VRR, bit depth, colour and
+rotation are absent. Turning casting off hides all of this and skips scans.
 Checks: `node tools/dev/panorama_cases.js --arms`, `lua tools/dev/panorama_cases.lua --arms` (the cast cases), `tools/dev/panorama_engine_env_probe.sh` (cast section), `tools/dev/panorama_service_probe.sh` (second harness `panorama_cast_probe.qml`), `tools/dev/panorama_ui_probe.sh` (second harness `panorama_cast_ui_probe.qml`).
 
 ### 10.4 The bar's glyph while a cast is being made

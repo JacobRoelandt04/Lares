@@ -4,6 +4,7 @@
     python3 tools/dev/themectl_cases.py                 the cases against this tree           last line THEMECTL_CASES RESULT PASS|FAIL
     ARM=<name> python3 tools/dev/themectl_cases.py      one fault patched into a COPY of tools/theme; the check it names must FAIL
     ARM=all python3 tools/dev/themectl_cases.py         every arm in turn                       last line THEMECTL_CASES ARMS PASS|FAIL
+    ONLY=c8,c33 python3 tools/dev/themectl_cases.py     these groups alone (a full run is three such runs side by side, an arm its checks' groups)
     THEMECTL_TREE=<dir>                             run against another tree (a tools/theme + themes + Theme.qml copy)
     THEMECTL_SHAPE=post                             every group on the desktop AFTER the switch-over, to find what depends on the
                                                     desktop's shape: the FAILs are the groups sandbox() says are pinned to "pre"
@@ -14,6 +15,7 @@ stubs, keyfile gsettings. Nothing here reads the user's real files: a test seede
 changes shape (nine checks went red when the user ran `themectl install && migrate && apply`). The run ends with the proof that
 nothing outside the sandbox changed (`THEMECTL_OUTSIDE ...`).
 """
+import concurrent.futures
 import contextlib
 import importlib.machinery
 import importlib.util
@@ -491,11 +493,26 @@ def c8():
     check("C8.gsettings-failure", ls["t3"].startswith("FAIL") and "gsettings" in ls["t3"], ls["t3"])
     check("C8.the-others-carry-on", ls["t2"].startswith("ok") and ls["t4"].startswith("ok"))
     check("C8.exit-status-counts-the-fails", rc == 2, rc)
-    # a reload that fails, one that answers with an error text, a pkill that matched nothing
+    # what the machine does not have is said and is no failure: the program a target is for, the program that tells it
+    root = sandbox()
+    write_targets(root, [
+        {"name": "t1", "type": "link", "program": "no-such-program", "target": "/nowhere/x", "output": "${XDG_CONFIG_HOME}/x/a"},
+        {"name": "t2", "type": "file", "template": "kitty-current-theme.conf", "output": "${XDG_CONFIG_HOME}/x/b", "reload": {"argv": ["no-such-pkill"], "when": "always"}},
+        {"name": "t3", "type": "command", "argv": ["no-such-tool"]},
+        {"name": "t4", "type": "link", "program": "python3", "target": "/nowhere/x", "output": "${XDG_CONFIG_HOME}/x/c"}])
+    rc, out, _ = ctl(root, "apply")
+    ls = lines_of(out)
+    check("C8.a-program-that-is-not-installed-is-said-and-is-no-fail", rc == 1 and ls["t1"].startswith("ok") and "no-such-program is not installed" in ls["t1"]
+          and ls["t3"].startswith("ok") and "no-such-tool is not installed" in ls["t3"], out[-400:])
+    check("C8.a-reload-without-its-program-still-writes-the-file", ls["t2"].startswith("ok") and "no-such-pkill is not installed" in ls["t2"]
+          and os.path.exists(root + "/home/.config/x/b"), ls["t2"])
+    check("C8.a-fault-of-an-installed-program-stays-a-fail", ls["t4"].startswith("FAIL"), ls["t4"])
+    # a reload that fails, one that answers with an error text, no process to tell
     for env, tgt, want, name in [({"STUB_HYPRCTL_RC": "7"}, "hyprland", "FAIL", "reload-exit-status"),
                                  ({"STUB_HYPRCTL_OUT": "lua: attempt to call a nil value"}, "hyprland", "FAIL", "reload-answer-text"),
-                                 ({"STUB_PKILL_RC": "1"}, "kitty", "ok", "pkill-nothing-running-is-ok"),
-                                 ({"STUB_PKILL_RC": "2"}, "kitty", "FAIL", "pkill-error-is-a-fail")]:
+                                 ({"STUB_PIDS": ""}, "kitty", "ok", "nothing-running-is-ok"),
+                                 ({"STUB_PIDS": "", "STUB_PGREP_RC": "2"}, "kitty", "FAIL", "pgrep-error-is-a-fail"),
+                                 ({"STUB_KILL_RC": "2"}, "kitty", "FAIL", "kill-error-is-a-fail")]:
         root = sandbox()
         rc, out, _ = ctl(root, "toggle", extra=env)
         ln = lines_of(out)[tgt]
@@ -646,6 +663,229 @@ def MOD_theme_source(root, name):
         return MOD.theme_files(MOD.Paths())[name]
 
 
+# =========================================================================================================== C34 kitty, one by one
+
+def c34():
+    """A kitty that listens gets the colours over its socket; any other, or one that does not answer, gets the reload signal."""
+    root = sandbox()
+    run = root + "/run"
+    os.makedirs(run, exist_ok=True)
+    open(run + "/kitty-11", "w").close()
+    conf = home(root) + "/.config/kitty/current-theme.conf"
+    env = {"STUB_PIDS": "11 12", "XDG_RUNTIME_DIR": run}
+    calls = lambda name: [c[1:] for c in sbx.stublog(root) if c[0] == name]
+    rc, out, _ = ctl(root, "toggle", extra=env)
+    colours = ["@", "--to", "unix:%s/kitty-11" % run, "set-colors", "--all", "--configured", conf]
+    check("C34.the-one-that-listens-gets-the-colours", calls("kitten") == [colours], calls("kitten"))
+    check("C34.only-the-other-gets-the-signal", calls("kill") == [["-USR1", "12"]], calls("kill"))
+    check("C34.the-line-says-which", "1 told over their socket, 1 by kill -USR1" in lines_of(out)["kitty"], lines_of(out)["kitty"])
+    rc, out, _ = ctl(root, "toggle", extra=dict(env, STUB_KITTEN_RC="1"))
+    check("C34.no-answer-falls-back-to-the-signal", rc == 0 and calls("kill")[-1] == ["-USR1", "11", "12"], calls("kill"))
+    kc = home(root) + "/.config/kitty/kitty.conf"
+    _, out, _ = ctl(root, "doctor")
+    check("C34.doctor-names-the-missing-lines", re.search(r"^note +kitty .*listen_on unix:.*auto_reload_config -1", out, re.M) is not None, out[-400:])
+    with open(kc, "a") as f:
+        f.write("\nallow_remote_control yes\nlisten_on unix:${XDG_RUNTIME_DIR}/kitty\nauto_reload_config -1\n")
+    _, out, _ = ctl(root, "doctor")
+    check("C34.doctor-is-quiet-once-it-is-there", "listen_on" not in out, out[-400:])
+
+
+def c35():
+    """Which programs follow the theme: none until its owner says so (`ask`, `add`), and every write is shown and asked first."""
+    root = sandbox()
+    h = home(root)
+    conf, kitty = h + "/.config/quickshell/config/theme.jsonc", h + "/.config/kitty/kitty.conf"
+    os.makedirs(os.path.dirname(conf), exist_ok=True)
+    plain = rd(kitty).replace("include current-theme.conf\n", "")
+    with open(kitty, "w") as f:
+        f.write(plain)
+
+    def go(*args, say="", path=None):
+        env = dict(sbx.env_of(root), THEMECTL_TARGETS="", XDG_DATA_DIRS=root + "/sysdata", **({"PATH": path} if path else {}))
+        r = subprocess.run(["python3", THEMECTL] + list(args), env=env, input=say, capture_output=True, text=True, timeout=60)
+        return r.returncode, r.stdout + r.stderr
+    before = tree_state(root)
+    rc, out = go("apply")
+    ls = lines_of(out)
+    ran = sorted(n for n, l in ls.items() if "does not follow the theme" not in l)
+    check("C35.the-first-apply-touches-no-program", rc == 0 and ran == ["lares", "wallpaper"] and rd(kitty) == plain
+          and {k for k in set(before) ^ set(tree_state(root)) if not k.startswith((".config/theme", ".local"))} == set(), (rc, ran))
+    ps = {a["name"]: a for a in json.loads(go("programs", "--json")[1])}
+    check("C35.gtk-is-one-program", "gtk" in ps and "libadwaita" not in ps and "lares" not in ps and "wallpaper" not in ps and all(a["says"] for a in ps.values()), sorted(ps))
+    rc, out = go("add", "kitty", say="n\n")
+    check("C35.add-shows-both-lines-and-a-no-writes-nothing", rc == 1 and '"kitty": true' in out and "+include current-theme.conf" in out and rd(conf) is None and rd(kitty) == plain, (rc, out[-500:]))
+    rc, out = go("add", "kitty", say="y\n")
+    check("C35.add-writes-them-and-switches-it-on", rc == 0 and '"targets": {' in (rd(conf) or "") and "include current-theme.conf" in rd(kitty)
+          and re.search(r"^ok +kitty +wrote", out, re.M) is not None and "btop" not in lines_of(out), (rc, out[-500:]))
+    ls = lines_of(go("diff")[1])
+    check("C35.only-that-one-follows", "does not follow" not in ls["kitty"] and "does not follow" in ls["btop"] and "does not follow" in ls["gtk"], (ls["kitty"], ls["btop"]))
+    rc, out = go("add", "kitty")
+    check("C35.a-second-add-has-nothing-to-write", rc == 0 and "nothing to write" in out, out[-300:])
+    # ask: only what is here and has no answer; what was not reached before q stays unasked
+    here = [n for n, a in ps.items() if a["here"] and n != "kitty"]
+    rc, out = go("ask", say="y\n\nq\ny\n")
+    said = MOD._jsonc_lib().loads(rd(conf))["targets"]
+    check("C35.ask-takes-yes-enter-is-no-and-q-stops", len(here) > 2 and said == {"kitty": True, here[0]: True, here[1]: False} and "kitty:" not in out, (here, said, out[-300:]))
+    rc, out = go("ask", say="q\n")
+    check("C35.asked-once", ps[here[0]]["title"] + ":" not in out and ps[here[2]]["title"] + ":" in out, out[-400:])
+    # a part of a program can be left out by its own name
+    with open(conf, "w") as f:
+        f.write('{ "targets": { "gtk": true, "gnome-accent": false } }')
+    ls = lines_of(go("diff")[1])
+    check("C35.a-part-can-be-left-out", all("does not" not in ls[n] and "off in" not in ls[n] for n in ("gtk", "libadwaita", "gtk3-ini")) and "off in theme.jsonc" in ls["gnome-accent"], ls)
+    # with no theme.jsonc: a new one, unless the shell's own file already has a theme block
+    os.remove(conf)
+    main = os.path.dirname(conf) + "/lares.jsonc"
+    had = rd(main)
+    for text, where in (('{ "font": "Inter" }', conf), ('{ "theme": { "mode": "x" } }', main)):
+        with open(main, "w") as f:
+            f.write(text)
+        go("add", "btop", "--yes")
+        check("C35.the-first-answer-goes-to-%s" % os.path.basename(where), '"btop": true' in (rd(where) or "") and ('"btop"' in (rd(main) or "")) == (where == main), (rd(conf), rd(main)))
+        if os.path.exists(conf):
+            os.remove(conf)
+    os.remove(main)
+    if had is not None:
+        with open(main, "w") as f:
+            f.write(had)
+    # drop: off, and the program's own file comes back
+    mine = rd(h + "/.config/starship.toml")
+    go("add", "starship", "--yes")
+    themed = rd(h + "/.config/starship.toml")
+    rc, out = go("drop", "starship", "--yes")
+    check("C35.drop-puts-its-own-file-back", rc == 0 and themed != mine and rd(h + "/.config/starship.toml") == mine and '"starship": false' in rd(conf), (rc, out[-400:]))
+    # a program Lares does not know: one small file
+    rc, out = go("add", "foot")
+    check("C35.an-unknown-program-names-the-file-to-write", rc == 100 and "/.config/theme/targets/foot.json" in out, (rc, out))
+    os.makedirs(h + "/.config/theme/targets")
+    os.makedirs(h + "/.config/theme/templates", exist_ok=True)
+    with open(h + "/.config/theme/templates/foot.ini", "w") as f:
+        f.write("background={{surface|hex}}\n")
+    with open(h + "/.config/theme/targets/foot.json", "w") as f:
+        f.write('{ // mine\n "template": "foot.ini", "output": "${XDG_CONFIG_HOME}/foot/theme.ini", "says": "its colours" }')
+    with open(h + "/.config/theme/targets/bad.json", "w") as f:
+        f.write('{ "template": "x" }')
+    rc, out = go("add", "foot", "--yes")
+    check("C35.a-small-file-teaches-it", rc == 0 and re.fullmatch(r"background=[0-9A-Fa-f]{6}\n", rd(h + "/.config/foot/theme.ini") or "") is not None, (rc, out[-400:]))
+    rc, out = go("doctor")
+    check("C35.a-file-that-cannot-be-used-is-said-and-stops-no-other", re.search(r"^FAIL +bad .*needs \"template\" and \"output\"", out, re.M) is not None and re.search(r"^ok +foot", out, re.M) is not None, out[-600:])
+    rc, out = go("add", "libadwaita")
+    check("C35.a-part-is-not-added-by-itself", rc == 100 and 'part of "gtk"' in out, out)
+
+
+def c37():
+    """A machine that is not Arch, and somebody who tries GTK and leaves it again."""
+    def system(text):
+        root = sandbox()
+        with open(root + "/os-release", "w") as f:
+            f.write(text)
+        return root
+    for name, text, glyph in (("ubuntu", "ID=ubuntu\nID_LIKE=debian\n", "\uf31b"), ("a-debian-of-another-name", 'ID=raspbian\nID_LIKE="debian"\n', "\uf306"),
+                              ("tumbleweed", 'ID="opensuse-tumbleweed"\nID_LIKE="opensuse suse"\n', "\uf314"), ("one-nobody-knows", "ID=mine\n", "\uf31a"), ("arch", "ID=arch\n", "\uf303")):
+        root = system(text)
+        ctl(root, "apply", "--only", "starship")
+        said = rd(home(root) + "/.config/starship.toml") or ""
+        check("C37.the-prompt-wears-the-mark-of-%s" % name, "[ %s  ](fg:90 bg:89)" % glyph in said and "systemGlyph" not in said, said[:400])
+    root = system("ID=debian\n")
+    off = {"THEMECTL_TARGETS": "", "XDG_DATA_DIRS": root + "/none"}
+    rc, out, _ = ctl(root, "programs", extra=off)
+    rc2, out2, err2 = ctl(root, "add", "fastfetch", extra=off)
+    check("C37.the-logos-of-arch-are-for-arch", re.search(r"^fastfetch +the logos Lares has for it are those of Arch$", out, re.M) is not None and rc2 == 100 and "those of Arch" in out2 + err2, (out, rc2, out2, err2))
+    rc, out, _ = ctl(root, "packages", extra=off)
+    check("C37.no-other-system-is-given-archs-commands", rc == 0 and "pacman" not in out and "yay" not in out and "Tokyonight-Light" in out, out[-600:])
+    # their own look, and back to it
+    look = ("gtk-theme", "icon-theme", "color-scheme", "accent-color")
+    def now():
+        return [sbx.run(root, ["gsettings", "get", "org.gnome.desktop.interface", k]).stdout.strip() for k in look]
+    for k, v in zip(look, ("Yaru-olive", "Yaru", "prefer-dark", "slate")):
+        sbx.run(root, ["gsettings", "set", "org.gnome.desktop.interface", k, v])
+    before, files = now(), content_state(root)
+    for mode in ("light", "dark"):
+        ctl(root, "set", "eva", mode, "--only", "gtk,gnome-accent,gtk3-ini,gtk4-ini,nwg-look")
+    mine = now()
+    rc, out, _ = ctl(root, "restore", "gtk", "gnome-accent", "gtk3-ini", "gtk4-ini", "nwg-look")
+    own = lambda st: {k: v for k, v in st.items() if "glib-2.0" not in k and ".config/theme" not in k}
+    check("C37.who-leaves-has-their-own-look-back", rc == 0 and mine[0] == "'Adwaita-dark'" and mine[3] != before[3] and now() == before == ["'Yaru-olive'", "'Yaru'", "'prefer-dark'", "'slate'"]
+          and own(content_state(root)) == own(files), (rc, mine, now(), [k for k in files if own(files).get(k) != own(content_state(root)).get(k)], out))
+
+
+def c36():
+    """`import`: a base16 scheme becomes a pair that every target can use, and matugen's templates and config work as they are."""
+    root = sandbox()
+    h = home(root)
+    mine = root + "/dl"
+    os.makedirs(mine + "/t")
+    greys = ["1d2021", "3c3836", "504945", "665c54", "bdae93", "d5c4a1", "ebdbb2", "fbf1c7"]
+    hues = ["fb4934", "fe8019", "fabd2f", "b8bb26", "8ec07c", "83a598", "d3869b", "d65d0e"]
+
+    def scheme(f, name, cols, old=False):
+        with open(mine + "/" + f, "w") as fh:
+            fh.write(('scheme: "%s"\n' if old else 'system: "base16"\nname: "%s"\npalette:\n') % name
+                     + "".join('%sbase%02X: "%s%s" # a word\n' % ("" if old else "  ", i, "" if old else "#", c) for i, c in enumerate(cols)))
+    scheme("a.yaml", "Test dark, hard", greys + hues)
+    scheme("b.yml", "Test light", greys[::-1] + hues, old=True)
+    rc, out, err = ctl(root, "import", mine + "/a.yaml")
+    f = h + "/.config/theme/themes/test-dark-hard.json"
+    doc = jl(f)
+    check("C36.a-scheme-becomes-a-theme", rc == 0 and doc.get("dark", {}).get("surface") == "#1D2021" and doc["dark"]["error"] == "#FB4934" and doc["dark"]["ansiGreen"] == "#B8BB26", (rc, out, err))
+    pg = _pairgen()
+    for mode in MOD.MODES:
+        c = pg.resolved(doc[mode]) if doc.get(mode) else {}
+        check("C36.%s.it-reads-and-its-group-tabs-stand-apart" % mode, bool(c) and pg.contrast(c["textMuted"], c["surface"]) >= 4.5 and min(pg.contrast(c[k], c["surface"]) for k in ("error", "ok", "spill")) >= 3
+              and pg.de2000(c["hyprGroupTab"], c["hyprBorderActive"]) >= 25 and (pg.luminance(c["surface"]) > 0.5) == (mode == "light"), doc.get(mode, {}).get("surface"))
+        rc, out, _ = ctl(root, "set", "test-dark-hard", mode)
+        ls = lines_of(out)
+        check("C36.%s.every-target-takes-it" % mode, rc == 0 and all(l.startswith("ok") for l in ls.values()) and "test-dark-hard-%s.theme" % mode in ls["btop"]
+              and os.path.isfile(h + "/.config/btop/themes/test-dark-hard-%s.theme" % mode), [l for l in ls.values() if not l.startswith("ok")])
+    rc, out, err = ctl(root, "import", mine + "/a.yaml")
+    check("C36.a-theme-that-is-there-is-not-written-over", rc == 100 and "--replace" in out + err, (rc, out, err))
+    rc, out, _ = ctl(root, "import", mine + "/a.yaml", mine + "/b.yml", "--name", "Both")
+    doc = jl(h + "/.config/theme/themes/both.json")
+    check("C36.two-schemes-are-the-two-modes", rc == 0 and doc.get("light", {}).get("surface") == "#FBF1C7" and doc["dark"]["surface"] == "#1D2021" and "made from the other" not in doc["note"], (rc, out))
+    with open(mine + "/bad.yaml", "w") as fh:
+        fh.write("name: x\nbase00: '#12'\n")
+    rc, out, err = ctl(root, "import", mine + "/bad.yaml")
+    check("C36.what-is-no-scheme-is-refused", rc == 100 and "is no base16 scheme" in out + err, (rc, out, err))
+
+    # matugen: its colours, filters, loops; then its config, as it is
+    b = MOD._borrow()
+    with in_env(root):
+        eva = MOD.load_theme(MOD.Paths(), "eva")
+    tok = {m: eva.mode_values(m)[0] for m in MOD.MODES}
+    acc = {m: MOD.fmt_colour(tok[m]["accent"], "") for m in MOD.MODES}
+    r = lambda t, mode="light": b.render(t, tok, mode)
+    check("C36.the-colour-of-a-mode", r("{{colors.primary.default.hex}} {{ colors.primary .dark.hex_stripped }}") == "%s %s" % (acc["light"].lower(), acc["dark"][1:].lower())
+          and r("{{colors.primary.default.hex}}", "dark") == acc["dark"].lower(), r("{{colors.primary.default.hex}}"))
+    c = b.Colour((30 / 255, 108 / 255, 77 / 255), 1.0, "rgb")
+    lit = lambda f, *a: b._filter(c, f, list(a)).text()
+    check("C36.the-filters-count-as-matugen-does", (lit("lighten", "20.0"), lit("auto_lightness", "20"), lit("lighten", "-20"), lit("lighten", "301")) ==
+          ("rgb(52, 188, 134)", "rgb(52, 188, 134)", "rgb(8, 28, 20)", "rgb(255, 255, 255)"), (lit("lighten", "20.0"), lit("lighten", "-20")))
+    c.fmt = "rgba"
+    check("C36.alpha-and-replace", lit("set_alpha", "0.35") == "rgba(30, 108, 77, 0.35)" and b._filter(c, "replace", ["rgba(", ""]) == "30, 108, 77, 1)", lit("set_alpha", "0.35"))
+    loop = r('<* for name, value in base16 *>{{name}}={{value.default.hex}}<* if {{ loop.last }} *>.<* else *>,<* endif *><* endfor *>')
+    check("C36.a-loop-with-an-if-in-it", re.fullmatch(r"(base0[0-9a-f]=#[0-9a-f]{6},){15}base0f=#[0-9a-f]{6}\.", loop) is not None, loop)
+    for t, word in (("\n{{colors.nosuch.default.hex}}", "line 2"), ("{{colors.primary.default.hex | blend: 1}}", "blend"), ("<* for a, b in colors *>x", "endfor")):
+        try:
+            got = r(t)
+        except b.BorrowError as e:
+            got = "!" + str(e)
+        check("C36.what-it-cannot-do-is-said.%s" % word.replace(" ", "-"), got.startswith("!") and word in got, got)
+    with open(mine + "/t/foot.ini", "w") as fh:
+        fh.write("[colors]\nbackground={{colors.surface.default.hex_stripped}}\n")
+    with open(mine + "/t/plain", "w") as fh:
+        fh.write("nothing\n")
+    with open(mine + "/config.toml", "w") as fh:
+        fh.write("[config]\n[templates.foot]\ninput_path = 't/foot.ini'\noutput_path = '~/.config/foot/colours.ini'\npost_hook = 'echo ran >> %s/hook'\n"
+                 "[templates.kitty]\ninput_path = 't/foot.ini'\noutput_path = '~/k'\n[templates.plain]\ninput_path = 't/plain'\noutput_path = '~/p'\n" % root)
+    ctl(root, "set", "eva", "light")
+    rc, out, err = ctl(root, "import", mine + "/config.toml", "--yes")
+    want = "[colors]\nbackground=%s\n" % MOD.fmt_colour(tok["light"]["surface"], "hex").lower()
+    check("C36.a-matugen-config-is-taken-as-it-is", rc == 0 and rd(h + "/.config/foot/colours.ini") == want and rd(root + "/hook") == "ran\n", (rc, out, err, rd(h + "/.config/foot/colours.ini")))
+    check("C36.what-lares-has-itself-and-what-is-no-template-are-left-out", "kitty: left out" in out and "plain: left out" in out and not os.path.exists(h + "/k") and not os.path.exists(h + "/p"), out)
+    rc, out, err = ctl(root, "import", mine + "/t/foot.ini", "--name", "Other", "--to", h + "/.config/other/c.ini", "--yes")
+    check("C36.one-template", rc == 0 and rd(h + "/.config/other/c.ini") == want, (rc, out, err))
+
+
 # =========================================================================================================== C10 the lock
 
 def c10():
@@ -654,7 +894,7 @@ def c10():
     # a known state whatever the fixture holds: the case does not depend on the fixture's mode
     open(h + "/.config/theme/state.json", "w").write('{\n  "theme": "eva",\n  "mode": "light"\n}\n')
     # a slow reload keeps the first run busy; the lock file must be HELD while it works
-    slow = root + "/bin/pkill"
+    slow = root + "/bin/pgrep"
     open(slow, "w").write("#!/bin/sh\nsleep 1.5\nexit 0\n")
     os.chmod(slow, 0o755)
     import fcntl
@@ -914,6 +1154,8 @@ def one_liner_kept():
     for d, rel in (("btop", ".config/btop/themes/"), ("fastfetch", ".config/fastfetch/")):
         for n in os.listdir(os.path.join(TREE, "tools/theme", d)):
             out[rel + n] = "absent"
+    for n in ("archlogo_evalight.png", "archlogo_evadark.png"):          # the fixture desktop has its own, newer ones: they stay, nothing to keep
+        del out[".config/fastfetch/" + n]
     return out
 
 
@@ -923,7 +1165,7 @@ def c17():
     before = content_state(sandbox("pre"))
     root = sandbox("post")
     h = home(root)
-    kept = lambda: {os.path.relpath(p, h): e.get("kind") for p, e in jl(h + "/.config/theme/backup/manifest.json").items()}
+    kept = lambda: {os.path.relpath(p, h): e.get("kind") for p, e in jl(h + "/.config/theme/backup/manifest.json").items() if e.get("kind") != "value"}
 
     def differ(got, want):
         return (sorted(set(got) ^ set(want)), [k for k in got if k in want and got[k] != want[k]])
@@ -952,7 +1194,6 @@ def c17():
 
 PROGRAM_TOKENS = ("hyprBorderActive", "hyprBorderInactive", "hyprBorderLocked", "hyprGroupTab", "lockBorder", "lockIncorrect",
                   "starshipRamp0", "starshipRamp1", "starshipRamp2", "starshipRamp3")
-USER_LOGOS = ("archlogo_evalight.png", "archlogo_evadark.png", "archlogo_everforest.png", "archlogo_gruvbox.png")   # in the user's own fastfetch dir
 BTOP_KEYS = ("main_bg main_fg title hi_fg selected_bg selected_fg inactive_fg graph_text meter_bg proc_misc cpu_box mem_box net_box proc_box div_line "
              "temp_start temp_mid temp_end cpu_start cpu_mid cpu_end free_start free_mid free_end cached_start cached_mid cached_end available_start "
              "available_mid available_end used_start used_mid used_end download_start download_mid download_end upload_start upload_mid upload_end "
@@ -989,9 +1230,6 @@ def c21():
     vsc = _vscode_themes()
     root = sandbox("post")
     h = home(root)
-    for n in USER_LOGOS:                                    # the user's own logos (empty stand-ins: a link only needs the file to exist)
-        if not os.path.exists(h + "/.config/fastfetch/" + n):
-            open(h + "/.config/fastfetch/" + n, "w").close()
     # What a pair falls back to is what the machine it was made on has installed. A machine with fewer than half of the GTK fallbacks is another
     # one (the desktop, 2026-11-22: 2 of 16): the installed names are not judged there, `themectl doctor` says what is missing.
     gtk_dirs = ("/usr/share/themes", os.path.expanduser("~/.themes"), os.path.expanduser("~/.local/share/themes"))
@@ -1027,7 +1265,7 @@ def c21():
             bt = a.get("btopTheme", "")
             bt_file = bt if os.path.isabs(bt) else TREE + "/tools/theme/btop/" + bt
             logo = a.get("fastfetchLogo", "")
-            logo_ok = logo in USER_LOGOS or os.path.isfile(TREE + "/tools/theme/fastfetch/" + logo)
+            logo_ok = os.path.isfile(TREE + "/tools/theme/fastfetch/" + logo)
             vs_last = a.get("vscodeTheme")                     # a list ends with the fallback: that one must be installed
             vs_last = vs_last[-1] if isinstance(vs_last, list) and vs_last else vs_last
             vs_ok = not own or vsc is None or vs_last in vsc
@@ -1096,8 +1334,8 @@ def c22():
 
 def c18():
     """The `vscode` target (R3, "Vscode does not change"): `workbench.colorTheme` follows the mode, by an edit of the settings.json TEXT --
-    the file has comments, a trailing comma and a same-named key inside another object, and none of that may move -- and nothing about
-    the file is kept for `restore`."""
+    the file has comments, a trailing comma and a same-named key inside another object, and none of that may move -- and `restore` puts
+    back that one value and nothing else of the file."""
     root = sandbox()
     h = home(root)
     sj = h + "/.config/Code/User/settings.json"
@@ -1112,11 +1350,14 @@ def c18():
     check("C18.the-same-mode-again-writes-nothing", rc == 0 and os.stat(sj).st_mtime_ns == m0 and "unchanged" in out, (rc, out[:200]))
     rc, out, _ = ctl(root, "set", "eva", "light", "--only", "vscode")
     check("C18.light-puts-the-file-back-byte-for-byte", rc == 0 and rd(sj) == orig, (rc, out[:200]))
-    # nothing kept: the user's long-lived file is not what `restore` puts back
     check("C18.the-file-is-not-kept-for-restore", sj not in jl(h + "/.config/theme/backup/manifest.json"), jl(h + "/.config/theme/backup/manifest.json").keys())
     rc, out, _ = ctl(root, "set", "eva", "dark", "--only", "vscode")
+    since = "{ // written since\n" + rd(sj).split("\n", 1)[1]
+    open(sj, "w").write(since)
     rc2, out2, _ = ctl(root, "restore", "vscode")
-    check("C18.restore-leaves-it-alone", rc2 == 0 and rd(sj) == dark, (rc2, out2[:200]))
+    check("C18.restore-puts-the-value-back-and-keeps-what-was-written-since", rc2 == 0 and rd(sj) == since.replace('"Eva Dark Bold",', '"Eva Light Bold",', 1), (rc2, out2[:200], rd(sj)))
+    ctl(root, "set", "eva", "dark", "--only", "vscode")
+    dark = rd(sj)
     # --dry-run says what it would do and writes nothing
     rc, out, _ = ctl(root, "diff", "eva", "light", "--only", "vscode")
     check("C18.diff-shows-the-change-and-writes-nothing", rc == 0 and rd(sj) == dark and "would set" in out and 'Eva Light Bold' in out, (rc, out[:400]))
@@ -1150,6 +1391,25 @@ def c18():
     os.remove(h + "/.config/Code/User/settings.json")
     rc, out, _ = ctl(root, "set", "eva", "dark", "--only", "vscode")
     check("C18.no-settings-file-is-no-failure-and-none-is-made", rc == 0 and "skipped" in out and not os.path.exists(h + "/.config/Code/User/settings.json"), (rc, out[:300]))
+    # another build of it, and a VS Code without the theme's extension: a theme it has built in, light or dark
+    root = sandbox()
+    h = home(root)
+    os.remove(h + "/.config/Code/User/settings.json")
+    others = [h + "/.config/%s/User/settings.json" % x for x in ("Code - OSS", "VSCodium")]
+    for f in others:
+        os.makedirs(os.path.dirname(f))
+        open(f, "w").write('{ "workbench.colorTheme": "Mine" }\n')
+    got = []
+    for mode in MOD.MODES:
+        rc, out, _ = ctl(root, "set", "tokyo-night", mode, "--only", "vscode")
+        got.append((rc, [jl(f)["workbench.colorTheme"] for f in others]))
+    check("C18.the-other-builds-and-no-extension-take-what-is-built-in", got == [(0, ["Light Modern"] * 2), (0, ["Dark Modern"] * 2)], got)
+    os.makedirs(h + "/.vscode-oss/extensions/tokyo")
+    open(h + "/.vscode-oss/extensions/tokyo/package.json", "w").write('{ "contributes": { "themes": [{ "label": "Tokyo Night Storm" }] } }')
+    rc, out, _ = ctl(root, "set", "tokyo-night", "dark", "--only", "vscode")
+    check("C18.with-its-extension-the-themes-own", rc == 0 and [jl(f)["workbench.colorTheme"] for f in others] == ["Tokyo Night Storm"] * 2, (rc, out[:300]))
+    rc, out, _ = ctl(root, "restore", "vscode")
+    check("C18.restore-gives-each-build-its-own-back", rc == 0 and [jl(f)["workbench.colorTheme"] for f in others] == ["Mine"] * 2, (rc, out[:300]))
     # a file that is not a JSON object, or whose key is not a string: a FAIL that says so, nothing written
     for name, text in (("an-array", "[1, 2]\n"), ("a-null-key", '{ "workbench.colorTheme": null }\n'), ("a-broken-file", '{ "a": \n')):
         root = sandbox()
@@ -1341,11 +1601,12 @@ def c19():
     open(ini, "w").write("# my gtk\n[Settings]\ngtk-theme-name=Old\ngtk-font-name=Adwaita Sans 11\ngtk-icon-theme-name=Papirus\n[Other]\nx=1\n")
     rc, out, _ = ctl(root, "set", "eva", "dark")
     got = rd(ini)
-    check("C19.the-ini-keeps-the-users-other-keys", got == "# my gtk\n[Settings]\ngtk-theme-name=XFCE_Colour_Dark_Doder\ngtk-font-name=Adwaita Sans 11\ngtk-icon-theme-name=Papirus-Dark\n[Other]\nx=1\n", got)
+    check("C19.the-ini-keeps-the-users-other-keys", got == "# my gtk\n[Settings]\ngtk-theme-name=Adwaita-dark\ngtk-font-name=Adwaita Sans 11\ngtk-icon-theme-name=Papirus-Dark\n[Other]\nx=1\n", got)
     rc, out, _ = ctl(root, "set", "eva", "dark")
     check("C19.the-second-run-says-unchanged", "unchanged" in lines_of(out)["gtk3-ini"], lines_of(out)["gtk3-ini"])
     rc, out, _ = ctl(root, "restore")
-    check("C19.restore-takes-a-created-ini-away-and-leaves-the-users-own", not os.path.exists(home(root) + "/.config/gtk-4.0/settings.ini") and os.path.exists(ini), out[-300:])
+    check("C19.restore-takes-a-created-ini-away-and-gives-the-users-own-its-values-back", not os.path.exists(home(root) + "/.config/gtk-4.0/settings.ini")
+          and rd(ini) == "# my gtk\n[Settings]\ngtk-theme-name=Old\ngtk-font-name=Adwaita Sans 11\ngtk-icon-theme-name=Papirus\n[Other]\nx=1\n", rd(ini))
     # ini_set on its own
     ini_set = MOD.ini_set
     cases = [("add-to-the-section", "[Settings]\na=1\n\n[B]\nc=2\n", "[Settings]\na=1\nk=v\n\n[B]\nc=2\n"),
@@ -1518,10 +1779,23 @@ def c23():
     ls = lines_of(out)
     check("C23.every-gtk-target-says-ok", all(ls.get(k, "").startswith("ok") for k in ("gtk", "gtk3-ini", "gtk4-ini")), ls)
     # an icon list is the same rule (icons: a folder with an index.theme, in the icon directories)
+    # none of them there: nobody's own icons go for a name that draws nothing, in a list or alone, and doctor says so
+    root = sandbox()
+    sbx.run(root, ["gsettings", "set", "org.gnome.desktop.interface", "icon-theme", "Yaru"])
+    look = home(root) + "/.local/share/nwg-look/gsettings"
+    os.makedirs(os.path.dirname(look), exist_ok=True)
+    left = []
+    for icon in (["Pkg_Icons", "Pkg_Icons_Too"], "Pkg_Icons"):
+        open(look, "w").write("gtk-theme=Yaru\nicon-theme=Yaru\n")
+        make(root, "Pkg_Fallback", icon=icon)
+        rc, out, _ = ctl(root, "set", "pkgtest", "dark", "--only", "gtk,gtk3-ini,gtk4-ini,nwg-look")
+        left.append((rc, gs(root), gs(root, "icon-theme"), ["gtk-icon-theme-name=Papirus-Light\n" in x and "gtk-theme-name=Pkg_Fallback\n" in x for x in ini(root)], rd(look).split("\n")[1]))
+    check("C23.an-icon-theme-that-is-not-there-leaves-yours", left == [(0, "'Pkg_Fallback'", "'Yaru'", [True, True], "icon-theme=Yaru")] * 2, left)
+    rc, out, _ = ctl(root, "doctor", extra=SIG)
+    ln = next((l for l in out.splitlines() if l.split()[:2] == ["note", "icons"]), "")
+    check("C23.doctor-names-the-icons-that-are-not-there", "Pkg_Icons" in ln and "stays" in ln, (ln, out[-300:]))
     root = sandbox()
     make(root, "Pkg_Fallback", icon=["Pkg_Icons", "Papirus-Dark"])
-    rc, out, _ = ctl(root, "set", "pkgtest", "dark", *ONLY)
-    check("C23.an-icon-list-with-none-installed-takes-the-last", rc == 0 and gs(root, "icon-theme") == "'Papirus-Dark'", (rc, gs(root, "icon-theme")))
     d = home(root) + "/.local/share/icons/Pkg_Icons"
     os.makedirs(d)
     open(d + "/index.theme", "w").write("[Icon Theme]\nName=Pkg_Icons\n")
@@ -1564,7 +1838,7 @@ def c23():
     pairs = {l.split()[2] for l in out.splitlines() if l.split()[:2] in (["note", "pkg"], ["ok", "pkg"])}
     ln = next((l for l in out.splitlines() if "pkg tokyo-night" in l), "")
     check("C23.doctor-has-a-line-for-every-pair-with-a-list", {"catppuccin", "eva", "everbox", "monokai", "night-owl", "paper", "riso", "tokyo-night"} <= pairs, sorted(pairs))
-    check("C23.doctor-names-the-package-for-the-preferred-theme", "yay -S tokyonight-gtk-theme-git" in ln and "yay -S catppuccin-gtk-theme-macchiato" in ln and "Storm" not in ln, ln)
+    check("C23.doctor-names-the-package-for-the-preferred-theme", "yay -S tokyonight-gtk-theme-git" in ln and "yay -S catppuccin-gtk-theme-macchiato" in ln and "Tokyonight-Storm" not in ln, ln)
     # `packages` prints the install list and writes nothing
     before = content_state(root)
     rc, out, _ = ctl(root, "packages", extra=nodata)
@@ -2456,6 +2730,21 @@ def c31():
 # ==================================================================================================================== arms
 
 ARMS = {
+    "iconsanyway": ("an icon theme that is not installed is written all the same", [('        if k == "iconTheme" and not asset_installed(P, "icon", assets[k]):\n            assets[k] = ""\n', '')],
+                    ["C23.an-icon-theme-that-is-not-there-leaves-yours"]),
+    "onebuild": ("only the first build of VS Code is written", [('    for out in files:\n', '    for out in files[:1]:\n')],
+                 ["C18.the-other-builds-and-no-extension-take-what-is-built-in"]),
+    "forgetsvalue": ("what stood in a setting is not kept", [('    man = load_manifest(P)\n    name = " ".join((how, where, key))\n', '    return\n    man = load_manifest(P)\n    name = " ".join((how, where, key))\n')],
+                     ["C37.who-leaves-has-their-own-look-back", "C19.restore-takes-a-created-ini-away-and-gives-the-users-own-its-values-back"]),
+    "noflip": ("the mode a scheme lacks keeps the lightness of the other's colours", [("tools/theme/borrow.py", '    for b in BASES[8:]:\n        out[b] = _reads(', '    for b in BASES[8:]:\n        out[b] = (lambda c, *_: c)(')],
+               ["C36.light.it-reads-and-its-group-tabs-stand-apart"]),
+    "autoup": ("auto_lightness only ever lightens", [("tools/theme/borrow.py", 'hsl[2] >= 50', 'hsl[2] >= 0')], ["C36.the-filters-count-as-matugen-does"]),
+    "unasked": ("a program nobody was asked about follows the theme", [('    if said is None and not spec.get("follows"):\n', '    if False:\n')],
+                ["C35.the-first-apply-touches-no-program", "C35.only-that-one-follows"]),
+    "askless": ("a no is written all the same", [('elif not args.yes and _question("Write this? [y]es, [n]o, [q]uit:") not in ("y", "yes"):', 'elif not args.yes and _question("Write this? [y]es, [n]o, [q]uit:") == "x":')],
+                ["C35.add-shows-both-lines-and-a-no-writes-nothing"]),
+    "absentfails": ("a program that is not installed is a fault", [("tools/theme/themectl", "            gone = absent(spec, e)\n            fails +=", "            gone = \"\"\n            fails +=")],
+                    ["C8.a-program-that-is-not-installed-is-said-and-is-no-fail"]),
     "inkfixed": ("|ink always gives the text on accent",
                  [('            return fmt_colour(max(inks, key=lambda c: wcag_contrast(v, c)), "")', '            return fmt_colour(inks[1], "")')],
                  ["C26.a-status-colour-takes-the-ink-that-reads-best"]),
@@ -2472,7 +2761,7 @@ ARMS = {
                   [('    if os.path.exists(t):\n        return t, [], "theme.jsonc "', '    if False:\n        return t, [], "theme.jsonc "')],
                   ["C25.theme-jsonc-wins-and-is-edited"]),
     "targetson": ("shell.jsonc's theme.targets is not read",
-                  [('isinstance(off, dict) and off.get(spec["name"]) is False', 'False')],
+                  [('        if isinstance(said.get(k), bool):\n', '        if False:\n')],
                   ["C33.a-target-that-is-off-is-skipped-and-says-so", "C33.list-knows-it"]),
     "pairsignored": ("`next` ignores shell.jsonc's theme.pairs",
                      [('    return listed or names\n', '    return names\n')],
@@ -2535,7 +2824,7 @@ ARMS = {
                       ["C7.btop-restore-puts-back-the-symlink-and-not-the-link", "C7.restore-puts-back-file-link-and-absence", "C17.restore-undoes-the-whole-switch-over"]),
     # the vscode target (C18)
     "vscodekept": ("the vscode target keeps the user's settings.json for restore",
-                   [('    real = os.path.realpath(out)\n    try:\n        write_atomic(real, new, mode=stat.S_IMODE(os.stat(real).st_mode))', '    real = os.path.realpath(out)\n    own_file(P, real)\n    try:\n        write_atomic(real, new, mode=stat.S_IMODE(os.stat(real).st_mode))')],
+                   [('    try:\n        kind, a, b = jsonc_find(cur, key)\n', '    own_file(P, real)\n    try:\n        kind, a, b = jsonc_find(cur, key)\n')],
                    ["C18.the-file-is-not-kept-for-restore", "C17.the-first-toggle-keeps-nothing-more"]),
     "vscodenested": ("a same-named key inside another object is taken for the key",
                      [('elif k == "s" and depth == 1 and toks[i - 1][0] in "{,":', 'elif k == "s" and toks[i - 1][0] in "{,":')],
@@ -2561,17 +2850,17 @@ ARMS = {
                     [('    if p.returncode == 0 and not re.search(r"(?i)\\berror\\b", text):', '    if p.returncode == 0:')],
                     ["C19.an-error-text-with-exit-0-is-a-fail-too"]),
     "inidup": ("a settings.ini key is appended even when the line is there",
-               [('            if keyrx.match(l):\n                lines[i] = "%s=%s%s" % (key, value, nl if l.endswith("\\n") else "")\n                return "".join(lines)\n', '')],
+               [('            if keyrx.match(l):\n                lines[i] = "%s=%s%s" % (key, value, nl if l.endswith("\\n") else "") if value is not None else ""\n                return "".join(lines)\n', '')],
                ["C19.the-ini-keeps-the-users-other-keys", "C19.ini_set-cases"]),
     "iniforget": ("a created settings.ini is not noted for restore",
                   [('            own_file(P, out)                        # a file themectl creates', '            pass                                    # a file themectl creates')],
-                  ["C19.restore-takes-a-created-ini-away-and-leaves-the-users-own"]),
+                  ["C19.restore-takes-a-created-ini-away-and-gives-the-users-own-its-values-back"]),
     "oldicons": ("the theme file names the icon pack that is not installed",
                  [("themes/eva.json", '"iconTheme": "Papirus-Dark"', '"iconTheme": "Colloid-Teal-Gruvbox-Dark"')],
                  ["C19.dark-icon-theme-is-Papirus-Dark-in-gsettings-and-both-ini-files", "C19.no-theme-asset-names-an-icon-pack-that-is-not-installed"]),
     # migrate (C16)
     "migratenobackup": ("migrate keeps no original of the files it edits",
-                        [('own_file(P, e["path"])', 'pass')],
+                        [('                try:\n                    own_file(P, e["path"])\n', '                try:\n                    pass\n')],
                         ["C16.the-originals-are-kept-the-way-themectl-keeps-its-own", "C16.restore-migrate-puts-back-every-byte-and-the-link",
                          "C17.the-one-liner-keeps-the-originals-the-real-one-kept", "C17.restore-undoes-the-whole-switch-over"]),
     "migratethroughlink": ("migrate writes through a symlink instead of replacing it",
@@ -2606,10 +2895,10 @@ ARMS = {
                       ["C16.migrate-says-ok-for-each-edit-and-kitty-is-done-already", "C16.fastfetch-names-the-stable-link-and-the-commented-line-stays"]),
     # the shipped files (C22) and the group tab (C5, C21)
     "noship": ("a shipped btop theme is never copied next to the link",
-               [('    if not os.path.exists(resolved) and spec.get("shipped") and "/" not in target:', '    if False:')],
+               [('        elif os.path.isfile(src):\n            if ctx.dry:\n', '        elif False:\n            if ctx.dry:\n')],
                ["C22.first-use-copies-the-shipped-theme-owns-it-and-links-it", "C22.diff-names-the-install-and-writes-nothing"]),
     "shipclobber": ("a shipped file is copied over the user's copy on every apply",
-                    [('    if not os.path.exists(resolved) and spec.get("shipped") and "/" not in target:', '    if spec.get("shipped") and "/" not in target:')],
+                    [('        if os.path.exists(resolved) and not (src == made and os.path.getmtime(made) > os.path.getmtime(resolved)):\n', '        if False:\n')],
                     ["C22.a-copy-that-is-there-is-used-as-it-is"]),
     "shipunowned": ("a shipped copy is not owned, so restore leaves it behind",
                     [('    guard_output(P, dst)\n    own_file(P, dst)\n', '    guard_output(P, dst)\n')],
@@ -2638,7 +2927,7 @@ ARMS = {
                    [("lab2 = (lab1[0], lab2[1], lab2[2])", "pass")],
                    ["C24.a-pastel-mauve-is-purple-not-slate", "C24.every-pair-and-mode-writes-its-nearest-named-accent"]),
     "accentnowrite": ("the accent target says ok and writes nothing",
-                      [('        if not ctx.dry:\n            q = run_cmd(["gsettings", "set", item["schema"], item["key"], want], ctx.timeout)', '        if False:\n            q = run_cmd(["gsettings", "set", item["schema"], item["key"], want], ctx.timeout)')],
+                      [('        if not ctx.dry:\n            keep_value(ctx.P, spec, "gsettings", item["schema"], item["key"], cur)\n', '        if False:\n            keep_value(ctx.P, spec, "gsettings", item["schema"], item["key"], cur)\n')],
                       ["C24.every-pair-and-mode-writes-its-nearest-named-accent", "C24.diff-shows-the-change-and-writes-nothing"]),
     "wpmulti": ("several selected files are accepted (the first is used)",
                 [("    if len(args.paths) != 1:\n", "    if len(args.paths) < 1:\n")],
@@ -2708,6 +2997,9 @@ ARMS = {
     "nwgexport": ("nwg-look's export-gtk4-symlinks is left on",
                   [('        flip = [k for k in spec.get("off", []) if obj.get(k) is not False]\n', '        flip = []\n')],
                   ["C30.export-gtk4-symlinks-is-switched-off"]),
+    "kittysignalall": ("every kitty is signalled, the ones that listen too",
+                       [("        if not os.path.exists(sock):\n            return False\n", "        return False\n")],
+                       ["C34.the-one-that-listens-gets-the-colours", "C34.only-the-other-gets-the-signal"]),
     "vmnotoptional": ("a machine with no VM makes the folder and writes the file anyway",
                       [('    if not os.path.isdir(share):\n        return "skipped: the shared folder %s does not exist" % share, ""\n', '')],
                       ["C20.no-folder-is-skipped-and-not-made"]),
@@ -2715,6 +3007,25 @@ ARMS = {
                       [('(?::[a-z,]+)?[\'"]?\\s*(?:#.*)?$\"\"\" % re.escape(guest))', '(?::[a-z,]+)?[\'"]?\\s*(?:#.*)?$\"\"\" % r"/[a-z]+")')],
                       ["C20.only-that-file"]),
 }
+
+
+GROUPS = (c1_c2, c4, c5, c6, c7, c7_btop, c8, c9, c10, c13, c14, c15, c16, c17, c18, c19, c20, c21, c22, c23, c24, c25, c26, c27, c28, c29, c30, c31, c32, c33, c34, c35, c36, c37)
+
+
+def in_lanes(n=3):
+    """Every group, in N runs side by side, each with sandboxes of its own."""
+    lanes = [subprocess.Popen([sys.executable, os.path.abspath(__file__)], env=dict(os.environ, ONLY=",".join(g.__name__ for g in GROUPS[i::n])), stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True) for i in range(n)]
+    with concurrent.futures.ThreadPoolExecutor(n) as pool:
+        said = list(pool.map(lambda p: p.communicate()[0], lanes))
+    total = failed = 0
+    for text in said:
+        m = re.search(r"^THEMECTL_CASES (\d+) checks, (\d+) failed$", text, re.M)
+        print(text[:m.start()] if m else text, end="")
+        total, failed = total + (int(m.group(1)) if m else 0), failed + (int(m.group(2)) if m else 1)
+    print("THEMECTL_CASES %d checks, %d failed" % (total, failed))
+    print("THEMECTL_CASES RESULT %s" % ("PASS" if failed == 0 else "FAIL"))
+    return 0 if failed == 0 else 1
 
 
 def make_arm_tree(arm):
@@ -2738,6 +3049,7 @@ def run_arm(arm):
     env = dict(os.environ)
     env["THEMECTL_TREE"] = tree
     env.pop("ARM", None)
+    env["ONLY"] = ",".join(sorted({g.__name__ for g in GROUPS for c in ARMS[arm][2] if c.split(".")[0].lower() in g.__name__.split("_")}))
     r = subprocess.run([sys.executable, os.path.abspath(__file__)], env=env, capture_output=True, text=True, timeout=600)
     failed = set(re.findall(r"^FAIL (\S+)", r.stdout, re.M))
     expect = set(ARMS[arm][2])
@@ -2749,7 +3061,7 @@ def run_arm(arm):
 def main():
     arm = os.environ.get("ARM", "")
     if arm == "all":
-        good = all([run_arm(a) for a in ARMS])
+        good = all(list(concurrent.futures.ThreadPoolExecutor(3).map(run_arm, ARMS)))
         shutil.rmtree(WORK, ignore_errors=True)
         print("THEMECTL_CASES ARMS %s" % ("PASS" if good else "FAIL"))
         return 0 if good else 1
@@ -2760,9 +3072,13 @@ def main():
         good = run_arm(arm)
         shutil.rmtree(WORK, ignore_errors=True)
         return 0 if good else 1
+    only = [x for x in os.environ.get("ONLY", "").split(",") if x]
+    if not only:
+        shutil.rmtree(WORK, ignore_errors=True)
+        return in_lanes()
     before = sbx.manifest()
     try:
-        for fn in (c1_c2, c4, c5, c6, c7, c7_btop, c8, c9, c10, c13, c14, c15, c16, c17, c18, c19, c20, c21, c22, c23, c24, c25, c26, c27, c28, c29, c30, c31, c32, c33):
+        for fn in [g for g in GROUPS if g.__name__ in only]:
             try:
                 fn()
             except Exception as e:                      # a case that blew up is a FAIL with the reason, not a silent skip

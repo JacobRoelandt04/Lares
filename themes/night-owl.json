@@ -407,24 +407,30 @@
                 "adw-gtk3",
                 "Colloid-Light",
                 "Tokyonight-Light",
-                "XFCE_Colour_Lite_Doder"
+                "Adwaita"
             ],
             "iconTheme": "Papirus-Light",
             "fastfetchLogo": "archlogo_night-owl_light.png",
             "btopTheme": "night-owl-light.theme",
-            "vscodeTheme": "Night Owl Light"
+            "vscodeTheme": [
+                "Night Owl Light",
+                "Light Modern"
+            ]
         },
         "dark": {
             "gtkTheme": [
                 "catppuccin-macchiato-blue-standard+default",
                 "Colloid-Dark",
                 "Tokyonight-Dark",
-                "XFCE_Colour_Dark_Doder"
+                "Adwaita-dark"
             ],
             "iconTheme": "Papirus-Dark",
             "fastfetchLogo": "archlogo_night-owl_dark.png",
             "btopTheme": "/usr/share/btop/themes/night-owl.theme",
-            "vscodeTheme": "Night Owl"
+            "vscodeTheme": [
+                "Night Owl",
+                "Dark Modern"
+            ]
         }
     }
 }

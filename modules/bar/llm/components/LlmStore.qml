@@ -110,6 +110,9 @@ import Quickshell.Io
 // the mockup's store gives `mockup_conversations.prefs.json` and can never
 // write the module's real default. Written immediately (a gesture, not
 // history) and watched, so a hand edit applies live.
+//
+// WHAT WAS MEASURED OF EACH MODEL is the fifth, `<path minus .json>.speed.json`
+// (LlmSpeeds): written by the service after an answer, read by the picker's tip.
 // =============================================================================
 Item {
     id: root
@@ -1140,6 +1143,12 @@ Item {
         root._selfWriteText = txt;
         root._pendingEchoes += 1;
         _file.setText(txt);
+    }
+
+    readonly property alias speeds: _speeds
+    LlmSpeeds {
+        id: _speeds
+        statePath: root._path.replace(/\.json$/, "") + ".speed.json"
     }
 
     Component.onCompleted: {

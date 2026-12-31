@@ -1,0 +1,69 @@
+# Lares on six clean distributions, each time it is published: tools/dev/distros.sh installs what `lares doctor` prints there, types the README's
+# commands and draws the shell; then once more on a machine where nothing was done but the README's two commands. A red run names the step; the pictures and logs are its artifact, a fortnight long. The private repository this one
+# is made from has the same file and runs nothing: `lares publish` starts the shell before there is anything to push.
+# First it builds the helpers (helpers/release.sh) into the release `helpers`, where helpers/get.sh finds them, so that nobody needs Rust. A build whose
+# sources did not change is there already and stays; the older ones stay for whoever has not updated yet.
+name: distributions
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: distributions
+  cancel-in-progress: true
+
+jobs:
+  helpers:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: build them
+        run: helpers/release.sh "$RUNNER_TEMP/helpers"
+      - name: add what is new to the release
+        run: |
+          gh release view helpers > /dev/null 2>&1 || gh release create helpers --prerelease --title "Helpers" \
+            --notes "The programs of helpers/, built by GitHub from this repository's sources. Lares fetches the right ones itself (helpers/get.sh); there is nothing to download by hand. Licences: LICENSE and helpers/ltopd/NOTICE."
+          have=$(gh release view helpers --json assets --jq '.assets[].name')
+          for f in "$RUNNER_TEMP"/helpers/*; do
+            grep -qxF "${f##*/}" <<< "$have" || gh release upload helpers "$f"
+          done
+
+  distro:
+    needs: helpers
+    if: ${{ !cancelled() && !github.event.repository.private }}
+    name: ${{ matrix.distro }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [arch, debian, ubuntu, fedora, nixos, tumbleweed]
+    # Tumbleweed "should work": it is red in the list, and the run stays green
+    continue-on-error: ${{ matrix.distro == 'tumbleweed' }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: what the judge reads the pictures with
+        run: sudo apt-get update -q && sudo apt-get install -yq python3-pil
+      - name: a newcomer on ${{ matrix.distro }}
+        run: HELPERS=released tools/dev/distros.sh "$RUNNER_TEMP/out" ${{ matrix.distro }}
+      - name: the README's two commands on ${{ matrix.distro }}
+        if: ${{ !cancelled() && matrix.distro != 'nixos' }}
+        run: HELPERS=released tools/dev/distros.sh "$RUNNER_TEMP/out/readme" --readme --states rest ${{ matrix.distro }}
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: ${{ matrix.distro }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14

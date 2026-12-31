@@ -8,8 +8,9 @@ import "ScaleConfig.js" as ScaleConfig
 // =============================================================================
 // ShellScale -- the shell's ONE scale (DeploymentNotes.md "Scaling").
 //
-// The user turns one number, `scale.global` in lares.jsonc: DEVICE pixels per DESIGN pixel. 1.25 makes the whole shell 25 %
-// bigger, on any output, at whatever scale Hyprland itself gives that output -- the two are independent. The shell is laid
+// By default ("auto") the shell is as big on an output as everything else there: Hyprland's own monitor scale, lowered where the bar would not
+// fit (ScaleConfig.autoScale). Or the user turns one number, `scale.global` in lares.jsonc: DEVICE pixels per DESIGN pixel. 1.25 makes the whole
+// shell 25 % bigger than designed, on any output, at whatever scale Hyprland itself gives that output -- the two are independent. The shell is laid
 // out in DESIGN px and drawn magnified: ShellScreen puts the whole frame under one Item scale, `frameScale`, which is the
 // configured number over the WINDOW's own pixel ratio, so a design px is `configured` device px on the glass.
 //
@@ -30,7 +31,9 @@ import "ScaleConfig.js" as ScaleConfig
 //                             lays the bar out under it and hands the engine the popups' (GooeyEngine: THE RATIOS)
 //
 // WHERE THE NUMBERS COME FROM. `source` is ShellConfig's parsed lares.jsonc (ShellServices feeds it, hot: a change of the
-// file is a change here); without it every scale is 1. The file's format and its validation are ScaleConfig.js's.
+// file is a change here); without it every scale is automatic. The file's format and its validation are ScaleConfig.js's. `outputs`
+// ({ name, width, scale, need }: ScaleConfig.autoScale) is what Hyprland says of the monitors and the room the bar needs on each, ShellServices' too:
+// a changed monitor scale is followed at once. `known(name)`: that output's scale stands -- a number, or heard from Hyprland.
 // =============================================================================
 Singleton {
     id: root
@@ -38,9 +41,37 @@ Singleton {
     // The parsed lares.jsonc (ShellConfig.raw): the `scale` block is read from it.
     property var source: ({})
     readonly property var parsed: ScaleConfig.parse(root.source)
+    property var outputs: []
+    property var choices: ({})
+
+    function choice(ident: string): var {
+        return ScaleConfig.choice(root.choices, ident);
+    }
+
+    function choose(ident: string, value: var): void {
+        if (!ident)
+            return;
+        const next = Object.assign({}, root.choices);
+        if (value === null)
+            delete next[ident];
+        else
+            next[ident] = value;
+        root.choices = next;
+    }
+
+    function defaultScale(name: string, cast: bool): var {
+        return ScaleConfig.globalOf(root.parsed, name, { cast: cast });
+    }
+
+    function _output(name: string): var {
+        return root.outputs.find(o => o.name === name) || null;
+    }
+    function known(name: string): bool {
+        return ScaleConfig.globalOf(root.parsed, name) !== ScaleConfig.AUTO || root._output(name) !== null;
+    }
 
     function configured(name: string, kind: string): real {
-        return ScaleConfig.configured(root.parsed, name, kind);
+        return ScaleConfig.configured(root.parsed, name, kind, root._output(name));
     }
 
     function dpr(item: Item): real {
@@ -48,8 +79,9 @@ Singleton {
         return w && w.devicePixelRatio > 0 ? w.devicePixelRatio : 1;
     }
 
+    // (Not heard of yet: 1, what an automatic scale nearly always is in the window's own px.)
     function frameScale(item: Item, name: string): real {
-        return root.configured(name, "frame") / root.dpr(item);
+        return root.known(name) ? root.configured(name, "frame") / root.dpr(item) : 1;
     }
 
     function renderScale(name: string, kind: string): real {
@@ -69,6 +101,6 @@ Singleton {
     }
 
     function pillRender(name: string, kind: string): real {
-        return ScaleConfig.configured(root.parsed, name, "pill:" + kind);
+        return root.configured(name, "pill:" + kind);
     }
 }

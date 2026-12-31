@@ -1,5 +1,6 @@
 import QtQuick
 import "../system"
+import "../system/HyprWs.js" as HyprWs
 
 // =============================================================================
 // PastePopupOwner.qml -- the owner of a popup that pastes into the window it was opened over: the clipboard shelf, the picker. It has no
@@ -39,7 +40,7 @@ PopupOwner {
     WindowUnder {
         id: under
         onAnswered: w => {
-            if (!owner.service || (w && Number(w.fullscreen || 0) !== 0 && !owner.openOverFullscreen))
+            if (!owner.service || (HyprWs.isFullscreen(w) && !owner.openOverFullscreen))
                 return;
             const a = w ? String(w.address) : "";
             owner.service.origin = w ? { address: a.indexOf("0x") === 0 ? a : "0x" + a, cls: String(w["class"] || "") } : null;

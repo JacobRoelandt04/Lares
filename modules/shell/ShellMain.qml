@@ -20,8 +20,9 @@ import "."
 //
 //     LARES ready screens=<n>
 //
-// once, when every screen's window has drawn (the supervisor and the probes wait for it), and `quickshell ipc
-// call shell ping` answers "ok" (`bars 1|0|toggle` hides / shows all the bars).
+// once, when every screen's window has drawn (the supervisor and the probes wait for it: a console.info, for
+// Fedora's Qt has console.log switched off), and `quickshell ipc call shell ping` answers "ok" (`bars 1|0|toggle`
+// hides / shows all the bars).
 // =============================================================================
 Scope {
     id: root
@@ -210,7 +211,7 @@ Scope {
         if (!capped && !shellServices.notificationsUp)
             return;
         root._told = true;
-        console.log("LARES ready screens=" + want);
+        console.info("LARES ready screens=" + want);
     }
     Connections {
         target: shellServices

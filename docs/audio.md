@@ -109,8 +109,8 @@ the user's passwordless polkit rule (`helpers/silicon_helper`, `docs/silicon.md`
 (`$XDG_RUNTIME_DIR/lares/airplay-powersave.json`); already `off` is the user's own setting, never touched and never restored. While sending it is read
 again every 30 s (one single-shot) and put back off when NetworkManager turned it on (a roam, a reconnect). `graceSec` (60) after the last sound, if it is
 ours, it is turned on again; a shell that died with it off puts it back at its next start when nothing is sending. A missing verb, helper or rule is said
-once in the log and not retried until the next sending session; `lares setup` row R4 prints the root step (rebuild the helper as yourself, `sudo
-./install.sh`, the same install as before).
+once in the log and not retried until the next sending session; `lares setup` row R4 prints the root step (`helpers/get.sh silicon_helper` as yourself, then its
+`install.sh` with sudo, the same install as before).
 
 **Consumers** (all read `AirplayDelay.delayMs`; the popup's playhead, a scrub and the queue stay live): the track OSD card (`MpdSource`) for a song change that
 came by itself is shown that much later, a media key's card at once (a newer change replaces the pending one, a stop, a pause or a disconnect drops it); the
@@ -132,7 +132,7 @@ reading head (`PlayerData`: position minus the delay, clamped at 0)). The delay 
 
 The state file above holds what the popup keeps; `lares.jsonc` places the pill in its zone and sizes the popup. The look
 (figure slots, row heights, the patch line's waves, the rail) is tuned in `mockups/audio.qml` (`quickshell -p ~/.config/quickshell/mockups/audio.qml`;
-its Faults tab breaks the mock sound system every way listed above) and the slider in `mockups/groove_slider.qml`; Save writes the module.
+its Faults tab breaks the mock sound system every way listed above) and the slider in `mockups/groove_slider.qml`; Save brings it to your shell.
 The bar button has its own mockup, `mockups/audio_button.qml`.
 
 ## How it is built

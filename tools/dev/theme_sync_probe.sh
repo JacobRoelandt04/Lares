@@ -27,7 +27,7 @@ set -u
 cd "$(dirname "$0")/../.."
 OUT="${1:-${SCRATCH:-/tmp}/theme_sync}"
 mkdir -p "$OUT"
-rm -f "$OUT"/mid.png "$OUT"/settle.png "$OUT"/final.png "$OUT"/final2.png "$OUT"/diff.png
+rm -f "$OUT"/edges.png "$OUT"/mid.png "$OUT"/settle.png "$OUT"/final.png "$OUT"/final2.png "$OUT"/diff.png
 
 # The probe toggles the theme, which Theme persists to <config>/theme/state.json -- a file the user's running shell
 # follows. A config dir of the run's own, seeded light, keeps the toggles here.
@@ -36,6 +36,7 @@ mkdir -p "$OUT/config/theme"
 printf '{"theme":"eva","mode":"light"}\n' > "$OUT/config/theme/state.json"
 export XDG_CONFIG_HOME="$OUT/config"
 
+# RHI draws the ShaderEffects. The software renderer silently skips both rims.
 # OFFSCREEN, and this matters. Qt renders only while the compositor is
 # presenting the window, so a run whose window landed behind whatever the user
 # is looking at produces no frames at all: grabToImage starts and never calls
@@ -45,8 +46,8 @@ export XDG_CONFIG_HOME="$OUT/config"
 # the one the probe asks for instead of whatever tiling gives it, and nothing
 # appears on the user's screen. The retry is kept for the rest.
 for attempt in 1 2 3; do
-    rm -f "$OUT"/mid.png "$OUT"/settle.png "$OUT"/final.png "$OUT"/final2.png
-    QT_QPA_PLATFORM=offscreen OUT_DIR="$OUT" \
+    rm -f "$OUT"/edges.png "$OUT"/mid.png "$OUT"/settle.png "$OUT"/final.png "$OUT"/final2.png
+    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=rhi OUT_DIR="$OUT" \
         timeout 40 quickshell -p tools/dev/qml/theme_sync_probe.qml > "$OUT/run.log" 2>&1
     [ -f "$OUT/final2.png" ] && break
     echo "THEME_SYNC attempt $attempt produced no frames; retrying"
@@ -55,7 +56,7 @@ sed 's/\x1b\[[0-9;]*m//g' "$OUT/run.log" | grep -E "SYNC|WARN|ERROR" \
     | grep -vE "quickshell.tooling|QT_QPA_PLATFORM to .wayland.|does not support setting window masks"
 
 
-python3 - "$OUT" <<'PY'
+python3 - "$OUT" <<'PY' || exit 1
 import sys, os
 try:
     from PIL import Image, ImageChops, ImageDraw, ImageFilter
@@ -63,7 +64,7 @@ except ImportError:
     print("THEME_SYNC SKIP: PIL not installed"); sys.exit(0)
 
 out = sys.argv[1]
-need = ["mid", "settle", "final", "final2"]
+need = ["edges", "mid", "settle", "final", "final2"]
 for n in need:
     if not os.path.exists(f"{out}/{n}.png"):
         print(f"THEME_SYNC FAIL: no {n}.png (see {out}/run.log)"); sys.exit(1)
@@ -76,6 +77,19 @@ final2 = Image.open(f"{out}/final2.png").convert("RGB")
 def moved(a, b):
     d = ImageChops.difference(a, b)
     return d, d.getbbox(), max(d.getextrema(), key=lambda t: t[1])[1]
+
+# Black and white must both show through each outer band. A missing
+# band has contrast 255, a rim painted onto a fixed ground has zero.
+strip = Image.open(f"{out}/edges.png").convert("RGB")
+tiles = [strip.crop((x, 0, x + 56, 48)) for x in range(0, 336, 56)]
+for i, band in [(0, "drop shadow"), (2, "carved bevel")]:
+    delta = ImageChops.difference(tiles[i], tiles[i+1])
+    contrast = delta.getpixel((9, 24))[0]
+    if not (0 < contrast < 255 and delta.getpixel((28, 24))[0] == 0):
+        sys.exit(f"THEME_SYNC FAIL: {band} lost its falloff over a changing ground ({contrast})")
+if moved(*tiles[4:])[1] or tiles[4].getbbox() is None or tiles[4].getcolors(2) is not None:
+    sys.exit("THEME_SYNC FAIL: an off switch reveals the fill during a fade")
+print("THEME_SYNC PASS: both outer bands blend with their ground and an off switch hides its fill")
 
 _, midbox, midmax = moved(mid, final)
 if midbox is None:
@@ -91,7 +105,7 @@ if midbox is None:
 # anywhere else still fails.
 selfmoving = ImageChops.difference(final, final2).convert("L").point(
     lambda v: 255 if v > 0 else 0).filter(ImageFilter.MaxFilter(7))
-masked = (sum(1 for p in selfmoving.getdata() if p) * 100.0
+masked = (sum(selfmoving.histogram()[1:]) * 100.0
           / (final.size[0] * final.size[1]))
 
 d = Image.composite(Image.new("RGB", final.size, (0, 0, 0)),

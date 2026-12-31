@@ -6,6 +6,7 @@ import "../common/components"
 import "../common/popup"
 import "../common/scroll"
 import "../common/theme"
+import "../common/locale"
 import "parts"
 import "data/LtopModel.js" as M
 import "data/LtopLayout.js" as L
@@ -157,55 +158,25 @@ FocusScope {
     })
     on_ViewChanged: if (pop._restored && pop.service) pop.service.saveView(pop._view)
 
-    // ---- what is shown: every tick, or every n-th whole beat for an interval over the beat (btop's update_ms) ----------
-    property var t: null
-    property var _procs: []
+    // ---- what is shown: the ticks as they come (ltopd keeps the interval) ------------------------------------------------
+    readonly property var t: pop.service ? pop.service.tick : null
+    // the history's absolute sample count (the dot graphs pin their groups to it)
+    readonly property int seq: pop.service ? pop.service.histSeq : 0
     // The open is done (the owner: the engine's slot at rest). The first list lands only then, so its build is no frame of
     // the popup's growth (round 3, "drop on open"); until a list has landed the table shows its skeleton.
     property bool openSettled: true
     property bool _listReady: false
     onOpenSettledChanged: pop._readyList()
     function _readyList(): void {
-        if (pop._listReady || !pop.openSettled)
-            return;
-        pop._listReady = true;
-        if (pop.service)
-            pop._procs = pop.service.procList;
+        pop._listReady = pop._listReady || pop.openSettled;
     }
+    readonly property var _procs: pop._listReady && pop.service ? pop.service.procList : []
     readonly property bool listPending: pop.shown.indexOf("proc") >= 0 && pop._procs.length === 0
-    property int shownRev: 0
-    // the history's absolute sample count at the shown tick (the dot graphs pin their groups to it)
-    property int seq: 0
-    property int _wholeSeen: 0
-    Connections {
-        target: pop.service
-        function onTickChanged() {
-            pop._onTick();
-        }
-    }
-    function _onTick(): void {
-        const tk = pop.service ? pop.service.tick : null;
-        if (!tk)
-            return;
-        const beat = pop.service.beatMs;
-        if (pop.service.interval > beat && pop.t) {
-            if (tk.whole === false)
-                return;
-            pop._wholeSeen++;
-            if (pop._wholeSeen % Math.max(1, Math.round(pop.service.interval / beat)) !== 0)
-                return;
-        }
-        pop.t = tk;
-        if (pop._listReady)
-            pop._procs = pop.service.procList;
-        pop.seq = pop.service.histSeq;
-        pop.shownRev++;
-    }
     function series(name: string): var {
-        return pop.shownRev < 0 || !pop.service ? [] : pop.service.seriesNow(name, L.seriesSpan(pop.span, pop.graphSymbol));
+        return pop.service ? pop.service.series(name, L.seriesSpan(pop.span, pop.graphSymbol)) : [];
     }
     function procSeries(pid: int, n: int): var {
-        return pop.shownRev < 0 || !pop.service ? [] : pop.service.procSeriesNow(pid, n);
+        return pop.service ? pop.service.procSeries(pid, n) : [];
     }
 
     readonly property real memTotal: pop.t ? pop.t.mem.total : 1
@@ -284,9 +255,10 @@ FocusScope {
         const s = pop.t ? pop.t.sensors : null;
         if (!s)
             return [];
-        const temps = s.temps.filter(x => x.c !== null && x.c !== undefined).slice().sort((a, b) => b.c - a.c)
+        // (ltopd reads them for a popup that shows the box: the first tick may be from before)
+        const temps = (s.temps || []).filter(x => x.c !== null && x.c !== undefined).slice().sort((a, b) => b.c - a.c)
                        .map(x => ({ id: "temp." + x.id, label: x.chip === x.label || !x.label ? x.chip : x.label + "  " + x.chip, value: x.c, max: x.crit > 0 ? x.crit : 100, fan: false }));
-        const fans = s.fans.map(f => ({ id: "fan." + f.id, label: f.id, value: f.rpm, max: 6000, fan: true }));
+        const fans = (s.fans || []).map(f => ({ id: "fan." + f.id, label: f.id, value: f.rpm, max: 6000, fan: true }));
         return temps.concat(fans);
     }
 
@@ -302,7 +274,10 @@ FocusScope {
     readonly property var size: pop.liveSize || pop._rest
     // The asked box as ONE value: the layout reads it, so a step that moves both edges lays out once, not once per axis (round
     // 3: implicitWidth and implicitHeight were two inputs and the whole cascade ran twice a drag step).
-    readonly property var _box: ({ w: Math.round(Math.max(pop.minimum.w, pop.size.w)), h: Math.round(Math.max(pop.minimum.h, pop.size.h)) })
+    readonly property var _box: ({ w: Math.round(Math.max(pop.minimum.w, Math.min(pop.size.w, pop._most.w))), h: Math.round(Math.max(pop.minimum.h, Math.min(pop.size.h, pop._most.h))) })
+    // and never over what the screen has room for (PopupOwner.room)
+    property var room: null
+    readonly property var _most: pop.room || { w: Infinity, h: Infinity }
     implicitWidth: pop._box.w
     implicitHeight: pop._box.h
     property real alongShift: pop.size.shift || 0
@@ -348,7 +323,6 @@ FocusScope {
         return ids;
     }
     readonly property string shapeKey: {
-        void pop.shownRev;
         void pop.sortKey;
         void pop.selectedIndex;
         void pop.preset;
@@ -402,9 +376,7 @@ FocusScope {
             const bat = tk ? tk.sensors.battery : null;
             switch (id) {
             case "clock": {
-                const d = new Date(tk ? tk.wall : 0);
-                const p2 = x => (x < 10 ? "0" : "") + x;
-                return tk ? p2(d.getHours()) + ":" + p2(d.getMinutes()) + ":" + p2(d.getSeconds()) : "";
+                return tk ? Notation.text(tk.wall, "HH:mm:ss") : "";
             }
             case "preset": return " " + (pop.preset + 1);
             case "rate": return " " + M.interval(pop.service ? pop.service.interval : 1000) + " ";
@@ -927,6 +899,10 @@ FocusScope {
         return false;
     }
     Keys.onPressed: e => pop.handleKey(e)
+    KeySink {
+        enabled: pop.filtering      // everywhere else a letter is a command
+        onTyped: text => pop.act("filter-type", text)
+    }
 
     function stepPreset(d: int): void {
         const n = pop.cfg.presets.length;
@@ -950,31 +926,28 @@ FocusScope {
         pop.netAuto = false;
     }
 
-    // ---- the processes are scanned only while the list is on show --------------------------------------------------------
-    readonly property bool _wantsProcs: pop.shown.indexOf("proc") >= 0 && !!pop.service
-    property bool _holding: false
-    on_WantsProcsChanged: pop._syncHold()
-    function _syncHold() {
-        if (pop._wantsProcs && !pop._holding) {
-            pop.service.holdProcs();
-            pop._holding = true;
-        } else if (!pop._wantsProcs && pop._holding) {
-            if (pop.service)
-                pop.service.releaseProcs();
-            pop._holding = false;
-        }
+    // ---- what ltopd reads for it: the processes while the list is on show, with what its columns need, and the sensors for their box
+    readonly property string _dataCols: {
+        const plan = pop.lay.plans.proc;
+        return L.dataCols(plan ? plan.cols.map(c => c.key) : [], pop.sortKey, pop.secondaryOpen).join(" ");
+    }
+    readonly property var _what: ({ procs: pop.shown.indexOf("proc") >= 0, cols: pop._dataCols.split(" "), sensors: pop.shown.indexOf("sensors") >= 0 })
+    on_WhatChanged: pop._sayWhat()
+    function _sayWhat(): void {
+        if (pop.service && pop._restored)
+            pop.service.show(pop, pop._what);
     }
     Component.onCompleted: {
         pop._restore();
         pop._readyList();
-        pop._onTick();
-        pop._syncHold();
+        pop._sayWhat();
         pop.forceActiveFocus();
     }
     Component.onDestruction: {
-        if (pop._holding && pop.service)
-            pop.service.releaseProcs();
-        if (pop.service && pop.secondaryOpen)
+        if (!pop.service)
+            return;
+        pop.service.show(pop, null);
+        if (pop.secondaryOpen)
             pop.service.trackPid = 0;
     }
     // A reopen that finds this content still closing.

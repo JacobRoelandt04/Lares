@@ -2,7 +2,7 @@
 # install.sh -- install (or remove) ltop's collector, ltopd, and Lares' central password service. The user runs it
 # with sudo; `lares setup` prints the line.
 #
-#   cargo build --release            (as yourself; this script never runs cargo, never as root)
+#   ../get.sh ltopd                  (as yourself: GitHub's build of these sources, else cargo's)
 #   sudo ./install.sh                install (for SUDO_USER)
 #   sudo ./install.sh --uninstall    remove exactly what install put there, and nothing else
 #   ./install.sh --dry-run           say what would happen; changes nothing, needs no root
@@ -67,7 +67,7 @@ if [[ $UNINSTALL == 1 ]]; then
     exit 0
 fi
 
-[[ -x $BIN_SRC ]] || die "build it first: (cd $HERE && cargo build --release)"
+[[ -x $BIN_SRC ]] || die "get it first, as yourself: $REPO/helpers/get.sh ltopd"
 [[ -f $PAM_SRC ]] || die "missing $PAM_SRC"
 run install -D -o root -g root -m 0755 -- "$BIN_SRC" "$BIN_DST" 2>/dev/null || run install -D -m 0755 -- "$BIN_SRC" "$BIN_DST"
 run install -D -m 0644 -- "$PAM_SRC" "$PAM_DST"

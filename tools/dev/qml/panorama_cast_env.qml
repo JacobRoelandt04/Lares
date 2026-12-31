@@ -54,6 +54,7 @@ ShellRoot {
     CastService {
         id: castSvc
         live: !root.bare
+        handover: true
         toolPath: Quickshell.env("PM_CASTTOOL") || "/nonexistent"
     }
     PanoramaService {
@@ -74,9 +75,12 @@ ShellRoot {
     }
     // every cast output the compositor listed, in order (a born-and-gone one is caught here)
     property var seenCast: []
+    property bool continuous: false
     Connections {
         target: focus
         function onOutputsChanged() {
+            if (!focus.outputs.some(o => o.name === "LARES-CAST-1"))
+                root.continuous = false;
             for (const o of focus.outputs)
                 if (/^LARES-CAST-/.test(o.name) && root.seenCast.indexOf(o.name) < 0)
                     root.seenCast = root.seenCast.concat([o.name]);
@@ -112,17 +116,18 @@ ShellRoot {
             root.check("c1 up: engine active, two displays", r === true, root.link() + root.j(svc.displays.map(d => d.name)));
             root.check("c1 casting is off until the config says so", !svc.castEnabled, "");
             svc.configObject.apply({ cast: true });
+            // Opening during the search for an existing stream must still scan when none is found.
+            svc.popupOpen = true;
             root.done();
         },
         () => {
             if (!root.held(2500))
                 return;
             root.check("c1 armed: the link is still active once the engine has answered", svc.castEnabled && svc.engineState === "active" && svc.engineLink.lastError === "", root.link());
-            svc.popupOpen = true;
             root.done();
         },
         () => {
-            const r = root.until(() => svc.castDevices.length > 0, 8000);
+            const r = root.until(() => !svc.castScanning && svc.castDevices.some(x => x.id === root.tv), 8000);
             if (r === false)
                 return;
             const d = svc.castDevices.find(x => x.id === root.tv);
@@ -207,20 +212,75 @@ ShellRoot {
             if (r === false)
                 return;
             root.check("m5 back to a display of its own (the stored setup is extended again for the checks below)", r === true, root.j([svc.castPhase, castSvc.monitor]));
-            svc.castStop();
+            Sleep.watcher.feed("/org/freedesktop/login1: org.freedesktop.login1.Manager.PrepareForSleep (true,)");
             root.done();
         },
         () => {
             const r = root.until(() => svc.castPhase === "idle" && !root.has("LARES-CAST-1"), 12000);
             if (r === false)
                 return;
-            root.check("c4 stop: the output is gone, idle", r === true, root.j([svc.castPhase, svc.displays.map(d => d.name)]));
+            root.check("c4 sleep: the output is gone, idle", r === true, root.j([svc.castPhase, svc.displays.map(d => d.name)]));
+            Sleep.watcher.feed("/org/freedesktop/login1: org.freedesktop.login1.Manager.PrepareForSleep (false,)");
+            svc.castStop();
+            root.check("c4 late stop after waking stays idle", !svc.castActive && !svc.castDisplayName && castSvc.state === "idle", root.link());
             root.done();
         },
         () => {
             if (!root.held(1500))
                 return;
             root.check("c4 the link is active, the TV can be cast to again", svc.castEnabled && svc.engineLink.lastError === "" && svc.castDevices.length > 0, root.link());
+            root.mark = root.creates();
+            const prefs = svc.castKeeper.preferences("moonlight");
+            root.check("Moonlight defaults to a silent 720p60 desktop at 10M", !prefs.mirror && !prefs.quality.audio && prefs.quality.res === "1280x720"
+                       && prefs.quality.fps === 60 && prefs.quality.bitrate === "10M", root.j(prefs));
+            const q = { res: "1920x1080", fps: 30, bitrate: "14M", audio: true };
+            root.check("Moonlight saved before casting", svc.castDevices.some(x => x.id === "moonlight")
+                       && svc.castSave("moonlight", q, false) && !svc.castActive && root.creates() === root.mark, root.j(svc.castDevices));
+            root.check("Moonlight starts extended", svc.castStart("moonlight"), root.link());
+            root.done();
+        },
+        () => {
+            const r = root.until(() => svc.castPhase === "streaming" && root.has("LARES-CAST-1"), 16000);
+            if (r === false)
+                return;
+            root.check("Moonlight owns the chosen desktop", r === true && castSvc.monitor === "LARES-CAST-1"
+                       && svc.castActive && svc.displays.length === 3 && svc.castMode && svc.castMode.fps === 30
+                       && svc.plan.specs[castSvc.monitor].mode === "1920x1080@30", root.j([castSvc.monitor, svc.castNotice, svc.castDisplayName]));
+            root.continuous = true;
+            svc.castApplyQuality({ res: "1280x720", fps: 60, bitrate: "10M", audio: false });
+            root.done();
+        },
+        () => {
+            const r = root.until(() => svc.castPhase === "streaming" && castSvc.mode && castSvc.mode.fps === 60, 16000);
+            if (r === false)
+                return;
+            const output = focus.outputs.find(o => o.name === "LARES-CAST-1");
+            root.check("Moonlight changes mode on the same display", r === true && output && output.width === 1280 && output.height === 720
+                       && root.continuous, root.j([svc.castPhase, svc.castNotice, output && output.width, root.continuous]));
+            svc.castSetMirror(true);
+            root.done();
+        },
+        () => {
+            const r = root.until(() => svc.castPhase === "streaming" && castSvc.monitor === root.lap && !focus.outputs.some(o => o.name === "LARES-CAST-1"), 16000);
+            if (r === false)
+                return;
+            root.check("Moonlight releases the output when mirroring", r === true && svc.castMirrored, root.j([svc.castPhase, svc.castNotice]));
+            svc.castSetMirror(false);
+            root.done();
+        },
+        () => {
+            const r = root.until(() => svc.castPhase === "streaming" && castSvc.monitor === "LARES-CAST-1", 16000);
+            if (r === false)
+                return;
+            root.check("Moonlight can extend again", r === true && !svc.castMirrored && root.has("LARES-CAST-1"), root.j([svc.castPhase, svc.castNotice]));
+            svc.castStop();
+            root.done();
+        },
+        () => {
+            const r = root.until(() => !svc.castActive && castSvc.state === "idle" && !root.has("LARES-CAST-1"), 10000);
+            if (r === false)
+                return;
+            root.check("Moonlight stops with no cast output", r === true && svc.engineState === "active", root.link());
             root.done();
         }
     ]

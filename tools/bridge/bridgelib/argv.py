@@ -1,6 +1,9 @@
 """Every external argv of the tool, built here and nowhere else (pure)."""
 import re
 
+from . import state  # noqa: F401  (puts tools/lib on the path)
+import programs  # noqa: E402
+
 KEYCODES = {"power": 26, "volup": 24, "voldown": 25}
 VIDEO_MODES = ("mirror", "desktop", "camera")
 
@@ -122,8 +125,8 @@ def fusermount(point, lazy=False):
 
 
 def opener(cfg, path):
-    """files.open with {path} filled in (appended when no element names it)."""
-    cmd = list(cfg["files"]["open"])
+    """files.open with {path} filled in (appended when no element names it); with none, what the shell opens a folder with."""
+    cmd = list(cfg["files"]["open"] or []) or programs.files("{path}")
     if any("{path}" in c for c in cmd):
         return [c.replace("{path}", path) for c in cmd]
     return cmd + [path]

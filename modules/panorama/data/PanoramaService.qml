@@ -111,40 +111,34 @@ Item {
     // Mirror the laptop on the TV, or give the TV a display of its own. NO TRIAL (like the quality: a cast is the user's click and stopping
     // it is the revert): the TV's setup is stored and the keeper gives the stream its other output -- a mirror has none of its own.
     function castSetMirror(on: bool): void {
-        const ident = keeper.identity;
-        if (ident === "" || root.castDisplayName === "" || root._internalName() === "")
-            return;
-        const d = Staging.castSetup(setupStore.doc, root._plan, ident, root._autoName(), Math.floor(Date.now() / 1000), sp => {
-            sp.mirror = on === true;
-            sp.enabled = true;
-        });
-        if (d === null)
+        if (root.castDisplayName === "" || !root._internalName())
             return;
         root.discard();
-        root._commitData(d);
+        root.castSave(root.castActiveDevice, null, on);
     }
     function castStop(): void {
         keeper.stop();
     }
-    // the stored quality of a cast display (resolution, fps, bitrate, audio), defaults filled
     function castQualityOf(name: string): var {
-        const sp = root._plan.specs[name];
-        return Staging.castQuality(sp && sp.cast ? sp.cast : {}, root.settings.castQuality);
+        const sp = root.plan ? root.plan.specs[name] : null;
+        return Staging.castQuality(sp && sp.cast, root.castActiveDevice === "moonlight" ? Staging.MOONLIGHT_QUALITY : root.settings.castQuality);
     }
-    // Save the quality in the cast display's setup and give it to the stream (the detail's "Apply to stream"; what needs a new pairing: CastKeeper)
     function castApplyQuality(q: var): void {
-        const name = root.castDisplayName, ident = keeper.identity;
-        if (name === "" || ident === "")
-            return;
-        const d = Staging.castSetup(setupStore.doc, root._plan, ident, root._autoName(), Math.floor(Date.now() / 1000), sp => {
-            sp.cast = { res: q.res, fps: q.fps, bitrate: q.bitrate, audio: q.audio !== false };
-        });
-        if (d === null)
-            return;
-        if (!d.displays[ident])
-            d.displays[ident] = { label: root._labelOf(name), custom: false, internal: false, port: name, placeholder: false };
+        if (root.castDisplayName !== "" && root.castSave(root.castActiveDevice, q, null))
+            keeper.applyQuality(q);
+    }
+
+    // Before connection this writes only the future setup. Its display appears on an explicit cast click.
+    function castSave(device: string, q: var, mirror: var): bool {
+        if (!device || !root.castEnabled)
+            return false;
+        const id = "cast:" + device, label = root.castNameOf(id) || "TV";
+        const title = root._autoName() + (root.castActive && device === root.castActiveDevice ? "" : " + " + label);
+        const d = Staging.saveCast(setupStore.doc, root._realOutputs, id, label, title, Math.floor(Date.now() / 1000), q, mirror);
+        if (!d)
+            return false;
         root._commitData(d);
-        keeper.applyQuality(q);
+        return true;
     }
 
     // ---- outputs (contract section 4) ----
@@ -544,7 +538,7 @@ Item {
         now: root._now, outputs: root._outputs, plan: root._plan,
         drm: root.drm ? { connectors: (root.drm.connectors || []).filter(c => root._gone.indexOf(c.name) < 0), displayLinkUsb: root.drm.displayLinkUsb,
                           displayLinkSince: root.drm.displayLinkSince, evdiLoaded: root.drm.evdiLoaded,
-                          displayLinkActive: root.drm.displayLinkActive } : {},
+                          displayLinkActive: root.drm.displayLinkActive, hdmiAsleep: root.drm.hdmiAsleep } : {},
         connectedSince: root.drm && root.drm.connectedSince ? root.drm.connectedSince : {},
         gpuMode: root.silicon && root.silicon.gpu && root.silicon.gpu.known && root.silicon.gpuMode === 0 ? "integrated" : "",
         verdict: root._trial.verdict

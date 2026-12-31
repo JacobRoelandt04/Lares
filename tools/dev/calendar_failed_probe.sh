@@ -53,7 +53,8 @@ case "${ARM:-}" in
     emptypill) R=modules/clock/calendar/AppointmentRow.qml
           ARMCMD="grep -q '_pillVisible: row._pillText !== \"\"' $R && sed -i 's|_pillVisible: row._pillText !== \"\"|_pillVisible: !row._isAllDay|' $R"
           NEEDLE='CF FAIL zero: no pill' ;;
-    lostday) ARMCMD="grep -q 'if (end <= e.start) return e.start;' $S && sed -i '/if (end <= e.start) return e.start;/d' $S"
+    lostday) R=modules/clock/data/CalendarDays.qml
+          ARMCMD="grep -q 'if (end <= e.start) return e.start;' $R && sed -i '/if (end <= e.start) return e.start;/d' $R"
           NEEDLE='CF FAIL zero: the midnight event' ;;
     *) echo "unknown ARM=$ARM"; exit 2 ;;
 esac
@@ -69,7 +70,7 @@ ics() {    # <uid> <title>
 { ics home "Home dentist" | grep -a -v 'END:VCALENDAR'; zero z14 1400 "Zero afternoon"; zero z00 0000 "Zero midnight"; printf 'END:VCALENDAR\r\n'; } > "$D/feeds/home.ics"
 ics work "Work standup" > "$D/feeds/work.ics"
 cp "$D/feeds/work.ics" "$D/feeds/work.good"
-run='set -e; '"${ARMCMD:+$ARMCMD; }"'env -u WAYLAND_DISPLAY QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=rhi XDG_CONFIG_HOME='"$D/cfg"' XDG_STATE_HOME='"$D/state"' XDG_CACHE_HOME='"$D/cache"' CAL_FEEDS='"$D/feeds"' timeout 90 quickshell -p tools/dev/qml/calendar_failed_probe.qml'
+run='set -e; '"${ARMCMD:+{ $ARMCMD; \} || { echo the line that $ARM breaks is gone; exit 3; \}; }"'env -u WAYLAND_DISPLAY QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=rhi XDG_CONFIG_HOME='"$D/cfg"' XDG_STATE_HOME='"$D/state"' XDG_CACHE_HOME='"$D/cache"' CAL_FEEDS='"$D/feeds"' timeout 90 quickshell -p tools/dev/qml/calendar_failed_probe.qml'
 SANDBOX="${SANDBOX:-/tmp/lares-sandbox-calfailed}" tools/dev/sandbox.sh bash -c "$run" > "$D/log" 2>&1
 rl_clean "$D/log" | grep -a -o 'CF .*' | grep -a -v 'CF RESULT'
 if [ -n "${ARM:-}" ]; then

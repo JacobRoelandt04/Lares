@@ -1,4 +1,5 @@
 .pragma library
+.import "../../common/locale/Notation.js" as Notation
 
 // =============================================================================
 // PanelWords.js -- the words of the aerial panels, pure (node-testable). Titles say what is happening NOW in the user's model; a fact
@@ -85,6 +86,24 @@ function featureWords(list) {
     return out.join(", ");
 }
 
+// ---- the VPNs NetworkManager holds itself ----
+function vpnKind(k) {
+    var known = { openvpn: "OpenVPN", wireguard: "WireGuard", openconnect: "OpenConnect", vpnc: "Cisco (vpnc)", l2tp: "L2TP", pptp: "PPTP", strongswan: "IPsec (strongSwan)", libreswan: "IPsec (Libreswan)",
+                  fortisslvpn: "Fortinet", sstp: "SSTP", iodine: "iodine" };
+    return known[k] || k;
+}
+// what it is, then what it is doing: "OpenVPN · all traffic · connecting"
+function vpnLine(v) {
+    var now = { up: "up", connecting: "connecting", disconnecting: "disconnecting", failed: "could not connect" }[v.state];
+    return [vpnKind(v.kind), v.full ? "all traffic" : "its own networks only"].concat(now ? [now] : []).join(" · ");
+}
+// a secret's name in the profile -> the word over its field
+function vpnSecret(key) {
+    var known = { password: "Password", "Xauth password": "Password", "cert-pass": "Key passphrase", "http-proxy-password": "Proxy password", "IPSec secret": "Group password",
+                  "private-key": "Private key", "challenge-response": "Answer", otp: "One-time code" };
+    return known[key] || key;
+}
+
 // ---- the test pads: what the stage means in plain words, and the way out ----
 var PADS = {
     link: { title: "Link", means: "Whether the network card has a link: a Wi-Fi network joined, or a cable in.",
@@ -134,10 +153,9 @@ function code3(code) {
 }
 
 // "Hello" -> a relative-time-free short date "5 Nov" for the chart's axis
-var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-function dayLabel(day) {
+function dayLabel(day, style) {
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day));
-    return m ? Number(m[3]) + " " + MONTHS[Number(m[2]) - 1] : "";
+    return m ? Notation.day(Number(m[3]), Number(m[2]) - 1, style) : "";
 }
 
 // the axis maximum of a chart: 1, 2 or 5 times a power of ten (of bytes, decimal: the counters are bytes)

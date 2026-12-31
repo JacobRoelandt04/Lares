@@ -27,7 +27,7 @@ var SPEC = {
         floorRaw: ["int", 1, 0, 1000],
         target: ["word", "pointer", ["pointer", "focused", "panel"]]
     },
-    media: { keys: ["word", "mpd", ["mpd", "auto"]] },
+    media: { keys: ["word", "auto", ["mpd", "auto"]] },
     capture: {
         dir: ["path", "~/Pictures/Screenshots"],
         name: ["text", "shot-%Y%m%d-%H%M%S.png", { re: "^[^/]+\\.png$", like: "shot-%Y%m%d-%H%M%S.png" }],
@@ -36,9 +36,9 @@ var SPEC = {
         editCommand: ["list", [], ["text", undefined]],
         click: ["word", "edit", ["edit", "open", "none"]]
     },
-    kbd: { device: ["text", "asus::kbd_backlight"] },
+    kbd: { device: ["text", "auto"] },
     lockkeys: { keys: ["list", ["caps", "num"], ["word", undefined, ["caps", "num"]], { min: 1, max: 2 }] },
-    layout: { keyboard: ["text", "main"], codes: ["map", { "English (US)": "US", "Belgian": "BE" }, ["text", undefined]] },
+    layout: { keyboard: ["text", "main"], codes: ["map", {}, ["text", undefined]] },
     kinds: {
         volume: KIND("osd", ["key", "external", "device"]), mic: KIND("osd", ["key", "external", "device"]), brightness: KIND("osd"), kbd: KIND("osd"), lockkeys: KIND("osd"), layout: KIND("osd"), theme: KIND("osd"),
         track: KIND("osd", ["key", "change"]), bluetooth: KIND("osd", ["connected", "disconnected"]),

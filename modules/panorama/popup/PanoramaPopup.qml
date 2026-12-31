@@ -34,10 +34,19 @@ Item {
     // A CAST CHANGES ITS DISPLAY'S NAME when it starts or stops mirroring (its own output <-> the stand-in), with a moment of no display
     // at all while its output is made: a detail open on it follows the display to its new name
     property string _castName: root.service ? (root.service.castDisplayName || "") : ""
+    readonly property bool _casting: !!root.service && root.service.castActive
+    on_CastingChanged: {
+        if (!root._casting) {
+            if (root._castWas && root.selected === root._castWas)
+                root.selected = "";
+            root._castWas = "";
+        }
+    }
     on_CastNameChanged: {
         if (root._castName === "")
             return;
-        if (root._castWas !== "" && root.selected === root._castWas)
+        if ((root._castWas !== "" && root.selected === root._castWas)
+                || root.selected === "cast:" + root.service.castActiveDevice)
             root.selected = root._castName;
         root._castWas = root._castName;
     }
@@ -64,8 +73,11 @@ Item {
             res.push({ id: "engine", severity: "info", title: "Read only", body: m ? why.replace(m[0], "").trim() : why,
                        command: m ? m[1] : "", action: "", output: "" });
         }
-        for (const d of (s.diagnostics || []))
+        for (const d of (s.diagnostics || [])) {
+            if (root.active && d.kind === "hdmi-integrated" && s.displays.some(o => o.internal))
+                continue; // the panel's detail explains the sleeping port
             res.push({ id: d.id, severity: d.severity, title: d.title, body: d.body, command: d.command || "", action: d.action || "", output: d.output || "" });
+        }
         return res;
     }
 
@@ -74,7 +86,20 @@ Item {
     readonly property real _g: root.style.gap
     readonly property real _titleH: 22
     readonly property real _topH: root.headerless ? 0 : root._titleH + root._g
-    readonly property string _caption: (root.service && root.service.setupName !== "" ? root.service.setupName : "") + (root.dirty ? (root.service && root.service.setupName !== "" ? " · " : "") + "changed" : "")
+    // The virtual output joins the plan before its tile appears. Hold the
+    // old caption until then so connecting only resizes the popup once.
+    property string _setupCaption: ""
+    Binding on _setupCaption {
+        when: !canvas._castHold
+        restoreMode: Binding.RestoreNone
+        value: {
+            const s = root.service;
+            if (!s || !s.setupName || (s.displays.length === 1 && s.displays[0].label === s.setupName))
+                return "";
+            return s.setupName;
+        }
+    }
+    readonly property string _caption: [root._setupCaption, root.dirty ? "changed" : ""].filter(Boolean).join(" · ")
     readonly property real _captionGap: 8
     readonly property real _captionH: root.headerless && root._caption !== "" ? 14 : 0
     readonly property real _captionBlock: root._captionH > 0 ? root._captionGap + root._captionH : 0
@@ -95,10 +120,9 @@ Item {
     }
     readonly property string keyboardFocusRequest: popupKeys.request
 
-    // Escape: a cast chip in its confirm step, an open menu of the detail, the detail.
+    // Escape closes an open menu before the detail.
     EscapeLayers {
         id: escapes
-        EscapeLayer { tries: () => canvas.cancelCast() }
         EscapeLayer { active: root.secondaryOpen && !!root._liveSettings; tries: () => root._liveSettings.handleEscape() }
         EscapeLayer { detail: true; active: root.selected !== ""; onBack: root.selected = "" }
     }
@@ -117,25 +141,14 @@ Item {
     property point secondaryAnchor: Qt.point(0, 0)
     property real secondaryAnchorAt: 0.5
     property real secondaryWidthFrom: 0.5
-    // THE SIDE THE SCREEN HAS ROOM FOR (aerial's rule): the left of the popup by default -- the glyph stands in the right island, near the
-    // screen's right edge, where "end" had no room and the settings never showed (the mockup's stage had room on both sides) -- the
-    // right only when the left is too narrow for the panel and the right is wider. Decided when the panel opens; it does not hop.
-    property string _sideNow: "start"
-    readonly property string secondarySide: root._sideNow
-    function _fitSide(): string {
-        const win = root.Window.window;
-        if (!win || !(win.width > 0) || !(root.width > 0))
-            return "start";
-        const a = root.mapToItem(null, 0, 0), b = root.mapToItem(null, root.width, 0);
-        const left = a.x, right = win.width - b.x;
-        const need = root.style.sideWidth * (b.x - a.x) / root.width;
-        return left >= need || left >= right ? "start" : "end";
-    }
+    // The left of the popup: the glyph stands in the right island, near the screen's right edge. Without room there the engine takes another side (its THE FIT).
+    readonly property string secondarySide: "start"
     readonly property bool secondaryOverhang: false
     readonly property real secondaryInset: 0
 
     readonly property bool _selectedHere: root.selected !== "" && root.active && !!root.service
-                                          && root.service.displays.some(d => d.name === root.selected)
+                                          && (root.selected.startsWith("cast:") ? root.service.castEnabled && canvas._castIds.includes(root.selected.slice(5))
+                                                                               : root.service.displays.some(d => d.name === root.selected))
     function _publishSecondary(): void {
         if (!root._selectedHere) {
             root.secondaryOpen = false;
@@ -145,8 +158,6 @@ Item {
         const r = root._selectedRest;
         if (r.height > 0)
             root.secondaryAnchor = Qt.point(root.width, Math.round(canvas.y + r.y + r.height / 2));
-        if (!root.secondaryOpen)
-            root._sideNow = root._fitSide();
         root.secondaryAnchorAt = 0.5;
         root.secondaryWidthFrom = 0.5;
         root.secondaryKey = root.selected;

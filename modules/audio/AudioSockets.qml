@@ -77,7 +77,6 @@ Item {
     ShadowBox {
         anchors.fill: parent
         baseRadius: column.style.listRadius
-        surfaceColor: Theme.surface
         backgroundColor: Theme.listBox
         bevelColor: Theme.bevel
         shadowColor: Theme.border
@@ -110,7 +109,6 @@ Item {
         width: column._cellRight - x
         height: rail.wellHeight
         baseRadius: column.style.rowRadius
-        surfaceColor: Theme.listBox
         backgroundColor: Theme.panelSunk
         bevelColor: Theme.bevel
         shadowColor: Theme.border

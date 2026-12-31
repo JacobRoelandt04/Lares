@@ -78,6 +78,12 @@ Window {
                 win.check("the opener outlived the content and opened a page", win.opened[0].contentGone === true && /^https:\/\/archlinux\.org\/packages\/\?q=lares-probe-no-such-package$/.test(win.opened[0].url),
                           JSON.stringify(win.opened));
                 win.check("closed exactly once", win.closes === 1, "closes=" + win.closes);
+                opener.open("app/org.example.Paint/x86_64/stable (system)", false, "flatpak");
+                opener.open("snap/paint", false, "snap");
+                opener.open("npm/@team/paint", false, "npm");
+                win.check("Flatpak by ID", win.opened[1]?.url === "https://flathub.org/apps/search?q=org.example.Paint");
+                win.check("Snap page", win.opened[2]?.url === "https://snapcraft.io/paint");
+                win.check("scoped npm package", win.opened[3]?.url === "https://www.npmjs.com/package/%40team/paint");
                 win.finish();
             } else if (win.step === 1 && ++tries > 150) {
                 win.check("the opener answered", false, "no resolved after the content went");

@@ -1,4 +1,5 @@
 .pragma library
+.import "../../common/locale/Names.js" as Names
 
 // =============================================================================
 // PlaceMerge.js -- one place once in the list the location link cycles (feedback/weather.md, "Filter out duplicate
@@ -18,13 +19,10 @@
 // =============================================================================
 
 function normName(name) {
-    return String(name === undefined || name === null ? "" : name)
+    return Names.words(String(name === undefined || name === null ? "" : name)
         .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-        .toLowerCase()
         .replace(/\([^)]*\)/g, " ")
-        .replace(/,\s*[a-z]{2}\s*$/, " ")
-        .replace(/[^a-z0-9]+/g, " ")
-        .trim();
+        .replace(/,\s*[a-z]{2}\s*$/i, " ")).join(" ");
 }
 
 function mergeIndex(slotName, saved) {

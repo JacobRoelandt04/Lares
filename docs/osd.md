@@ -22,10 +22,10 @@ replaces the volume and brightness scripts' pop-ups with one display in the shel
 | XF86AudioMicMute | `osd-mic-mute` | microphone mute |
 | XF86MonBrightnessUp / Down (Shift: fine) | `osd-brightness-up` / `-down` / `-up-fine` / `-down-fine` | screen brightness |
 | XF86KbdBrightnessUp / Down | `osd-kbd-up` / `-down` | keyboard light |
-| XF86AudioNext / Prev / Play / Pause / Stop | `osd-media-next` / `-prev` / `-toggle` / `-stop` | music (mpd) |
+| XF86AudioNext / Prev / Play / Pause / Stop | `osd-media-next` / `-prev` / `-toggle` / `-stop` | music (the player on the record) |
 | CAPS + Caps_Lock, MOD2 + Num_Lock | `osd-lockkeys` | the lock keys' card (the key still reaches the app: `non_consuming`) |
 
-  A held key repeats at the compositor's own repeat delay and rate. `lares binds list` prints the table.
+  A held key repeats at the compositor's own repeat delay and rate. The keys and their names are in `tools/shell/lares.lua`.
 - **IPC** (`quickshell ipc call osd <verb>`, `modules/osd/OsdIpc.qml`, for scripts; the keys never go through it): `volume
   <up|down|mute>`, `mic <up|down|mute>`, `brightness <up|down|up-fine|down-fine>`, `kbd <up|down>`, `lockkeys`,
   `media <next|prev|toggle|stop>`, `capture <shot|rec|copied|deleted> <a> <b>`, `request <json>`, `dismiss`, `test <kind>`. Each
@@ -69,7 +69,7 @@ One service (`modules/osd/data/OsdService.qml`) with a source per kind (`modules
 | `KbdLightSource.qml` | the keyboard backlight (the Fn key's own change is watched too) |
 | `LockKeysSource.qml` | Caps / Num Lock's state, shown the moment a reading says the lock has changed (on at the key's press, off at its release) |
 | `LayoutSource.qml` | the keyboard layout, from Hyprland's event socket |
-| `MpdSource.qml` | mpd: the media keys, and its own track changes |
+| `MpdSource.qml` | the player on the record, mpd or another program's: the media keys, and its own track changes |
 | `NetSource.qml`, `BtSource.qml` | the AerialService (the shell's one): Wi-Fi up, lost or failed, a cable in or out, a VPN, the tunnel aerial raised by itself (`autoTunnel`), a device connecting, a device's battery low (`btLow`) |
 | `BatterySource.qml` | silicon's battery reader: the low-charge line and the charge limit reached |
 | `ThemeSource.qml` | the theme changing |
@@ -118,15 +118,15 @@ The commented example `.examples/osd.jsonc` is the full list; every value in it 
 | `repeat` | a held key's `delayMs` / `rateHz`, or `"auto"` (the compositor's) | `"auto"` |
 | `volume` / `mic` | `step` (and volume's `boostMax`) | 0.02, 1.5 / 0.05 |
 | `brightness` | `device`, `step`, `fineStep`, `gamma`, `floorRaw`, `target` (`"pointer"`, `"focused"`, `"panel"`) | `""` (the panel's backlight, found by the shell), 0.05, 0.01, 2.0, 1, `"pointer"` |
-| `media` | `keys`: `"mpd"`, or `"auto"` (another player through playerctl while mpd has no song in play; also under the lock, whose keys are the same) | `"mpd"` |
+| `media` | `keys`: `"auto"` (the player on the record, `docs/player.md` "Other players"; while that has no song in play whoever plays, a browser too; also under the lock, whose keys are the same), or `"mpd"` (never another program) | `"auto"` |
 | `capture` | `dir`, `name`, `copy` (read by `tools/osd/shot.sh` at each shot), `openCommand`, `editCommand` (`[]` = swappy), `click` (`"edit"`, `"open"`, `"none"`) | `~/Pictures/Screenshots`, `shot-%Y%m%d-%H%M%S.png`, true, `xdg-open`, `[]`, `"edit"` |
-| `kbd` | the keyboard backlight's `device` | `asus::kbd_backlight` |
+| `kbd` | the keyboard backlight's `device`: `auto`, a name in `/sys/class/leds`, or `""` for none | `auto` |
 | `lockkeys.keys` | the keys the lock keys card shows, in order; `["caps"]` for a keyboard with no number pad (no Num key on the card, and a Num Lock change shows nothing) | `["caps", "num"]` |
-| `layout` | which `keyboard`, and `codes` (a layout name to its short code) | `main`, US / BE |
+| `layout` | which `keyboard`, and `codes` (a layout name to another short code than its own) | `main`, none |
 | `kinds` | per kind: `route` (`"osd"`, `"notification"`, `"off"`), `ms` (0: `dismissMs` for what a key shows, 3 to 4 s for the others) and, where it has some, `events` | all `"osd"` but `generic` (`"off"`); every event |
 
 The cards' look and pacing are tuned in `mockups/osd.qml` (the OSD on the real bar engine; run it through `tools/dev/osd_mockup.sh`);
-Save writes `modules/osd/OsdStyle.qml`.
+The values are those of `modules/osd/OsdStyle.qml`; Save brings yours to your shell.
 
 ## How it is built
 
@@ -150,7 +150,7 @@ Shared: `GrooveSlider` (the level's slider, the same as the volume popup's), `Ph
 
 ## Limits
 
-- A machine with no keyboard light says so: `osd.jsonc` `"kbd": { "device": "" }` (nothing then watches for one). Another laptop's LED is named there.
+- The keyboard light is found by its name (`*kbd_backlight*` in `/sys/class/leds`), whatever the laptop's driver puts before it.
 - A keyboard with no number pad: `osd.jsonc` `"lockkeys": { "keys": ["caps"] }`.
 
 - One card at a time; system events wait, the oldest goes when the queue is full.

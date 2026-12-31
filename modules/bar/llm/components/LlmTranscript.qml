@@ -244,7 +244,7 @@ Item {
     // The reading face, handed to every turn: the sent question, the answer,
     // the thinking. Headers, figures and the empty state stay on fontFamily.
     property string bodyFontFamily: "Inter"
-    property string monoFamily: "Consolas"
+    property string monoFamily: Fonts.mono
     property real   fadeHeight: 34       // both edge fades measure with this
 
     // Extras, defaulted so a host that ignores them sees no change:
@@ -949,7 +949,6 @@ Item {
         id: box
         anchors.fill: parent
         baseRadius: root.containerRadius
-        surfaceColor: root.surfaceColor
         bevelColor: root.bevelColor
         shadowColor: root.borderColor
         backgroundColor: root.listBoxColor

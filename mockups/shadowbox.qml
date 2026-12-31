@@ -105,7 +105,6 @@ MockupWindow {
             width: 150
             height: 90
             baseRadius: 14
-            surfaceColor: Theme.surface
             backgroundColor: Theme.panelSunk
             bevelColor: Theme.bevel
             shadowColor: Theme.border
@@ -128,7 +127,6 @@ MockupWindow {
             curveProfile: carved.curveProfile
             shadowEdgeAlpha: carved.shadowEdgeAlpha
             shadowFalloff: carved.shadowFalloff
-            surfaceColor: Theme.surface
             backgroundColor: Theme.buttonPlateau
             bevelColor: Theme.buttonBevel
             shadowColor: Theme.buttonShadow
@@ -145,7 +143,6 @@ MockupWindow {
             x: raisedBox.x + raisedBox.width + gallery.pad
             y: gallery.pad + 6
             text: "Plain"
-            surfaceColor: Theme.surface
             plateauColor: Theme.buttonPlateau
             plateauHoverColor: Theme.buttonPlateauHover
             bevelColor: Theme.buttonBevel
@@ -171,7 +168,6 @@ MockupWindow {
             shadowEdgeAlpha: button.shadowEdgeAlpha
             pressMs: button.pressMs
             hoverMs: button.hoverMs
-            surfaceColor: Theme.surface
             plateauColor: Theme.buttonPlateau
             plateauHoverColor: Theme.buttonPlateauHover
             bevelColor: Theme.buttonBevel
@@ -187,7 +183,6 @@ MockupWindow {
             id: toggle
             x: gallery.pad
             y: 166
-            surfaceColor: Theme.surface
             checked: host.on
             onToggled: c => host.on = c
         }
@@ -199,7 +194,6 @@ MockupWindow {
             ballSize: toggle.ballSize
             moveMs: toggle.moveMs
             fillShadowDarken: toggle.fillShadowDarken
-            surfaceColor: Theme.surface
             checked: !host.on
             onToggled: c => host.on = !c
         }

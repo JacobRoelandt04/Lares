@@ -2325,6 +2325,7 @@ Item {
         root._genModel = model || root.model;
         root._genCtx = root._effectiveCtx(root._genModel);
         root._genBackend = root.backend;
+        root._placing = "";
         const idx = root.store.appendMessage(cid, {
             role: "assistant", content: "", thinking: "",
             model: root._genModel, at: Date.now(), pending: true,
@@ -3511,6 +3512,7 @@ Item {
             root._residencyAt = Date.now();
             root._rereadGpu();
             root._publishVram();
+            root._placeSpeed();
             if (!root.backend || !root.backend.loaded) return;
             const map = root.backend.loaded;
             for (const k in map) {
@@ -3681,6 +3683,7 @@ Item {
         root._notePromptRate(genModel, stats);
         // The answer just made the model resident (or pushed its keepAlive
         // out); /api/ps is the only place that fact lives.
+        root._noteSpeed(cid, genModel, stats);
         root._touchVram(true);
 
         if (root.store && root.store.exists(cid)) {
@@ -5155,6 +5158,31 @@ Item {
         const ms = (stats.totalMs || 0) - (stats.evalMs || 0) - (stats.loadMs || 0);
         if (pt < 64 || ms < 50) return;
         root._promptRate[model] = pt / (ms / 1000);
+    }
+
+    // WHAT THIS MACHINE MADE OF THE MODEL, for the picker's tip (LlmSpeeds): the turn's last round, and the load any of its rounds
+    // paid for. Where the model sat comes from /api/ps, read right after the answer: until that read lands the figure is the one
+    // known before it, and `_placing` names the model whose figure it completes. A private conversation leaves no trace on disk, so not here either.
+    property string _placing: ""
+    function _noteSpeed(cid, model, stats) {
+        if (!root.store || !root.store.speeds || !stats || root._incognitoOf(cid)) return;
+        const s = Object.assign({}, stats, { loadMs: root._loadMsTotal + (stats.loadMs || 0) });
+        root.store.speeds.noteAnswer(model, root._digestOf(model), s, root._cardShareOf(model));
+        root._placing = model;
+    }
+    function _placeSpeed() {
+        const share = root._placing !== "" ? root._cardShareOf(root._placing) : -1;
+        if (share >= 0) root.store.speeds.noteShare(root._placing, root._digestOf(root._placing), share);
+        root._placing = "";
+    }
+    // The part of a loaded model on the graphics card, 0 to 1; -1 when the server does not say.
+    function _cardShareOf(model) {
+        const l = (root.backend && root.backend.loaded) ? root.backend.loaded[model] : null;
+        return l && l.size > 0 ? Math.min(1, l.sizeVram / l.size) : -1;
+    }
+    // { digest, tps, share, loadMs } of the installed model, or null: nothing measured yet.
+    function speedOf(model) {
+        return root.store && root.store.speeds ? root.store.speeds.recordOf(model, root._digestOf(model)) : null;
     }
 
     function _startTitle(cid, idx, a) {

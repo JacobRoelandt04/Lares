@@ -1022,9 +1022,15 @@ FocusScope {
             return;
         }
         if (event.text.length > 0 && event.text.charCodeAt(0) >= 32 && !(event.modifiers & Qt.ControlModifier)) {
-            grid._kbHide();
-            grid.typed(event.text);
+            grid._type(event.text);
             event.accepted = true;
         }
+    }
+    function _type(text) {
+        grid._kbHide();
+        grid.typed(text);
+    }
+    KeySink {
+        onTyped: text => grid._type(text)
     }
 }

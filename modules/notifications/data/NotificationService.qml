@@ -9,6 +9,7 @@ import "Linkify.js" as Links
 import "../../common/icons"
 import "../../common/notify"
 import "../../common/system"
+import "../../common/system/Terminals.js" as Terminals
 
 // =============================================================================
 // NotificationService.qml -- the notification hub, ONE per shell (outside any
@@ -183,6 +184,9 @@ Item {
     readonly property bool serverRunning: bridge.item !== null && bridge.item !== undefined
 
     property alias dnd: st.dnd
+    // User-facing do-not-disturb state: manual DND or an active overridable hold (screencast, fullscreen, app; never locked).
+    // The manager switch, bell right-click and IPC read this and write through setDnd() / toggleDnd().
+    readonly property bool dndActive: st.dnd || (holdsItem.reason !== "" && holdsItem.reason !== "locked")
     readonly property real lastOpenedMs: st.lastOpenedMs
     readonly property string holdReason: holdsItem.reason
     readonly property string dotGroup: root._dotGroup()
@@ -362,6 +366,22 @@ Item {
         const a = Object.assign({}, root._attended);
         a[String(source)] = !!on;
         root._attended = a;
+    }
+
+    // User switch for do-not-disturb: turning off also dismisses any active overridable hold (screencast, fullscreen, app)
+    // until that activity ends and starts anew; turning on enables manual DND and clears dismissed holds.
+    function setDnd(on: bool): void {
+        if (on) {
+            st.dnd = true;
+            holdsItem.clearDismissed();
+        } else {
+            st.dnd = false;
+            holdsItem.dismissActive();
+        }
+    }
+
+    function toggleDnd(): void {
+        root.setDnd(!root.dndActive);
     }
 
     // ---- User verbs ------------------------------------------------------------
@@ -932,7 +952,8 @@ Item {
             managerOpen: root.managerOpen && !(rec.live === true && rec.hidden !== true),
             attended: rec.origin === "shell" && !!root._attended[rec.sourceId],
             focusedSender: rec.origin === "dbus" && holdsItem.senderFocused(root._withPid(rec, rt)),
-            focusSuppress: !rule || rule.focusSuppress !== false,
+            // (what a terminal's window is focused on is not the program in it that posts)
+            focusSuppress: rule?.focusSuppress ?? !(Terminals.has(rec.desktopEntry) || Terminals.has(rec.appName)),
             mute: !!(rule && rule.mute),
             drop: !!(rule && rule.drop === true),
             synchronous: sync,

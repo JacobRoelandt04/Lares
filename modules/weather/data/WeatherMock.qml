@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell.Io
 import "../../common/system"
 import "WeatherModel.js" as WM
+import "../../common/locale"
 
 // =============================================================================
 // WeatherMock.qml -- the weather service without a network.
@@ -58,7 +59,8 @@ Item {
     property var config: ({
         units: {
             temperature: "c", wind: "bft", speed: "kmh", pressure: "hpa", precipitation: "mm",
-            distance: "km", airQuality: "ugm3", co: "mgm3", clock: "24h", date: "dd/MM"
+            distance: "km", airQuality: "ugm3", co: "mgm3", clock: Notation.style.h12 ? "12h" : "24h", date: Notation.style.monthFirst ? "MM/dd" : "dd/MM",
+            style: Notation.style
         },
         aqIndex: "eaqi",
         glyphSet: "ink",

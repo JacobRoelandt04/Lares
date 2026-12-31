@@ -34,7 +34,7 @@ faint icons are unchanged (`tools/dev/bar_ink_probe.sh` reads the inked pixel of
 | Sleep | blue | `systemctl suspend` |
 | Power off | red | `systemctl poweroff` |
 | Reboot | yellow | `systemctl reboot` |
-| Hibernate | cyan | nothing, and a notification says so, until `power.jsonc` gives it a command |
+| Hibernate | cyan | the command `power.jsonc` gives it (it is not on the reel before) |
 | Log out | magenta | `hyprctl dispatch hl.dsp.exit()` |
 | Lock | green | the shell's own lock (`lares-lock-session` of the lock snapshot), else `~/.local/bin/hyprlock`; detached, so a shell restart cannot unlock it |
 
@@ -78,8 +78,7 @@ faint icons are unchanged (`tools/dev/bar_ink_probe.sh` reads the inked pixel of
 
 ## What it shows and where the data comes from
 It reads nothing: the items are a fixed list (`modules/shell/ReelItems.js`: id, glyph, label, a tint: a role of the bar's hue table, `modules/common/glyphs/BarHues.js`, which gives
-every option its own terminal colour in every theme). The only live facts are the
-shell's lock state (it blocks the reel) and, for Hibernate, nothing. In a mock shell every command is recorded, never run
+every option its own terminal colour in every theme). The one live fact is the shell's lock state (it blocks the reel). In a mock shell every command is recorded, never run
 (`CommandRunner`), so a test can press every item.
 
 ## Settings
@@ -95,8 +94,8 @@ shell's lock state (it blocks the reel) and, for Hibernate, nothing. In a mock s
 
 The glyphs and tints are `ReelItems.js`; what each item does of its own is `ReelActions.qml`. The reel's size, the timing of the turn, the swipe's threshold and pull,
 the fog at the ends, the particles and the delays of opening and closing are properties of `IconReelStyle` (`modules/common/components`),
-shared with the idle reel and tuned in `mockups/power.qml` (`quickshell -p ~/.config/quickshell/mockups/power.qml`; Save writes the
-module). That mockup shows four reels on a horizontal and a vertical bar on the real engine and fires nothing: `activated` runs
+shared with the idle reel and tuned in `mockups/power.qml` (`quickshell -p ~/.config/quickshell/mockups/power.qml`; Save brings it
+to your shell). That mockup shows four reels on a horizontal and a vertical bar on the real engine and fires nothing: `activated` runs
 `notify-send` with the command in the body and never the command.
 
 ## How it is built
@@ -116,9 +115,9 @@ Shared parts used: the gooey engine's reel slot (`modules/bar/gooey`, `docs/cont
 `modules/common/particles`, the swipe rule of `docs/contracts/gestures.md` (a swipe is a wheel, ended by the zero-delta event).
 
 ## Limits
-- Hibernate does nothing until `power.jsonc` gives it a command (`"commands": { "hibernate": ["systemctl", "hibernate"] }`):
-  its item says so in a notification. Wire it only on a machine that has passed a real hibernate and resume. A machine
-  that cannot hibernate leaves it unset, or drops `"hibernate"` from `items` so the reel does not show it.
+- Hibernate is on the reel once `power.jsonc` gives it a command (`"commands": { "hibernate": ["systemctl", "hibernate"] }`): wire it
+  when the machine has passed a real hibernate and resume. Sleep is there where the system says it can suspend (`lares doctor` says why
+  not), or when it has a command of your own.
 - In the idle reel's `hard` mode the shell holds logind's sleep lock, so Sleep and Hibernate are refused.
 - A reel fires only by a right click on the selected icon (the lock also by its key); there is no confirmation beyond that.
 - The flourishes' numbers are constants of `ReelFlourish.js` / `IdleFlourish.js`, not mockup settings.

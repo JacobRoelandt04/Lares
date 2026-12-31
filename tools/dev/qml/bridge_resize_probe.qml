@@ -51,7 +51,7 @@ ShellRoot {
         id: win
         visible: true
         width: 900
-        height: 1500
+        height: 1700
         color: Theme.surface
 
         BridgeService {
@@ -174,7 +174,7 @@ ShellRoot {
                             off++;
                     }
                     probe.check("r2", off === 0, "the drawn phone follows the asked size on every frame (" + off + " frames out of step)");
-                    const want = 320 + 2 * probe.dragPx;
+                    const want = 342 + 2 * probe.dragPx;
                     probe.check("r3", Math.abs(popup.implicitWidth - want) <= 1.5 && Math.abs(popup.width - want) <= 1.5 && Math.abs(svc.castShift) < 0.01,
                                 "released, the size is the one dragged to and the popup did not move (" + popup.implicitWidth + ", want " + want + "; shift " + svc.castShift + ")");
                     probe.grab("resized");
@@ -220,7 +220,7 @@ ShellRoot {
                             ups++;
                     }
                     const n = Object.keys(sizes).length;
-                    probe.check("r4", n >= 4 && ups === 0 && Math.abs(popup.implicitWidth - 320) <= 0.5,
+                    probe.check("r4", n >= 4 && ups === 0 && Math.abs(popup.implicitWidth - 342) <= 0.5,
                                 "the back carries the size down with the page (" + n + " sizes on the way, " + ups + " steps up, ends at " + popup.implicitWidth + ")");
                     const t = probe.find(popup.screenFace, it => it.label === "Mirror" && it.tileSize !== undefined);
                     const at = t ? t.mapToItem(popup.screenFace, 0, 0) : null;
@@ -254,7 +254,7 @@ ShellRoot {
                             ups++;
                     }
                     const n = Object.keys(sizes).length;
-                    probe.check("r6", n >= 4 && ups === 0 && probe.liveAll && Math.abs(popup.implicitWidth - 320) <= 0.5 && Math.abs(svc.castShift) < 0.01 && svc.castScale === 1,
+                    probe.check("r6", n >= 4 && ups === 0 && probe.liveAll && Math.abs(popup.implicitWidth - 342) <= 0.5 && Math.abs(svc.castShift) < 0.01 && svc.castScale === 1,
                                 "the reset eases back to the resting size and place (" + n + " sizes, " + ups + " steps up, live throughout " + probe.liveAll + ", ends at " + popup.implicitWidth + " shift " + svc.castShift + ")");
                     probe.finish();
                 }

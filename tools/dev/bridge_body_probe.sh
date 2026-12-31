@@ -26,16 +26,19 @@
 #             unfilled and the phone stays inside the stage's box of the moment (it shrinks to fit, never cut off)
 #   landed    the roll landed: the upright picture is the picture of a body that never lay (the rest of the upright run), within
 #             3 levels -- the face laid out again, untransformed
-# ARM noroll (the roll's turn left out of the body's axes: the faces turn, the body does not: roll) and nofit (the phone not fitted
-# to the box mid-roll: roll).
+# and, for the body that stands for any phone (SKINS.generic, its height from the phone's own screen):
+#   fit       drawn for a 16:9, a 20:9 and a 22:9 screen the body has that height, its cameras are round and stand where they stand
+#             on the 20:9 one, counted from the head (the textures are read from each end, never stretched). ARM stretched.
+# ARM noroll (the roll's turn left out of the body's axes: the faces turn, the body does not: roll), nofit (the phone not fitted
+# to the box mid-roll: roll), nocable (the cable at opacity 0: cable).
 # ARMS (each in a fresh sandbox copy; each must fail its own check): hidden (the body at opacity 0: ink), nosnap (the
 # geometry not snapped to device pixels: edges), nogrid (the stage's content not moved onto the device grid: edges), nomatrix (the faces not carried by the turning body: aligned), nocache
-# (the body never a layer: still), leftclock (a uniform left animating at rest: still), novert (under SHIM: the body
+# (the body never a layer: still), leftclock (a uniform left animating at rest: still), nocable (the cable at opacity 0: cable), novert (under SHIM: the body
 # without its own vertex stage links at GLSL ES 1.00 and draws nothing: ink).
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 NAME=BRIDGE_BODY
-ARMS="hidden nosnap nogrid nomatrix nocache leftclock noroll nofit"
+ARMS="hidden nosnap nogrid nomatrix nocache leftclock noroll nofit stretched nocable"
 if [ -e .git ] && [ -z "${BBP_INNER:-}" ]; then
     SCRATCH="${SCRATCH:-/tmp/lares-scratch-bridge-body}"
     mkdir -p "$SCRATCH"
@@ -51,7 +54,7 @@ if [ -e .git ] && [ -z "${BBP_INNER:-}" ]; then
             out=$(ARM=$a SCALES="${SCALES:-1.25}" run_inner "$SCRATCH/arm-$a" 2>&1)
             last=$(printf '%s\n' "$out" | grep -a "^$NAME RESULT" | tail -1)
             want=$(printf '%s\n' "$out" | grep -a -c "^  FAIL ${a_check:-}" || true)
-            case "$a" in hidden) need="ink" ;; nosnap | nogrid) need="edges" ;; nomatrix) need="aligned" ;; noroll | nofit) need="roll" ;; *) need="still" ;; esac
+            case "$a" in hidden) need="ink" ;; nosnap | nogrid) need="edges" ;; nomatrix) need="aligned" ;; noroll | nofit) need="roll" ;; stretched) need="fit" ;; nocable) need="cable" ;; *) need="still" ;; esac
             if printf '%s\n' "$last" | grep -q "RESULT FAIL" && printf '%s\n' "$out" | grep -a -q "^  FAIL $need"; then
                 echo "  arm $a: failed as it must ($need)"
             else
@@ -94,6 +97,8 @@ if [ -n "${ARM:-}" ]; then
         nocache)   arm_patch modules/bridge/body/PhoneStage.qml 'cached: !(stage._moving || stage._lit)' 'cached: false' ;;
         noroll)    arm_patch modules/bridge/body/PhoneStage.qml 'Geo.basis(stage._turn, stage._nodNow, stage._rollDeg) : stage._restAxes' 'Geo.basis(stage._turn, stage._nodNow, Geo.rollOf(stage.faceQuarter)) : stage._restAxes' ;;
         nofit)     arm_patch modules/bridge/body/PhoneStage.qml 'const k = Math.min(1, (W - mW)' 'const k = 1 || Math.min(1, (W - mW)' ;;
+        stretched) arm_patch modules/bridge/body/BodyLayer.qml 'fx.filmValleyGain, fx.lay.fit)' 'fx.filmValleyGain, 0)' ;;
+        nocable)   arm_patch modules/bridge/body/CableStub.qml 'opacity: Math.pow(Math.max(0, Math.min(1, stub.seat)), 1.25)' 'opacity: 0' ;;
         leftclock) arm_patch modules/bridge/body/BodyLayer.qml $'    id: fx\n' $'    id: fx\n    NumberAnimation on lightSlideX { from: 0; to: 0.2; duration: 500; loops: Animation.Infinite }\n' ;;
         novert)    [ -n "${SHIM:-}" ] || echo "(ARM=novert only bites under SHIM=1: a desktop context never links the ES 1.00 variant)"
                    arm_patch modules/bridge/body/BodyLayer.qml $'    vertexShader: Qt.resolvedUrl("../shaders/bridge_body.vert.qsb")\n' '' ;;
@@ -152,6 +157,14 @@ for leg in $legs; do
     fi
     rl_clean "$d/log" > "$d/clean.log"
 done
+if [ "$mode" = offscreen ] && { [ -z "${ARM:-}" ] || [ "$ARM" = stretched ]; }; then
+    for a in 1.5 2.2222 2.4444; do
+        BBS_INNER=1 BBS_OUTARG="$OUT/fit" NAME="fit-$a" POSES=0.5 SKIN=generic ASPECT=$a SCALE=1.25 MODE=light bash tools/dev/bridge_body_sheet.sh > "$OUT/fit-$a.txt" 2>&1
+    done
+fi
+if [ "$mode" = offscreen ] && { [ -z "${ARM:-}" ] || [ "$ARM" = nocable ]; }; then
+    BBS_INNER=1 BBS_OUTARG="$OUT/cable" NAME="cable" POSES="-1 0.14" SKIN=redmagic-10s-pro-moonlight SCALE=1.25 MODE=light bash tools/dev/bridge_body_sheet.sh > "$OUT/cable.txt" 2>&1
+fi
 first="$OUT/$(echo $legs | cut -d' ' -f1)/clean.log"
 echo "  context: $(grep -a -o 'OpenGL VENDOR: .*' "$first" | head -1) [mode=$mode]"
 warn=$(cat "$OUT"/s*/clean.log | grep -a -E "WARN|ERROR" | grep -a -i -E "bridge|ShaderEffect|shader|PhoneStage|BodyLayer|CableStub" | head -5)
@@ -175,9 +188,9 @@ def load(d, name):
     im = Image.open(p).convert("RGBA")
     bg = Image.new("RGBA", im.size, (0, 255, 0, 255))
     return np.asarray(Image.alpha_composite(bg, im).convert("RGB")).astype(np.int16)
-# A skin with a slim border round its display (the fallback: 1.4 mm against the REDMAGIC's 2.2) has less body in the
+# A skin with a slim border round its display (the iPhone's 1.4 mm against the REDMAGIC's 2.2) has less body in the
 # front's picture, and its far border closes under two pixels a little sooner in a turn.
-SLIM = os.environ.get("SKIN", "") == "generic"
+SLIM = os.environ.get("SKIN", "") == "iphone-18-pro"
 INK = 0.03 if SLIM else 0.05
 EDGE_ON = 0.50 if SLIM else 0.42
 def classes(a):
@@ -313,6 +326,70 @@ for leg in legs:
     m = re.search(r"BBP still cached=(\w+) changes=(\d+) wentLive=(\d+) atRest=(\w+)", log)
     ok = bool(m) and m.group(1) == "true" and m.group(2) == "0" and m.group(3) == "0" and m.group(4) == "true"
     say(ok, "still", "scale %s: %s" % (sc, m.group(0)[4:] if m else "no reading (" + (re.search(r"BBP still FAIL.*", log) or re.search("", "")).group(0) + ")"))
+# ---- fit: the body for any phone, at three screens' shapes. On the picture of its back: the outline's height over its width, and the
+# two black panes (round; the first one's middle this far from the head, in body widths)
+if arm in ("", "stretched") and os.path.isdir(os.path.join(out, "fit")):
+    seen, fbad = {}, []
+    for a in ("1.5", "2.2222", "2.4444"):
+        p = os.path.join(out, "fit", "fit-%s.png" % a)
+        if not os.path.exists(p):
+            fbad.append("%s: no picture" % a)
+            continue
+        im = np.asarray(Image.open(p).convert("RGB")).astype(int)
+        frame = np.abs(im - im[2, 2]).max(axis=2) > 40
+        cols, rows = np.nonzero(frame.mean(axis=0) > 0.3)[0], np.nonzero(frame.mean(axis=1) > 0.3)[0]
+        wide, tall = cols[-1] - cols[0] + 1, rows[-1] - rows[0] + 1
+        lab, n = ndimage.label(im.max(axis=2) < 70)
+        panes = []
+        for sl in ndimage.find_objects(lab):
+            ph, pw = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
+            if ph * pw > 1500:
+                panes.append((sl[0].start + ph / 2 - rows[0], pw / ph))
+        if len(panes) != 2:
+            fbad.append("%s: %d camera panes" % (a, len(panes)))
+            continue
+        seen[a] = (tall / wide, panes[0][0] / wide, panes[1][0] / wide)
+        want = (67.5 * max(16 / 9, float(a)) + 4) / 71.5
+        if abs(tall / wide - want) > 0.03:
+            fbad.append("%s: %.3f times as long as wide, want %.3f" % (a, tall / wide, want))
+        if any(abs(r - 1) > 0.05 for _, r in panes):
+            fbad.append("%s: a camera is not round (%s)" % (a, " ".join("%.2f" % r for _, r in panes)))
+    ref = seen.get("2.2222")
+    for a, v in seen.items():
+        if ref and max(abs(v[1] - ref[1]), abs(v[2] - ref[2])) > 0.012:
+            fbad.append("%s: the cameras stand %.3f / %.3f widths from the head, at 20:9 %.3f / %.3f" % (a, v[1], v[2], ref[1], ref[2]))
+    say(not fbad and len(seen) == 3, "fit", "; ".join(fbad) or "three screens' shapes: " + ", ".join("%s %.2f long" % (k, v[0]) for k, v in seen.items()) + "; round cameras, the same way from the head")
+# ---- cable: 90-degree cable drawn at rest across elbow/barrel, cableguard and braided cord; fades before left edge; unplugged during a turn
+if arm in ("", "nocable") and os.path.isdir(os.path.join(out, "cable")):
+    cp = os.path.join(out, "cable", "cable.png")
+    cbad = []
+    if not os.path.exists(cp):
+        cbad.append("no cable picture")
+    else:
+        im = np.asarray(Image.open(cp).convert("RGB")).astype(int)
+        bg = im[2, 2]
+        ink = np.abs(im - bg).max(axis=2) > 40
+        # cell 0 (x 0..427, rest, cx ~213) and cell 1 (x 427..855, turning at 0.14, cx ~640) at scale 1.25 (h = 830)
+        cw = im.shape[1] // 2
+        cx0 = cw // 2
+        house = ink[798:824, cx0 - 64:cx0 + 22].mean()
+        guard = ink[802:821, cx0 - 101:cx0 - 67].mean()
+        cord_ink = ink[803:819, cx0 - 134:cx0 - 105]
+        cord = cord_ink.mean()
+        cord_std = float(im[803:819, cx0 - 134:cx0 - 105][cord_ink].std()) if cord_ink.any() else 0.0
+        edge_fade = ink[794:, :22].mean()
+        turn_cable = ink[798:825, cw + 60:cw + 240].mean()
+        if house < 0.55:
+            cbad.append("elbow/barrel ink %.2f < 0.55" % house)
+        if guard < 0.45:
+            cbad.append("cableguard ink %.2f < 0.45" % guard)
+        if cord < 0.45 or cord_std < 8.0:
+            cbad.append("braided cord ink %.2f (std %.1f)" % (cord, cord_std))
+        if edge_fade > 0.02:
+            cbad.append("cable did not fade out before left edge (ink %.2f)" % edge_fade)
+        if turn_cable > 0.02:
+            cbad.append("cable did not unplug while turning (ink %.2f)" % turn_cable)
+        say(not cbad, "cable", "; ".join(cbad) or "barrel %.2f, guard %.2f, braided cord %.2f (weave std %.1f), edge %.3f, turning %.3f" % (house, guard, cord, cord_std, edge_fade, turn_cable))
 if warn:
     say(False, "log", "warnings: " + warn.replace("\n", " | ")[:300])
 if bad:

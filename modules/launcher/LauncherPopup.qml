@@ -469,7 +469,7 @@ Item {
         popup._m = null;
         clock.mt = 0;
         grid2.folder = "\u0000";
-        if (popup._renameOnOpen === "" && !grid.activeFocus)
+        if (popup._renameOnOpen === "" && !grid.hasKeys)
             grid.forceActiveFocus();
         popup._folderOpened();
     }
@@ -1056,7 +1056,6 @@ Item {
             baseWidth: dropNote.width
             baseHeight: dropNote.height
             baseRadius: 10
-            surfaceColor: Theme.surface
             bevelColor: Theme.bevel
             shadowColor: Theme.border
             backgroundColor: Theme.listBox

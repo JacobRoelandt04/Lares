@@ -6,8 +6,11 @@
 #   ARM=items ...    the reel's items are the built in ones          -> "power.jsonc items"
 #   ARM=noaway ...   no popup catches a press outside                -> "takes the whole track"
 #   ARM=awayall ...  every popup does                                -> "it does not name catches nothing"
+#   ARM=icons ...    a hidden icon is shown all the same             -> "hidden: the icons are not on the bar"
+#   ARM=places ...   only the notes and the chat have a place        -> "outlets: any popup"
 #   ARM=waits ...    the download wait is the built in 2 minutes     -> "idle.jsonc download"
 #   ARM=shown ...    the workspaces' dots are the built in four      -> "workspaces.jsonc shown"
+#   ARM=special ...  the key is not read: there is never a mark        -> "workspaces.jsonc special"
 #   ARM=sounds ...   a timer sound that is not there is played anyway -> "clock.jsonc timers.sounds"
 #   ARM=remember ... the player comes back as it was left           -> "player.jsonc open.remember"
 #   ARM=pillhalf ... the accent goes to the first half on its tab   -> "audio.jsonc pill"
@@ -18,7 +21,7 @@
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 . tools/dev/result_lib.sh
-ARMS="items noaway awayall shown waits sounds remember pillhalf hide weatherview autoclasses"
+ARMS="items noaway awayall icons places shown special waits sounds remember pillhalf hide weatherview autoclasses"
 if [ "${ARM:-}" = all ]; then
     bad=""
     for a in $ARMS; do
@@ -39,16 +42,18 @@ cat > "$C/shell.jsonc" <<'J'
 {
     "shadow": { "mode": "halo", "aura": true, "auraEvents": { "llm": 20, "update": false } },
     "clicks": { "theme": { "right": "next" }, "clock": { "middle": ["true"] } },
-    "outlets": { "notes": { "bar": "top", "along": 0 }, "llm": { "bar": "right", "along": 1 } },
+    "outlets": { "notes": { "bar": "top", "along": 0 }, "llm": { "bar": "right", "along": 1 },
+                 "panorama": { "bar": "right", "along": 0.5 }, "clipboard": { "bar": "left", "along": 0.5 } },
+    "hidden": ["stocks", "aerial", "notifications", "bridge"],
     "clickAway": ["weather", "theme"],
     "flourishes": { "hover": false, "key": false },
     "recorders": ["gpu-screen-recorder"]
 }
 J
 printf '{ "items": ["reboot", "sleep"], "rest": "sleep", "commands": { "sleep": ["systemctl", "hibernate"] }, "waitForFlourish": false, "leftClickFires": true }\n' > "$C/power.jsonc"
-printf '{ "shown": [1, 2, 5] }\n' > "$C/workspaces.jsonc"
+printf '{ "shown": [1, 2, 5], "special": true }\n' > "$C/workspaces.jsonc"
 printf '{ "start": "normal", "autoTell": "quiet", "download": { "minMinutes": 5, "folder": "~/Inbox" }, "packages": { "minMinutes": 0 }, "autoClasses": { "factorio": "normal", "steam_app_1": { "mode": "hard", "when": "focused" } } }\n' > "$C/idle.jsonc"
-printf '{ "open": "timers", "seconds": "always", "timers": { "snoozeMin": 4, "sounds": { "countdown": "not-there.oga", "pomodoro": "none" }, "ringSec": 5, "soundUnderDnd": false, "countdownMin": 2 }, "look": { "secondarySide": "far" } }\n' > "$C/clock.jsonc"
+printf '{ "open": "timers", "seconds": "always", "timers": { "snoozeMin": 4, "sounds": { "countdown": "not-there.oga", "alarm": "/etc/os-release" }, "ringSec": 5, "soundUnderDnd": false, "countdownMin": 2 }, "look": { "secondarySide": "far" } }\n' > "$C/clock.jsonc"
 printf '{ "open": { "view": "mini", "remember": false }, "prevRestartSec": 0, "musicSparks": false, "shuffle": { "artistGap": 1 } }\n' > "$C/player.jsonc"
 printf '{ "pill": { "speakerOpens": "playback", "micOpens": "playback" }, "hide": ["alsa_output.pci-*HDMI*", "alsa_output.usb-*", "alsa_output.pci-*Speaker*"] }\n' > "$C/audio.jsonc"
 printf '{ "check": { "everyMin": 0, "aur": false }, "view": "normal", "list": { "groupMin": 0, "open": ["all"] }, "run": { "flags": ["--devel"] } }\n' > "$C/system_update.jsonc"
@@ -65,12 +70,15 @@ F=modules/shell/ShellFrame.qml E=modules/bar/gooey/GooeyEngine.qml
 arm() { ARMCMD="python3 $D/arm.py $1 $(printf '%q' "$2") $(printf '%q' "$3")"; NEEDLE=$4; }
 case "${ARM:-}" in
     "") ;;
-    items) arm $F 'items: ReelItems.powerItems(powerReel.ids)' 'items: ReelItems.POWER' 'power.jsonc items' ;;
+    items) arm $F 'items: ReelItems.powerItems(powerReel.ids.split(","))' 'items: ReelItems.POWER' 'power.jsonc items' ;;
     noaway) arm $E 'S.live && engine.clickAwayIds.indexOf(S.ownerId) >= 0' 'false' 'takes the whole track' ;;
     awayall) arm $E 'S.live && engine.clickAwayIds.indexOf(S.ownerId) >= 0' 'S.live' 'it does not name catches nothing' ;;
+    icons) arm $F ' && !frame.hides(id)' '' 'hidden: the icons are not on the bar' ;;
+    places) arm $F 'const o = frame.cfg.outlets[ownerId];' 'const o = ownerId === "notes" || ownerId === "llm" ? frame.cfg.outlets[ownerId] : null;' 'outlets: any popup' ;;
     shown) arm $F 'workspaceIds: frame._workspacesShown' 'workspaceIds: [1, 2, 3, 4]' 'workspaces.jsonc shown' ;;
+    special) arm $F 'if (!frame.services.workspacesConfig.settings.special)' 'if (true)' 'workspaces.jsonc special' ;;
     waits) arm modules/shell/ShellServices.qml 'minAgeMs: Math.round(idleService.checked.download.minMinutes * 60000)' 'minAgeMs: 120000' 'idle.jsonc download' ;;
-    sounds) arm modules/clock/data/TimerService.qml 'plays[k] = seen[i] === "1" ? soundCheck.asked[k] : svc.defaultSounds[k];' 'plays[k] = soundCheck.asked[k];' 'clock.jsonc timers.sounds' ;;
+    sounds) arm modules/clock/data/TimerService.qml 'plays[k] = seen[i] === "1" ? soundCheck.asked[k] : "none";' 'plays[k] = soundCheck.asked[k];' 'clock.jsonc timers.sounds' ;;
     remember) arm modules/bar/player/PlayerBarOwner.qml 'if (owner.openRemember)' 'if (true)' 'player.jsonc open.remember' ;;
     pillhalf) arm modules/audio/AudioBarOwner.qml ': owner.section === owner.halfOpens[owner._half] ? owner._half' ': owner.section === owner.halfOpens[0] ? 0' 'audio.jsonc pill' ;;
     hide) arm modules/audio/data/AudioModel.js 'const hide = o.hide || [];' 'const hide = [];' 'audio.jsonc hide' ;;

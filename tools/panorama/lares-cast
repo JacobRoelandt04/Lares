@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""lares-cast -- the cast tool of the Panorama module: a Miracast (Wi-Fi Display) stream of one output to a TV.
+"""lares-cast -- one Miracast stream or a paired Moonlight desktop for Panorama.
 
   lares-cast scan [--seconds N]
+  lares-cast hosts
+  lares-cast start --device moonlight --monitor OUTPUT [--res WxH] [--fps N] [--bitrate 10M] [--audio]
   lares-cast start --device wfd:<mac> (--monitor OUTPUT | --stand-in OUTPUT) [--res WxH] [--fps N] [--bitrate 8M] [--no-audio] [--audio-device X]
         --monitor    show this output
         --stand-in   the output to show is not there yet: the trial takes this one, `want-output` asks for the real one once the TV wants a picture
@@ -100,9 +102,22 @@ def scan(argv):
     say({"devices": [{"id": "wfd:" + m, "name": p["name"], "protocol": "wfd", "capable": p["sink"], "note": ""} for m, p in seen.items()]})
 
 
+def hosts(argv):
+    options(argv, ())
+    from moonlight import discoverable, TV
+    from wfd.rtsp import MODES, choices
+    say({"devices": [{"id": "moonlight", "name": "Moonlight", "protocol": "moonlight",
+                      "capable": True, "note": ""}] if discoverable() else [],
+         "watchTV": TV.is_file(), "senderModes": choices(MODES)})
+
+
 def start(argv):
-    a = options(argv, ("--device", "--monitor", "--stand-in", "--res", "--fps", "--bitrate", "--audio-device"), ("--no-audio",))
+    a = options(argv, ("--device", "--monitor", "--stand-in", "--res", "--fps", "--bitrate", "--audio-device"), ("--no-audio", "--audio"))
     dev, res = a.get("--device", ""), re.fullmatch(r"(\d+)x(\d+)", a.get("--res", "1920x1080"))
+    if dev == "moonlight":
+        from moonlight import stream
+        open_log()
+        sys.exit(stream(a, say, log))
     if not re.fullmatch(r"wfd:[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}", dev):
         refuse("device", "a device id is wfd:<mac>: " + dev)
     if not a.get("--monitor") and not a.get("--stand-in"):
@@ -171,9 +186,9 @@ def hear(cast):
 
 
 def main():
-    verbs = {"scan": scan, "start": start}
+    verbs = {"scan": scan, "hosts": hosts, "start": start}
     if len(sys.argv) < 2 or sys.argv[1] not in verbs:
-        refuse("usage", "lares-cast scan|start ...")
+        refuse("usage", "lares-cast scan|hosts|start ...")
     verbs[sys.argv[1]](sys.argv[2:])
 
 

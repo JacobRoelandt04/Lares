@@ -19,8 +19,7 @@
 // The sources are named on every scale and shown in the detail screen's
 // "About" text; where a scale is a convention rather than a standard it says
 // so. Pollen thresholds are the per-species ones Breezy Weather applies to CAMS
-// concentrations (not an official Belgian scale: AirAllergy publishes levels,
-// not thresholds) -- flagged in `source`.
+// concentrations, not an official scale -- flagged in `source`.
 // =============================================================================
 
 // Every band: { hi: exclusive upper bound (Infinity for the last), name, band, advice }.
@@ -87,7 +86,7 @@ var SCALES = {
         bands: [ { hi: 50, name: "Good", band: 0 }, { hi: 100, name: "Fair", band: 1 }, { hi: 130, name: "Moderate", band: 2 },
                  { hi: 240, name: "Poor", band: 3 }, { hi: 380, name: "Very poor", band: 4 }, { hi: Infinity, name: "Extremely poor", band: 5 } ] },
     so2: { title: "Sulphur dioxide", unit: "µg/m³", source: "EEA European Air Quality Index bands (hourly)",
-        text: "From burning sulphur-rich fuels: industry and shipping. Low in Belgium since the 1990s. The WHO 2021 guideline is a 24-hour mean of 40 µg/m³.",
+        text: "From burning sulphur-rich fuels: industry and shipping. The WHO 2021 guideline is a 24-hour mean of 40 µg/m³.",
         bands: [ { hi: 100, name: "Good", band: 0 }, { hi: 200, name: "Fair", band: 1 }, { hi: 350, name: "Moderate", band: 2 },
                  { hi: 500, name: "Poor", band: 3 }, { hi: 750, name: "Very poor", band: 4 }, { hi: Infinity, name: "Extremely poor", band: 5 } ] },
     co: { title: "Carbon monoxide", unit: "µg/m³", source: "WHO 2021 air quality guideline (24-hour mean 4 mg/m³); the bands are this module's own steps around it, not an index",
@@ -97,7 +96,7 @@ var SCALES = {
     beaufort: {
         title: "Wind force",
         unit: "km/h",
-        source: "Beaufort scale as published by the KMI/IRM (10 m wind, km/h bands)",
+        source: "Beaufort scale (wind at 10 m, the bands in km/h)",
         text: "The Beaufort scale reads wind by its effect: leaves rustle at 2, small branches move at 4, whole trees at 7, and twigs break off from 8. Gusts are the peak over the hour and are read on the same scale.",
         bands: [
             { hi: 1,   name: "Calm",            kmi: "windstil",          band: 0, advice: "Smoke rises vertically." },
@@ -118,7 +117,7 @@ var SCALES = {
     pollen: {
         title: "Pollen",
         unit: "grains/m³",
-        source: "Per-species thresholds as applied by Breezy Weather to CAMS forecasts; Belgian AirAllergy (Sciensano) publishes levels without a public threshold table",
+        source: "Per-species thresholds as applied by Breezy Weather to CAMS forecasts: a convention, not an official scale",
         text: "Concentration of airborne pollen, forecast per species by CAMS. Sensitivity varies by person and species; the levels are a guide to how many allergic people react, not a health limit.",
         // Per species: the exclusive upper bound of none / low / moderate / high; anything above is very high.
         species: {
@@ -135,7 +134,7 @@ var SCALES = {
     visibility: {
         title: "Visibility",
         unit: "m",
-        source: "WMO definitions of fog and mist; the upper labels are the KMI observation scale",
+        source: "WMO definitions of fog and mist; above them the usual words of a forecast",
         text: "The greatest distance at which a dark object can be seen against the horizon. Under 1 km is fog by definition, 1 to 5 km is mist or haze.",
         bands: [
             { hi: 1000,  name: "Fog",       band: 4, advice: "Below 1 km: drive slowly with dipped headlights and fog lamps." },
@@ -149,7 +148,7 @@ var SCALES = {
     dewPoint: {
         title: "Dew point",
         unit: "°C",
-        source: "US National Weather Service comfort convention (the customary scale; there is no Belgian one)",
+        source: "US National Weather Service comfort convention (the customary scale)",
         text: "The temperature the air would have to cool to for its moisture to condense. It says how much water is in the air regardless of temperature, which is why it reads comfort better than relative humidity.",
         bands: [
             { hi: 10, name: "Dry",         band: 0, advice: "Comfortable, can feel dry." },
@@ -158,7 +157,7 @@ var SCALES = {
             { hi: 18, name: "Sticky",      band: 2, advice: "Getting humid." },
             { hi: 21, name: "Muggy",       band: 3, advice: "Uncomfortable for most." },
             { hi: 24, name: "Oppressive",  band: 4, advice: "Very uncomfortable; exertion is hard." },
-            { hi: Infinity, name: "Miserable", band: 5, advice: "Extremely humid; rare in Belgium." }
+            { hi: Infinity, name: "Miserable", band: 5, advice: "Extremely humid." }
         ]
     },
     humidity: {
@@ -178,7 +177,7 @@ var SCALES = {
         title: "Pressure",
         unit: "hPa",
         source: "Air pressure reduced to sea level; 1013.25 hPa is the standard atmosphere",
-        text: "Pressure at sea level. Belgian readings mostly sit between 985 and 1035 hPa. The trend over three hours says more than the value: falling pressure brings fronts and wind, rising pressure clears the sky.",
+        text: "Pressure at sea level. Most readings lie between 980 and 1040 hPa. The trend over three hours says more than the value: falling pressure brings fronts and wind, rising pressure clears the sky.",
         bands: [
             { hi: 980,  name: "Very low",      band: 4, advice: "Deep depression: storm or heavy rain likely." },
             { hi: 1000, name: "Low",           band: 3, advice: "Unsettled, wet weather." },

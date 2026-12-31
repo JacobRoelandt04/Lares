@@ -10,6 +10,7 @@ import "../../common/board"
 GlowLayerBase {
     id: fx
 
+    property bool solo: false            // the board without a graphics card (SoloGeometry.js): its own shader, the same uniforms
     property real pkgTurn: 0              // rad
     property real pkgLift: 0              // mm
     property real cardLift: 0
@@ -43,6 +44,7 @@ GlowLayerBase {
     property vector4d figE: Qt.vector4d(11, 11, 11, 11)
     property vector4d figF: Qt.vector4d(11, 11, 11, 11)
     property vector4d figG: Qt.vector4d(11, 11, 11, 11)
+    property vector4d figH: Qt.vector4d(11, 11, 11, 11)       // (the solo board's alone)
     // the memory and the display: the RAM's chips fill with `ramUsed`; the display's light on the traces is the iGPU's, or the dGPU's when
     // `displayDgpu` is 1 (dGPU-only)
     property real ramUsed: 0
@@ -59,7 +61,7 @@ GlowLayerBase {
         return Qt.vector4d(c.r, c.g, c.b, 1);
     }
 
-    fragmentShader: Qt.resolvedUrl("../shaders/silicon_glow.frag.qsb")
+    fragmentShader: Qt.resolvedUrl("../shaders/silicon_" + (fx.solo ? "solo_" : "") + "glow.frag.qsb")
     property vector4d motion: Qt.vector4d(fx.pkgTurn, 0, fx.pkgLift, 0)
     property vector4d parts: Qt.vector4d(fx.cardLift, fx.cardDissolve, fx.plugIn, fx.lever)
     property vector4d coresA: Qt.vector4d(fx._c(0), fx._c(1), fx._c(2), fx._c(3))

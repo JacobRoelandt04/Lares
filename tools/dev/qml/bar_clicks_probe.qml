@@ -36,9 +36,10 @@ Window {
     QtObject {
         id: fakeServices
         property var lock: QtObject { property bool locked: false }
+        function moduleOn(id: string): bool { return true; }
         property var shellConfig: QtObject { property var clicks: ({}) }
         property var commands: QtObject { function run(argv: var, o: var): void { win.ask("run " + argv.join(" ") + (o.detached ? " detached" : "")); } }
-        property var mpd: QtObject { function toggle(): void { win.ask("toggle"); } function next(): void { win.ask("next"); } }
+        property var player: QtObject { function toggle(): void { win.ask("toggle"); } function next(): void { win.ask("next"); } }
         property var notifications: QtObject { property bool dnd: false }
         property var weather: QtObject {
             property var locations: ["a", "b", "c"]
@@ -73,6 +74,7 @@ Window {
         function wOf(id: string): real { return id === "clock" || id === "volume" ? 100 : 40; }
         readonly property real topThickness: 40
         function moduleOn(id: string): bool { return true; }
+        function slotShown(id: string): bool { return true; }
         BarClicks {
             id: clicks
             host: fakeFrame

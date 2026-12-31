@@ -34,8 +34,9 @@ import "../OsdKinds.js" as Kinds
 //   - the same layout twice inside `dedupeMs` is one event, and so is a layout
 //     that is already the shown one.
 //
-// The code on the card comes from `codes` (osd.jsonc's `layout.codes`), then
-// OsdKinds.layoutCode's own fallbacks.
+// The code on the card comes from `codes` (osd.jsonc's `layout.codes`), then the code the keyboard's own settings have for that name
+// ("de" of "German": OsdKinds.keymapCode; the event has only the name, so the first switch to a layout waits for a fresh device list),
+// then OsdKinds.layoutCode's guesses.
 //
 // `live: false` listens to nothing and runs no hyprctl: simulateDevices(text)
 // is the device list, simulateEvent(data) is one `activelayout` payload.
@@ -57,6 +58,8 @@ Item {
     property string _layout: ""
     property double _lastAt: 0
     property var _waiting: []
+    // layout name -> its code, as the device lists have shown them
+    property var _learned: ({})
 
     function _isOurs(kb) {
         if (root.keyboard !== "main")
@@ -80,6 +83,11 @@ Item {
             root._refreshDevices();
             return;
         }
+        if (root._isOurs(ev.keyboard) && root.codes[ev.layout] === undefined && root._learned[ev.layout] === undefined) {
+            root._waiting = root._waiting.concat([ev]);
+            root._refreshDevices();
+            return;
+        }
         root._judge(ev);
     }
 
@@ -97,7 +105,7 @@ Item {
             kind: "layout",
             key: "layout",
             source: "external",
-            layout: { code: Kinds.layoutCode(ev.layout, root.codes), name: ev.layout }
+            layout: { code: Kinds.layoutCode(ev.layout, root.codes, root._learned), name: ev.layout }
         });
     }
 
@@ -113,14 +121,18 @@ Item {
         }
         const known = {};
         let seatMain = "";
-        const keymap = {};
+        const keymap = {}, learned = Object.assign({}, root._learned);
         for (let i = 0; i < kbs.length; i++) {
             known[kbs[i].name] = true;
             keymap[kbs[i].name] = typeof kbs[i].active_keymap === "string" ? kbs[i].active_keymap : "";
+            const code = Kinds.keymapCode(kbs[i]);
+            if (code !== "")
+                learned[kbs[i].active_keymap] = code;
             if (kbs[i].main === true)
                 seatMain = kbs[i].name;
         }
         root._known = known;
+        root._learned = learned;
         // The primary keyboard stays the one first seen as main while it is still there: the seat's `main` moves to
         // whatever keyboard was added or typed on last.
         if (root._main === "" || known[root._main] !== true)

@@ -64,7 +64,7 @@ arm_apply() {
         nofocus) patch modules/shell/ShellServices.qml '            const o = services.focusedOwner("clock");
             if (o && o.openTimers)' '            const o = services.ownerOn(services.screenNames[0], "clock");
             if (o && o.openTimers)' ;;
-        norightclick) patch modules/shell/ShellFrame.qml '                else if (button === Qt.RightButton && frame.services.mpd)' '                else if (false)' ;;
+        norightclick) patch modules/shell/ShellFrame.qml '                else if (button === Qt.RightButton && frame.services.player)' '                else if (false)' ;;
         noscreentimeroute) patch modules/notifications/data/NotificationService.qml '        const route = root.openRoutes[rec.appKey];' '        const route = "";' ;;
     esac
 }

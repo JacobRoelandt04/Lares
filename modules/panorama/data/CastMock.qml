@@ -18,6 +18,8 @@ QtObject {
 
     property bool live: false
     property bool enabled: true
+    readonly property bool handover: false
+    readonly property bool joining: false
     property string toolPath: ""
     property int scanSeconds: 8
 
@@ -32,6 +34,7 @@ QtObject {
     }
 
     property var devices: []
+    readonly property var senderModes: root._up.find(ev => ev.event === "mode").choices
     readonly property bool scanning: root._scanning
     property string scanError: ""
 
@@ -65,7 +68,9 @@ QtObject {
 
     // the way to a picture, as the tool says it (`want-output` is left out when the output was named at the start)
     readonly property var _up: [{ event: "state", state: "scanning" }, { event: "step", step: "find" }, { event: "step", step: "pair" }, { event: "state", state: "connecting" },
-        { event: "step", step: "dialogue" }, { event: "state", state: "negotiating" }, { event: "mode", width: 1920, height: 1080, fps: 30 },
+        { event: "step", step: "dialogue" }, { event: "state", state: "negotiating" }, { event: "mode", width: 1920, height: 1080, fps: 30,
+            choices: { "1920x1080": { "24": 20, "25": 20, "30": 20 }, "1600x900": { "30": 20 }, "1366x768": { "30": 20, "60": 20 },
+                       "1280x720": { "24": 20, "25": 20, "30": 20, "60": 20 }, "960x540": { "30": 20 } } },
         { event: "want-output" }, { event: "step", step: "picture" }, { event: "state", state: "streaming" }]
     readonly property var _scripts: ({
         "ok": root._up,
@@ -91,6 +96,11 @@ QtObject {
         return true;
     }
 
+    function finishScan(): void {
+        root._scanTimer.stop();
+        root._scanning = false;
+    }
+
     // how often start() was let through (a probe counts them)
     property int startCalls: 0
     property var startOpts: ({})
@@ -113,7 +123,9 @@ QtObject {
         root._endedSent = false;
         root.figures.take({ event: "begin", same: root._m.device === deviceId });
         root._m = CP.begin(deviceId, monitorName);
-        root._steps = root._scripts[root.scriptName] || root._scripts["ok"];
+        root._steps = deviceId === "moonlight" ? [{ event: "step", step: "launch" }, { event: "step", step: "desktop" },
+                                                   { event: "mode", choices: CP.MOONLIGHT, width: 1280, height: 720, fps: 60 },
+                                                   { event: "state", state: "streaming" }] : root._scripts[root.scriptName] || root._scripts["ok"];
         root._at = 0;
         root._run.beats = root._run.links = root._run.dropped = root._run.repeated = 0;
         root._stepTimer.restart();
@@ -135,6 +147,11 @@ QtObject {
     }
 
     function _apply(ev: var): void {
+        if (ev.event === "mode" && ev.choices) {
+            const q = CP.quality(ev, Object.assign({ res: "1920x1080", fps: 30, bitrate: "8M" }, root.startOpts), false);
+            const size = q.res.split("x");
+            ev = Object.assign({}, ev, { width: Number(size[0]), height: Number(size[1]), fps: q.fps });
+        }
         root.figures.take(ev);
         if (ev.event === "stats")
             return;
@@ -180,14 +197,14 @@ QtObject {
     property Timer _beatTimer: Timer {
         interval: root.beatMs
         repeat: true
-        running: root.state === "streaming"
+        running: root.state === "streaming" && root.device !== "moonlight"
         onTriggered: {
             const r = root._run;
             r.beats++;
             r.dropped += Math.random() < 0.1 ? 1 : 0;
             r.repeated += Math.random() < 0.3 ? 1 : 0;
             root._apply(Object.assign({ event: "stats", age: r.beats, reconnects: r.links - 1 }, root.pinned !== null ? root.pinned : {
-                fps: 29.8 + Math.random() * 0.4, dropped: r.dropped, repeated: r.repeated, behindMs: Math.round(Math.random() * 40),
+                fps: (root.mode ? root.mode.fps : 30) - 0.2 + Math.random() * 0.4, dropped: r.dropped, repeated: r.repeated, behindMs: Math.round(Math.random() * 40),
                 kbps: Math.round(8100 + Math.random() * 500), rttMs: 3 + Math.random() * 4, signalDbm: -52 + Math.round(Math.random()), linkMbps: 866.7
             }));
         }
@@ -200,8 +217,9 @@ QtObject {
         interval: root.scanMs
         onTriggered: {
             root._scanning = false;
-            root.devices = [{ id: "wfd:02:AE:00:00:0A:01", name: "[TV] Living Room OLED 65", protocol: "wfd", capable: true, note: "" },
-                { id: "wfd:6E:11:22:33:44:55", name: "Pixel 9", protocol: "wfd", capable: false, note: "not advertising Wi-Fi Display; if this is a TV, put it into Screen Share mode first" }];
+            root.devices = root.devices.filter(d => d.protocol === "moonlight").concat([
+                { id: "wfd:02:AE:00:00:0A:01", name: "[TV] Living Room OLED 65", protocol: "wfd", capable: true, note: "" },
+                { id: "wfd:6E:11:22:33:44:55", name: "Pixel 9", protocol: "wfd", capable: false, note: "not advertising Wi-Fi Display; if this is a TV, put it into Screen Share mode first" }]);
         }
     }
 }

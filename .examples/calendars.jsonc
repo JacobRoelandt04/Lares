@@ -6,8 +6,9 @@
   // How often every feed is fetched, in milliseconds. Default 900000 (15 min); at least 60000 (a shorter one is taken as a
   // minute; 0, a negative or a non-number keeps the default).
   "pollIntervalMs": 900000,
-  // The first day of the week in the month view: 0 = Sunday, 1 = Monday ... 6 = Saturday (another value keeps the default). Default 1.
-  "weekStart": 1,
+  // The first day of the week in the month view: 0 = Sunday, 1 = Monday ... 6 = Saturday (another value keeps the default). null: the day
+  // your system says.
+  "weekStart": null,
 
   // The feeds, each an .ics URL (a Proton Calendar share link, for one). Per entry:
   //   id              a stable key for the feed. Default "cal<index>".

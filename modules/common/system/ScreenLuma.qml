@@ -3,6 +3,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 
+import "DrmRules.js" as Drm
+
 
 // =============================================================================
 // ScreenLuma.qml -- how bright is what the INTERNAL panel shows: the mean linear luminance (0 black .. 1 white) of one still of it,
@@ -32,7 +34,7 @@ Item {
     property int intervalMs: 20000
     property int timeoutMs: 3000
 
-    readonly property bool internal: /^(eDP|LVDS|DSI)-/.test(root.outputName)
+    readonly property bool internal: Drm.isPanel(root.outputName, "")
     readonly property real luma: root._luma
 
     signal sampled(real luma)

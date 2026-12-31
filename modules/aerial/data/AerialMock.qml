@@ -5,13 +5,14 @@ import "AerialModel.js" as Model
 import "AerialMockData.js" as Data
 import "WatchFold.js" as Fold
 import "WatchDemo.js" as Demo
+import "../../common/system/HardwareNames.js" as Names
 
 // =============================================================================
 // AerialMock.qml -- the mock twin of AerialService (same members, contract docs/contracts/aerial.md section 2; a probe fails on any
 // one missing). It NEVER touches the machine: no process, no file, no bus. A scenario is a raw state (AerialMockData.js) folded by
 // AerialModel.compose() exactly as the service folds the real machine; every intent is simulated on that state after `settleMs`.
 //
-// SCENARIOS  home crowd airplane hotspot vpn portal pairing earbuds nowifi errors    (`scenario`; changing it rebuilds the state)
+// SCENARIOS  home crowd airplane hotspot vpn portal pairing earbuds nowifi errors savedvpn bothvpn    (`scenario`; changing it rebuilds the state)
 // KNOBS      drift (dB of signal wander per scan tick; 0 = still), trafficMbps (the carrying link's rate), scanPeriodMs, settleMs (the
 //            time a simulated intent takes), failNext ("" | "any" | an intent's name: that intent fails once with a stated reason)
 // `live` (default false) switches the simulation on: timers run only while it is true.
@@ -24,10 +25,14 @@ Item {
     property real serial: 0
     property var helper: ({ state: "off", error: "" })
     property var wifi: ({ present: false, networks: [], active: null, profiles: [] })
+    // the card the board is drawn after, as the machine file has it
+    property var card: Names.wifiCard({ id: "pci:8086:2725", name: "Wi-Fi 6E(802.11ax) AX210/AX1675* 2x2 [Typhoon Peak]", sub: "Wi-Fi 6 AX210 160MHz" })
+    property var lacks: ({})
     property var wired: ({ jacks: [] })
     property var hotspot: ({ available: false, missing: "device", active: false, state: "off", uuid: "", ssid: "", band: "", hasPassword: true, clients: [], uplink: "none" })
     property var bt: ({ present: false, powered: false, devices: [], prompt: null })
     property var proton: ({ installed: false, signedIn: "unknown", state: "down", server: null, fastest: false })
+    property var vpn: ({ saved: [], quick: "", tunnel: { state: "down", by: "", name: "", country: "", full: false }, prompt: null })
     property var catalog: ({ serial: 0, tier: 0, countries: [] })
     property var health: ({ pads: [], portal: { present: false, url: "" } })
     property var rates: ({ iface: "", rxBps: 0, txBps: 0, atMs: 0 })
@@ -132,6 +137,7 @@ Item {
         ch = root._set("hotspot", f.hotspot) || ch;
         ch = root._set("health", f.health) || ch;
         ch = root._set("proton", f.proton) || ch;
+        ch = root._set("vpn", f.vpn) || ch;
         ch = root._set("bt", f.bt) || ch;
         ch = root._set("config", root.config) || ch;
         const key = Model.currentNetworkKey(f);
@@ -162,8 +168,8 @@ Item {
         const a = f.wifi.active;
         let net = a ? root._netOf(a.key) : null;
         const pad = f.health.pads[4].state;
-        const d = Model.autoTunnelDecision({ enabled: root.config.autoTunnel === true, installed: f.proton.installed, signedIn: f.proton.signedIn, hasNetwork: a !== null,
-                                             trusted: net ? net.trusted : true, netPad: pad, portal: f.health.portal.present, protonState: f.proton.state, suppressed: false });
+        const d = Model.autoTunnelDecision({ enabled: root.config.autoTunnel === true, target: Model.autoTarget("NL", f.proton, f.vpn), tunnel: f.vpn.tunnel, hasNetwork: a !== null,
+                                             trusted: net ? net.trusted : true, netPad: pad, portal: f.health.portal.present, suppressed: false });
         const w = Model.waitingOf(d);
         if (w !== root._raw.waiting) {
             root._raw.waiting = w;
@@ -456,7 +462,7 @@ Item {
         if (!root._gate("startHotspot", ""))
             return;
         if (!root.hotspot.available) {
-            root._fail("startHotspot", "", root.hotspot.missing === "dnsmasq" ? "The hotspot needs dnsmasq, which is not installed." : "There is no Wi-Fi device to share from.");
+            root._fail("startHotspot", "", root.hotspot.missing === "dnsmasq" ? "The hotspot needs dnsmasq, which is not installed." : "No Wi-Fi card here can host a network.");
             return;
         }
         root._setActive("u-hs", "Hotspot", "802-11-wireless", ["wlp47s0"], "activating", false);
@@ -607,6 +613,11 @@ Item {
         root.lastVpnArgs = o || {};
         if (!root._gate("vpnConnect", ""))
             return;
+        if (!root.proton.installed && root.vpn.quick !== "") {
+            root.vpnRaise(root.vpn.quick);
+            return;
+        }
+        root._vpnClear("proton");
         // a country Proton does not know is refused in Proton's own words (the real tool's answer to `--country fastest`)
         const asked = o && o.country ? String(o.country) : "";
         if (asked !== "" && root.catalog.countries.length > 0 && !root.catalog.countries.some(c => c.code === asked)) {
@@ -642,10 +653,73 @@ Item {
     function vpnDisconnect(): void {
         if (!root._gate("vpnDisconnect", ""))
             return;
+        const by = root.vpn.tunnel.by;
+        if (by !== "" && by !== "proton") {
+            root.vpnDrop(by);
+            return;
+        }
         root._raw.active = root._raw.active.filter(a => !a.proton);
         root._raw.proton = Object.assign({}, root._raw.proton, { fastestAsk: false, fastestServer: "" });
         root._raw._autoFor = root.wifi.active ? root.wifi.active.key : "";
         root._recompute();
+    }
+    // the VPNs NetworkManager holds itself: "Office" asks for its password first (any but "wrong" is right)
+    property int _askSeq: 0
+    function _vpnState(patch: var): void {
+        root._raw.vpnState = Object.assign({}, root._raw.vpnState, patch);
+    }
+    function _vpnClear(uuid: string): void {
+        const gone = root.vpn.saved.filter(v => v.uuid !== uuid && v.full && v.state !== "down").map(v => v.uuid);
+        root._raw.active = root._raw.active.filter(a => gone.indexOf(a.uuid) < 0 && (uuid === "proton" || !a.proton));
+    }
+    function vpnRaise(uuid: string): void {
+        const v = root.vpn.saved.find(x => x.uuid === uuid);
+        if (!v || !root._gate("vpnRaise", uuid))
+            return;
+        if (v.full)
+            root._vpnClear(uuid);
+        root._vpnState({ failed: {} });
+        root._vpnPut(v, "activating");
+        if (v.kind === "openvpn")
+            root._vpnState({ prompt: { rid: ++root._askSeq, uuid: uuid, keys: ["password"], message: "" } });
+        else
+            root._after(() => root._vpnPut(v, "activated"));
+        root._recompute();
+    }
+    function _vpnPut(v: var, state: string): void {
+        const wg = v.kind === "wireguard";
+        root._raw.active = root._raw.active.filter(a => a.uuid !== v.uuid).concat([{ path: "/mock/a/" + v.uuid, uuid: v.uuid, id: v.name, type: wg ? "wireguard" : "vpn", devices: [wg ? "wg0" : "wlp47s0"],
+            state: state, vpn: true, default4: v.full && !wg, default6: false, specific: "", proton: false, killswitch: false }]);
+        root._raw.activeSince[v.uuid] = root._now();
+    }
+    function vpnDrop(uuid: string): void {
+        root._raw.active = root._raw.active.filter(a => a.uuid !== uuid);
+        root._vpnState({ prompt: null });
+        root._recompute();
+    }
+    property var lastVpnAnswer: null
+    function vpnAnswer(rid: var, secrets: var): void {
+        const q = root._raw.vpnState.prompt;
+        root.lastVpnAnswer = secrets;
+        if (!q || q.rid !== rid)
+            return;
+        const v = root.vpn.saved.find(x => x.uuid === q.uuid);
+        root._vpnState({ prompt: null });
+        if (!secrets) {
+            root.vpnDrop(q.uuid);
+            return;
+        }
+        root._recompute();
+        root._after(() => {
+            if (secrets.password !== "wrong") {
+                root._vpnPut(v, "activated");
+                return;
+            }
+            root._raw.active = root._raw.active.filter(a => a.uuid !== q.uuid);
+            root._vpnState({ failed: { [q.uuid]: true } });
+            root._recompute();
+            root._fail("vpnRaise", q.uuid, Model.vpnFailText("unknown", true, v.kind, v.name));
+        });
     }
     function vpnSet(key: string, value: var): void {
         if (!root._gate("vpnSet", key))

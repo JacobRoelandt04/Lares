@@ -14,6 +14,13 @@ each phase, the **sub-phases** inside (with their own markers), what
 inside each. So the popup's parser + renderer can be state-driven,
 deterministic, and understandable.
 
+## Other managers
+
+An [update run](../system_update.md) can start with yay or run entirely without it. When app updates are
+included, the supervisor writes `Lares: sources <comma-separated names>` first. Each `Lares: updating <name>`
+starts that manager’s step. From the first such line, package tables, progress and errors belong to that
+manager. The terminal and question card stay live. The supervisor’s exit code ends the run.
+
 ## Implementation notes (2026-08-30)
 
 This document was written on 2026-04-24 from one capture, before any parser
@@ -174,6 +181,10 @@ Notes on ordering:
 > | `L6_POSTHOOKS`, `N6_POSTHOOKS` | Hooks | hooks completed / total |
 > | M `AUR_BUILD_LOOP`, N `AUR_INSTALL` | AUR | builds done / total |
 > | O, `COMPLETE` | last notch | full |
+> | `STOPPED` (the user ended it: exit 130, or the popup's Stop) | stays where it was | — |
+>
+> A question with no phase of its own is `TerminalBackend.waitsFor`: `"line"` when the front process blocks on reading the terminal, `"keys"`
+> when a program has it raw or full-screen. The popup then shows the terminal and types into the run.
 
 ---
 
@@ -1222,8 +1233,7 @@ Dependency (N)`, `AUR Explicit (N)` in phase E.
   `^linux.*-headers$` triggers DKMS rebuild in L.6.a.
 - **DKMS module source** — detected by name containing `-dkms` or by
   its entry showing up in the DKMS remove/install hook output.
-- **Flatpak / snap / other** — NOT covered by yay; a separate updater
-  would handle them. Out of scope for phase-2 v1.
+- **Flatpak, Snap and npm** each run in a separate step after yay if selected.
 
 ### UI groupings (for the popup's "packages" panel)
 
@@ -1244,10 +1254,9 @@ Dependency (N)`, `AUR Explicit (N)` in phase E.
 ```
 
 > Superseded. The popup groups by REPO, one collapsible category each:
-> Core / Extra / Multilib / AUR / Flatpak in `AvailableUpdatesService.
-> categoryOrder`, unknown repos (e.g. a `[g14]` or `[chaotic-aur]` line)
-> inserted after the known official ones with their own colour, and a
-> pinned "Favourites" category on top (`$XDG_STATE_HOME/lares/system-update/favorites.json`,
+> Core / Extra / Multilib / AUR / Flatpak / Snap / npm in
+> `AvailableUpdatesService.categoryOrder`. Custom repos follow Multilib.
+> Favourites are pinned within their own category (`$XDG_STATE_HOME/lares/system-update/favorites.json`,
 > right-click a row to toggle). Category colours follow yay's own syntax
 > highlighting in kitty eva-light. Role (explicit / dependency) and flavour
 > (bin / git / kernel / dkms) are still parsed per row but not used for

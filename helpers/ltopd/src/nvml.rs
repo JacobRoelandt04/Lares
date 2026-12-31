@@ -10,6 +10,7 @@
 // daemon's beat never waits on a card that hangs). The child's comm is the daemon's (`ltopd`), so the guard's
 // holder rule ignores it like the daemon itself.
 // Ported in part from btop 1.4.8 src/linux/btop_collect.cpp (Gpu::Nvml). Apache-2.0, see NOTICE.
+use crate::util::r1;
 use serde_json::{json, Value};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::io::{BufRead, Write};
@@ -79,10 +80,11 @@ pub struct Nvml {
     last_seen: u64,
 }
 
+/// What a card said (of any maker: gpu.rs), by the tick's names. None: it has no such figure.
 #[derive(Default, Debug, Clone)]
 pub struct Reading {
     pub name: Option<String>,
-    pub util: Option<u32>,
+    pub util: Option<f64>,
     pub mem_util: Option<u32>,
     pub vram_used: Option<u64>,
     pub vram_total: Option<u64>,
@@ -100,15 +102,30 @@ pub struct Reading {
 }
 
 impl Reading {
-    /// The line the child sends (and a fixture's fake/nvml-<pci>.json): the fields by the tick's names.
-    pub fn to_json(&self) -> Value {
-        json!({
-            "name": self.name, "util": self.util, "memUtil": self.mem_util, "vramUsed": self.vram_used,
-            "vramTotal": self.vram_total, "tempC": self.temp, "watts": self.watts, "wattsMax": self.watts_max,
-            "clockMHz": self.clock, "memClockMHz": self.mem_clock, "pstate": self.pstate, "enc": self.enc,
-            "dec": self.dec, "fan": self.fan,
-            "procs": self.procs.iter().map(|(p, u, m)| json!([p, u, m])).collect::<Vec<_>>(),
-        })
+    /// The figures there are, as the tick has them.
+    pub fn figures(&self) -> impl Iterator<Item = (String, Value)> {
+        let all = [
+            ("util", json!(self.util.map(r1))),
+            ("memUtil", json!(self.mem_util)),
+            ("vramUsed", json!(self.vram_used)),
+            ("vramTotal", json!(self.vram_total)),
+            ("tempC", json!(self.temp)),
+            ("watts", json!(self.watts.map(r1))),
+            ("wattsMax", json!(self.watts_max.map(r1))),
+            ("clockMHz", json!(self.clock)),
+            ("memClockMHz", json!(self.mem_clock)),
+            ("pstate", json!(self.pstate)),
+            ("enc", json!(self.enc)),
+            ("dec", json!(self.dec)),
+            ("fan", json!(self.fan)),
+        ];
+        all.into_iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.into(), v))
+    }
+
+    /// The line the child sends (and a fixture's fake/nvml-<pci>.json): the figures, the card's name and its processes.
+    fn to_json(&self) -> Value {
+        let rest = [("name".into(), json!(self.name)), ("procs".into(), json!(self.procs))];
+        Value::Object(self.figures().chain(rest).collect())
     }
 
     pub fn from_json(v: &Value) -> Option<Reading> {
@@ -118,7 +135,7 @@ impl Reading {
         let u = |k: &str| v.get(k).and_then(|x| x.as_u64());
         Some(Reading {
             name: v.get("name").and_then(|x| x.as_str()).map(String::from),
-            util: u("util").map(|x| x as u32),
+            util: v.get("util").and_then(|x| x.as_f64()),
             mem_util: u("memUtil").map(|x| x as u32),
             vram_used: u("vramUsed"),
             vram_total: u("vramTotal"),
@@ -233,14 +250,14 @@ impl Child {
         self.ready
     }
 
-    /// One card by its PCI address; None when NVML has no answer. A child that does not answer in 2 s is ended
-    /// (`alive()` then says so and the collector drops it).
-    pub fn read(&mut self, pci: &str, procs: bool) -> Option<Reading> {
+    /// One card by its PCI address, None when NVML has no answer: what the history keeps; with `more` everything; with `procs` its
+    /// processes too. A child that does not answer in 2 s is ended (`alive()` then says so and the collector drops it).
+    pub fn read(&mut self, pci: &str, more: bool, procs: bool) -> Option<Reading> {
         if !self.poll_ready(0) {
             return None;
         }
         let w = self.stdin.as_mut()?;
-        if writeln!(w, "{pci} {}", procs as u8).and_then(|_| w.flush()).is_err() {
+        if writeln!(w, "{pci} {}", more as u8 + 2 * procs as u8).and_then(|_| w.flush()).is_err() {
             self.end();
             return None;
         }
@@ -283,7 +300,7 @@ impl Drop for Child {
 }
 
 /// `ltopd --nvml-child`: NVML's side. Dies with the daemon (PDEATHSIG), holds no fd of the daemon's but its pipes,
-/// answers one JSON line per "<pci> <0|1>" line, and shuts NVML down at EOF.
+/// answers one JSON line per "<pci> <more: 1 + procs: 2>" line, and shuts NVML down at EOF.
 pub fn child_main() -> i32 {
     unsafe {
         libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong, 0, 0, 0);
@@ -305,8 +322,8 @@ pub fn child_main() -> i32 {
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
         let mut it = line.split_ascii_whitespace();
-        let (Some(pci), procs) = (it.next(), it.next() == Some("1")) else { continue };
-        let v = n.read(pci, procs).map(|r| r.to_json()).unwrap_or(Value::Null);
+        let (Some(pci), Some(ask)) = (it.next(), it.next().and_then(|a| a.parse::<u8>().ok())) else { continue };
+        let v = n.read(pci, ask & 1 != 0, ask & 2 != 0).map(|r| r.to_json()).unwrap_or(Value::Null);
         if writeln!(out, "{v}").and_then(|_| out.flush()).is_err() {
             break;
         }
@@ -368,7 +385,7 @@ impl Nvml {
     }
 
     /// One card by its PCI address ("0000:01:00.0").
-    pub fn read(&mut self, pci: &str, procs: bool) -> Option<Reading> {
+    pub fn read(&mut self, pci: &str, more: bool, procs: bool) -> Option<Reading> {
         unsafe {
             let c = CString::new(pci).ok()?;
             let mut d: Dev = std::ptr::null_mut();
@@ -383,7 +400,7 @@ impl Nvml {
             }
             let mut u = Util::default();
             if (self.f.util)(d, &mut u) == 0 {
-                r.util = Some(u.gpu);
+                r.util = Some(u.gpu as f64);
                 r.mem_util = Some(u.memory);
             }
             let mut m = MemInfo::default();
@@ -394,6 +411,12 @@ impl Nvml {
             let mut v: c_uint = 0;
             if (self.f.temp)(d, 0, &mut v) == 0 {
                 r.temp = Some(v);
+            }
+            if procs {
+                r.procs = self.procs(d);
+            }
+            if !more {
+                return Some(r);
             }
             if (self.f.power)(d, &mut v) == 0 {
                 r.watts = Some(v as f64 / 1000.0);
@@ -422,9 +445,6 @@ impl Nvml {
                 if fan(d, &mut v) == 0 {
                     r.fan = Some(v);
                 }
-            }
-            if procs {
-                r.procs = self.procs(d);
             }
             Some(r)
         }

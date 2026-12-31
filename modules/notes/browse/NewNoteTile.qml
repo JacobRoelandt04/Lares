@@ -39,7 +39,6 @@ Item {
         baseWidth: tile.width
         baseHeight: tile.height
         baseRadius: tile.radius
-        surfaceColor: "transparent"
         bevelColor: Theme.bevel
         shadowColor: Theme.border
         backgroundColor: Mix.c(Theme.listBox, Theme.panelSunk, tile.hoverF * 0.6)

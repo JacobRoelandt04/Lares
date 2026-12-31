@@ -25,7 +25,6 @@ Item {
     property var dev: null
     property string fontFamily: "Inter"
     property BridgeStyle style: BridgeStyle {}
-    property color ground: Theme.listBox
 
     implicitHeight: bar.style.statusHeight
 
@@ -137,7 +136,6 @@ Item {
                 baseWidth: width
                 baseHeight: height
                 baseRadius: bar.style.batteryRadius
-                surfaceColor: bar.ground
                 backgroundColor: Theme.panelSunk
                 bevelColor: Theme.bevel
                 shadowColor: Theme.border

@@ -1,4 +1,5 @@
 #version 440
+#extension GL_GOOGLE_include_directive : enable
 
 // =============================================================================
 // veil_relief.frag -- the lock veil "Sunlit relief": the surface itself as a
@@ -123,13 +124,15 @@ vec4 over(vec4 acc, vec3 c, float a) {
     return vec4(c * a + acc.rgb * (1.0 - a), a + acc.a * (1.0 - a));
 }
 
-// A hash of a pixel / cell coordinate without a sine of a big argument (see lock_kawase_up.frag: `fract(sin(dot(p, ...)))` at 2880 x 1620 is a lattice of
-// diagonal stripes on a GPU). Only fract() and a dot product.
+// The sine of a large pixel coordinate gives diagonal stripes at high
+// resolutions on some GPUs. Use only fract() and a dot product.
 float hash21(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
     return fract((p3.x + p3.y) * p3.z);
 }
+
+#include "veil_backdrop.glsl"
 
 void main() {
     vec2 p = qt_TexCoord0 * size;
@@ -288,5 +291,5 @@ void main() {
     float dn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
     acc.rgb += dn * acc.a / 255.0;
 
-    fragColor = acc * qt_Opacity;
+    fragColor = overDesktop(acc, pr);
 }

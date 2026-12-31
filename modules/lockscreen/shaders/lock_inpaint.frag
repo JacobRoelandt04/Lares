@@ -13,12 +13,9 @@
 // from a masked pixel march along each axis to the first point outside the
 // UNION of the rectangles (so a popup butting against a bar is one hole, not
 // two), sample the picture there (three taps along the edge, from mip level 2.5, a
-// ~6 px box, taken 8 px clear of the hole so the box never reaches into it: the picture carries grain, and one texel per column of a fill draws
-// vertical streaks),
-// and weight by 1 / (distance^2 + 1). The picture is a blur, so its edges are
-// smooth and this is invisible; a direction that leaves the screen has no
-// sample and takes no part (a bar on the top edge fills from below only).
-// Grain is added back so the fill is not smoother than what is around it.
+// ~6 px box, taken 8 px clear of the hole), and weight by 1 / (distance^2 + 1).
+// A direction that leaves the screen has no sample and takes no part
+// (a bar on the top edge fills from below only).
 // =============================================================================
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
@@ -27,20 +24,10 @@ layout(std140, binding = 0) uniform buf {
     float qt_Opacity;
     vec2 size;
     float pad;
-    float grain;
     float count;
     vec4 r0; vec4 r1; vec4 r2; vec4 r3; vec4 r4; vec4 r5; vec4 r6; vec4 r7;
 };
 layout(binding = 1) uniform sampler2D src;
-
-// The grain's hash of a PIXEL coordinate (up to 2880 x 1620 and beyond). Not `fract(sin(dot(p, (12.9898, 78.233))) * 43758.5453)`: that sine's argument
-// reaches ~160 000 at the far corner, where a GPU's sine is no longer random and the result is a woven lattice of diagonal stripes, strongest at the
-// bottom right. Only fract() and a dot product, whose operands stay below ~300.
-float hash(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
-}
 
 vec4 rectAt(int i) {
     if (i == 0) return r0;
@@ -115,6 +102,5 @@ void main() {
         wsum += w;
     }
     vec3 col = wsum > 0.0 ? acc / wsum : texture(src, uv).rgb;
-    col += (hash(floor(p)) - 0.5) * grain;
     fragColor = vec4(col, 1.0) * qt_Opacity;
 }

@@ -159,7 +159,6 @@ Item {
     // text. There is no stripe: a coloured shadow already says which category
     // this is, so a second coloured mark would be saying it twice.
     property color boxColor: "#DCDFE6"          // darker than the surface
-    property color boxSurfaceColor: "#EAEDF5"
     property color boxBevelColor: "#EEF0F7"
     property color boxShadowColor: "#AAADB4"
     property real  boxRadius: 10
@@ -358,7 +357,6 @@ Item {
         topRightRadius: headerBox._topRadius
 
         baseRadius: header.boxRadius
-        surfaceColor: header.boxSurfaceColor
         bevelColor: header.boxBevelColor
         shadowColor: header.boxShadowColor
         backgroundColor: header.boxColor

@@ -21,6 +21,7 @@
 #   recordwindow  Mirror with Record on goes to scrcpy's window again (the page's old exclusion)                     -> "C5: with Record on, Start on Mirror casts in the popup"
 #   backfirst   Back from a lying body takes the page back at once (no roll upright first)                           -> "T4: Back from a lying body"
 #   nolive      the roll is no live resize: the engine would ease its own box behind the stage's                       -> "T2: the phone turned"
+#   oneshape    the phone's own screen never reaches the stage: every unknown phone is a 20:9 one                    -> "A6: another phone's body"
 #   pairclash   the pairing's method is named after the property `wifiPair` again: the click throws                 -> "P4: Pair under Wireless debugging"
 set -u
 {
@@ -107,6 +108,8 @@ run_once() {
             arm "$tree/$P" 'resizer.active || resetAnim.running || stageItem.rolling' 'resizer.active || resetAnim.running' || return 3 ;;
         recordwindow)
             arm "$tree/modules/bridge/screen/MirrorPage.qml" '    readonly property bool _castMode: page._mode === "mirror" || page._mode === "desktop"' '    readonly property bool _castMode: (page._mode === "mirror" || page._mode === "desktop") && wish.value("record") !== true' || return 3 ;;
+        oneshape)
+            arm "$tree/$P" 'screenAspect: Model.screenAspect(popup._dev)' 'screenAspect: 0' || return 3 ;;
         pairclash)   # the method named after the property again: the click throws
             arm "$tree/modules/bridge/data/BridgeService.qml" 'function wifiPairStart(' 'function wifiPair(' || return 3
             arm "$tree/modules/bridge/screen/DeviceSheet.qml" 'sheet.service.wifiPairStart(' 'sheet.service.wifiPair(' || return 3 ;;
@@ -136,7 +139,7 @@ run_once() {
 }
 
 # each arm and the check it must fail (ARM=all and a single ARM read the same table)
-declare -A NEED=([tworeaders]="D2" [escboth]="E2" [noblock]="E4" [lightjump]="L1" [noconfirm]="R1" [escfield]="P2" [nokeys]="M1" [lookclicks]="M5" [noreset]="M7" [longway]="M8" [altonly]="M11" [recordwindow]="C5" [backfirst]="T4" [nolive]="T2" [pairclash]="P4")
+declare -A NEED=([tworeaders]="D2" [escboth]="E2" [noblock]="E4" [lightjump]="L1" [noconfirm]="R1" [escfield]="P2" [nokeys]="M1" [lookclicks]="M5" [noreset]="M7" [longway]="M8" [altonly]="M11" [recordwindow]="C5" [backfirst]="T4" [nolive]="T2" [pairclash]="P4" [oneshape]="A6")
 if [ "${ARM:-}" = all ]; then
     bad=0
     for a in ${ONLY_ARMS:-tworeaders escboth noblock lightjump noconfirm escfield nokeys lookclicks noreset longway altonly recordwindow backfirst nolive pairclash}; do

@@ -9,7 +9,7 @@ import "../data/LtopModel.js" as M
 // =============================================================================
 // LtopDetail.qml -- btop's detailed view of one process, as ltop's secondary popup (Enter, or a double click on a row):
 // its cpu (from the list's own ring, so it has a past the moment it opens) and memory, what /proc says of it (asked
-// again every second whole beat while open: ltopd's `detail`; on the beat, never a clock of its own), and Terminate /
+// again every two seconds while open: ltopd's `detail`; on a tick, never a clock of its own), and Terminate /
 // Kill as raised buttons (they go through the popup's confirm). The graph holds no text (btop's): the figures are under it.
 // =============================================================================
 Item {
@@ -26,7 +26,9 @@ Item {
     implicitWidth: d.detailWidth
     implicitHeight: Math.ceil(col.implicitHeight) + 2 * d.pad
 
+    property real _askedAt: 0
     function _ask() {
+        d._askedAt = d.service && d.service.tick ? d.service.tick.wall : 0;
         if (d.service && d.pid > 0)
             d.service.detail(d.pid, a => {
                 if (a.pid === d.pid)
@@ -42,7 +44,7 @@ Item {
         target: d.service
         function onTickChanged() {
             const tk = d.service.tick;
-            if (d.pid > 0 && tk && tk.whole !== false && tk.seq % 2 === 0)
+            if (d.pid > 0 && tk && tk.wall - d._askedAt >= 1900)
                 d._ask();
         }
     }
@@ -182,13 +184,11 @@ Item {
             spacing: 8
             RaisedButton {
                 text: "Terminate"
-                surfaceColor: Theme.surface
                 enabled: !!d.row
                 onClicked: d.signalAsked(d.pid, 15)
             }
             RaisedButton {
                 text: "Kill"
-                surfaceColor: Theme.surface
                 enabled: !!d.row
                 onClicked: d.signalAsked(d.pid, 9)
             }

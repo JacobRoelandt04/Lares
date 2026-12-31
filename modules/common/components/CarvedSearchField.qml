@@ -10,7 +10,6 @@ import "../theme"
 //
 //   CarvedSearchField {
 //       placeholder: "Search stocks"
-//       surfaceColor: Theme.surface          // the ground it is carved INTO
 //       text: service.searchQuery            // optional: a host may drive it
 //       onEdited: t => service.setSearchQuery(t)
 //       onEscaped: ...
@@ -46,7 +45,6 @@ Item {
     property string placeholder: ""
     property string fontFamily: "Inter"
     property int pixelSize: 12
-    property color surfaceColor: Theme.surface
     property bool escapeClears: true
 
     signal edited(string text)
@@ -81,7 +79,6 @@ Item {
     ShadowBox {
         anchors.fill: parent
         baseRadius: root.radius
-        surfaceColor: root.surfaceColor
         backgroundColor: root.fillColor
         bevelColor: root.bevelColor
         shadowColor: root.shadowColor

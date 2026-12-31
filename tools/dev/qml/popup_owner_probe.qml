@@ -45,14 +45,6 @@ Window {
             edge: "bottom"
             rawPos: 0
             rawLen: eng.w
-            Item {
-                id: far
-                readonly property var bar: w.outside ? bottomBar : null
-                x: 900
-                y: 4
-                width: 40
-                height: 24
-            }
         }
     }
     property bool outside: false
@@ -112,7 +104,7 @@ Window {
         ownerId: "plain"
         host: frame
         anchorItem: button
-        outlet: far
+        outlet: w.outside ? { bar: bottomBar, along: 1 - 920 / eng.w } : null       // 920 in the bar's own x, which runs right to left here
         service: w.absent ? null : facts
         popup {
             keys: "hover"

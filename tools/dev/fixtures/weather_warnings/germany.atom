@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:cap="urn:oasis:names:tc:emergency:cap:1.2">
+  <entry>
+    <cap:geocode>
+      <valueName>EMMA_ID</valueName>
+      <value>DE027</value>
+    </cap:geocode>
+    <cap:areaDesc>Kreis Rostock - Binnenland Süd</cap:areaDesc>
+    <cap:event>fog</cap:event>
+    <cap:sent>2026-12-25T08:12:00+00:00</cap:sent>
+    <cap:expires>2026-12-25T12:00:00+00:00</cap:expires>
+    <cap:onset>2026-12-25T07:18:00+00:00</cap:onset>
+    <cap:certainty>Likely</cap:certainty>
+    <cap:severity>Minor</cap:severity>
+    <cap:urgency>Immediate</cap:urgency>
+    <cap:scope>Public</cap:scope>
+    <cap:message_type>Update</cap:message_type>
+    <cap:status>Actual</cap:status>
+    <cap:identifier>2.49.0.0.276.0.DWD.PVW.1798186320000.516970b5-35aa-400f-ba6b-649fb6d4e019.MUL</cap:identifier>
+    <title>Yellow Fog Warning issued for Germany - Kreis Rostock - Binnenland Süd</title>
+  </entry>
+<entry>
+    <cap:geocode>
+      <valueName>EMMA_ID</valueName>
+      <value>DE027</value>
+    </cap:geocode>
+    <cap:areaDesc>Kreis Rostock - Binnenland Süd</cap:areaDesc>
+    <cap:event>fog</cap:event>
+    <cap:sent>2026-12-25T08:12:00+00:00</cap:sent>
+    <cap:expires>2026-12-26T06:00:00+00:00</cap:expires>
+    <cap:onset>2026-12-25T12:00:00+00:00</cap:onset>
+    <cap:certainty>Likely</cap:certainty>
+    <cap:severity>Minor</cap:severity>
+    <cap:urgency>Immediate</cap:urgency>
+    <cap:scope>Public</cap:scope>
+    <cap:message_type>Update</cap:message_type>
+    <cap:status>Actual</cap:status>
+    <cap:identifier>2.49.0.0.276.0.DWD.PVW.1798186320000.516970b5-35aa-400f-ba6b-649fb6d4e019.MUL</cap:identifier>
+    <title>Orange Fog Warning issued for Germany - Kreis Rostock - Binnenland Süd</title>
+  </entry>
+<entry>
+    <cap:geocode>
+      <valueName>EMMA_ID</valueName>
+      <value>DE027</value>
+    </cap:geocode>
+    <cap:areaDesc>Kreis Rostock - Binnenland Süd</cap:areaDesc>
+    <cap:event>fog</cap:event>
+    <cap:sent>2026-12-25T08:12:00+00:00</cap:sent>
+    <cap:expires>2026-12-26T06:00:00+00:00</cap:expires>
+    <cap:onset>2026-12-25T07:18:00+00:00</cap:onset>
+    <cap:certainty>Likely</cap:certainty>
+    <cap:severity>Minor</cap:severity>
+    <cap:urgency>Immediate</cap:urgency>
+    <cap:scope>Public</cap:scope>
+    <cap:message_type>Cancel</cap:message_type>
+    <cap:status>Actual</cap:status>
+    <cap:identifier>2.49.0.0.276.0.DWD.PVW.1798186320000.516970b5-35aa-400f-ba6b-649fb6d4e019.MUL</cap:identifier>
+    <title>Red Wind Warning issued for Germany - Kreis Rostock - Binnenland Süd</title>
+  </entry>
+<entry>
+    <cap:geocode>
+      <valueName>EMMA_ID</valueName>
+      <value>DE027</value>
+    </cap:geocode>
+    <cap:areaDesc>Kreis Rostock - Binnenland Süd</cap:areaDesc>
+    <cap:event>fog</cap:event>
+    <cap:sent>2026-12-25T08:12:00+00:00</cap:sent>
+    <cap:expires>2026-12-25T08:00:00+00:00</cap:expires>
+    <cap:onset>2026-12-25T07:18:00+00:00</cap:onset>
+    <cap:certainty>Likely</cap:certainty>
+    <cap:severity>Minor</cap:severity>
+    <cap:urgency>Immediate</cap:urgency>
+    <cap:scope>Public</cap:scope>
+    <cap:message_type>Update</cap:message_type>
+    <cap:status>Actual</cap:status>
+    <cap:identifier>2.49.0.0.276.0.DWD.PVW.1798186320000.516970b5-35aa-400f-ba6b-649fb6d4e019.MUL</cap:identifier>
+    <title>Red Rain Warning issued for Germany - Kreis Rostock - Binnenland Süd</title>
+  </entry>
+<entry>
+    <cap:geocode>
+      <valueName>EMMA_ID</valueName>
+      <value>DE313</value>
+    </cap:geocode>
+    <cap:areaDesc>Kreis Rostock - Binnenland Süd</cap:areaDesc>
+    <cap:event>fog</cap:event>
+    <cap:sent>2026-12-25T08:12:00+00:00</cap:sent>
+    <cap:expires>2026-12-26T06:00:00+00:00</cap:expires>
+    <cap:onset>2026-12-25T07:18:00+00:00</cap:onset>
+    <cap:certainty>Likely</cap:certainty>
+    <cap:severity>Minor</cap:severity>
+    <cap:urgency>Immediate</cap:urgency>
+    <cap:scope>Public</cap:scope>
+    <cap:message_type>Update</cap:message_type>
+    <cap:status>Actual</cap:status>
+    <cap:identifier>2.49.0.0.276.0.DWD.PVW.1798186320000.516970b5-35aa-400f-ba6b-649fb6d4e019.MUL</cap:identifier>
+    <title>Red Thunderstorm Warning issued for Germany - Kreis Rostock - Binnenland Süd</title>
+  </entry>
+</feed>

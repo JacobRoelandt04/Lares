@@ -368,7 +368,7 @@
      "description": "Takes true or false. Default: true."
     }
    },
-   "description": "The cpu box's total power (the whole machine's draw, in watts). A machine with a sensor for it shows the sensor; on battery the\ndischarge is the total; on AC with no sensor ltop shows an estimate (\"~\"), learned while on battery from how the discharge follows\nthe cpu's and the GPUs' watts and the screen. screenContent: the screen's draw counts how bright what is ON it is, not only the\nbacklight (an OLED panel: white at 15 % can draw more than black at 100 %), from a tiny copy of the screen every few seconds."
+   "description": "The cpu box's total power (the whole machine's draw, in watts). A machine with a sensor for it shows the sensor; on battery the\ndischarge is the total; on AC with no sensor ltop shows an estimate (\"~\"), learned while on battery from how the discharge follows\nthe cpu's and the GPUs' watts and the screen. screenContent: the screen's draw counts how bright what is ON it is, not only the\nbacklight (an OLED panel: white at 15 % can draw more than black at 100 %), from a tiny copy of the screen: while ltop is open on\nAC, and in the few lessons it learns in."
   }
  }
 }

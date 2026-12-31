@@ -35,7 +35,7 @@ Item {
 
     function _facts() {
         const h = root.host;
-        return h ? { health: h.health, bt: h.bt, wifi: h.wifi, proton: h.proton } : {};
+        return h ? { health: h.health, bt: h.bt, wifi: h.wifi, proton: h.proton, vpn: h.vpn } : {};
     }
 
     function post(rec: var): void {
@@ -52,6 +52,18 @@ Item {
         root.log.posts.push({ key: w.key, title: w.title, body: w.body, action: w.action });
         if (root.notifier)
             root.notifier.notify(w.key, spec);
+    }
+
+    // A VPN on its way up asks for its password while the popup is shut (its bar click, the tunnel on a Public network): the toast's click opens the popup, whose panel
+    // asks. It goes with the question.
+    function postAsk(name: string): void {
+        root.log.posts.push({ key: "vpn-ask", title: name + " needs a password", body: "Click to type it.", action: "" });
+        if (root.notifier)
+            root.notifier.notify("vpn-ask", { title: name + " needs a password", body: "Click to type it.", urgency: "normal", timeoutMs: 0, onDefault: () => root.openRequested() });
+    }
+    function dropAsk(): void {
+        if (root.notifier)
+            root.notifier.withdraw("vpn-ask");
     }
 
     // The network watch ended: ONE toast that stays until it is dismissed, with the verdict; its click opens the watch panel on that run

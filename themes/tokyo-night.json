@@ -405,23 +405,29 @@
         "light": {
             "gtkTheme": [
                 "Tokyonight-Light",
-                "XFCE_Colour_Lite_Doder"
+                "Adwaita"
             ],
             "iconTheme": "Papirus-Light",
             "fastfetchLogo": "archlogo_tokyo-night_light.png",
             "btopTheme": "tokyo-night-light.theme",
-            "vscodeTheme": "Tokyo Night Light"
+            "vscodeTheme": [
+                "Tokyo Night Light",
+                "Light Modern"
+            ]
         },
         "dark": {
             "gtkTheme": [
                 "catppuccin-macchiato-blue-standard+default",
                 "Tokyonight-Dark",
-                "XFCE_Colour_Dark_Doder"
+                "Adwaita-dark"
             ],
             "iconTheme": "Papirus-Dark",
             "fastfetchLogo": "archlogo_tokyo-night_dark.png",
             "btopTheme": "/usr/share/btop/themes/tokyo-storm.theme",
-            "vscodeTheme": "Tokyo Night Storm"
+            "vscodeTheme": [
+                "Tokyo Night Storm",
+                "Dark Modern"
+            ]
         }
     }
 }

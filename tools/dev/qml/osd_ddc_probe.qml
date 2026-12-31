@@ -86,7 +86,7 @@ Scope {
         onRequest: req => root.reqs.push(req)
     }
 
-    // the media keys (osd.jsonc media.keys "auto"): a stub mpd and a stub playerctl (the runner's: one player plays, one is paused)
+    // the media keys (osd.jsonc media.keys "auto"): a stub mpd, and a stub of another player (PlayerChoice.keyTarget's answer)
     QtObject {
         id: mpd
         property bool connected: true
@@ -103,16 +103,25 @@ Scope {
         id: media
         live: true
         backend: mpd
-        others: true
+        others: () => root.other
         onRequest: req => root.tracks = root.tracks.concat([req])
     }
-    function mediaKey(verb: string, playerctl: string, state: string, song: var): void {
+    property var other: null
+    QtObject {
+        id: film
+        property bool connected: true
+        property string playState: "play"
+        property var current: ({ id: 7, title: "A film", artist: "Somebody", album: "", coverUrl: "" })
+        property var calls: []
+        function next(): void { film.calls = film.calls.concat(["next"]); film.current = { id: 8, title: "Another film", artist: "", album: "", coverUrl: "" }; }
+        function toggle(): void { film.calls = film.calls.concat(["toggle"]); film.playState = "pause"; }
+    }
+    function mediaKey(verb: string, other: var, state: string, song: var): void {
         mpd.calls = [];
         root.tracks = [];
         mpd.playState = state;
         mpd.current = song;
-        media._noPlayerctl = false;
-        media.playerctl = root.bin + "/" + playerctl;
+        root.other = other;
         media.media(verb);
     }
 
@@ -260,20 +269,19 @@ Scope {
                        JSON.stringify(got) === "[true,false,true,false,true,false,true]" && root.reqs.length === 4, JSON.stringify(got) + root.reqs.length);
             svc.config.apply({});
         }, root.now());
-        // 14 media.keys "auto": mpd with a song in play keeps the keys; without one the player that plays has them (and its card)
-        root.step("14", () => root.mediaKey("toggle", "playerctl_two", "pause", { id: 1 }), root.now());
-        root.step("14b", () => root.check("media auto: mpd paused in a song keeps the key", JSON.stringify(mpd.calls) === '["toggle"]', JSON.stringify(mpd.calls)), root.now());
-        root.step("14c", () => { root.mediaKey("toggle", "playerctl_two", "stop", null); media.media("next"); }, () => root.tracks.length >= 2);
+        // 14 media.keys "auto": the player on the record keeps the keys while it has a song in play; without one the other has them (and its card)
+        root.step("14", () => root.mediaKey("toggle", film, "pause", { id: 1 }), root.now());
+        root.step("14b", () => root.check("media auto: mpd paused in a song keeps the key", JSON.stringify(mpd.calls) === '["toggle"]' && film.calls.length === 0, JSON.stringify(mpd.calls)), root.now());
+        root.step("14c", () => root.mediaKey("toggle", film, "stop", null), () => root.tracks.length >= 1);
         root.step("14d", () => {
             const t = root.tracks[0];
-            root.check("media auto: the player that PLAYS has the key, its card what it plays, no picture from the net; a press meanwhile waits its turn",
-                       mpd.calls.length === 0 && t.source === "key" && t.track.title === "A film" && t.track.action === "toggle" && t.track.state === "pause" && t.track.art === ""
-                       && root.tracks[1].track.action === "next" && root.tracks[1].track.title === "browser.2 next", JSON.stringify(root.tracks) + JSON.stringify(mpd.calls));
+            root.check("media auto: nothing on the record: the other player has the key, its card what it plays", mpd.calls.length === 0 && t.source === "key"
+                       && t.track.title === "A film" && t.track.action === "toggle" && t.track.state === "pause", JSON.stringify(root.tracks) + JSON.stringify(mpd.calls));
         }, root.now());
-        root.step("14e", () => root.mediaKey("toggle", "playerctl_none", "stop", null), () => mpd.calls.length > 0);
-        root.step("14f", () => root.check("media auto: no player at all -> mpd", JSON.stringify(mpd.calls) === '["toggle"]' && root.tracks.length === 0, JSON.stringify(mpd.calls)), root.now());
-        root.step("14g", () => root.mediaKey("next", "no_playerctl", "stop", null), () => mpd.calls.length > 0);
-        root.step("14h", () => { root.check("media auto: no playerctl -> mpd, remembered", mpd.calls[0] === "next" && media._noPlayerctl, JSON.stringify(mpd.calls)); media.media("next"); }, () => mpd.calls.length === 2);
+        root.step("14e", () => root.mediaKey("next", film, "stop", null), () => root.tracks.length >= 1);
+        root.step("14f", () => root.check("media auto: its next song is on the card", root.tracks[0].track.title === "Another film" && root.tracks[0].track.action === "next", JSON.stringify(root.tracks)), root.now());
+        root.step("14g", () => root.mediaKey("toggle", null, "stop", null), () => mpd.calls.length > 0);
+        root.step("14h", () => root.check("media auto: no player at all -> mpd", JSON.stringify(mpd.calls) === '["toggle"]' && root.tracks.length === 0, JSON.stringify(mpd.calls)), root.now());
         // 11 the laptop's panel for the popup
         root.step("11", () => { root.setup(); }, root.now());
         root.step("11c", () => {

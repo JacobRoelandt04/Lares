@@ -287,11 +287,10 @@
       "x-wants": "a path"
      },
      "default": [
-      "~/.local/share/sounds/notification.mp3",
-      "/usr/share/sounds/notification.mp3"
+      "~/.local/share/sounds/notification.mp3"
      ],
      "x-wants": "a list of paths",
-     "description": "Takes a list of paths. Default: [\"~/.local/share/sounds/notification.mp3\",\"/usr/share/sounds/notification.mp3\"]."
+     "description": "Takes a list of paths. Default: [\"~/.local/share/sounds/notification.mp3\"]."
     },
     "critical": {
      "type": "array",
@@ -301,14 +300,13 @@
      },
      "default": [
       "~/.local/share/sounds/notification-critical.mp3",
-      "~/.local/share/sounds/notification.mp3",
-      "/usr/share/sounds/notification.mp3"
+      "~/.local/share/sounds/notification.mp3"
      ],
      "x-wants": "a list of paths",
-     "description": "Takes a list of paths. Default: [\"~/.local/share/sounds/notification-critical.mp3\",\"~/.local/share/sounds/notification.mp3\",\"/usr/share/sounds/notification.mp3\"]."
+     "description": "Takes a list of paths. Default: [\"~/.local/share/sounds/notification-critical.mp3\",\"~/.local/share/sounds/notification.mp3\"]."
     }
    },
-   "description": "The sound per urgency: the FIRST file in the list that exists plays;\nnone existing = silent. A sender's sound-file / sound-name hint comes\nfirst, its suppress-sound hint silences it, and nothing sounds under DND."
+   "description": "The sound per urgency: the FIRST file in the list that exists plays;\nnone existing = silent. Lares comes without a sound: put your own there, or name another file. A sender's sound-file / sound-name hint comes\nfirst, its suppress-sound hint silences it, and nothing sounds under DND."
   },
   "soundVolume": {
    "type": "number",
@@ -437,9 +435,6 @@
     }
    },
    "default": {
-    "kitty": {
-     "focusSuppress": false
-    },
     "org.freedesktop.network-manager-applet": {
      "drop": true
     },
@@ -457,7 +452,7 @@
     }
    },
    "x-wants": "an object",
-   "description": "Per-app rules, matched on the notification's desktop entry first, then\nits app name (case-insensitive, \".desktop\" ignored). Keys:\n  \"mute\": true          no toast, no sound, still in the manager\n  \"urgency\": \"low\" | \"normal\" | \"critical\"\n  \"group\": \"critical\" | \"system\" | \"normal\" | \"low\"\n  \"timeoutMs\": 5000     overrides whatever the app asked for\n  \"sound\": \"/path/to/file.oga\" or \"none\"\n  \"breakDnd\": true      toasts under Do Not Disturb, whatever its urgency\n  \"drop\": true          no toast, no sound, NOTHING filed: the sender is told Dismissed at once\n                        (the OSD tells the network and bluetooth news, so the two applets are dropped)\n  \"history\": false      never written to the history file\n  \"focusSuppress\": true file silently while the app's own window is\n                        focused (the default; kitty is exempt so a\n                        terminal's notifications still show)\n\nDefault: {\"kitty\":{\"focusSuppress\":false},\"org.freedesktop.network-manager-applet\":{\"drop\":true},\"NetworkManager Applet\":{\"drop\":true},\"nm-applet\":{\"drop\":true},\"blueman\":{\"drop\":true},\"blueman-applet\":{\"drop\":true}}."
+   "description": "Per-app rules, matched on the notification's desktop entry first, then\nits app name (case-insensitive, \".desktop\" ignored). Keys:\n  \"mute\": true          no toast, no sound, still in the manager\n  \"urgency\": \"low\" | \"normal\" | \"critical\"\n  \"group\": \"critical\" | \"system\" | \"normal\" | \"low\"\n  \"timeoutMs\": 5000     overrides whatever the app asked for\n  \"sound\": \"/path/to/file.oga\" or \"none\"\n  \"breakDnd\": true      toasts under Do Not Disturb, whatever its urgency\n  \"drop\": true          no toast, no sound, NOTHING filed: the sender is told Dismissed at once\n                        (the OSD tells the network and bluetooth news, so the two applets are dropped)\n  \"history\": false      never written to the history file\n  \"focusSuppress\": true file silently while the app's own window is\n                        focused (the default, but for a terminal: the\n                        program that runs in it may be another one)\n\nDefault: {\"org.freedesktop.network-manager-applet\":{\"drop\":true},\"NetworkManager Applet\":{\"drop\":true},\"nm-applet\":{\"drop\":true},\"blueman\":{\"drop\":true},\"blueman-applet\":{\"drop\":true}}."
   },
   "sources": {
    "type": "object",
@@ -767,12 +762,12 @@
       },
       "hibernate": {
        "enum": [
-        "dud",
+        "power",
         "systemctl"
        ],
-       "default": "dud",
-       "x-wants": "\"dud\" or \"systemctl\"",
-       "description": "What the Hibernate button does: \"dud\" says hibernate is not set up yet (the machine has no resume\ndevice); \"systemctl\" runs `systemctl hibernate`, for the day it works.\n\nTakes \"dud\" or \"systemctl\". Default: \"dud\"."
+       "default": "power",
+       "x-wants": "\"power\" or \"systemctl\"",
+       "description": "What the Hibernate button runs: \"power\", what the power button's does (no button while power.jsonc has no command for\nit) | \"systemctl\", `systemctl hibernate` whatever the power button has.\n\nTakes \"power\" or \"systemctl\". Default: \"power\"."
       },
       "limitReached": {
        "type": "boolean",
@@ -834,7 +829,7 @@
        "description": "A runaway process: the draw stays `factor` times above the usual (and over `minW` watts) for\n`minutes`. The usual is eased over `tauMin` minutes, kept across restarts, and not judged for the\nfirst `warmupMin` minutes of learning."
       }
      },
-     "description": "THE BATTERY. Fed by silicon's battery (the one reader the shell has)."
+     "description": "THE BATTERY."
     },
     "stocks": {
      "type": "object",
@@ -1076,22 +1071,17 @@
        "description": "Mount opens the drive too\n\nTakes true or false. Default: true."
       },
       "openCommand": {
-       "type": "array",
+       "type": [
+        "array",
+        "null"
+       ],
        "items": {
         "type": "string"
        },
        "minItems": 1,
-       "default": [
-        "kitty",
-        "-o",
-        "background_opacity=0.75",
-        "--title",
-        "yazi",
-        "yazi",
-        "{path}"
-       ],
-       "x-wants": "a command as a list of texts, like [\"kitty\", \"-e\", \"yazi\"]",
-       "description": "what Open runs, detached; {path} is the first mount point\n\nTakes a command as a list of texts, like [\"kitty\", \"-e\", \"yazi\"]. Default: [\"kitty\",\"-o\",\"background_opacity=0.75\",\"--title\",\"yazi\",\"yazi\",\"{path}\"]."
+       "default": null,
+       "x-wants": "a command as a list of texts, like [\"kitty\", \"-e\", \"yazi\"] or null",
+       "description": "what Open runs, as a list, when it is not the \"files\" of lares.jsonc; {path} is the first mount point\n\nTakes a command as a list of texts, like [\"kitty\", \"-e\", \"yazi\"] or null. Default: null."
       },
       "unsafeWarn": {
        "type": "boolean",

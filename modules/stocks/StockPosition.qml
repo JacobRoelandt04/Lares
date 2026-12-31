@@ -61,6 +61,7 @@ Item {
 
     readonly property var h: pos.holding
     readonly property bool real: !!pos.service && pos.service.showReal
+    readonly property string totalsIn: pos.service && pos.service.portfolio ? pos.service.portfolio.currency : ""
     readonly property real flash: pos.service && typeof pos.service.realFlash === "number" ? pos.service.realFlash : 0
     readonly property string currency: pos.h ? (pos.h.currency || "") : ""
     function _num(v) {
@@ -106,7 +107,6 @@ Item {
     ShadowBox {
         anchors.fill: parent
         baseRadius: pos.radius
-        surfaceColor: Theme.surface
         bevelColor: Theme.bevel
         shadowColor: Theme.border
         backgroundColor: Theme.listBox
@@ -148,7 +148,7 @@ Item {
             id: gainMoney
             height: gainRow.height
             verticalAlignment: Text.AlignVCenter
-            text: F.signedMoney(pos.gain)
+            text: F.signedMoney(pos.gain, pos.totalsIn)
             color: pos.gain < 0 ? Theme.stockLoss : Theme.stockGain
             font.family: pos.fontFamily
             font.pixelSize: pos.figureSize
@@ -207,7 +207,7 @@ Item {
             if (h.shares > 0) {
                 parts.push(F.shares(h.shares) + " shares");
                 parts.push("avg " + F.price(pos._num(h.avgCostNative), pos.currency, pos.priceHint));
-                parts.push("value " + F.money(pos._num(h.value)));
+                parts.push("value " + F.money(pos._num(h.value), pos.totalsIn));
             } else {
                 parts.push(h.closedOn ? "sold out " + h.closedOn : "sold out");
             }
@@ -229,9 +229,9 @@ Item {
             const h = pos.h;
             if (!h)
                 return "";
-            return "realised " + F.signedMoney(pos._num(pos.real ? h.realisedReal : h.realised))
-                + " · net dividends " + F.money(pos._num(pos.real ? h.dividendsReal : h.dividends))
-                + " · fees " + F.money(pos._num(h.fees)) + " (in the gains)";
+            return "realised " + F.signedMoney(pos._num(pos.real ? h.realisedReal : h.realised), pos.totalsIn)
+                + " · net dividends " + F.money(pos._num(pos.real ? h.dividendsReal : h.dividends), pos.totalsIn)
+                + " · fees " + F.money(pos._num(h.fees), pos.totalsIn) + " (in the gains)";
         }
         color: Theme.textMuted
         font.family: pos.fontFamily
@@ -311,8 +311,8 @@ Item {
                             let s = F.shares(pos._num(t.shares)) + " \u00D7 " + F.price(pos._num(t.price), pos.currency, pos.priceHint);
                             if (pos._num(t.fees) > 0)
                                 s += " · fees " + F.price(t.fees, pos.currency);
-                            if (pos._num(t.eur) !== 0)
-                                s += " · " + F.money(Math.abs(t.eur));
+                            if (pos._num(t.amount) !== 0)
+                                s += " · " + F.money(Math.abs(t.amount), pos.totalsIn);
                             return s;
                         }
                         color: Theme.textPrimary

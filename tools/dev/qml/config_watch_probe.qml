@@ -103,7 +103,7 @@ Scope {
         case 0:
             root.check("the settings are the file's from the first turn", root.firstSeen === 42, String(root.firstSeen));
             root.check("a Loader decided as it was built is decided on the file", root.atBuild === "built", root.atBuild);
-            root.check("a key left out is its default", breaks.settings.pauseMin === 5 && breaks.settings.enabled === true, root.js(breaks.settings));
+            root.check("a key left out is its default", breaks.settings.pauseMin === 5 && breaks.settings.hideOnPomodoro === true, root.js(breaks.settings));
             if (!root.wait(root.ofKey("osd").length > 0 && root.ofKey("screentime").length > 0, "the mistakes are told", root.js(root.log)))
                 return;
             break;

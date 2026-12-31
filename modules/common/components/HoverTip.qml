@@ -216,7 +216,6 @@ Item {
             // The ground outside the edge is whatever the tip floats over, so
             // it has to be no colour at all; the shader blends the bevel and
             // shadow toward it, which is what lets the edge sit on anything.
-            surfaceColor: "transparent"
             bevelColor: tip.bevelColor
             shadowColor: tip.shadowColor
             backgroundColor: Qt.rgba(tip.surfaceColor.r, tip.surfaceColor.g, tip.surfaceColor.b, tip.fillOpacity)

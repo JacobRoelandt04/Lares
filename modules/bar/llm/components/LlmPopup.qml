@@ -135,13 +135,18 @@ FocusScope {
     // the popup appears and whenever the pointer comes back onto it: a pointer already resting on the surface when
     // the mode flips gets nothing from OnDemand, and the pulse is what hands it the keys at once (the notes popup's
     // idiom, NotesPopup.qml). Skipped while the window already has the keys. The host
-    // maps the engine's `popupKeyboard` onto its layer surface; a plain window ignores all of this. PopupKeys "hoverPulse".
+    // maps the engine's `popupKeyboard` onto its layer surface; a plain window ignores all of this. PopupKeys "hoverPulse"; opened by its key there
+    // is no pointer on it, and it has the keys at once ("keyHeld").
     PopupKeys {
         id: popupKeys
         mode: "hoverPulse"
+        keyMode: "keyHeld"
+        keyOpened: root.keyOpened
         target: root
         live: true
     }
+    // its key opened it (the owner's word)
+    property bool keyOpened: false
     readonly property string keyboardFocusRequest: popupKeys.request
     function pulseKeyboard() {
         popupKeys.pulse();
@@ -243,7 +248,7 @@ FocusScope {
     // sent prompt, the answer, the thinking. Everything else -- titles,
     // headers, figures, buttons, the history -- stays on `fontFamily`.
     property string bodyFontFamily: "Inter"
-    property string monoFamily: "Consolas"
+    property string monoFamily: Fonts.mono
 
     // The popup's width with the history OUT (the history and the conversation); folded it is the history's footprint less.
     property int minWidth: 900
@@ -909,15 +914,9 @@ FocusScope {
                 minWidth: 0
                 horizontalPadding: 6
                 bold: false
-                // The drop shadow blends to transparent rather than to the
-                // surface colour: at rest the two are identical, but the
-                // accent plateau of New chat passes close to this button
-                // while the row resizes, and an opaque apron read as a plate.
-                shadowToAlpha: true
                 text: "\uf0c9"
                 fontFamily: "Symbols Nerd Font"
                 fontPixelSize: root.sidebarTitleSize
-                surfaceColor: root.surfaceColor
                 plateauColor: root.buttonPlateau
                 plateauHoverColor: root.buttonPlateauHover
                 bevelColor: root.buttonBevel
@@ -943,7 +942,6 @@ FocusScope {
                 accent: root.keepAlive
                 fontFamily: "Symbols Nerd Font"
                 fontPixelSize: root.sidebarTitleSize
-                surfaceColor: root.surfaceColor
                 plateauColor: root.buttonPlateau
                 plateauHoverColor: root.buttonPlateauHover
                 bevelColor: root.buttonBevel
@@ -975,7 +973,6 @@ FocusScope {
                 accent: root._incognito
                 fontFamily: "Symbols Nerd Font"
                 fontPixelSize: root.sidebarTitleSize
-                surfaceColor: root.surfaceColor
                 plateauColor: root.buttonPlateau
                 plateauHoverColor: root.buttonPlateauHover
                 bevelColor: root.buttonBevel
@@ -1005,7 +1002,6 @@ FocusScope {
                 horizontalPadding: 0
                 text: ""
                 accent: true
-                surfaceColor: root.surfaceColor
                 plateauColor: root.buttonPlateau
                 plateauHoverColor: root.buttonPlateauHover
                 bevelColor: root.buttonBevel
@@ -1044,9 +1040,10 @@ FocusScope {
 
                 Text {
                     id: newChatGlyph
-                    x: newChatBtn._glyphF * 10
-                       + (1 - newChatBtn._glyphF) * Math.round((newChatBtn.width - width) / 2)
-                    anchors.verticalCenter: parent.verticalCenter
+                    readonly property real _targetX: newChatBtn._glyphF * 10
+                       + (1 - newChatBtn._glyphF) * (newChatBtn.width - implicitWidth) / 2
+                    x: Math.round(newChatBtn.x + newChatGlyph._targetX) - newChatBtn.x
+                    y: Math.round((newChatBtn.height - implicitHeight) / 2)
                     text: "\uf067"
                     font.family: "Symbols Nerd Font"
                     // ONE size in both states, so the glyph never changes
@@ -1055,7 +1052,9 @@ FocusScope {
                     color: root.textOnAccent
                 }
                 Text {
-                    anchors.centerIn: parent
+                    id: newChatLabel
+                    x: Math.round(newChatBtn.x + (newChatBtn.width - implicitWidth) / 2) - newChatBtn.x
+                    y: Math.round((newChatBtn.height - implicitHeight) / 2)
                     opacity: newChatBtn._labelF
                     visible: opacity > 0.01
                     text: "New chat"
@@ -1197,7 +1196,6 @@ FocusScope {
                 minWidth: 0
                 horizontalPadding: 0
                 enabled: root._turns.length > 0
-                surfaceColor: root.surfaceColor
                 plateauColor: root.buttonPlateau
                 plateauHoverColor: root.buttonPlateauHover
                 bevelColor: root.buttonBevel
@@ -1516,7 +1514,6 @@ FocusScope {
                 entries: root._queueRows
                 fontFamily: root.fontFamily
                 overlayItem: root.overlayItem
-                surfaceColor: root.surfaceColor
                 boxColor: root.listBoxColor
                 bevelColor: root.bevelColor
                 shadowColor: root.borderColor
@@ -1653,7 +1650,6 @@ FocusScope {
                 fieldColor: root.panelColor
                 bevelColor: root.bevelColor
                 shadowColor: root.borderColor
-                listBoxColor: root.listBoxColor
                 headerBoxColor: root.headerBoxColor
                 primaryText: root.primaryText
                 mutedText: root.mutedText

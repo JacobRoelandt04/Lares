@@ -425,9 +425,9 @@ function iconOfKind(kind) {
 }
 
 // The AerialService's facts as the NetModel-shaped reading `diffNet` takes -- { networks: [{ id, ssid, connected, signal 0..1, failReason }],
-// vpns: [{ id, name, up }], devices: [{ kind: "wired", name, connected, networkName }] } -- from `wifi`, `wired` and `proton`. `failReason` is
+// vpns: [{ id, name, up }], devices: [{ kind: "wired", name, connected, networkName }] } -- from `wifi`, `wired`, `proton` and `vpn`. `failReason` is
 // the service's own words (`Net.failReason`), only for a network whose state is "failed" ("needsSecret" is the popup's password field, no
-// failure); the VPN is Proton's one tunnel, named by its server.
+// failure); the VPNs are Proton's one tunnel, named by its server, and the ones NetworkManager holds itself.
 function netModelOf(facts) {
     var f = facts || {};
     var nets = f.wifi && f.wifi.networks ? f.wifi.networks : [];
@@ -448,6 +448,9 @@ function netModelOf(facts) {
     var vpns = [];
     if (p.installed !== false && (p.state === "up" || p.state === "connecting" || p.state === "disconnecting" || p.server))
         vpns.push({ id: "proton", name: p.server && p.server.name ? p.server.name : "Proton VPN", up: p.state === "up" });
+    var saved = f.vpn && f.vpn.saved ? f.vpn.saved : [];
+    for (var k = 0; k < saved.length; k++)
+        vpns.push({ id: saved[k].uuid, name: saved[k].name, up: saved[k].state === "up" });
     return { networks: networks, vpns: vpns, devices: devices };
 }
 
@@ -558,12 +561,23 @@ function parseActiveLayout(data) {
     return { keyboard: s.substring(0, i), layout: layout };
 }
 
-// The short code shown for a layout name: the config's table first, then
-// "English (US)" -> "US", then the first two letters ("Belgian" -> "BE").
-function layoutCode(name, codes) {
+// The code of the layout a keyboard of `hyprctl devices` is in: the one of its `layout` list at its index ("us,de", 1 -> "DE"); "" when the
+// list does not say.
+function keymapCode(kb) {
+    var list = String((kb && kb.layout) || "").split(",");
+    var i = list.length === 1 ? 0 : kb.active_layout_index;
+    var name = kb ? kb.active_keymap : "";
+    return name && name !== "error" && name !== "none" && list[i] ? list[i].trim().toUpperCase() : "";
+}
+
+// The short code shown for a layout name: the config's table first, then what the keyboards' own settings call it (`learned`), then
+// "English (US)" -> "US", then the first two letters.
+function layoutCode(name, codes, learned) {
     var n = String(name === undefined || name === null ? "" : name);
     if (codes && codes[n] !== undefined && String(codes[n]).length > 0)
         return String(codes[n]);
+    if (learned && learned[n])
+        return learned[n];
     var m = /\(([^)]+)\)\s*$/.exec(n);
     if (m)
         return m[1].toUpperCase();
@@ -606,13 +620,13 @@ function defaultConfig() {
         mic: { step: 0.05 },
         // device "" = the panel's own (PanelBacklight: the backlight of the GPU that drives the eDP); a name here overrides it
         brightness: { device: "", step: 0.05, fineStep: 0.01, gamma: 2.0, floorRaw: 1, target: "pointer" },
-        media: { keys: "mpd" },
+        media: { keys: "auto" },
         capture: { dir: "~/Pictures/Screenshots", name: "shot-%Y%m%d-%H%M%S.png", copy: true, openCommand: ["xdg-open", "{path}"],
                    editCommand: [], click: "edit" },
-        kbd: { device: "asus::kbd_backlight" },
+        kbd: { device: "auto" },
         // the keys the lock keys card shows, in order
         lockkeys: { keys: ["caps", "num"] },
-        layout: { keyboard: "main", codes: { "English (US)": "US", "Belgian": "BE" } },
+        layout: { keyboard: "main", codes: {} },
         kinds: kinds
     };
 }

@@ -17,7 +17,7 @@ import "QrCode.js" as Qr
 //
 // Pages (tabs, only the ones that mean something for this network): Info (state, password, the facts, Trusted), Login (an
 // enterprise network: PEAP / TTLS form; EAP-TLS opens nm-connection-editor), IP & DNS, Privacy, Radio (every access point of the
-// name: lock to a band or one of them), Share (the password on request and the join QR code). A network not joined yet has Info and
+// name: lock to a band or one of them), Share (the password on request, to read or to copy, and the join QR code). A network not joined yet has Info and
 // Radio only: the rest are the profile's, and the profile does not exist yet.
 //
 // SECRETS. The password field is focused when the network `needsSecret` (Enter connects; a password the network refuses shakes the
@@ -90,6 +90,9 @@ PanelFrame {
         }
         return best;
     }
+
+    // the join code is as wide as the page, and is read by a phone: never cut
+    maxHeight: panel.joinText !== "" && panel.page === "share" ? 700 : panel.look.maxHeight
 
     // what a host reads: this panel has a field that wants the keys
     readonly property bool wantsKeys: panel.page === "info" ? (panel.needsPassword || panel.unnamed) : (panel.page === "login" || panel.page === "ip")
@@ -612,6 +615,11 @@ PanelFrame {
                     enabled: panel.uuid !== ""
                     onClicked: if (panel.vm) panel.vm.revealSecret(panel.uuid)
                 }
+                CopyButton {
+                    objectName: "copyButton"
+                    look: panel.look
+                    secret: panel.secretText
+                }
                 PanelButton {
                     objectName: "hideButton"
                     look: panel.look
@@ -621,17 +629,11 @@ PanelFrame {
                 }
             }
         }
-        Item {
-            width: parent.width
-            height: qr.visible ? qr.implicitHeight : 0
-            visible: qr.visible
-            QrView {
-                id: qr
-                objectName: "joinQr"
-                x: Math.round((parent.width - width) / 2)
-                text: panel.joinText
-                maxSize: 188
-            }
+        QrView {
+            objectName: "joinQr"
+            text: panel.joinText
+            side: parent.width
+            radius: panel.look.radius
         }
     }
 }

@@ -150,7 +150,6 @@ Item {
             shadowWidth: 2.5
             // Carved into the editor's ground, bands easing to alpha
             // (LiveMarkdownEditor "The ground and the carve").
-            surfaceColor: "transparent"
             bevelColor: row.editor ? row.editor.carveBevel : Theme.bevel
             shadowColor: row.editor ? row.editor.carveShadowDeep : Theme.shadowDeep
             backgroundColor: taskBox.on ? Theme.accent : (row.editor ? row.editor.sunk(Theme.listBox) : Theme.listBox)
@@ -266,7 +265,7 @@ Item {
         visible: !row.textHidden
         textFormat: TextEdit.RichText
         wrapMode: TextEdit.Wrap
-        font.family: row.mono ? (row.editor ? row.editor.monoFamily : "Consolas") : (row.editor ? row.editor.fontFamily : "Inter")
+        font.family: row.mono ? (row.editor ? row.editor.monoFamily : Fonts.mono) : (row.editor ? row.editor.fontFamily : "Inter")
         font.pixelSize: row.fontPx
         font.bold: row.isHead || (row.t === "callout" && !!row.ctx.coHead)
         color: row.t === "callout" && !!row.ctx.coHead && !row.raw ? (row.editor ? row.editor.calloutColor(row.ctx.co) : Theme.textPrimary) : Theme.textPrimary
@@ -374,7 +373,6 @@ Item {
             baseRadius: 8
             bevelWidth: 1
             shadowWidth: 3
-            surfaceColor: "transparent"
             bevelColor: row.editor ? row.editor.carveBevel : Theme.bevel
             shadowColor: row.editor ? row.editor.carveShadow : Theme.border
             backgroundColor: row.editor ? row.editor.sunk(Theme.listBox) : Theme.listBox

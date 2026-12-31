@@ -55,11 +55,11 @@ QtObject {
     property real chipGap: 8
 
     // ---- cast (a TV found by the scan waits in the parked row as a chip; docs/contracts/panorama.md section 10) ------------------------------
-    property real castRowHeight: 80                // the parked row's height while a cast device is listed: ROOM for the chip's confirm step (no jump)
-    property real castChipWidth: 176               // a cast chip at rest (name elided)
+    property real castRowHeight: 44                // a receiver and its saved mode
+    property real castChipWidth: 176               // minimum width for a column of receivers
     property real castChipPad: 10                  // inside a chip, round its glyph and words
     property real castMarkSize: 14                 // the cast mark in a casting tile's corner and a chip's glyph, px
-    property real castConfirmGap: 8                // between the confirm step's words and its button
+    property real castStopGap: 8                   // between the status line and Stop casting
     property real castFigureRow: 18                // a row of the detail's stream figures
 
     // ---- the float (the tiles' Balatro sway, one FloatClock for the popup; gentler than the theme popup's) -----------------------------

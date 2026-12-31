@@ -12,8 +12,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$HERE/../launcher/answers.py"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/lans-run-XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
-COPY="$WORK/answers.py"
+mkdir "$WORK/launcher"
+COPY="$WORK/launcher/answers.py"
 cp "$SRC" "$COPY"
+cp -r "$HERE/../lib" "$WORK/lib"
+export LARES_CONFIG_DIR="$WORK/none" LC_TIME=C.UTF-8       # 24 hours, the day first, whatever this machine or its user writes
 arm_patch() { # <name> <python replace script body>
   python3 - "$COPY" "$1" <<'PY'
 import sys

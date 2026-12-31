@@ -269,6 +269,19 @@ ShellRoot {
             probe.check("A5", probe.callsOf("facts").length === 1 && svc.current.facts !== null, "the back's facts were asked once and arrived");
         });
 
+        // a phone with no body of its own takes its height from its own screen (1440 x 3120), and the popup with it; the REDMAGIC's stays
+        probe.act("A6 the other phone", () => {
+            svc.select("kdc:pixel6pro");
+        });
+        probe.until("the other phone is up", () => svc.currentKey === "kdc:pixel6pro" && !popup.screenFace.morphing, 4000);
+        probe.act("A6", () => {
+            const r = popup.stage.screenRect;
+            probe.check("A6", popup.stage.skin === "generic" && Math.abs(r.height / r.width - 3120 / 1440) < 0.01 && popup.implicitWidth === 325 && popup.implicitHeight === 615,
+                "another phone's body has its own screen's shape (" + (r.height / r.width).toFixed(3) + ", the popup " + popup.implicitWidth + " x " + popup.implicitHeight + ")");
+            svc.select("kdc:redmagic10pro");
+        });
+        probe.until("back to the first phone", () => svc.currentKey === "kdc:redmagic10pro" && popup.implicitWidth === 342 && popup.implicitHeight === 664 && !popup.screenFace.morphing, 4000);
+
         // ---- I: the open ------------------------------------------------------------------------------------------------
         probe.act("I1 park", () => {
             probe.sawFlip = false;
@@ -535,12 +548,65 @@ ShellRoot {
         probe.act("G2", () => {
             const c = probe.since().filter(x => x.action === "key");
             probe.check("G2", c.length === 1 && c[0].args.name === "volup", "the rocker presses volup");
+            const cz = probe.zone("cable");
+            probe.cableW0 = cz ? cz.width : 0;
+            probe.check("G2b", cz !== null && cz.visible && cz.width >= 100 && cz.height >= 24 && cz.height <= 36
+                        && !popup.stage.partTips.cable && popup.implicitWidth === 342 && popup.implicitHeight === 664,
+                        "wired: the 90-degree cable zone spans the foot (w=" + Math.round(probe.cableW0) + ", h=" + (cz ? Math.round(cz.height) : -1)
+                        + "), no tooltip, symmetric 342x664 (" + popup.implicitWidth + "x" + popup.implicitHeight + ")");
+            if (cz)
+                probe.click(cz);
         });
+        probe.pause(150);
+        probe.act("G2c", () => {
+            const cz = probe.zone("cable");
+            probe.check("G2c", svc.cableHidden(svc.currentKey) === true && popup.stage.cableHidden === true && svc.page === ""
+                        && cz !== null && cz.visible && cz.width < probe.cableW0 && cz.width >= 44 && cz.width <= 70
+                        && popup.implicitWidth === 342 && popup.implicitHeight === 664,
+                        "clicking the cable hides it (never opens Files), shrinks the hit zone to the USB-C port (w=" + (cz ? Math.round(cz.width) : -1)
+                        + "), keeps 342x664");
+            if (cz)
+                probe.click(cz);
+        });
+        probe.pause(150);
+        probe.act("G2d", () => {
+            const cz = probe.zone("cable");
+            probe.check("G2d", svc.cableHidden(svc.currentKey) === false && popup.stage.cableHidden === false
+                        && cz !== null && cz.visible && cz.width >= 100,
+                        "clicking the USB-C port region brings the hidden cable back (w=" + (cz ? Math.round(cz.width) : -1) + ")");
+            // hide again, then unplug (wifi) and replug (wired) -> physical replug brings it back
+            if (cz)
+                probe.click(cz);
+        });
+        probe.pause(120);
+        probe.scenario("wifi", "home");
+        probe.act("G2e_replug", () => {
+            probe.check("G2e_unplug", svc.cableHidden(svc.currentKey) === false, "unplugging clears click-hide state");
+        });
+        probe.scenario("wired", "home");
+        probe.act("G2e", () => {
+            const cz = probe.zone("cable");
+            probe.check("G2e", svc.cableHidden(svc.currentKey) === false && popup.stage.cableHidden === false && popup.stage.wired === true
+                        && cz !== null && cz.visible,
+                        "replugging the physical cable brings a click-hidden cable back");
+            // bridge.jsonc cable: false disables the cable permanently
+            svc.config.apply({ cable: false });
+        });
+        probe.pause(120);
+        probe.act("G2f", () => {
+            const cz = probe.zone("cable");
+            probe.check("G2f", popup.stage.wired === false && (!cz || !cz.visible),
+                        "bridge.jsonc cable=false disables the cable completely (wired=" + popup.stage.wired + ")");
+            svc.config.apply({});
+        });
+        probe.pause(120);
         probe.scenario("wifi", "home");
         probe.act("G3 click", () => {
             probe.setMark();
             const z = probe.zone("power");
-            probe.check("G3a", z.on === false && !svc.current.can.key.ok, "without adb the power zone is disabled");
+            const cz = probe.zone("cable");
+            probe.check("G3a", z.on === false && !svc.current.can.key.ok && (!cz || !cz.visible) && popup.implicitWidth === 342 && popup.implicitHeight === 664,
+                        "without adb/cable: power zone disabled, cable hidden, popup symmetric 342x664 (" + popup.implicitWidth + "x" + popup.implicitHeight + ")");
             probe.click(z);
         });
         probe.pause(250);
@@ -836,8 +902,8 @@ ShellRoot {
         probe.until("home again", () => svc.page === "" && !popup.screenFace.morphing && !popup.stage.rolling, 6000);
         probe.act("T4", () => {
             probe.watchBack = false;
-            probe.check("T4", probe.rolledFirst && !probe.badOrder && popup.stage.restQuarter === 0 && popup.implicitWidth === 320 && popup.implicitHeight === 664,
-                        "Back from a lying body: the roll upright first (" + probe.rolledFirst + "), the page's morph never while it lies (" + !probe.badOrder + "), home at 320x664");
+            probe.check("T4", probe.rolledFirst && !probe.badOrder && popup.stage.restQuarter === 0 && popup.implicitWidth === 342 && popup.implicitHeight === 664,
+                        "Back from a lying body: the roll upright first (" + probe.rolledFirst + "), the page's morph never while it lies (" + !probe.badOrder + "), home at 342x664");
             svc.castStop();
         });
         probe.pause(300);
@@ -866,6 +932,7 @@ ShellRoot {
         }
     }
     property var pointerAsks: []
+    property real cableW0: 0
     property real yawAtLift: 0
     property bool lookAlt: false
     property point lookAt: Qt.point(0, 0)

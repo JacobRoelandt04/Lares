@@ -244,7 +244,7 @@
      "description": "A command nobody answered about is dropped after this many minutes. 1 .. 240.\n\nTakes a number 1 .. 240. Default: 10."
     }
    },
-   "description": "THE SPOKEN QUESTION (Alt+fn+F10)."
+   "description": "THE SPOKEN QUESTION (the key you gave `dictate-ask`)."
   },
   "machine": {
    "type": "object",

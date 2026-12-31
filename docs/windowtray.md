@@ -47,7 +47,7 @@ not: the app's own name is cut off its end.
 - The tray: Quickshell's `SystemTray` (the StatusNotifier protocol). The shell reads with `busctl` what each item implements (activate, secondary activate,
   scroll, which icon) once per registration, because a call to a method an item lacks is silent; an icon with no attention picture of its own keeps its normal one.
 - Missing: with no window the title reads "Desktop" (`desktopText`); with no tray items the title is inert and the strip never opens.
-- Locked: the title reads "<name> is away" ("Away" with no name) with the Arch mark; while the session has been locked since it began (the boot
+- Locked: the title reads "<name> is away" ("Away" with no name) with your system's mark; while the session has been locked since it began (the boot
   lock: nobody has walked away yet) it reads "New session" (`bootText`), and the island is born at that length. The first unlock hands over
   to the window's own title by the usual morph.
 
@@ -76,7 +76,7 @@ has every key and its default.
 
 A custom icon for one app is `lares.jsonc`'s `icons.overrides` (the class, desktop id or icon name to a path or theme name): it holds for the launcher, the title and screen
 time alike. An item's id is what `busctl --user introspect` shows as `Id` ("nm-applet", "blueman"). The look (the strip's pitch, the hover delay, the menu rows, the morph's
-time) is `WindowTrayStyle.qml`, tuned in `mockups/windowtray.qml`; Save writes the module.
+time) is `WindowTrayStyle.qml`, tuned in `mockups/windowtray.qml`; Save brings it to your shell.
 
 ## How it is built
 

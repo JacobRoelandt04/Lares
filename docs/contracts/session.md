@@ -158,7 +158,7 @@ speaks `--json`. Work whether `config/session.jsonc` `enabled` is true or not.
 **File.** `$XDG_DATA_HOME/lares/session/presets/<slug>.json` (default `~/.local/share/...`; dir 0700, file 0600, atomic writes under
 the state lock) = a version-1 snapshot (section 3: what `capture` makes) plus `"preset": {"name", "created", "updated"}` (epoch
 seconds). Outside `snapshots/`: the rotation (`keep`) never touches one. `.trash/<slug>.json` holds a deleted one; the next successful
-`save` sweeps `.trash/`. `slug` = the name lowercased, runs of characters outside `[a-z0-9]` -> `-`, trimmed; a name is 1..40
+`save` sweeps `.trash/`. `slug` = the name's words in lower case, in any script (`tools/lib/names.py`), with `-` between them; a name is 1..40
 characters after a strip and must have a non-empty slug; two names with one slug are one preset (`exists`).
 
 **Verbs** (exit: 0 ok, 4 refused, 2 usage / bad name, 3 nothing to do or no compositor, 1 failed). `--json` answers ONE object:

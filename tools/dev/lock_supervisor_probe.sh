@@ -10,6 +10,7 @@
 #   ARM=<name> tools/dev/lock_supervisor_probe.sh  a fault in the TREE COPY; must FAIL the check named
 #   ARM=all                                    every ARM: LOCK_SUPERVISOR ARMS PASS when each failed as it must
 #     nosettings   lock_settings sets no restore                    -> S1
+#     debugline    the lock says `secure` with console.log: nobody hears it -> S1
 #     relaunchold  only the first launch sets it (a reload put the config's value back mid-lock) -> S2
 #     noback       the way out leaves the settings                  -> S3
 #     norescue     --rescue's flag is ignored: the same files are relaunched -> S5
@@ -20,6 +21,10 @@
 #     supoldblind  the supervisor itself starts beside a lock of the old name (the launcher still refuses) -> S10
 #     heldpair     lares-lock-held reads only the file it is given (an old-name lock is not "a lock is up") -> S9
 #     hlblind      the last-resort hyprlock always gets the pinned lares-lock service, installed or not -> S11
+#     earlyquit    assume unlock succeeded and disconnect after 200 ms -> S12
+#
+# Every lock here runs as on Fedora, whose Qt has debug messages (console.log) switched off for the whole system (/usr/share/qt6/qtlogging.ini;
+# QT_LOGGING_CONF names a copy of it): what the supervisor waits for must come through all the same.
 #
 # The checks
 #   S1  a lock through the launcher sets both while it is up: restore true, the fixture's lares-bar drawn ABOVE the lock
@@ -40,14 +45,16 @@
 #   S11 the last resort: hyprlock's pinned config names its PAM service, and one that is not installed denies everything -- with only the old
 #       name's PAM file in the stub dir it is handed a copy of the pinned file whose service is qs-lock, with neither one whose service is login;
 #       with the new file, the pinned file itself
+#   S12 pause the nested compositor at release. The lock must stay connected and wait for confirmation.
+#   S13 drop the first release request. The supervisor must replace the lock and the replacement must unlock.
 #   S6  the lock's environment: a caller's __EGL_VENDOR_LIBRARY_FILENAMES is kept as given; with none and an Intel boot
 #       GPU, Mesa's file is pinned (with another boot GPU, none is)
 # shellcheck disable=SC2016   # the ARM patches are literal code
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PNAME=LOCK_SUPERVISOR   # not NAME: tools/dev/lock_a1_lib.sh sets that to the env's name
-ARMS="nosettings relaunchold noback norescue nopin pamalways nofresh nooldlock supoldblind heldpair hlblind"
-arm_check() { case $1 in nosettings) echo S1 ;; relaunchold) echo S2 ;; noback) echo S3 ;; norescue) echo S5 ;; nopin) echo S6 ;; pamalways|nofresh) echo S7 ;; nooldlock|heldpair) echo S9 ;; supoldblind) echo S10 ;; hlblind) echo S11 ;; esac; }
+ARMS="nosettings debugline relaunchold noback norescue nopin pamalways nofresh nooldlock supoldblind heldpair hlblind earlyquit"
+arm_check() { case $1 in nosettings|debugline) echo S1 ;; relaunchold) echo S2 ;; noback) echo S3 ;; norescue) echo S5 ;; nopin) echo S6 ;; pamalways|nofresh) echo S7 ;; nooldlock|heldpair) echo S9 ;; supoldblind) echo S10 ;; hlblind) echo S11 ;; earlyquit) echo S12 ;; esac; }
 
 if [ "${ARM:-}" = all ]; then
     bad=0
@@ -89,7 +96,17 @@ arm_patch() {   # arm_patch <old> <new> in the copy's supervisor
 }
 case ${ARM:-} in
     "") ;;
+    earlyquit) a1_patch modules/lockscreen/lock/LockRoot.qml '        root._hypr("restore");
+        checkRelease.start();' '        root._hypr("restore");
+        console.info("LARESLOCK unlocked");
+        oldQuit.start();
+    }
+    Timer {
+        id: oldQuit
+        interval: 200
+        onTriggered: Qt.quit()' || { echo "$PNAME RESULT FAIL (ARM anchor gone)"; exit 3; } ;;
     nosettings)  arm_patch '    r=$(timeout 3 hyprctl eval "hl.config({ misc = { allow_session_lock_restore = true } })" 2>&1)' '    r=ok' ;;
+    debugline)   a1_patch modules/lockscreen/lock/LockRoot.qml 'console.info("LARESLOCK secure")' 'console.log("LARESLOCK secure")' || { echo "$PNAME ARM $ARM BAD (anchor gone)"; echo "$PNAME RESULT FAIL (ARM anchor gone)"; exit 3; } ;;
     relaunchold) arm_patch '    local r
     r=$(timeout 3 hyprctl eval "hl.config({ misc = { allow_session_lock_restore = true } })" 2>&1)' '    local r
     [ -n "${ARMED_ONCE:-}" ] && return 0; ARMED_ONCE=1
@@ -99,7 +116,7 @@ settings_back_unused() {' ;;
     norescue)    arm_patch 'if [ -e "$RESCUE" ]; then
     say "ended by --rescue' 'if false; then
     say "ended by --rescue' ;;
-    nopin)       arm_patch '            && EGL_PIN=(__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json)' '            && EGL_PIN=()' ;;
+    nopin)       arm_patch 'EGL_PIN=(__EGL_VENDOR_LIBRARY_FILENAMES="$MESA")' 'EGL_PIN=()' ;;
     pamalways)   a1_patch modules/lockscreen/lock/AuthController.qml '        if (pamPasswordFile.text() !== "")
             root.passwordService = "lares-lock";' '        if (true)
             root.passwordService = "lares-lock";' || { echo "$PNAME RESULT FAIL (ARM anchor gone)"; exit 3; } ;;
@@ -135,7 +152,8 @@ env_pids() {   # env_pids <cmdline ERE>: this env's processes (their environment
 }
 sup_pids() { env_pids 'tools/lockscreen/lares-lock *$'; }
 lock_child() { cat "$RT/lares-lock.child" 2> /dev/null; }
-unlock_pw() { "$E" type hunter2; sleep 0.3; "$E" key Return; a1_wait_log 'LARESLOCK unlocked' 10; }
+submit_pw() { "$E" type hunter2; sleep 0.3; "$E" key Return; }
+unlock_pw() { submit_pw; a1_wait_log 'LARESLOCK unlocked' 10; }
 wait_no_sup() { local _; for _ in $(seq 1 $(( ${1:-10} * 10 ))); do [ -z "$(sup_pids)" ] && return 0; sleep 0.1; done; return 1; }
 wait_text() { local f=$1 t=$2 s=${3:-10} _; for _ in $(seq 1 $(( s * 10 ))); do grep -aq -- "$t" "$f" 2> /dev/null && return 0; sleep 0.1; done; return 1; }
 wait_relaunch_secure() {   # the old log says secure until the relaunch truncates it: wait for the word, then for secure
@@ -153,11 +171,12 @@ printf '#!/bin/bash\necho "$*" >> %q\nexec %q "$@"\n' "$W/screentimed.calls" "$r
 printf '#!/bin/bash\necho "HYPRLOCK $*" >> %q\nwhile [ ! -e %q ]; do sleep 0.1; done\nexit 0\n' "$W/hyprlock.calls" "$W/hyprlock.release" > "$W/bin/hyprlock-stub"
 chmod +x "$W/bin/screentimed" "$W/bin/hyprlock-stub"
 LPATH="$W/bin:/usr/local/bin:/usr/bin:/bin"
+printf '[Rules]\n*.debug=false\n' > "$W/qtlogging.ini"
 session() {   # session <out> [env options / assignments...]: the launcher in the env, in the background
     local out=$1; shift
     a1_pam_guard || { say "GUARD FAIL (pamDirectory is not the stub's: no lock was started)"; finish; exit 1; }
     : > "$RT/lares-lock.log"   # the last lock's "LARESLOCK secure" must not be read as this one's (the supervisor truncates it too, later)
-    ( "$E" run env "$@" PATH="$LPATH" LARES_LOCK_FACE=0 LARES_LOCK_HYPRLOCK="$W/bin/hyprlock-stub" LARES_LOCK_PAM_DIR="$W/pam.d" bash "$LK/lares-lock-session" > "$out" 2>&1 & )
+    ( "$E" run env "$@" PATH="$LPATH" LARES_LOCK_FACE=0 LARES_LOCK_HYPRLOCK="$W/bin/hyprlock-stub" LARES_LOCK_PAM_DIR="$W/pam.d" QT_LOGGING_CONF="$W/qtlogging.ini" bash "$LK/lares-lock-session" > "$out" 2>&1 & )
 }
 
 # ---- S1, S4, S2, S3: one lock through the launcher -------------------------------------------------------
@@ -241,17 +260,19 @@ else
 fi
 
 # ---- S6: the EGL pin -------------------------------------------------------------------------------------
-boot_intel=no
+boot_mesa=no
 for c in /sys/class/drm/card*; do
     case "${c##*/}" in *-*) continue ;; esac
     [ "$(cat "$c/device/boot_vga" 2> /dev/null)" = 1 ] || continue
-    [ "$(cat "$c/device/vendor" 2> /dev/null)" = 0x8086 ] && boot_intel=yes
+    case "$(cat "$c/device/vendor" 2> /dev/null)" in 0x8086|0x1002) boot_mesa=yes ;; esac
     break
 done
 egl_of_child() { tr '\0' '\n' < "/proc/$(lock_child)/environ" 2> /dev/null | sed -n 's/^__EGL_VENDOR_LIBRARY_FILENAMES=//p'; }
 s6=""
-for mode in unset kept; do
+mkdir -p "$W/amd/class/drm/card0/device"; echo 1 > "$W/amd/class/drm/card0/device/boot_vga"; echo 0x1002 > "$W/amd/class/drm/card0/device/vendor"
+for mode in unset amd kept; do
     if [ "$mode" = unset ]; then session "$W/s6$mode.out" -u __EGL_VENDOR_LIBRARY_FILENAMES
+    elif [ "$mode" = amd ]; then session "$W/s6$mode.out" -u __EGL_VENDOR_LIBRARY_FILENAMES LARES_SYSFS_ROOT="$W/amd"
     else session "$W/s6$mode.out" __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/./50_mesa.json; fi
     if a1_wait_log 'LARESLOCK secure' 15; then
         got=$(egl_of_child)
@@ -261,14 +282,15 @@ for mode in unset kept; do
     fi
     s6="$s6 $mode='$got'"
     case $mode in
-        unset) if [ "$boot_intel" = yes ]; then want=/usr/share/glvnd/egl_vendor.d/50_mesa.json; else want=""; fi ;;
+        unset) if [ "$boot_mesa" = yes ]; then want=/usr/share/glvnd/egl_vendor.d/50_mesa.json; else want=""; fi ;;
+        amd)   want=/usr/share/glvnd/egl_vendor.d/50_mesa.json ;;
         kept)  want=/usr/share/glvnd/egl_vendor.d/./50_mesa.json ;;
     esac
     [ "$got" = "$want" ] || s6="$s6(want '$want')"
 done
 case $s6 in
-    *"(want"*) say "S6 FAIL (boot GPU Intel: $boot_intel;$s6)" ;;
-    *) say "S6 PASS (boot GPU Intel: $boot_intel;$s6)" ;;
+    *"(want"*) say "S6 FAIL (boot GPU Intel or AMD: $boot_mesa;$s6)" ;;
+    *) say "S6 PASS (boot GPU Intel or AMD: $boot_mesa;$s6)" ;;
 esac
 
 # ---- S7: the PAM services: the old name's files only, then both ---------------------------------------------
@@ -318,7 +340,8 @@ esac
 a1_pam_set new
 
 # ---- S9 / S10: a lock of the OLD name that is up -----------------------------------------------------------------
-( "$E" run flock -n "$RT/qs-lock.lock" sleep 602 > /dev/null 2>&1 & )
+# One holder. With a separate flock parent the child inherits the lock and can outlive it.
+( "$E" run flock -F -n "$RT/qs-lock.lock" sleep 602 > /dev/null 2>&1 & )
 sleep 0.6
 hold=$(env_pids 'sleep 602' | head -1)
 calls0=$(grep -c . "$W/screentimed.calls" 2> /dev/null || echo 0)
@@ -339,5 +362,53 @@ else
 fi
 if [ -n "$(sup_pids)" ]; then unlock_pw > /dev/null 2>&1; wait_no_sup 8 || a1_kill_lock; fi
 [ -n "$hold" ] && kill "$hold" 2> /dev/null
+if ! flock -w 2 "$RT/qs-lock.lock" true; then say "S10 FAIL (old lock still held)"; finish; exit 1; fi
+
+# ---- S12 / S13: the compositor must have processed the release before the locker can report success ----
+# Stop only our own nested Hyprland, at the exact point between authentication and the Wayland request.
+hp=$(cat "$B/hypr.pid")
+if ! env_pids 'Hyprland -c ' | grep -Fxq "$hp"; then
+    say "S12 FAIL (cannot identify the test compositor)"; finish; exit 1
+fi
+a1_patch modules/lockscreen/lock/LockRoot.qml '        if (root.lock)
+            root.lock.locked = false;' '        const pid = Quickshell.env("PROBE_PAUSE_PID");
+        if (pid)
+            lockStatus.run(["kill", "-STOP", pid], () => root._probeSend(why));
+        else
+            root._probeSend(why);
+    }
+    function _probeSend(why) {
+        if (root.lock && (root.relaunch || !Quickshell.env("PROBE_DROP")))
+            root.lock.locked = false;' || { echo "$PNAME RESULT FAIL (release anchor gone)"; exit 3; }
+unlocked() { "$E" hyprctl -j locked | jq -e '.locked == false' > /dev/null; }
+session "$W/s12.out" PROBE_PAUSE_PID="$hp"
+pending=setup
+if a1_wait_log 'LARESLOCK secure' 15; then
+    c=$(lock_child)
+    submit_pw
+    if a1_wait_log 'LARESLOCK release ' 8; then
+        sleep 0.6   # well beyond the old disconnect, with no possible reply
+        if grep -q '^State:.*T ' "/proc/$hp/status"; then
+            pending=no
+            if kill -0 "$c" 2> /dev/null && ! a1_lock_log | grep -aq 'LARESLOCK unlocked'; then pending=yes; fi
+        fi
+    fi
+fi
+kill -CONT "$hp"
+if [ "$pending" = setup ]; then
+    say "SETUP FAIL (could not pause compositor at release: $(tail -3 "$W/s12.out") $(a1_lock_log | tail -3))"; finish; exit 1
+fi
+if [ "$pending" = yes ] && a1_wait_log 'LARESLOCK unlocked' 10 && wait_no_sup 8 && unlocked && ! grep -q 'relaunching' "$W/s12.out"; then
+    say "S12 PASS (waited through a stalled compositor, then confirmed unlock without a relaunch)"
+else
+    say "S12 FAIL (pending during stall=$pending, expected one confirmed unlock)"; finish; exit 1
+fi
+session "$W/s13.out" PROBE_DROP=1
+if a1_wait_log 'LARESLOCK secure' 15 && submit_pw && wait_relaunch_secure "$W/s13.out" \
+    && held && "$E" hyprctl -j locked | jq -e '.locked == true' > /dev/null && unlock_pw && wait_no_sup 8 && unlocked; then
+    say "S13 PASS (lost release, replacement secured the session and accepted the password)"
+else
+    say "S13 FAIL (unconfirmed release did not recover)"
+fi
 
 finish

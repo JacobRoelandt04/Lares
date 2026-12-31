@@ -299,7 +299,7 @@ implicitWidth / implicitHeight            // the current box (the host centres i
 
 `OsdPillFrame`: everything of the window but the window -- the pill (centred, `pillTop + offsetY` down), the crossfade host, and
 two zone Items in its own px (`ballZone`, `hideZone`; no size when unused) with a HoverArm on the ball; its implicit size is
-`OsdStyle.pillWindowExtent()` (the largest pill of EVERY kind, the shadow's reach round it, the top margin) times `k`.
+`OsdStyle.pillWindowExtent(edge)` (the largest pill of EVERY kind, its plate's ring and shadow round it, the top margin) times `k`.
 `OsdPillWindow`: a PanelWindow, top anchor, `WlrLayershell.layer: WlrLayer.Overlay`, `exclusiveZone: 0`, `mask` the union of the
 frame's two zones (empty: click-through), transparent background, filled by one `OsdPillFrame`; created per screen by the final
 assembly.
@@ -322,11 +322,11 @@ stream O reads only `style.extentOf(kind, orientation)` (returns `{w, h}`).
   "volume": { "step": 0.02, "boostMax": 1.5 },
   "mic": { "step": 0.05 },
   "brightness": { "device": "", "step": 0.05, "fineStep": 0.01, "gamma": 2.0, "floorRaw": 1, "target": "pointer" },
-  "media": { "keys": "mpd" },                       // "mpd" | "auto"
+  "media": { "keys": "auto" },                      // "mpd" | "auto"
   "capture": { "dir": "~/Pictures/Screenshots", "name": "shot-%Y%m%d-%H%M%S.png", "copy": true,
                "openCommand": ["xdg-open", "{path}"], "editCommand": [], "click": "edit" },
-  "kbd": { "device": "asus::kbd_backlight" },
-  "layout": { "keyboard": "main", "codes": { "English (US)": "US", "Belgian": "BE" } },
+  "kbd": { "device": "auto" },
+  "layout": { "keyboard": "main", "codes": {} },
   "kinds": {                                        // per kind: route, ms (0: a user kind's dismissMs, an event kind's table time), events
     "volume": { "route": "osd", "ms": 0 }, ... ,
     "generic": { "route": "off", "ms": 0 }

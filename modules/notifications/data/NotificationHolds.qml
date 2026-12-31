@@ -34,7 +34,9 @@ import "../../common/system"
 // what it would have focused (`lastFocus`) -- a probe never dispatches.
 //
 // `reason` is the strongest hold: "locked" > "screencast" > "fullscreen" > "app" (a window of `dnd.holdApps` has the
-// focus) > "". The config can switch the middle two off (dnd.holdFullscreen / dnd.holdScreencast).
+// focus) > "". The config can switch the middle two off (dnd.holdFullscreen / dnd.holdScreencast). Overridable holds
+// (everything except "locked") can be dismissed by the user (`dismissActive`); each dismissal clears automatically when that
+// activity ends so the next share, fullscreen or held app engages again.
 //
 // WHERE THE TOASTS COME (`lane`): the display notifications.jsonc names (`screen`) while it is there, else the focused one;
 // the fullscreen hold is about that display.
@@ -82,9 +84,27 @@ Item {
     property string fakeScreen: ""
 
     readonly property string reason: root.locked ? "locked"
-        : (root.screencast && root._holdScreencast) ? "screencast"
-        : (root.fullscreen && root._holdFullscreen) ? "fullscreen"
+        : (root._wantScreencast && !root._dismissScreencast) ? "screencast"
+        : (root._wantFullscreen && !root._dismissFullscreen) ? "fullscreen"
         : root._holdApp ? "app" : ""
+
+    // Dismiss every currently-active overridable hold until that activity ends and starts anew (`locked` is never dismissed).
+    // Written lowest-priority first so `reason` drops straight to "" in one transition.
+    function dismissActive(): void {
+        if (root._holdAppKey !== "")
+            root._dismissAppKey = root._holdAppKey;
+        if (root._wantFullscreen)
+            root._dismissFullscreen = true;
+        if (root._wantScreencast)
+            root._dismissScreencast = true;
+    }
+
+    // Re-arm any dismissed holds (highest-priority first so `reason` moves straight to the strongest active hold).
+    function clearDismissed(): void {
+        root._dismissScreencast = false;
+        root._dismissFullscreen = false;
+        root._dismissAppKey = "";
+    }
 
     // { cls, initialClass, title, pid } | null
     readonly property var activeWindow: root.liveSignals ? root._liveActive : root.fakeActiveWindow
@@ -131,14 +151,30 @@ Item {
 
     // ---- Private -------------------------------------------------------------
     readonly property bool _holdScreencast: !root.config || !root.config.dnd || root.config.dnd.holdScreencast !== false
+    readonly property bool _holdFullscreen: !root.config || !root.config.dnd || root.config.dnd.holdFullscreen !== false
     readonly property string _screenWord: root.config && root.config.screen ? root.config.screen : "focused"
-    readonly property bool _holdApp: {
+    readonly property bool _wantScreencast: root.screencast && root._holdScreencast
+    readonly property bool _wantFullscreen: root.fullscreen && root._holdFullscreen
+    readonly property string _holdAppKey: {
         const apps = root.config && root.config.dnd && root.config.dnd.holdApps ? root.config.dnd.holdApps : [];
         const w = apps.length > 0 ? root.activeWindow : null;
-        return !!w && apps.some(a => SenderMatch.norm(a) !== ""
-                                     && [SenderMatch.norm(w.cls), SenderMatch.norm(w.initialClass)].indexOf(SenderMatch.norm(a)) >= 0);
+        if (!w)
+            return "";
+        const c1 = SenderMatch.norm(w.cls), c2 = SenderMatch.norm(w.initialClass);
+        for (let i = 0; i < apps.length; i++) {
+            const a = SenderMatch.norm(apps[i]);
+            if (a !== "" && (a === c1 || a === c2))
+                return a;
+        }
+        return "";
     }
-    readonly property bool _holdFullscreen: !root.config || !root.config.dnd || root.config.dnd.holdFullscreen !== false
+    property bool _dismissScreencast: false
+    property bool _dismissFullscreen: false
+    property string _dismissAppKey: ""
+    on_WantScreencastChanged: if (!root._wantScreencast) root._dismissScreencast = false
+    on_WantFullscreenChanged: if (!root._wantFullscreen) root._dismissFullscreen = false
+    on_HoldAppKeyChanged: if (root._holdAppKey !== root._dismissAppKey) root._dismissAppKey = ""
+    readonly property bool _holdApp: root._holdAppKey !== "" && root._holdAppKey !== root._dismissAppKey
     property var _liveActive: null
     property var _liveWindows: []
     property string _lastFocus: ""

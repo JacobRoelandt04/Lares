@@ -26,7 +26,7 @@ def qemu_img(*args):
 class VM:
     """One guest. `disk` is a qcow2 path; with `boot_iso` the Arch ISO's kernel is started directly (the installer)."""
 
-    def __init__(self, name, disk, ssh_port=2222, boot_iso=False, mem=4096, cpus=6, extra=None, graphics=True, drive_opts="", vga_dev=None):
+    def __init__(self, name, disk, ssh_port=2222, boot_iso=False, mem=4096, cpus=6, extra=None, graphics=True, drive_opts="", vga_dev=None, efi=True, net=True):
         self.name, self.disk, self.ssh_port = name, disk, ssh_port
         self.boot_iso, self.mem, self.cpus, self.extra = boot_iso, mem, cpus, extra or []
         self.dir = os.path.join(WORK, "run-" + name)
@@ -42,6 +42,7 @@ class VM:
         self.graphics = graphics
         self.drive_opts = drive_opts
         self.vga_dev = vga_dev
+        self.efi, self.net = efi, net            # without: QEMU's own BIOS (its sleep, S3, comes back), no network at all
 
     # -- process
     def start(self):
@@ -55,10 +56,10 @@ class VM:
                "-display", "none", *(["-vga", "none", "-device", self.vga_dev] if self.vga_dev else ["-vga", "std" if self.graphics else "none"]),
                "-serial", f"unix:{self.sock_path},server=on,wait=off",
                "-monitor", f"unix:{self.mon_path},server=on,wait=off",
-               "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={OVMF_CODE}",
-               "-drive", f"if=pflash,format=raw,unit=1,file={self.vars}",
+               *(["-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={OVMF_CODE}",
+                  "-drive", f"if=pflash,format=raw,unit=1,file={self.vars}"] if self.efi else []),
                "-drive", f"file={self.disk},if=virtio,format=qcow2,cache=writeback" + self.drive_opts,
-               "-nic", f"user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:{self.ssh_port}-:22",
+               "-nic", f"user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:{self.ssh_port}-:22" if self.net else "none",
                "-L", os.path.join(QEMU, "share/qemu"), "-device", "qemu-xhci", "-device", "usb-kbd"]
         if self.boot_iso:
             iso = os.path.join(VM_ROOT, "iso")
@@ -101,14 +102,14 @@ class VM:
             self.proc.kill()
             self.proc.wait()
 
-    def monitor(self, line):
+    def monitor(self, line, wait=0.5):
         s = socket.socket(socket.AF_UNIX)
         s.connect(self.mon_path)
         s.settimeout(3)
         try:
             s.recv(4096)
             s.sendall((line + "\n").encode())
-            time.sleep(0.5)
+            time.sleep(wait)
             return s.recv(65536).decode("utf-8", "replace")
         except OSError:
             return ""

@@ -58,9 +58,16 @@ ShellRoot {
         }
     }
     readonly property var frame: frameLoader.item
+    OtherPlayerMock { id: spotify }
+    OtherPlayerMock {
+        id: page
+        dbusName: "org.mpris.MediaPlayer2.firefox.instance_1_7"
+        identity: "Mozilla Firefox"
+    }
     readonly property var engine: root.frame ? root.frame.engine : null
     readonly property var s: mockServices
 
+    property var railBefore: []
     // ---- the script: each step acts, then waits for its condition (polled), then judges ----
     property var steps: []
     property int at: 0
@@ -131,8 +138,8 @@ ShellRoot {
             const t = root.s.timers, cb = root.frame.buttons.clock;
             root.same("clock.jsonc timers: snooze, ring, the countdown's first time, the sound under do-not-disturb",
                 [t.snoozeMs, t.ringMaxMs, t.defaultCountdownMs, t.countdown.setMs, t.soundUnderDnd], [240000, 5000, 120000, 120000, false]);
-            root.same("clock.jsonc timers.sounds: a file that is not there plays the default, none plays nothing", t._soundPlays,
-                { pomodoro: "none", countdown: "alarm-clock-elapsed.oga", alarm: "alarm-clock-elapsed.oga" });
+            root.same("clock.jsonc timers.sounds: a file plays, one that is not there is silent, and so is none", t._soundPlays,
+                { pomodoro: "none", countdown: "none", alarm: "/etc/os-release" });
             root.same("clock.jsonc seconds always: held out from the build (the groove's room taken once), the open tab, the wiki's side",
                 [cb.forceSeconds, cb.secondsFraction, root.frame.owners.clock.openMode, root.frame.owners.clock.wikiSide], [true, 1, "timers", "far"]);
             const po = root.frame.owners.player;
@@ -140,6 +147,18 @@ ShellRoot {
                 ["mini", false, 0, 1]);
             root.same("audio.jsonc pill: the tab each half opens", root.frame.owners.audio.halfOpens, ["playback", "playback"]);
         });
+        // another program's player on the record: every part of the shell that shows music has the same one; the lock, no browser's
+        root.step("another player begins", () => { spotify.play(); root.s.mockPlayers = [spotify]; }, () => root.s.players.currentId === "spotify" && root.s.player.playing, () => {
+            const p = root.s.player;
+            root.same("the record: the disc, the popup, the OSD, the lock and the idle inhibitor's music follow it", [root.frame.buttons.player.player === p, root.frame.owners.player.player === p,
+                root.s.osd.sources.mpd.backend === p, root.s.lock.mpd === p, root.s.idle.auto.music], [true, true, true, true, true]);
+            root.s.mockPlayers = [];
+        });
+        root.step("a browser begins", () => { root.s.players.browsers = true; page.play(); root.s.mockPlayers = [page]; }, () => root.s.players.browser, () => {
+            root.same("the lock shows no page: mpd's", [root.s.lock.mpd === root.s.mpd, root.frame.buttons.player.player === root.s.player], [true, true]);
+            root.s.mockPlayers = [];
+        });
+        root.step("nobody else", () => {}, () => root.s.player === root.s.mpd, () => {});
         // player.jsonc open.remember false: every open is the file's view, whatever the last one was left on
         root.step("player.jsonc open.remember: left on the player, opened again", () => {
             root.frame.owners.player.viewMode = "player";
@@ -174,6 +193,25 @@ ShellRoot {
             root.check("clickAway: a popup it does not name catches nothing", root.engine._catching.length === 0 && root.engine._voidPress(20, 900) === false && root.popup("stocks"), "");
         });
         root.step("stocks closes", () => root.engine.close(), () => root.shut(), () => {});
+        // the special workspace's mark: past the groove's end, on the island's clock
+        root.step("workspaces.jsonc special: one is shown", () => {
+            const f = root.frame;
+            root.railBefore = [f.workspaces.width, f.lengths.centre, f.specialMark.visible];
+            root.s.focus.setSpecial("eDP-1", "pad");
+        }, () => root.frame.specialMark.reveal === 1, () => {
+            const f = root.frame, m = f.specialMark;
+            root.same("workspaces.jsonc special: there was no mark; now the island is longer by its room, the groove as long as it was, and it is lit",
+                [root.railBefore[2], f.workspaces.width - root.railBefore[0], f.lengths.centre - root.railBefore[1], m.name, m.lit], [false, 0, m.implicitWidth, "pad", true]);
+            const sent = [];
+            f.workspaces.dispatcher = lua => sent.push(lua);
+            f.workspaces.toggleSpecial('a"b');
+            root.same("the mark's click: what Hyprland is asked, on the focused display", sent, ['hl.dsp.workspace.toggle_special("a\\"b")']);
+            root.s.focus.setSpecial("eDP-1", "");
+            root.check("special: out of sight, the mark is there and empty", m.name === "pad" && !m.lit, m.name + " " + m.lit);
+        });
+        root.step("special: it is gone", () => root.s.focus.handleEvent("destroyworkspacev2", "special:pad,special:pad"), () => !root.frame.specialMark.visible, () => {
+            root.same("special: the island is as long as it was", [root.frame.workspaces.width, root.frame.lengths.centre], root.railBefore.slice(0, 2));
+        });
         // the outlets: the LLM out of the right bar's foot, the notes under their own button
         root.step("outlets: the notes open", () => root.frame.owners.notes.toggle(), () => root.popup("notes"), () => {
             const b = root.engine.thePopup.box, at = root.frame.buttons.notes.mapToItem(root.frame, 0, 0).x;
@@ -185,6 +223,31 @@ ShellRoot {
             root.check("outlets: the right bar, at its foot", b.x1 > root.frame.width - 12 && b.x0 > root.frame.width / 2 && b.y1 > root.frame.height - 12, JSON.stringify(b));
         });
         root.step("the LLM closes", () => root.engine.close(), () => root.shut(), () => {});
+        root.step("outlets: the displays open", () => root.frame.owners.panorama.toggle(), () => root.popup("panorama"), () => {
+            const b = root.engine.thePopup.box, mid = (b.y0 + b.y1) / 2;
+            root.check("outlets: any popup can stand on a slim bar (the displays, half way down the right one)",
+                       b.y0 > 60 && b.x1 > root.frame.width - 12 && Math.abs(mid - root.frame.height / 2) < 30, JSON.stringify(b));
+        });
+        root.step("the displays close", () => root.engine.close(), () => root.shut(), () => {});
+        root.step("outlets: the clipboard opens by its key", () => root.frame.owners.clipboard.openByKey(), () => root.popup("clipboard"), () => {
+            const b = root.engine.thePopup.box;
+            root.check("outlets: one without a button too (the clipboard, on the left bar)", b.y0 > 60 && b.x0 < 12 && b.x1 < root.frame.width / 2, JSON.stringify(b));
+        });
+        root.step("the clipboard closes", () => root.engine.close(), () => root.shut(), () => {});
+        // the hidden icons: gone from the bar, the module on, the popup where the icon would be
+        root.step("hidden: stocks opens by its key", () => root.frame.owners.stocks.toggleByKey(), () => root.popup("stocks"), () => {
+            const f = root.frame, b = root.engine.thePopup.box, clock = f.buttons.clock;
+            const end = clock.mapToItem(f, clock.width, 0).x;
+            root.check("hidden: the icons are not on the bar, and their modules are on",
+                       ["stocks", "aerial", "notifications", "bridge"].every(id => !f.buttons[id].visible && f.placed[id] === undefined) && !!root.s.stocks && !!root.s.bridge, "");
+            root.check("hidden: the popup opens where the icon would be (the end of the centre island)", b.y0 >= 30 && b.y0 < 60 && b.x0 < end && b.x1 > end + 40, JSON.stringify(b) + " clock's end " + end);
+        });
+        root.step("hidden: stocks closes", () => root.engine.close(), () => root.shut(), () => {});
+        root.step("hidden: the bell's popup opens", () => root.frame.owners.notifications.toggleByKey(), () => root.popup("notifications"), () => {
+            const b = root.engine.thePopup.box;
+            root.check("hidden: the last of the right island: at the island's end", b.x1 > root.frame.width - 40, JSON.stringify(b));
+        });
+        root.step("hidden: the bell's popup closes", () => root.engine.close(), () => root.shut(), () => {});
         // weather.jsonc view (the mock's config is a literal: set here as the file would set it)
         root.step("weather.jsonc view never: opened, then left on detailed", () => {
             root.s.weather.config = Object.assign({}, root.s.weather.config, { view: { start: "normal", remember: "never" } });

@@ -4,13 +4,14 @@
 
 A small glyph and the temperature in the top bar ("12°"). Click it and a popup shows the weather where you are: what it is now, the next
 48 hours, the next 16 days and the niche numbers (pollen, UV, pressure, sun and moon). Click almost anything in it for a chart of that
-number over time. The forecast comes from Open-Meteo; for Belgium the KMI app's observation, warnings, pollen note and radar are added.
+number over time. The forecast comes from Open-Meteo; for a place in Belgium the KMI app's observation, warnings, pollen note and radar are added.
+Everywhere else the official warnings come from the country's own weather service.
 
 ## Where it lives
 
 - Bar: centre island, left of the clock. The button draws the same weather glyph as the popup (rain, sun, cloud, night, shower) and the
-  temperature, bold like the bar's other figures; a temperature that changes rolls over as the clock's minutes do. While the forecast is loading or offline with nothing cached it shows a plain cloud and `--°` at reduced strength. A KMI warning
-  tints the temperature (warn colour, error colour from level 3).
+  temperature, bold like the bar's other figures; a temperature that changes rolls over as the clock's minutes do. While the forecast is loading or offline with nothing cached it shows a plain cloud and `--°` at reduced strength. An official
+  warning tints the temperature (warn colour, error colour from level 3).
 - Popup: three views, switched by the tab selector in its header or a two-finger sideways swipe across the popup:
   - mini: the header and the hero card.
   - normal: header, hero, the hourly strip and the daily list in one column.
@@ -43,6 +44,7 @@ number over time. The forecast comes from Open-Meteo; for Belgium the KMI app's 
 |---|---|---|
 | Forecast, air quality | Open-Meteo (`api.open-meteo.com`, air quality, elevation, geocoder), `curl` | `$XDG_CACHE_HOME/lares/weather/<place>-forecast.json`, `-aq.json` |
 | Observation, warnings, pollen note, radar nowcast, KMI's daily text | KMI app API (`app.meteo.be`) | `kmi-<lat>_<lon>.json`, `.svg` in the same folder |
+| Warnings outside Belgium (and in it with KMI off) | MeteoAlarm in Europe, the US National Weather Service, the WMO's severeweather.wmo.int elsewhere; "Warnings" below | `warnings-<lat>_<lon>.json` |
 | Belgian air-quality index (`aqiIndex: "belaqi"`) | IRCEL-CELINE forecast WMS | with the forecast |
 | Where you are | geoclue through the `where-am-i` client | the hometown it learns: `$XDG_STATE_HOME/lares/weather/home.json` |
 
@@ -51,9 +53,10 @@ number over time. The forecast comes from Open-Meteo; for Belgium the KMI app's 
 - Offline: the cache stays on screen and the header says "offline, from 14:05"; otherwise it says "updated 14:05". A place with no cache shows a
   skeleton of the cards.
 - No fix: geoclue answers nothing until its agent has been asked and answered, so the popup falls back to the hometown (the saved location marked
-  `home`, else the town the first accepted fix named, else the default location). A failure you can act on (no `where-am-i` installed, say) is
-  notified once per session. Delete `home.json` to learn the hometown again.
-- KMI off (`sources.kmi.enabled: false`): the observation line, warnings, pollen and radar are absent; the rest works.
+  `home`, else the town the first accepted fix named, else the default location, else the city the system's time zone is called after: `SystemPlace`,
+  Greenwich where the zone is UTC). Without geoclue installed only the popup says so; when
+  geoclue keeps refusing, one notification per session does. Delete `home.json` to learn the hometown again.
+- KMI off (`sources.kmi.enabled: false`): the observation line, pollen and radar are absent, and MeteoAlarm gives the warnings.
 
 ## Settings
 
@@ -62,17 +65,18 @@ number over time. The forecast comes from Open-Meteo; for Belgium the KMI app's 
 
 | Key | Meaning | Default |
 |---|---|---|
-| `locations` | saved places: `{name, lat, lon, elevation?}` or `{query}`, plus `default` (what the current location shows with no fix and no hometown) and `home` marks; with the current location off the popup starts on the first entry | Brussels |
+| `locations` | saved places: `{name, lat, lon, elevation?}` or `{query}`, plus `default` (what the current location shows with no fix and no hometown) and `home` marks; with the current location off the popup starts on the first entry | none (the city of the system's time zone stands in) |
 | `currentLocation` | `enabled`, `maxAccuracyM` (refuse coarser fixes), `nearSavedKm` (a fix this near a saved place takes its name) | true, 3000, 5 |
-| `units` | `temperature` c/f, `wind` bft/speed, `speed` kmh/ms/mph/kn, `pressure` hpa/mbar/mmhg/inhg, `precipitation` mm/in, `distance` km/mi, `airQuality` (one value, ugm3), `co`, `clock` 24h/12h, `date` | c, bft, kmh, hpa, mm, km, ugm3, mgm3, 24h, dd/MM |
+| `units` | `temperature` c/f, `wind` bft/speed, `speed` kmh/ms/mph/kn, `pressure` hpa/mbar/mmhg/inhg, `precipitation` mm/in, `distance` km/mi, `airQuality` (one value, ugm3), `co`, `clock` 24h/12h, `date` | as the system measures (`LC_MEASUREMENT`: metric, American or British), wind in `speed`, ugm3, mgm3; the clock and the date as `locale.jsonc` or the system says |
 | `view` | `start`: the view a session opens on (mini / normal / detailed); `remember`: `session` (back as you left it) or `never` (every open on `start`) | mini, session |
 | `look.secondarySide` | where a day's detail opens: `end`, `start`, `far` | end |
 | `aqiIndex` | `eaqi` or `belaqi` | eaqi |
 | `sources.openMeteo.model` | an Open-Meteo model id | best_match |
-| `sources.kmi.enabled` | use the KMI API | true |
-| `refreshMinutes` | `forecast`, `airQuality`, `kmi`, `nowcastWhileOpen` | 15, 60, 15, 5 |
+| `sources.kmi.enabled` | use the KMI API for places in Belgium | true |
+| `sources.warnings.enabled` | ask for the official warnings everywhere else | true |
+| `refreshMinutes` | `forecast`, `airQuality`, `kmi`, `nowcastWhileOpen`, `warnings` (MeteoAlarm: 30 or more) | 15, 60, 15, 5, 15 |
 
-Look and motion (card sizes, the sky, fades, the morph's duration, swipe thresholds) are tuned in `mockups/weather_popup.qml`; Save writes the module.
+Look and motion (card sizes, the sky, fades, the morph's duration, swipe thresholds) are tuned in `mockups/weather_popup.qml`; Save brings it to your shell.
 
 ## How it is built
 
@@ -86,6 +90,7 @@ Look and motion (card sizes, the sky, fades, the morph's duration, swipe thresho
 | `modules/weather/WeatherDetail.qml` | the secondary popup: the chart, day chips, blocks |
 | `modules/weather/data/WeatherService.qml` | the one service: config, caches, the clock tick, locations, `model` |
 | `modules/weather/data/OpenMeteoSource.qml`, `KmiSource.qml` | the two fetchers |
+| `modules/weather/data/WarningsSource.qml`, `tools/weather/weather_warnings.py` | the warnings of every other country: when to ask, and the asking |
 | `modules/weather/data/WeatherLocation.qml`, `WeatherHome.qml` | geoclue through `where-am-i`; the learned hometown |
 | `modules/weather/data/WeatherConfig.qml` | `weather.jsonc` loader |
 | `modules/weather/data/WeatherModel.js`, `WeatherSeries.js`, `WeatherScales.js`, `WeatherContext.js`, `PlaceBlend.js`, `PlaceMerge.js`, `Astro.js` | pure JS: normalised model, chart series, scales and bands, the context line, the place morph, merging a fix into a saved place, sun and moon |
@@ -96,9 +101,26 @@ Shared components used: `WeatherGlyph` and `TimelineChart` (the weather icons, s
 
 ## Limits
 
-- The observation, warnings, pollen and radar are the Belgian KMI's; its request key is built from Europe/Brussels' date.
+- The observation, pollen, radar and daily text are the Belgian KMI's, asked only for a place in the zone Europe/Brussels; elsewhere the
+  sentence Lares writes from the numbers stands alone, and the air quality index is the EAQI. KMI's request key is built from Brussels' date.
+- Every time, day and "tomorrow" is the place's own; only "updated 14:03" is your clock's. The system's zone data (`date`) says when the place's
+  clocks change; without that zone the offset of today stands for all 16 days.
 - A live place fix needs the geoclue agent to have answered once per session; until then the hometown stands in.
 - The strip shows 48 hours and the list 16 days.
+
+## Warnings
+
+`tools/weather/weather_warnings.py` asks one service, by the time zone of the place (`FEEDS`, `US`); none wants a key. Try a place:
+`python3 -I tools/weather/weather_warnings.py Europe/Oslo 59.91 10.75 /tmp/w.json`.
+
+- **MeteoAlarm** has a feed per country, so it learns the country and not the place. It has more than the WMO's map: on 25 December 2026 the map
+  lacked Ireland, Czechia, Israel and Moldova. Most countries name a region by code only; the shapes are `tools/weather/meteoalarm_regions.json`,
+  baked by `tools/dev/weather_regions.py` from MeteoAlarm's own file (their data, terms equivalent to CC BY 4.0). A code that is not in it
+  is a warning nobody sees: bake again when MeteoAlarm brings out a new edition.
+- **The US service** gives `ends`, when the weather is over, beside `expires`, when the message is replaced.
+- **The WMO** has no documented interface: this is the map of its own site. Its times are eight hours off, so they are not read; the alert itself is.
+- Levels are 1 to 3 as KMI's: yellow, orange, red; minor and moderate are 1, severe 2, extreme 3.
+- A warning is a type, a title in English and its hours. The popup does not show it: the bar's tint is the sign.
 
 ## The icon sets
 
@@ -166,4 +188,5 @@ glyph's box; the real popup's glyphs play when their item is picked, `tools/dev/
 - A strip view or a list view: the `views` array at the top of `modules/weather/WeatherHourlyStrip.qml` / `modules/weather/WeatherDailyList.qml`.
 - A tile: `modules/weather/WeatherTiles.qml` (one block per tile).
 - Proof: `tools/dev/smoke.sh mockups/weather_popup.qml`, `tools/dev/weather_ink_probe.sh` (the icons), `tools/dev/mockup_panel_test.sh mockups/weather_popup.qml`, `tools/dev/config_loaders_probe.sh` (the loader of `weather.jsonc`),
+  `tools/dev/weather_warnings_cases.py` (the warnings, on answers cut from real ones), `tools/dev/weather_place_probe.sh` (whom the service asks),
   `tools/dev/float_probe.sh` (the ten tiles' float on the backdrop's beat), `tools/dev/sheet_check.sh` (the whole shell, picture for picture).

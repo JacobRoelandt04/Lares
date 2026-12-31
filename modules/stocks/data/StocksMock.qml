@@ -241,7 +241,7 @@ Item {
     property string scenario: "market-open"
     readonly property var scenarios: ["market-open", "market-closed", "pre-market", "offline",
         "rate-limited", "empty", "mixed-currencies", "split", "dividend", "sell-too-many",
-        "bad-config", "alert", "loading"]
+        "bad-config", "alert", "loading", "dollars"]
     property real sessionClock: -1
     readonly property real captureMs: root._captureMs
     function fireTestAlert() { root._fireAlerts(true); }
@@ -496,27 +496,19 @@ Item {
         root._ext = ext;
         root._extShown = Markets.extVisible(ext, quotes, now);
 
-        // Portfolio through the same engine.
+        // Portfolio through the same engine. The prices stay Belgium's, whatever the totals are in.
+        const base = sc === "dollars" ? "USD" : cfg.currency || "EUR";
         const history = {};
         const fx = {};
         for (let i = 0; i < cfg.holdings.length; i++) {
             const sym = cfg.holdings[i].symbol;
             const hc = root._parsed("history_" + root.slug(sym), Markets.parseChart);
             if (hc) history[sym] = hc;
-            const q = quotes[sym];
-            const code = q ? Markets.normCurrency(q.currency).code : null;
-            const fsym = code ? Markets.fxSymbol(code) : null;
-            if (fsym && !(code in fx)) {
-                const fq = quotes[fsym];
-                fx[code] = {
-                    hist: root._parsed("fx_" + root.slug(fsym), Markets.parseChart),
-                    now: fq ? fq.price : null, prev: fq ? fq.prevClose : null,
-                    spark: fq ? fq.spark : { t: [], c: [] }
-                };
-            }
+            const code = quotes[sym] ? Markets.normCurrency(quotes[sym].currency).code : base;
+            if (code !== base && !(code in fx)) fx[code] = root._fxFeed(code, base, quotes);
         }
         const input = {
-            nowMs: now, withholding: cfg.dividendWithholding, holdings: cfg.holdings,
+            currency: base, nowMs: now, withholding: cfg.dividendWithholding, holdings: cfg.holdings,
             quotes: quotes, history: history, fx: fx,
             hicp: root._parsed("hicp_BE", Markets.parseHicp) || {}
         };
@@ -538,6 +530,25 @@ Item {
         root.chartSerial++;
         root.statsSerial++;
         root.updated();
+    }
+
+    // The captured pairs are all to the euro: another base is one of them over the other, day by day and point by point.
+    function _fxFeed(code, base, quotes) {
+        const toEuro = function (c) {
+            const pair = { symbol: c + "EUR=X", inverse: false };
+            return c === "EUR" ? null : Markets.fxFeed(pair, quotes[pair.symbol], root._parsed("fx_" + root.slug(pair.symbol), Markets.parseChart));
+        };
+        const a = toEuro(code), b = toEuro(base);
+        if (b === null) return a;
+        const over = function (x, y) {               // x / y at x's own moments; no x: 1 / y
+            const s = x || y;
+            let j = 0;
+            return { meta: s.meta, t: s.t, c: s.t.map(function (t, i) {
+                while (j + 1 < y.t.length && y.t[j + 1] <= t) j++;
+                return (x ? x.c[i] : 1) / y.c[j];
+            }) };
+        };
+        return { hist: over(a && a.hist, b.hist), now: (a ? a.now : 1) / b.now, prev: (a ? a.prev : 1) / b.prev, spark: over(a && a.spark, b.spark) };
     }
 
     function _rebuildSeries() {

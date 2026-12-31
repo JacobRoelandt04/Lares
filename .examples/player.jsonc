@@ -1,4 +1,4 @@
-// player.jsonc -- the music player (modules/bar/player, mpd). The template of ~/.config/quickshell/config/player.jsonc. Every key is optional
+// player.jsonc -- the music player (modules/bar/player): mpd, and whatever else plays. The template of ~/.config/quickshell/config/player.jsonc. Every key is optional
 // and every value below IS the default. Read hot (the popup's keys: at its next open) unless a key says otherwise. Comments are allowed.
 {
     // How the popup opens.
@@ -34,6 +34,18 @@
     "prevRestartSec": 3,
     // The viewfinder's sparks follow the music (one process and about 25 MB while the popup is open and a song plays).
     "musicSparks": true,
+    // Other programs that play (Spotify, VLC, ...), whatever tells the session bus about it (MPRIS). Whoever plays has the record, the bar's
+    // disc, the media keys (osd.jsonc media.keys) and the lock's slot; the name on the card chooses by hand when there is more than one.
+    "others": {
+        // false: mpd alone.
+        "show": true,
+        // Browsers too: every video is a song then. Never on the lock screen, whatever this says.
+        "browsers": false,
+        // Players that are left out, by a word of their name. "kdeconnect": what plays on the phone.
+        "ignore": ["kdeconnect"],
+        // Spotify gives its cover as a web address: fetch it (once, kept in ~/.cache/lares/web-covers).
+        "webCovers": true
+    },
     // Shuffle: the least songs between two of one artist, and between two of one album. 0 .. 20.
     "shuffle": { "artistGap": 3, "albumGap": 2 },
 
@@ -47,7 +59,7 @@
         "playlists": "Playlists",
         "favorites": "Favorites",
         // The cover's file names, the first that is there.
-        "covers": ["cover.jpg", "cover.png", "cover.webp"],
+        "covers": ["cover.jpg", "cover.png", "cover.webp", "folder.jpg", "front.jpg"],
         // mpd's socket (a local one: no host and port). "": $XDG_RUNTIME_DIR/mpd/socket.
         "socket": ""
     }

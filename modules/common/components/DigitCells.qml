@@ -66,10 +66,15 @@ Item {
         return i < cells.glyphAlpha.length ? cells.glyphAlpha[i] : 1;
     }
     // The roll of a changed digit: on/off, one digit's length, the cascade's step, how far a figure travels.
+    // `rollLength`: leading characters eligible to roll (-1: all). Characters past it swap at once without
+    // restarting an in-progress roll of the prefix (e.g. stopwatch hundredths ".cc" while "mm:ss" rolls).
+    // `rollDirection`: 1 rolls up (odometer / count-up), -1 rolls down (countdown).
     property bool rolling: false
     property int rollMs: 420
     property int staggerMs: 70
     property real rollDistance: Math.round(cells.pixelSize * 0.18)
+    property int rollLength: -1
+    property int rollDirection: 1
 
     FontMetrics {
         id: fm
@@ -141,14 +146,31 @@ Item {
     property real _rollT: 1e9
     function _replan() {
         const old = cells._shown;
-        const same = cells.rolling && old.length === cells.text.length;
-        const plan = new Array(cells.text.length);
+        const len = cells.text.length;
+        const same = cells.rolling && old.length === len;
+        const limit = cells.rollLength >= 0 ? Math.min(cells.rollLength, len) : len;
+        let anyRoll = false;
+        if (same) {
+            for (let i = limit - 1; i >= 0; i--) {
+                if (old[i] !== cells.text[i] && cells._isDigit(old[i]) && cells._isDigit(cells.text[i])) {
+                    anyRoll = true;
+                    break;
+                }
+            }
+        }
+        // Only non-rolling tail characters changed (e.g. stopwatch hundredths): keep any
+        // in-flight roll on the prefix running uninterrupted.
+        if (same && !anyRoll && limit < len && cells._plan.length === len) {
+            cells._shown = cells.text;
+            return;
+        }
+        const plan = new Array(len);
         // where the cells stand at this instant (a glide may be under way): the next glide starts from there
         const standing = same && cells.glide ? cells._blend(cells._from, cells._leftsOf(old), cells._g) : null;
         let rank = 0;
-        for (let i = cells.text.length - 1; i >= 0; i--) {
+        for (let i = len - 1; i >= 0; i--) {
             const to = cells.text[i], from = same ? old[i] : to;
-            const roll = same && from !== to && cells._isDigit(from) && cells._isDigit(to);
+            const roll = same && i < limit && from !== to && cells._isDigit(from) && cells._isDigit(to);
             plan[i] = { from: from, roll: roll, delay: roll ? rank * cells.staggerMs : 0 };
             if (roll)
                 rank++;
@@ -170,6 +192,15 @@ Item {
         }
     }
     onTextChanged: cells._replan()
+    onRollingChanged: {
+        if (!cells.rolling) {
+            rollClock.stop();
+            cells._from = null;
+            cells._rollT = 1e9;
+            cells._shown = cells.text;
+            cells._plan = [];
+        }
+    }
     NumberAnimation {
         id: rollClock
         target: cells
@@ -206,7 +237,7 @@ Item {
             readonly property real ph: cells._phase(ch.index)
             readonly property bool rolling: ch.ph < 1
             x: Math.round((cells._pos[ch.index] || 0) + (ch.cellW - ch.implicitWidth) / 2)
-            y: ch.rolling ? Math.round((1 - cells._eIn(ch.ph)) * cells.rollDistance) : 0
+            y: ch.rolling ? Math.round(cells.rollDirection * (1 - cells._eIn(ch.ph)) * cells.rollDistance) : 0
             text: ch.c
             color: cells.color
             opacity: cells._alphaOf(ch.index) * (ch.rolling ? cells._eIn(ch.ph) : 1)
@@ -227,7 +258,7 @@ Item {
                 readonly property real cellW: (cells._pos[gone.index + 1] || 0) - (cells._pos[gone.index] || 0)
                 visible: gone.ph < 0.5
                 x: Math.round((cells._pos[gone.index] || 0) + (gone.cellW - gone.implicitWidth) / 2)
-                y: -Math.round(cells._eOut(gone.ph) * cells.rollDistance)
+                y: -Math.round(cells.rollDirection * cells._eOut(gone.ph) * cells.rollDistance)
                 text: cells._plan[gone.index] ? cells._plan[gone.index].from : ""
                 color: cells.color
                 opacity: cells._alphaOf(gone.index) * (1 - cells._eOut(gone.ph))

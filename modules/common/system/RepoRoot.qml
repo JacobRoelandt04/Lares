@@ -29,6 +29,8 @@ import Quickshell
 Singleton {
     id: root
 
+    // the terminal and the file manager the system has, looked up when they are used (lares.jsonc `terminal` and `files` go before them)
+    readonly property string opener: root.dir + "/tools/shell/lares-open"
     readonly property var launchDirs: ["lock", "mockups", "tools/dev/qml"]
 
     readonly property string dir: {

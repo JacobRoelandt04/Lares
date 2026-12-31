@@ -295,8 +295,9 @@ Item {
         btHue: root.style.btHue
         accent: root.style.accent
         lowColour: root.style.error
-        wfm: root._s.wfm || "F44EE394DA40"
-        bdm: root._s.bdm || "F44EE394DA44"
+        wfm: root._s.wfm
+        bdm: root._s.bdm
+        card: root._s.card
         label: root._s.label
         labelW: root.geo.LABEL.x1 - root.geo.LABEL.x0
         labelH: root.geo.LABEL.y1 - root.geo.LABEL.y0

@@ -28,7 +28,7 @@ import "modules/bar/audio/data"
 //      pause, MARK, speech. No hypothesis, final or field text shows the filler; the pause after it kept the sentence open (one
 //      final holds the filler and MARK)
 //   G  the tidy pass on, its model a stub that adds a word (LARES_STT_TIDY_MODEL=stub-add): the guard refuses every proposal and the
-//      field gets the sentences as heard (A ran with the tidy pass off, the default: no final carried a tidy verdict)
+//      field gets the sentences as heard (A ran with the tidy pass off: no final carried a tidy verdict)
 //   H  the device per take, from a stubbed fact (LARES_STT_PCI_ROOT, a fake PCI tree): A ran with no NVIDIA card in it -> the iGPU; here
 //      a card with the nvidia driver appears -> the take asks for CUDA, which this machine (Integrated) refuses -> the iGPU for the
 //      take, which still writes its text
@@ -84,7 +84,7 @@ ShellRoot {
     DictationService {
         id: svc
         live: true
-        rawConfig: ({ enabled: true, keepWarmMin: 1, logTakes: true })
+        rawConfig: ({ enabled: true, keepWarmMin: 1, logTakes: true, tidy: false })
         pipewire: pw
         stateDir: Quickshell.env("DICT_STATE") || ""
         imePath: Quickshell.env("DICT_IME") || (Quickshell.env("HOME") + "/.cache/lares-stt/bin/lares-ime")
@@ -480,7 +480,7 @@ ShellRoot {
                 root.say(!svc.log.some(e => e.ev === "rebound"), "A no rebind", "a Qt field activates at the first bind: "
                          + svc.log.filter(e => e.ev === "rebound").length + " rebind(s)");
                 root.say(svc.route === "ime", "A route", "the take went " + svc.route);
-                // round 4: the device from the (stubbed) fact -- no card in the tree: the iGPU; and the tidy pass off by default
+                // round 4: the device from the (stubbed) fact -- no card in the tree: the iGPU; and the tidy pass off
                 const devA = svc.log.filter(e => e.ev === "device");
                 root.say(devA.length === 1 && devA[0].cls === "igpu" && devA[0].dgpu === false, "A device",
                          devA.map(e => e.cls + " (" + e.why + ")").join(", ") || "no device event");

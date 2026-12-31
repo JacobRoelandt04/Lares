@@ -18,7 +18,6 @@ RaisedButton {
     horizontalPadding: 10
     minWidth: 40
     shadowWidth: 4
-    surfaceColor: Theme.surface
     plateauColor: Theme.buttonPlateau
     plateauHoverColor: Theme.buttonPlateauHover
     bevelColor: Theme.buttonBevel
@@ -26,5 +25,4 @@ RaisedButton {
     accentColor: pb.danger ? Theme.error : Theme.accent
     accentHoverColor: pb.danger ? Theme.errorStrong : Theme.accentHover
     accentBevelColor: pb.danger ? Theme.errorTint : Theme.accentBevel
-    shadowToAlpha: true
 }

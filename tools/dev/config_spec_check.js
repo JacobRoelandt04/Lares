@@ -65,7 +65,7 @@ examples.forEach(function (n) { if (!C.specs[n]) bad(".examples/" + n + ".jsonc 
 Object.keys(C.specs).forEach(function (n) {
     if (examples.indexOf(n) < 0) { bad("specs/" + n + ".js has no example"); return; }
     var text = C.exampleText(n);
-    if (ARM === "extra" && n === "breaks") text = text.replace('"enabled": true', '"enabled": true, "zebra": 1');
+    if (ARM === "extra" && n === "breaks") text = text.replace('"enabled": false', '"enabled": false, "zebra": 1');
     Check.mistakes(C.specs[n], text, C.locate).forEach(function (m) { bad(n + ".jsonc (the example) " + m); });
     var r = Check.parse(text, C.locate);
     if (!r.error) walk(n, text, C.specs[n], r.value, []);

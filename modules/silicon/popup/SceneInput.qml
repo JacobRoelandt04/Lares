@@ -25,6 +25,8 @@ BoardInput {
     property var scene: null                  // the SiliconScene (geo, cam, and the frames of its moving parts)
     regions: ({ cpu: [], gpu: [] })
     pickReady: root.scene !== null
+    // is there anything behind this intent on this machine? (no: the part is a picture, and no hand comes over it)
+    property var offers: function (intent) { return true; }
 
     function _frames() {
         const sc = root.scene;
@@ -50,8 +52,8 @@ BoardInput {
     pickPart: (x, y) => Cam.pick(root.scene.geo, root.scene.cam, x, y, root._frames())
     intentFor: (part, x, y) => {
         const sc = root.scene;
-        const i = Layout.intentOf(sc.geo, part);
-        return i !== "" ? i : Layout.holoIntentAt(sc.geo, sc.cam, x, y, root._holoPresence());
+        const i = Layout.intentOf(sc.geo, part) || Layout.holoIntentAt(sc.geo, sc.cam, x, y, root._holoPresence());
+        return root.offers(i) ? i : "";
     }
     anchorFor: intent => Layout.partAnchor(root.scene.geo, root.scene.cam, intent)
     zoneFor: (x, y) => Layout.zoneAt(root.regions, x, y)

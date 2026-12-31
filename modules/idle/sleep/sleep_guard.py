@@ -55,12 +55,15 @@ def main() -> int:
     verdict = "stuck" if offset() - o0 < 1.0 else "slept"
     base = [bctl, "-c", "backlight", "-d", dev]
     try:
-        cur = subprocess.run(base + ["g"], capture_output=True, text=True, timeout=5).stdout.strip()
+        cur = subprocess.run(base + ["g"], check=True, capture_output=True, text=True, timeout=5).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         print(verdict + " fail", flush=True)
         return 0
-    if cur != "0":
-        print("%s kept %s" % (verdict, cur or "?"), flush=True)
+    if not cur.isdecimal():
+        print(verdict + " fail", flush=True)
+        return 0
+    if int(cur) > 0:
+        print("%s kept %s" % (verdict, cur), flush=True)
         return 0
     try:
         ok = subprocess.run(base + ["set", str(saved)], capture_output=True, timeout=5).returncode == 0

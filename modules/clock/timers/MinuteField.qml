@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 
 import "../../common/components"
+import "../../common/components/Mix.js" as Mix
 import "../../common/theme"
 
 // A duration in whole minutes, carved into the card, set by the wheel: a
@@ -56,13 +57,17 @@ Item {
         stepper.end();
     }
 
+    property real _hoverF: fieldHover.hovered ? 1 : 0
+    Behavior on _hoverF {
+        NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+    }
+
     ShadowBox {
         anchors.fill: parent
         baseWidth: width
         baseHeight: height
         baseRadius: field.compact ? 8 : 10
-        surfaceColor: Theme.listBox
-        backgroundColor: Theme.headerBox
+        backgroundColor: Mix.c(Theme.headerBox, Theme.panelSunk, field._hoverF * 0.45)
         bevelColor: Theme.headerBoxBevel
         shadowColor: Theme.headerBoxShadow
         bevelWidth: 1
@@ -71,21 +76,34 @@ Item {
     Text {
         id: labelText
         text: field.label
-        color: Theme.textFaint
+        color: Mix.c(Theme.textFaint, Theme.accent, field._hoverF * 0.85)
         font.family: field.fontFamily
         font.pixelSize: 10
         x: field.compact ? 8 : Math.round((field.width - implicitWidth) / 2)
         y: field.compact ? Math.round((field.height - implicitHeight) / 2) : 7
+    }
+    property real _prevValueMs: field.valueMs
+    property int _rollDir: 1
+    onValueMsChanged: {
+        if (field.valueMs !== field._prevValueMs) {
+            field._rollDir = field.valueMs > field._prevValueMs ? 1 : -1;
+            field._prevValueMs = field.valueMs;
+        }
     }
     DigitCells {
         id: valueCells
         text: String(Math.round(field.valueMs / 60000))
         fontFamily: field.fontFamily
         pixelSize: field.compact ? 14 : 18
+        rolling: true
+        rollMs: 260
+        staggerMs: 40
+        rollDirection: field._rollDir
         x: field.compact ? Math.round(field.width - 8 - implicitWidth) : Math.round((field.width - implicitWidth) / 2)
         y: field.compact ? Math.round((field.height - implicitHeight) / 2) : 22
     }
     HoverHandler {
+        id: fieldHover
         cursorShape: Qt.SizeVerCursor
     }
     MouseArea {

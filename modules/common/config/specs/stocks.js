@@ -3,12 +3,12 @@
 // The spec of config/stocks.jsonc (the grammar: ../ConfigCheck.js). Its words are .examples/stocks.jsonc's; the gate tools/dev/config_spec_check.js holds the two together.
 
 var SPEC = {
-    currency: ["word", "EUR", ["EUR"]],
-    inflation: { geo: ["text", "BE", { re: "^[A-Z]{2}$", like: "BE" }] },
-    dividendWithholding: ["num", 0.30, 0, 0.999],
+    currency: ["text", null, { re: "^[A-Z]{3}$", like: "USD" }],
+    inflation: { geo: ["text", null, { re: "^[A-Z]{2}$", like: "BE" }] },
+    dividendWithholding: ["num", 0, 0, 0.999],
     indices: ["list", [
-        { symbol: "^BFX", alias: "BEL 20" }, { symbol: "^AEX", alias: "AEX" }, { symbol: "^STOXX50E", alias: "Euro Stoxx 50" },
-        { symbol: "^GSPC", alias: "S&P 500" }, { symbol: "^IXIC", alias: "Nasdaq" }, { symbol: "EURUSD=X", alias: "EUR/USD" }
+        { symbol: "^STOXX50E", alias: "Euro Stoxx 50" }, { symbol: "^GSPC", alias: "S&P 500" }, { symbol: "^IXIC", alias: "Nasdaq" },
+        { symbol: "^FTSE", alias: "FTSE 100" }, { symbol: "^N225", alias: "Nikkei 225" }, { symbol: "EURUSD=X", alias: "EUR/USD" }
     ], ["either", undefined, ["text", undefined], ["obj", undefined, { symbol: ["text", undefined, { req: true }], alias: ["text", undefined] }]]],
     detailMemoryMin: ["num", 10, 0, 1440],
     refreshSec: { open: ["num", 60, 30, 3600], closed: ["num", 300, 60, 86400] },

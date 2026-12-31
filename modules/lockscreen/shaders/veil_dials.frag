@@ -1,4 +1,5 @@
 #version 440
+#extension GL_GOOGLE_include_directive : enable
 // =============================================================================
 // veil_dials.frag -- the DIAL RINGS veil: concentric rings of the shell's material round
 // the popup, like a vault dial or a watch's chapter rings.
@@ -92,7 +93,7 @@ float clickOf(vec4 c, float dly) {
     return a >= 1.0 ? c.y : easeBack(a) * c.y;
 }
 
-// No sine of a scaled argument (see lock_kawase_up.frag): only fract(), which stays random whatever the argument and on every driver.
+// No sine of a scaled argument: only fract(), which stays random whatever the argument and on every driver.
 float hash11(float n) {
     n = fract(n * 0.1031);
     n *= n + 33.33;
@@ -130,6 +131,8 @@ vec3 digitD(vec2 p, float dgt, float hw, float hh) {
     if (seg(m, 64.0)) { vec3 t = segD(p, vec2(-hw, 0.0), vec2(hw, 0.0)); if (t.x < best.x) best = t; }
     return best;
 }
+
+#include "veil_backdrop.glsl"
 
 void main() {
     vec2 p = qt_TexCoord0 * size;
@@ -372,9 +375,9 @@ void main() {
     pm = pm * (1.0 - fl) + vec4(cFloor.rgb, 1.0) * fl * sA;
     float hi = clamp(S * lightK.x * lightK.w, 0.0, 1.0);
     float lo2 = clamp(-S * lightK.y, 0.0, 1.0);
-    pm = pm * (1.0 - hi) + vec4(cHi.rgb, 1.0) * hi * max(sA, 0.55);
+    pm = pm * (1.0 - hi) + vec4(cHi.rgb, 1.0) * hi * sA;
     vec3 loC = mix(cLo.rgb, cErr.rgb, stripe * 0.4);
-    pm = pm * (1.0 - lo2) + vec4(loC, 1.0) * lo2 * max(sA, 0.55);
+    pm = pm * (1.0 - lo2) + vec4(loC, 1.0) * lo2 * sA;
     // brushed metal on the ring faces: fine lines round the dial and the anisotropic sheen of such a finish -- two lobes
     // along the light's axis, none across it
     if (detail.x > 0.001 && rr > 0.0) {
@@ -385,8 +388,7 @@ void main() {
         float lobe = c4 * c4 * c2 * c2;                           // (cos^2)^5 as multiplications
         float k = detail.x * face * (0.24 * lobe + 0.05);
         pm = pm * (1.0 + detail.x * 0.03 * br * face);
-        pm = pm * (1.0 - k) + vec4(cHi.rgb, 1.0) * k * max(sA, 0.55);
+        pm = pm * (1.0 - k) + vec4(cHi.rgb, 1.0) * k * sA;
     }
-    // the clear's end: the scored grooves ahead of the cutter (the entrance leaves them showing too) go with the rest
-    fragColor = pm * (tone.z * qt_Opacity);
+    fragColor = overDesktop(pm, groundCov) * tone.z;
 }

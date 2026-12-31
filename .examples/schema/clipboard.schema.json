@@ -112,11 +112,18 @@
     "x-wants": "a text"
    },
    "default": [
+    "org.keepassxc.KeePassXC",
+    "KeePassXC",
+    "Bitwarden",
+    "com.bitwarden.desktop",
+    "1Password",
     "Proton Pass",
-    "proton-pass"
+    "proton-pass",
+    "Enpass",
+    "org.gnome.World.Secrets"
    ],
    "x-wants": "a list of texts",
-   "description": "Window classes whose copies are always sealed (matched whole, case-insensitive). Default the two below.\n\nTakes a list of texts. Default: [\"Proton Pass\",\"proton-pass\"]."
+   "description": "Window classes whose copies are always sealed (matched whole, case-insensitive). Default the password managers below.\n\nTakes a list of texts. Default: [\"org.keepassxc.KeePassXC\",\"KeePassXC\",\"Bitwarden\",\"com.bitwarden.desktop\",\"1Password\",\"Proton Pass\",\"proton-pass\",\"Enpass\",\"org.gnome.World.Secrets\"]."
   },
   "pasteKeys": {
    "type": "object",

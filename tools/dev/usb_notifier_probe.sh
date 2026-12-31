@@ -34,7 +34,7 @@ ARMS="xdgopen nomounttrack notkept noshake nobaseline keptretain sides"
 arm_of() {  # name -> file<TAB>from<TAB>to<TAB>needle
     case "$1" in
         xdgopen)      printf '%s\t%s\t%s\t%s' modules/notifications/sources/UsbNotifier.qml \
-                          '        src.host.run(Usb.openArgv(src.settings.openCommand, path), { detached: true });' \
+                          '        src.host.run(Usb.openArgv(src.settings.openCommand.length > 0 ? src.settings.openCommand : src.host.filesCommand, path), { detached: true });' \
                           '        src.host.run(["xdg-open", path]);' "U3 Open is yazi" ;;
         sides) printf '%s\t%s\t%s\t%s' modules/notifications/toast/ToastEntry.qml \
                           '    rightRefuses: entry._kept && entry.rightVerb === "delete"' '    rightRefuses: false' "U4 swapped: the delete to the right" ;;

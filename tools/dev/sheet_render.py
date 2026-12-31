@@ -19,6 +19,7 @@ this; it is the part that must repeat to the pixel, so everything a picture coul
   The text        QML_DISABLE_DISTANCEFIELD=1: distance-field text is not byte-reproducible across processes.
   The wallpaper   a generated gradient, not the user's: WALL, which the shell, bar, power, windowtray and weather_popup mockups read.
   The focus       SHEET_GRAB (MockupWindow) takes the focus off every field before the grab: a caret blinks on the wall clock.
+  The notation    24 hours, the day first (LC_TIME=C.UTF-8); SHEET_LC_TIME=en_US.UTF-8 draws the shell as an American reads it.
   The config      nothing but the seeded theme state, or tools/dev/sheet_user_shell.jsonc for a `cfg=user` row.
   The rolls       HOLDS, patched into the sandbox copy before any state runs: a RollingCells (the stocks strip, the summary card) never
                   starts its cycle. Its roll every 4 s ran on the animation clock from the popup's build, so under load a grab 6 s after the
@@ -178,7 +179,7 @@ def render(state, out, work, shim, wall, bus):
         "HOME": os.environ["HOME"], "USER": os.environ.get("USER", "user"), "PATH": os.path.join(work, "stubs") + ":" + os.environ["PATH"],
         # the offscreen platform's only GL is GLX on the session's X server: without DISPLAY Qt has no context and a window never draws
         "DISPLAY": os.environ.get("DISPLAY", ""), "XAUTHORITY": os.environ.get("XAUTHORITY", ""),
-        "LANG": "en_US.UTF-8", "LC_ALL": "en_US.UTF-8", "TZ": "Europe/Brussels",
+        "LANG": "en_US.UTF-8", "LC_TIME": os.environ.get("SHEET_LC_TIME", "C.UTF-8"), "TZ": "Europe/Brussels",
         "XDG_RUNTIME_DIR": d + "/rt", "XDG_CONFIG_HOME": d + "/cfg", "XDG_STATE_HOME": d + "/state", "XDG_CACHE_HOME": d + "/cache", "XDG_DATA_HOME": d + "/data",
         "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "rhi", "QT_QPA_PLATFORMTHEME": "", "QT_LOGGING_RULES": "qt.qpa.services.warning=false",
         "QML_DISABLE_DISTANCEFIELD": "1", "QT_HASH_SEED": "0", "QS_ICON_THEME": "Papirus", "QS_DISABLE_CRASH_HANDLER": "1", "QS_DISABLE_FILE_WATCHER": "1", "LARES_SLEEP_MONITOR": "off",

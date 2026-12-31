@@ -61,14 +61,14 @@ shell asks it again (`clip.py config`) when the file changes. `.examples/clipboa
 | `thumbPx`, `thumbsMax`, `textIndexKB` | thumbnail size, how many images keep one, the index's text cut | 320, 48, 16 |
 | `secrets.ttlS`, `dropOnLock`, `dropOnSourceClear`, `heuristic`, `threshold` | a sealed copy's life, when it goes, the credential detector and its entropy bar | 120, true, true, true, 0.5 |
 | `ignoreApps` | window classes whose copies are not recorded at all | none |
-| `sealApps` | window classes whose copies are always sealed | Proton Pass, proton-pass |
+| `sealApps` | window classes whose copies are always sealed | the usual password managers (KeePassXC, Bitwarden, 1Password, Proton Pass, Enpass, GNOME Secrets) |
 | `pasteKeys.default`, `pasteKeys.classes` | the paste shortcut (`"MODS,KEY"`), per window class; the terminals' `CTRL SHIFT,V` stay | `CTRL,V` |
 | `reofferOnClose`, `openOverFullscreen`, `pasteDelayMs` | put an entry back, open over a fullscreen window, ms before the paste key | true, true, 120 |
 | `enter`, `joiner` | what Enter and a double click do (`paste` or `copy`), what stands between entries pasted as one | `paste`, a line break |
 | `copyOnClose`, `restoreAtStart` | Escape copies the card you chose, an empty clipboard gets the newest entry at the start | true, true |
 | `pinnedFirst`, `openOn`, `undoSec` | pinned cards stand first (off: where their time puts them; the Pinned chip lists them), the chip it opens on, how long a delete can be undone | false, `all`, 8 |
 
-The shelf's look (card size, gap, card count, the focus lift or well, fades) is `ClipStyle.qml`, tuned in `mockups/clipboard.qml`; Save writes the module.
+The shelf's look (card size, gap, card count, the focus lift or well, fades) is `ClipStyle.qml`, tuned in `mockups/clipboard.qml`; Save brings it to your shell.
 
 ## How it is built
 

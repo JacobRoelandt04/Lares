@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls
 
 import "../../common/components"
 import "../../common/particles"
@@ -64,13 +65,63 @@ Item {
     // The figures' block sits this far above the centre, leaving the lower
     // half of the ring's inside to the view's main action.
     property real figureOffsetY: -24
+    // Odometer roll on changed digits (DigitCells): matches ClockBarButton's cadence.
+    property bool figureRolling: false
+    property int figureRollMs: 320
+    property int figureRollStaggerMs: 50
+    property int figureRollLength: -1
+    property int figureRollDirection: 1
 
-    // ---- Winding -----------------------------------------------------------
+    // ---- Winding & direct editing ------------------------------------------
     property bool windable: false
     readonly property bool winding: windArea.pressed && dial.windable
+    // Ring knob shown on hover/wind so a windable ring announces itself even
+    // when the shell keeps an arrow cursor.
+    property real handleAngle: 0
+    property bool showHandle: false
+    property color handleColor: dial.fillB
+    // Direct interaction on the center figures (scroll HH/MM/SS, click to type).
+    property bool figureEditable: false
+    property bool figureEditing: false
+    readonly property bool editingActive: editField.visible && editField.activeFocus
     signal windStarted()
     signal wound(real deltaDeg, int modifiers)
     signal windEnded()
+    signal figureClicked()
+    signal figureCommitted(string text)
+    signal figureCanceled()
+
+    property bool _editReady: false
+    function startEdit(initialText) {
+        dial._editReady = false;
+        dial.figureEditing = true;
+        editField.text = initialText;
+        Qt.callLater(() => {
+            if (!dial.figureEditing)
+                return;
+            editField.forceActiveFocus();
+            editField.selectAll();
+            dial._editReady = true;
+        });
+    }
+    function cancelEdit() {
+        if (!dial.figureEditing)
+            return;
+        dial._editReady = false;
+        dial.figureEditing = false;
+        editField.focus = false;
+        dial.figureCanceled();
+    }
+    function finishEdit() {
+        dial._editReady = false;
+        dial.figureEditing = false;
+        editField.focus = false;
+    }
+    function refuseEdit() {
+        editShake.play();
+        editField.forceActiveFocus();
+        editField.selectAll();
+    }
 
     implicitWidth: ring.implicitWidth + 2 * 28
     implicitHeight: implicitWidth
@@ -188,6 +239,29 @@ Item {
         visible: dial.handShown > 0.001
     }
 
+    // Subtle ring grab handle at the active fill head while hovered or winding.
+    property real _handleF: dial.windable && dial.showHandle && (windArea.containsMouse || dial.winding) ? 1 : 0
+    Behavior on _handleF {
+        NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+    }
+    Rectangle {
+        id: ringHandle
+        readonly property real a: dial.handleAngle * Math.PI / 180
+        readonly property real d: ring.halfLine * 2 + 2
+        width: d
+        height: d
+        radius: d / 2
+        x: Math.round(dial.cx + dial.radius * Math.sin(a) - width / 2)
+        y: Math.round(dial.cy - dial.radius * Math.cos(a) - height / 2)
+        color: Theme.textOnAccent
+        border.color: dial.handleColor
+        border.width: 2.5
+        opacity: dial._handleF * 0.95
+        scale: 0.7 + 0.3 * dial._handleF
+        visible: dial._handleF > 0.001
+        z: 3
+    }
+
     // Completion dust: off an arc of the ring, drifting outward and fading.
     ParticleSystem {
         id: dust
@@ -258,22 +332,183 @@ Item {
         return w <= 0 ? dial.figureSize : Math.floor(dial.figureSize * Math.min(1, dial.figureRoom / w));
     }
 
+    // Numeric segments of `dial.figure` (split on ":", plus optional trailing
+    // "am"/"pm" in 12 h mode), with their x ranges inside `fig` from fig._pos.
+    readonly property var _figureSegments: {
+        const s = dial.figure || "";
+        const pos = fig._pos;
+        if (!pos || pos.length <= s.length || s.length === 0)
+            return [];
+        const out = [];
+        let i = 0;
+        while (i < s.length) {
+            const ch = s.charAt(i);
+            if (ch === ":" || ch === " " || ch === ".") {
+                i++;
+                continue;
+            }
+            const start = i;
+            if (ch >= "0" && ch <= "9" || ch === "-") {
+                while (i < s.length && ((s.charAt(i) >= "0" && s.charAt(i) <= "9") || s.charAt(i) === "-"))
+                    i++;
+            } else {
+                while (i < s.length && s.charAt(i) !== " " && s.charAt(i) !== ":")
+                    i++;
+            }
+            out.push({ x0: pos[start], x1: pos[i], text: s.slice(start, i) });
+        }
+        return out;
+    }
+
+    function figureSegmentAt(px, py) {
+        if (!dial.figureEditable || dial.figureEditing)
+            return -1;
+        const padX = 6, padY = 4;
+        if (px < fig.x - padX || px > fig.x + fig.implicitWidth + padX
+            || py < fig.y - padY || py > fig.y + fig.implicitHeight + padY)
+            return -1;
+        const segs = dial._figureSegments;
+        if (segs.length === 0)
+            return 0;
+        const lx = px - fig.x;
+        let best = 0, bestD = 1e9;
+        for (let i = 0; i < segs.length; i++) {
+            const mid = (segs[i].x0 + segs[i].x1) / 2;
+            const d = Math.abs(lx - mid);
+            if (d < bestD) {
+                bestD = d;
+                best = i;
+            }
+        }
+        return best;
+    }
+
     // The figures: whole pixels, centred by hand.
     DigitCells {
         id: fig
         text: dial.figure
         fontFamily: dial.fontFamily
         pixelSize: dial.fittedFigureSize
+        rolling: dial.figureRolling
+        rollMs: dial.figureRollMs
+        staggerMs: dial.figureRollStaggerMs
+        rollLength: dial.figureRollLength
+        rollDirection: dial.figureRollDirection
+        visible: !dial.figureEditing
         x: Math.round(dial.cx - implicitWidth / 2)
         y: Math.round(dial.cy + dial.figureOffsetY - implicitHeight / 2)
     }
+
+    // Subtle segment underline on hover when editable (visible even when pointer stays an arrow).
+    readonly property int _hoverSeg: {
+        if (!dial.figureEditable || dial.figureEditing || !figHover.hovered)
+            return -1;
+        const p = figHover.point.position;
+        return dial.figureSegmentAt(figHit.x + p.x, figHit.y + p.y);
+    }
+    property int _lastSeg: 0
+    on_HoverSegChanged: if (dial._hoverSeg >= 0) dial._lastSeg = dial._hoverSeg
+    property real _segHoverF: dial._hoverSeg >= 0 ? 1 : 0
+    Behavior on _segHoverF {
+        NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+    }
+    readonly property var _activeSegBox: {
+        const segs = dial._figureSegments;
+        const idx = Math.max(0, Math.min(segs.length - 1, dial._lastSeg));
+        return segs.length > 0 ? segs[idx] : { x0: 0, x1: 0 };
+    }
+    Rectangle {
+        visible: dial._segHoverF > 0.001 && !dial.figureEditing && dial._activeSegBox.x1 > dial._activeSegBox.x0
+        x: Math.round(fig.x + dial._activeSegBox.x0 + 2)
+        y: Math.round(fig.y + fig.implicitHeight - 3)
+        width: Math.max(8, Math.round(dial._activeSegBox.x1 - dial._activeSegBox.x0 - 4))
+        height: 2.5
+        radius: 1.25
+        color: Theme.accent
+        opacity: dial._segHoverF * 0.85
+    }
+
+    Item {
+        id: figHit
+        visible: dial.figureEditable && !dial.figureEditing
+        x: fig.x - 6
+        y: fig.y - 4
+        width: Math.max(60, fig.implicitWidth + 12)
+        height: Math.max(32, fig.implicitHeight + 8)
+        z: 4
+
+        HoverHandler {
+            id: figHover
+            enabled: figHit.visible
+            cursorShape: Qt.PointingHandCursor
+        }
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: dial.figureClicked()
+        }
+    }
+
+    // Inline carved time input right over the center figures (click to type, Enter commits, Esc cancels).
+    Item {
+        id: editWrap
+        visible: dial.figureEditing
+        width: Math.min(Math.round(dial.figureRoom) + 8, 152)
+        height: 36
+        x: Math.round(dial.cx - width / 2)
+        y: Math.round(dial.cy + dial.figureOffsetY - height / 2)
+        z: 6
+
+        Shake {
+            id: editShake
+            amplitude: 5
+        }
+        transform: Translate { x: editShake.offset }
+
+        TextField {
+            id: editField
+            objectName: "dialEditField"
+            anchors.fill: parent
+            Keys.forwardTo: [editKeys]
+            EditKeys {
+                id: editKeys
+                target: editField
+                selectAll: true
+            }
+            horizontalAlignment: TextInput.AlignHCenter
+            verticalAlignment: TextInput.AlignVCenter
+            font.family: dial.fontFamily
+            font.pixelSize: Math.min(24, dial.fittedFigureSize)
+            font.bold: true
+            color: Theme.textPrimary
+            selectionColor: Theme.accent
+            selectedTextColor: Theme.textOnAccent
+            background: ShadowBox {
+                baseWidth: parent.width
+                baseHeight: parent.height
+                baseRadius: 9
+                backgroundColor: Theme.panelSunk
+                bevelColor: Theme.bevel
+                shadowColor: Theme.border
+                bevelWidth: 1
+                shadowWidth: 3
+            }
+            onAccepted: dial.figureCommitted(editField.text)
+            onActiveFocusChanged: {
+                if (!activeFocus && dial.figureEditing && dial._editReady && !editShake.running)
+                    dial.cancelEdit();
+            }
+        }
+    }
+
     Text {
         text: dial.caption
         color: Theme.textMuted
         font.family: dial.fontFamily
         font.pixelSize: dial.captionSize
         x: Math.round(dial.cx - implicitWidth / 2)
-        y: Math.round(fig.y + fig.implicitHeight + 2)
+        y: Math.round(dial.figureEditing ? Math.max(fig.y + fig.implicitHeight + 2, editWrap.y + editWrap.height + 5)
+                                         : fig.y + fig.implicitHeight + 2)
     }
 
     // ---- The winding hand --------------------------------------------------

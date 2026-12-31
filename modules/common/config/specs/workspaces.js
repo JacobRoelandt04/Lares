@@ -4,5 +4,6 @@
 
 var SPEC = {
     shown: ["list", [1, 2, 3, 4], ["int", undefined, 1, 20], { min: 1, max: 10 }],
-    scope: ["word", "all", ["all", "screen"]]
+    scope: ["word", "all", ["all", "screen"]],
+    special: ["bool", false]
 };

@@ -15,6 +15,11 @@
 #   ARM=noview    the view is not handed to the service               -> "view: kept in view.json"
 #   ARM=pluslost  + / - expand and collapse only (round 1)            -> "interval: - steps down"
 #   ARM=ringlen   the rings sized by the history's length (round 2)   -> "rings: the daemon's size"
+#   ARM=nofirst   no `history` for an ltopd of the first protocol      -> "first: the past"
+#   ARM=stale     only the rows of a tick are the list                -> "rows: one that stood still stays"
+#   ARM=forget    the list goes as the popup does, not as ltopd is told -> "rows: whole after one goes"
+#   ARM=chatty    ltopd ticks on as if ltop were open                 -> "closed: a tick in five minutes"
+#   ARM=twice     a change is said at once, not once a turn             -> "open: one tick for it"
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 . tools/dev/result_lib.sh
@@ -30,7 +35,13 @@ arm() {   # arm <file> <old> <new>
 }
 case "${ARM:-}" in
     "") ;;
-    ringlen) arm modules/ltop/data/LtopService.qml 'root._cap = hc > 0 ? Math.max(60, hc) : Math.max(1800, Number(h.len) || 0);' 'root._cap = Math.max(60, Number(h.len) || 0);'; NEEDLE="rings: the daemon's size" ;;
+    ringlen) arm modules/ltop/data/LtopService.qml 'root._cap = Math.max(60, Number(root.hello.historyCap) || 1800);' 'root._cap = Math.max(60, root.histLen);'; NEEDLE="rings: the daemon's size" ;;
+    nofirst) arm modules/ltop/data/LtopService.qml 'if (!(m.v >= 2))' 'if (false)'; NEEDLE="first: the past" ;;
+    stale) arm modules/ltop/data/LtopService.qml 'const byPid = root._byPid;' 'const byPid = root._byPid = {};'; NEEDLE="rows: one that stood still stays" ;;
+    forget) arm modules/ltop/data/LtopService.qml '    property var _shown: []         // [{ by, what }]' '    property var _shown: []
+    onProcsShownChanged: root._forgetProcs()'; NEEDLE="rows: whole after one goes" ;;
+    chatty) arm modules/ltop/data/LtopService.qml 'powerModel.lesson ? 5000 : 300000' 'powerModel.lesson ? 5000 : 1000'; NEEDLE="closed: a tick in five minutes" ;;
+    twice) arm modules/ltop/data/LtopService.qml 'on_AsksChanged: Qt.callLater(root._tell)' 'on_AsksChanged: root._tell()'; NEEDLE="open: one tick for it" ;;
     qcloses) arm modules/ltop/data/LtopModel.js 'case "q": return "";' 'case "q": return "escape";'; NEEDLE="letters: none closes" ;;
     escclose) arm modules/ltop/LtopPopup.qml 'onBack: pop._cancelFilter() }' 'tries: () => { pop._cancelFilter(); return false; } }'; NEEDLE="escape: leaves the filter" ;;
     nosize) arm modules/ltop/LtopOwner.qml 'owner.service.saveSize(w, h, shift);' 'void 0;'; NEEDLE="size: kept by the service" ;;

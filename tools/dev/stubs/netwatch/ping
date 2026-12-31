@@ -4,8 +4,10 @@ world says otherwise. Every start is one line in $NETWATCH_STUB_DIR/ping.log (th
   $NETWATCH_STUB_DIR/ping.mode   'loss' = no reply while it holds; otherwise replies (read at every echo)
   $NETWATCH_STUB_DIR/ping.lose   N = the next N echoes get no reply (then the file is removed)
   $NETWATCH_STUB_DIR/ping.slow   a latency in ms for every reply
-Lost echoes print NOTHING (iputils without -O), a reply is `64 bytes from <gw>: icmp_seq=N ttl=64 time=T ms`."""
+Lost echoes print NOTHING (iputils without -O), a reply is `64 bytes from <gw>: icmp_seq=N ttl=64 time=T ms`, and in German where nobody asked
+for LC_ALL=C: iputils speaks the system's language."""
 import os, sys, time
+REPLY = "64 bytes from %s: icmp_seq=%d ttl=64 time=%s ms" if os.environ.get("LC_ALL") == "C" else "64 Bytes von %s: icmp_seq=%d ttl=64 Zeit=%s ms"
 d = os.environ["NETWATCH_STUB_DIR"]
 a = sys.argv[1:]
 open(os.path.join(d, "ping.log"), "a").write(" ".join(a) + "\n")
@@ -36,7 +38,7 @@ while True:
             os.unlink(os.path.join(d, "ping.lose"))
     if not lost:
         ms = float(rd("ping.slow") or "1.23")
-        print("64 bytes from %s: icmp_seq=%d ttl=64 time=%s ms" % (target, seq, ms), flush=True)
+        print(REPLY % (target, seq, ms), flush=True)
     if count and seq >= count:
         sys.exit(0 if not lost else 1)
     time.sleep(max(0.0, t0 + seq * iv - time.time()))

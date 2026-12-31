@@ -11,7 +11,7 @@ import Quickshell.Services.Pipewire
 // holds (NotificationHolds: a toast waits while the screen is shown) and the idle auto layer (IdleAuto: no dimming while others see
 // the screen). It used to live in NotificationHolds; it is the same reading, lifted so both ask one watcher.
 //
-// THE SCREEN SHARE (`active`) IS TWO SESSIONS, each read from the thing that stands for as long as the share does. Hyprland's
+// THE SCREEN SHARE (`active`) follows the lifetime of each kind of session. Hyprland's
 // `screencast>>STATE,OWNER` is not one, and on its own it cannot be made into one (on Hyprland 0.56.2 and 0.57):
 //
 //   The event says only that SOMEBODY took a frame. 1 is a frame, 0 is half a second with no more, OWNER is the share's TYPE
@@ -34,7 +34,9 @@ import Quickshell.Services.Pipewire
 //   nested compositor has its own). A shell's still and a screenshot have no such process, whatever their timing; a recorder is a
 //   share from its first frame until its process is gone. The price is the list: a recorder not on it is not seen.
 //
-// `active` = either reader says so. LIVE (`liveSignals`): Hyprland's socket2 through `Hyprland.rawEvent` (the `screencast` event);
+//   A TV CAST. Lares knows the session directly, including recorder restarts and the handover to a new shell.
+//
+// LIVE (`liveSignals`): Hyprland's socket2 through `Hyprland.rawEvent` (the `screencast` event);
 // NOT LIVE: nothing Hyprland is created and a probe writes `fakeRecorder` / `castNodes` and calls `castEvent`. `livePipewire` is
 // OFF until the host turns it on (against a private daemon in a probe): a watch made live only to read the compositor must not
 // open a PipeWire connection, which logs an ERROR wherever there is no daemon (a nested test compositor).
@@ -55,7 +57,8 @@ Item {
     property bool fakeRecorder: false
 
     // The screen is being shared or recorded.
-    readonly property bool active: root._recorder || root.castNodes > 0
+    property bool shellCast: false
+    readonly property bool active: root.shellCast || root._recorder || root.castNodes > 0
     // True until the first reading of the graph: a share that stands then was not started now (the shell came up during it).
     readonly property bool pending: root.livePipewire && !root._castsRead
 
@@ -88,8 +91,8 @@ Item {
     }
 
     // Count the portal's cast nodes (live PipeWire only; the loader below calls it).
-    function _readCasts(): void {
-        const ns = Pipewire.nodes ? Pipewire.nodes.values : [];
+    function _readCasts(model: var): void {
+        const ns = model ? model.values : [];
         let n = 0;
         for (let i = 0; i < ns.length; i++)
             if (ns[i].name === "xdg-desktop-portal-hyprland")
@@ -108,13 +111,13 @@ Item {
             readonly property var model: Pipewire.nodes
             Connections {
                 target: casts.model
-                function onValuesChanged() { root._readCasts(); }
+                function onValuesChanged() { root._readCasts(casts.model); }
             }
             Connections {
                 target: Pipewire
-                function onReadyChanged() { root._readCasts(); }
+                function onReadyChanged() { root._readCasts(casts.model); }
             }
-            Component.onCompleted: root._readCasts()
+            Component.onCompleted: root._readCasts(casts.model)
         }
     }
 

@@ -30,7 +30,6 @@ SwipeVerbCard {
     property GroupPalette groups: null
     property NotificationStyle style: null
     property real cardWidth: 396
-    property color surfaceColor: Theme.surface
     property string footnote: ""
     property bool highlighted: false          // the keyboard's carved highlight
     // A bundle's head (AppBundleRow): the chevron opens the bundle instead of
@@ -137,7 +136,6 @@ SwipeVerbCard {
     readonly property bool kept: !!row.d && row.d.kept === true
     rightRefuses: row.kept && row.rightVerb === "delete"
     leftRefuses: row.kept && row.leftVerb === "delete"
-    groundColor: row.surfaceColor
     radius: face.radius
     // The swipe's tuning, from the one style (the mockup's Swipe tab).
     commitFraction: row.style ? row.style.swipeCommitFraction : 0.4

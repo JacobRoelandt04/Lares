@@ -29,7 +29,7 @@ import "../common/config/ConfigSpecs.js" as Specs
 //            level after 5 minutes with the focus on that one -- never below raw 1, never their --pre-idle / --idle,
 //            a panel the user set to 0 left at 0 -- and give the saved value back at once on activity (their --resume).
 //            WHERE THERE IS NO LAPTOP PANEL (a desktop) the same two steps dim the external displays over DDC (DdcDim; idle.jsonc `ddcDim`,
-//            `ddcDimLevel` 0.35 and `ddcDeepLevel` 0 of the display's own figure), and soft needs no brightness script.
+//            `ddcDimLevel` 0.35 and `ddcDeepLevel` 0 of the display's own figure), and soft needs no brightnessctl.
 //   normal   a Wayland idle inhibitor on every screen's bar window, all on ONE flag, `normalHold` (ShellScreen's IDLE HOLD makes
 //            it afresh for every surface the window gets, asserts it again where Hyprland's count goes stale, and holds one on
 //            the OSD pill's window while a fullscreen window covers the bar). hypridle's plain listeners respect it and stay
@@ -58,7 +58,7 @@ import "../common/config/ConfigSpecs.js" as Specs
 // why (the OSD card), and the idle reel follows the mode in force: it travels there by itself, wears its colour while the auto
 // layer holds it. A Ctrl+click or Ctrl+scroll is `setMode(m, true)`: the user's mode, with the holders of that moment set aside until
 // another one asks (IdleAutoRules.js). A mode the service refuses (soft with no
-// brightness script, a hard lock that could not be held) is said with `refused(mode, reason)`, and the reel turns back to the
+// brightnessctl, a hard lock that could not be held) is said with `refused(mode, reason)`, and the reel turns back to the
 // mode in force (ReelActions / ShellFrame's ReelFollow).
 //
 // NOT LIVE (the mock mode of the whole shell, every probe): nothing is held. `held` says whether the
@@ -130,7 +130,7 @@ Item {
     property bool repaintHeld: false
     // the parsed idle.jsonc (IdleConfig.qml; IdleConfig.js has the keys); anything, including nothing
     property var config: undefined
-    readonly property var settings: Cfg.parse(root.config, Quickshell.env("HOME") || "")
+    readonly property var settings: Cfg.parse(root.config, Quickshell.env("HOME") || "", Quickshell.env("XDG_RUNTIME_DIR") || "")
     // idle.jsonc's keys validated through its spec (modules/common/config/specs/idle.js)
     readonly property var checked: Check.read(Specs.specOf("idle"), root.config !== null && typeof root.config === "object" ? root.config : {}).settings
     // The config has landed (IdleConfig.applied): the start mode is decided then, once. A host with no file says true.
@@ -155,14 +155,14 @@ Item {
         settings: root.settings
         statePath: root.stateDir !== "" ? root.stateDir + "/ddc-dim.json" : ""
     }
-    // A machine known to have no laptop panel: soft has nothing of the script's to run there.
+    // A machine known to have no laptop panel: soft has no panel to dim there.
     readonly property bool panelless: PanelBacklight.scanned && !PanelBacklight.panelThere
 
-    // Why soft cannot run here ("" = it can): the user's brightness script is not there, or brightnessctl (which both steps read and set the brightness with) is not.
+    // Why soft cannot run here ("" = it can): brightnessctl, which its steps read and set the brightness with, is not there.
     property string softReason: ""
     readonly property bool softAvailable: root.softReason === "" || root.panelless
     // THE ONE RULE for where the shell dims the panel: in off and in soft (the same engine, the same steps), and only where the
-    // dimming CAN run (the brightness script and brightnessctl are there). normal and hard dim nothing.
+    // dimming CAN run (brightnessctl is there). normal and hard dim nothing.
     readonly property bool dims: (root.mode === "off" || root.mode === "soft") && root.softAvailable
 
     // Read by ShellScreen's IDLE HOLD: the Wayland inhibitor is held by normal AND soft (soft dims by its own rules and
@@ -277,12 +277,11 @@ Item {
     // Is soft possible here? Asked once at start and again when the settings change. Live only: not live, soft is always possible
     // (nothing runs). A soft that stops being possible while it is the mode in force is not a mode in force.
     // THE COMMAND IS SET WHEN THE CHECK STARTS, from the settings as they are then: a handler of `settings` runs before the binding
-    // of a `command` on the same property has followed it, and a check of the old path would answer for the new one.
+    // of a `command` on the same property has followed it, and a check of the old program would answer for the new one.
     Process {
         id: softCheck
         onExited: (code, status) => {
-            root.softReason = code === 11 ? "the brightness script " + root._checkedPath + " is not there"
-                : code === 12 ? root._checkedCtl + " is not installed" : "";
+            root.softReason = code === 0 ? "" : root._checkedCtl + " is not installed";
             if (!root.softAvailable && root.selectedMode === "soft") {
                 root.selectedMode = "off";
                 root.refused("soft", root.softReason);
@@ -293,7 +292,6 @@ Item {
             }
         }
     }
-    property string _checkedPath: ""
     property string _checkedCtl: ""
     property bool _recheck: false
     function checkSoft(): void {
@@ -303,9 +301,8 @@ Item {
             root._recheck = true;
             return;
         }
-        root._checkedPath = root.settings.script;
         root._checkedCtl = root.settings.brightnessctl;
-        softCheck.command = ["bash", "-c", "[ -r \"$1\" ] || exit 11; command -v \"$2\" > /dev/null 2>&1 || exit 12", "idle-check", root._checkedPath, root._checkedCtl];
+        softCheck.command = ["bash", "-c", "command -v \"$1\" > /dev/null 2>&1", "idle-check", root._checkedCtl];
         softCheck.running = true;
     }
     onSettingsChanged: root.checkSoft()

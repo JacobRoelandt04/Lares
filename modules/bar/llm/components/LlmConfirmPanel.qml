@@ -88,7 +88,7 @@ Item {
     // How many lines of the detail are visible before it scrolls inside.
     property int    maxLines: 12
     property string fontFamily: "Inter"
-    property string monoFamily: "Consolas"
+    property string monoFamily: Fonts.mono
     property int    fontPixelSize: 12
     property int    figureSize: 10
     property int    codePixelSize: 12
@@ -106,7 +106,6 @@ Item {
     property Item   overlayItem: null
 
     // ---- Palette ----
-    property color surfaceColor: Theme.panelSunk      // the groove the card is carved into
     property color fillColor: Theme.headerBox         // the card's fill (the chips' colour)
     property color bevelColor: Theme.bevel
     property color shadowColor: Theme.border
@@ -319,7 +318,6 @@ Item {
     ShadowBox {
         anchors.fill: parent
         baseRadius: root.radius
-        surfaceColor: root.surfaceColor
         backgroundColor: root.fillColor
         bevelColor: root.bevelColor
         shadowColor: root.shadowColor
@@ -409,7 +407,6 @@ Item {
             ShadowBox {
                 anchors.fill: parent
                 baseRadius: Math.max(4, root.radius - 4)
-                surfaceColor: root.fillColor
                 backgroundColor: root.codeBackground
                 bevelColor: root.bevelColor
                 shadowColor: root.shadowColor
@@ -440,7 +437,6 @@ Item {
                     monoFamily: root.monoFamily
                     fontPixelSize: root.codePixelSize
                     // Painted FLAT -- the carved edge is the box's, above.
-                    surfaceColor: root.codeBackground
                     backgroundColor: root.codeBackground
                     bevelColor: root.codeBackground
                     shadowColor: root.codeBackground
@@ -512,7 +508,6 @@ Item {
                         text: "Always allow " + partRow.modelData.key
                         fontFamily: root.fontFamily
                         fontPixelSize: root.figureSize
-                        surfaceColor: root.fillColor
                         plateauColor: root.buttonPlateau
                         plateauHoverColor: root.buttonPlateauHover
                         bevelColor: root.buttonBevel
@@ -577,7 +572,6 @@ Item {
                     text: "Always allow " + root._grantLabel
                     fontFamily: root.fontFamily
                     fontPixelSize: root.figureSize + 1
-                    surfaceColor: root.fillColor
                     plateauColor: root.buttonPlateau
                     plateauHoverColor: root.buttonPlateauHover
                     bevelColor: root.buttonBevel
@@ -601,7 +595,6 @@ Item {
                     text: "Don't run"
                     fontFamily: root.fontFamily
                     fontPixelSize: root.figureSize + 1
-                    surfaceColor: root.fillColor
                     plateauColor: root.buttonPlateau
                     plateauHoverColor: root.buttonPlateauHover
                     bevelColor: root.buttonBevel
@@ -623,7 +616,6 @@ Item {
                     accent: true
                     fontFamily: root.fontFamily
                     fontPixelSize: root.figureSize + 1
-                    surfaceColor: root.fillColor
                     plateauColor: root.buttonPlateau
                     plateauHoverColor: root.buttonPlateauHover
                     bevelColor: root.buttonBevel

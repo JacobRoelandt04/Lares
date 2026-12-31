@@ -7,10 +7,10 @@
 // `results` -> refusals with their `why`. The helper itself (helpers/silicon_helper/) is written against the same document; nothing here reads its code.
 //
 //   statusArgv(prefix)                    `silicon-helper status` (unprivileged, direct)
-//   applyArgv(prefix, patch)              `apply profile= governor= epp= turbo= max_perf_pct= pl1_w= pl2_w=`
+//   applyArgv(prefix, patch, status)      `apply profile= governor= epp= turbo= max_perf_pct= pl1_w= pl2_w=`
 //   chargeLimitArgv(prefix, 80|100)       `set-charge-limit`
 //   setBootArgv / muxRequestArgv / muxCancelArgv / muxPromptShownArgv / muxConfirmArgv
-//   applyWords(patch)                     the `key=value` arguments of a patch, as apply / set-boot take them
+//   applyWords(patch, status)             the `key=value` arguments of a patch, as apply / set-boot take them
 //   parseBootSet(text)                    the helper's stored boot set (boot.json) -> { ok, apply, chargeLimit } | { ok: false, why }
 //   sameApply(apply, words)               does a stored `apply` hold exactly these arguments
 //   parseStatus(text)                     -> { ok, proto, status } | { ok: false, why }
@@ -20,6 +20,7 @@
 //   mismatches(patch, results)            what was asked and did not come back
 //   validatePatch(patch, status)          the helper's own rules, asked locally first
 //   changedKnobs(prev, cur)               what moved between two statuses
+//   limitsAreFirmware(status)             the power limits are the laptop maker's (asus-armoury, on AMD), not the CPU's own registers
 //
 // A PATCH is { profile, epp, turbo, governor, maxPerfPct, pl1W, pl2W }, any subset; a cap may be
 // the word "firmware" (back to the ceiling the firmware set).
@@ -39,11 +40,38 @@ var ARG_NAMES = {
     maxPerfPct: "max_perf_pct", pl1W: "pl1_w", pl2W: "pl2_w"
 };
 
+// THE PROFILES HAVE THREE NAMES HERE AND MANY IN KERNELS. Which words a machine offers is its driver's choice: where one says `quiet`,
+// another says `low-power` or `cool` (`power-saver` is power-profiles-daemon's: PowerProfiles.js). The kernel's words live between this
+// file and the helper and nowhere else: a status is translated as it is read, an argument as it is written. The first word a kernel offers
+// of a row is the one that is set; every word of it is read.
+var PROFILE_WORDS = {
+    quiet: ["quiet", "low-power", "cool", "power-saver"],
+    balanced: ["balanced"],
+    performance: ["performance", "max-power", "balanced-performance"]
+};
+
+// a kernel's word -> ours; a word of no row ("custom") stays itself
+function profileOf(word) {
+    var ours = Object.keys(PROFILE_WORDS).filter(function (p) { return PROFILE_WORDS[p].indexOf(word) >= 0; });
+    return ours.length > 0 ? ours[0] : word;
+}
+
+// the kernel's list -> { ours: the word to set }
+function _profileWords(list) {
+    var out = {};
+    Object.keys(PROFILE_WORDS).forEach(function (p) {
+        var have = PROFILE_WORDS[p].filter(function (w) { return list.indexOf(w) >= 0; });
+        if (have.length > 0)
+            out[p] = have[0];
+    });
+    return out;
+}
+
 function _watts(v) {
     return v === "firmware" ? "firmware" : String(Math.round(v));
 }
 
-function _applyArgs(patch) {
+function _applyArgs(patch, status) {
     var out = [];
     for (var i = 0; i < APPLY_ORDER.length; i++) {
         var k = APPLY_ORDER[i];
@@ -54,6 +82,8 @@ function _applyArgs(patch) {
             v = (v === true || v === 1 || v === "1") ? "1" : "0";
         else if (k === "pl1W" || k === "pl2W")
             v = _watts(v);
+        else if (k === "profile")
+            v = (status && status.profileWords && status.profileWords[v]) || v;      // (a stand-in's status has no words: ours then)
         else
             v = String(v);
         out.push(ARG_NAMES[k] + "=" + v);
@@ -65,16 +95,16 @@ function statusArgv(prefix) {
     return (prefix || []).concat(["status"]);
 }
 
-function applyArgv(prefix, patch) {
-    return (prefix || []).concat(["apply"], _applyArgs(patch));
+function applyArgv(prefix, patch, status) {
+    return (prefix || []).concat(["apply"], _applyArgs(patch, status));
 }
 
-function setBootArgv(prefix, patch) {
-    return (prefix || []).concat(["set-boot"], _applyArgs(patch));
+function setBootArgv(prefix, patch, status) {
+    return (prefix || []).concat(["set-boot"], _applyArgs(patch, status));
 }
 
-function applyWords(patch) {
-    return _applyArgs(patch);
+function applyWords(patch, status) {
+    return _applyArgs(patch, status);
 }
 
 // --- the boot set ----------------------------------------------------------------------------
@@ -154,6 +184,18 @@ function parseOutput(text) {
     return { ok: true, obj: o };
 }
 
+// { pl1, pl2 }, or null. One number stands for both (RAPL's floor).
+function _pair(v) {
+    if (typeof v === "number")
+        return { pl1: v, pl2: v };
+    return v && typeof v.pl1 === "number" && typeof v.pl2 === "number" ? { pl1: v.pl1, pl2: v.pl2 } : null;
+}
+
+// Such limits have a range for the mains and one for the battery, and end with the platform profile, the plug or a sleep.
+function limitsAreFirmware(status) {
+    return !!status && status.features.caps && !!status.values.caps && !status.values.caps.zones;
+}
+
 // A status with every part present, so the data layer never tests for existence twice.
 function normaliseStatus(st) {
     var s = st && typeof st === "object" ? st : {};
@@ -162,23 +204,26 @@ function normaliseStatus(st) {
     var lim = s.limits || {};
     var pk = s.prechecks || {};
     var mx = s.mux || {};
+    var words = _profileWords(Array.isArray(L.profiles) ? L.profiles : []);
+    var values = Object.assign({}, s.values && typeof s.values === "object" ? s.values : {});
+    if (typeof values.profile === "string")
+        values.profile = profileOf(values.profile);
     return {
         features: {
             profile: f.profile === true, epp: f.epp === true, turbo: f.turbo === true,
             governor: f.governor === true, maxPerfPct: f.maxPerfPct === true, caps: f.caps === true,
             chargeLimit: f.chargeLimit === true, mux: f.mux === true
         },
-        values: s.values && typeof s.values === "object" ? s.values : {},
+        values: values,
+        profileWords: words,
         lists: {
-            profiles: Array.isArray(L.profiles) ? L.profiles.slice() : [],
+            profiles: Object.keys(words),
             epps: Array.isArray(L.epps) ? L.epps.slice() : [],
             governors: Array.isArray(L.governors) ? L.governors.slice() : []
         },
         limits: {
-            capFloorW: typeof lim.capFloorW === "number" ? lim.capFloorW : null,
-            capCeilW: lim.capCeilW && typeof lim.capCeilW === "object"
-                      && typeof lim.capCeilW.pl1 === "number" && typeof lim.capCeilW.pl2 === "number"
-                      ? { pl1: lim.capCeilW.pl1, pl2: lim.capCeilW.pl2 } : null,
+            capFloorW: _pair(lim.capFloorW),
+            capCeilW: _pair(lim.capCeilW),
             maxPerfPct: lim.maxPerfPct && typeof lim.maxPerfPct.min === "number" && typeof lim.maxPerfPct.max === "number"
                         ? { min: lim.maxPerfPct.min, max: lim.maxPerfPct.max } : null,
             eppLocked: lim.eppLocked === true
@@ -231,6 +276,9 @@ function parseWrite(text, exit, stderr) {
         return { ok: false, exit: exit, results: [], status: null, why: describeExit(exit, stderr) };
     var o = p.obj;
     var results = Array.isArray(o.results) ? o.results.filter(function (r) { return r && typeof r === "object"; }) : [];
+    results = results.map(function (r) {
+        return r.knob === "profile" ? Object.assign({}, r, { want: profileOf(r.want), got: profileOf(r.got) }) : r;
+    });
     var status = o.status && typeof o.status === "object" ? normaliseStatus(o.status) : null;
     var allOk = results.every(function (r) { return r.ok === true && (r.code === undefined || r.code === "ok"); });
     var ok = exit === 0 && o.ok !== false && allOk;
@@ -389,8 +437,8 @@ function validatePatch(patch, status) {
             return fail(key, "refused", caps[c][2] + " is a number of watts");
         if (w > lim.capCeilW[caps[c][1]])
             return fail(key, "refused", "Above the firmware's " + lim.capCeilW[caps[c][1]] + " W");
-        if (w < lim.capFloorW)
-            return fail(key, "refused", "Below the " + lim.capFloorW + " W floor");
+        if (w < lim.capFloorW[caps[c][1]])
+            return fail(key, "refused", "Below the " + lim.capFloorW[caps[c][1]] + " W floor");
     }
     if (has("pl1W") || has("pl2W")) {
         var cur = v.caps || {};

@@ -72,7 +72,7 @@ ShellRoot {
     function settle(ok) {
         giveUp.stop();
         const v = root.wanted[root.index];
-        console.log("WARM " + v + " first=" + root.firstMs + " frames=" + root.frames + (ok ? "" : " NEVER DREW"));
+        console.info("WARM " + v + " first=" + root.firstMs + " frames=" + root.frames + (ok ? "" : " NEVER DREW"));
         if (!ok)
             root.failed++;
         root.next();
@@ -80,7 +80,7 @@ ShellRoot {
 
     function finish() {
         root.done = true;
-        console.log("WARM RESULT " + (root.failed === 0 && root.wanted.length > 0 ? "PASS" : "FAIL"));
+        console.info("WARM RESULT " + (root.failed === 0 && root.wanted.length > 0 ? "PASS" : "FAIL"));
         // hide first: Qt writes its pipeline cache when the scene graph is released
         win.visible = false;
         quit.start();

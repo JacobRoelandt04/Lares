@@ -13,6 +13,7 @@ import "modules/common/theme"
 import "modules/osd"
 import "modules/shell"
 import "modules/shell/ShellLayout.js" as ShellLayout
+import "modules/shell/scale/ScaleConfig.js" as ScaleConfig
 
 // =============================================================================
 // mockups/shell.qml -- the whole shell on ONE screen, at a real output size, over the real wallpaper.
@@ -33,12 +34,13 @@ import "modules/shell/ShellLayout.js" as ShellLayout
 //
 // THE STAGE is one screen at its real size, zoomed to fit beside the panel (ZOOM=1 for a render).
 //
-// Env (renders and probes):  OUT=laptop|ultrawide   STATE=<rest | open:<module> | toasts | osd | hidden |
+// Env (renders and probes):  OUT=laptop|ultrawide|<w>x<h>   STATE=<rest | open:<module> | toasts | osd | hidden |
 //      continuous | volume>   (open:<module> also takes wiki: the clock's card)   STAGE_GRAB=<png> GRAB_MS=<ms> (the stage alone, then quit)
 //              THEME_SYNC=<dir> (the theme sync's four frames of the window, then quit)
 //      ZOOM  WALL=<url>
 //      SCALE=<k>          the shell's global scale (lares.jsonc `scale.global`): the frame and the OSD pill sit in a ScaleRoot of k, as in ShellScreen,
-//                         so a render shows the screen as the glass would at that scale
+//                         so a render shows the screen as the glass would at that scale. SCALE=auto[@<k>]: what the shell takes by itself on
+//                         an output of that size whose scale in Hyprland is k (1)
 //      BAR_RATIO=<r> POPUP_RATIO=<r>   the bar's and the popups' RATIOS on it (lares.jsonc `scale.bar` / `scale.popup`, 1 by default; ShellFrame):
 //                         the bar and its modules laid out in their own units and drawn r times larger, every popup's content likewise
 // =============================================================================
@@ -91,12 +93,16 @@ MockupWindow {
     readonly property bool ultrawide: (Quickshell.env("OUT") || "") === "ultrawide"
     property bool wide: win.ultrawide
     // the shell's global scale: device px per design px (ShellScreen's ScaleRoot; the pill's own)
-    readonly property real shellScale: Math.max(0.5, Number(Quickshell.env("SCALE") || 1))
+    readonly property var autoOn: (/^auto(?:@([0-9.]+))?$/).exec(Quickshell.env("SCALE") || "")
+    readonly property real shellScale: !win.autoOn ? Math.max(0.5, Number(Quickshell.env("SCALE") || 1))
+        : ScaleConfig.autoScale({ width: win.outW, scale: Number(win.autoOn[1] || 1), need: ShellLayout.needed(shellServices.shellConfig.config, win.outName) }, win.barRatio)
     // the bar's and the popups' ratios on the frame (ScaleConfig's range)
     readonly property real barRatio: Math.max(0.5, Math.min(2, Number(Quickshell.env("BAR_RATIO") || 1)))
     readonly property real popupRatio: Math.max(0.5, Math.min(2, Number(Quickshell.env("POPUP_RATIO") || 1)))
-    readonly property int outW: win.wide ? 3440 : 2880
-    readonly property int outH: win.wide ? 1440 : 1620
+    // OUT=<w>x<h>: any other size, on the laptop's connector
+    readonly property var otherSize: (/^(\d+)x(\d+)$/).exec(Quickshell.env("OUT") || "")
+    readonly property int outW: win.otherSize ? Number(win.otherSize[1]) : win.wide ? 3440 : 2880
+    readonly property int outH: win.otherSize ? Number(win.otherSize[2]) : win.wide ? 1440 : 1620
     readonly property string outName: win.wide ? "DP-3" : "eDP-1"
 
     // ---- the services: the mock mode, no layer-shell window ----------------------------------------------------
@@ -433,7 +439,7 @@ MockupWindow {
         property int lengthCentre: 0
         property int lengthRight: 0
         // The zone orders, as JSON arrays of module ids.
-        property string zoneLeft: "[\"power\",\"idle\",\"theme\",\"presets\",\"notes\",\"llm\",\"windowtray\"]"
+        property string zoneLeft: "[\"power\",\"idle\",\"theme\",\"notes\",\"llm\",\"windowtray\"]"
         property string zoneCentre: "[\"weather\",\"clock\",\"stocks\"]"
         property string zoneRight: "[\"player\",\"volume\",\"aerial\",\"bridge\",\"panorama\",\"silicon\",\"update\",\"notifications\"]"
         // Where notes and the LLM open along the left bar: 0 is its top, under the left island.
@@ -514,9 +520,9 @@ MockupWindow {
         layoutKnobs.lengthLeft = own.left || 0;
         layoutKnobs.lengthCentre = own.centre || 0;
         layoutKnobs.lengthRight = own.right || 0;
-        layoutKnobs.zoneLeft = JSON.stringify(c.zones.left);
-        layoutKnobs.zoneCentre = JSON.stringify(c.zones.centre);
-        layoutKnobs.zoneRight = JSON.stringify(c.zones.right);
+        layoutKnobs.zoneLeft = JSON.stringify(c.order.left);
+        layoutKnobs.zoneCentre = JSON.stringify(c.order.centre);
+        layoutKnobs.zoneRight = JSON.stringify(c.order.right);
         layoutKnobs.notesAlong = c.outlets.notes.along;
         layoutKnobs.llmAlong = c.outlets.llm.along;
         for (const k of ["topMode", "centreMode", "lengthLeft", "lengthCentre", "lengthRight", "zoneLeft", "zoneCentre", "zoneRight", "notesAlong", "llmAlong"])
@@ -765,8 +771,8 @@ MockupWindow {
             prop: "zoneLeft",
             group: "Zone order",
             blurb: "JSON arrays of module ids; a module left out comes back in its own zone at the end.",
-            tip: "The left island's modules in order. Ids: power idle theme presets notes llm windowtray weather clock stocks player volume aerial bridge panorama silicon update notifications. The last of this zone that is `windowtray` takes the island's remainder.",
-            val: "[\"power\",\"idle\",\"theme\",\"presets\",\"notes\",\"llm\",\"windowtray\"]",
+            tip: "The left island's modules in order. Ids: power idle theme notes llm windowtray weather clock stocks player volume aerial bridge panorama silicon update notifications. The last of this zone that is `windowtray` takes the island's remainder.",
+            val: "[\"power\",\"idle\",\"theme\",\"notes\",\"llm\",\"windowtray\"]",
             kind: "json",
             shape: "strings"
         },
@@ -812,7 +818,7 @@ MockupWindow {
     ]
 
     // THE LAYOUT'S CONSTANTS: ShellConfig.qml's property defaults, not keys of lares.jsonc. The panel sets them on the mock shell's
-    // ShellConfig as they move, and Save writes them into ShellConfig.qml (the module's own file).
+    // ShellConfig as they move, and they are ShellConfig.qml's (the module's own file).
     readonly property var layoutConsts: [
         {
             label: "ink gap",

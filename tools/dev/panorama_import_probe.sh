@@ -16,7 +16,7 @@
 #             monitors.lua as a note naming the backup, the backup itself, and one `eval dofile(...)`
 #   again     a second run has nothing to do and writes nothing
 #   refuse    a file changed while the plan was shown refuses the whole run, nothing written
-#   binds     `lares binds`: MISSING before the import, ok after
+#   binds     `lares binds`: "-" (the user's own displays) before the import, ok after
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$ROOT/tools/dev/result_lib.sh"
@@ -79,7 +79,7 @@ if [ "$h0" = "$h1" ] && grep -q "KEEP  eDP-1" <<< "$out" && grep -q "DROP  HDMI-
 then ok "dry: the plan shown, nothing written"; else bad "dry: hash $h0 -> $h1, or the plan is not as expected"; fi
 
 # binds before
-[ "$(binds_row)" = MISSING ] && ok "binds: MISSING before the import" || bad "binds: before the import the row reads '$(binds_row)', not MISSING"
+[ "$(binds_row)" = - ] && ok "binds: the user's own displays before the import" || bad "binds: before the import the row reads '$(binds_row)', not -"
 
 # typedno
 fresh; h0=$(tree_hash); out=$(run no 2>&1); h1=$(tree_hash)

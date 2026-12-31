@@ -5,6 +5,8 @@ import QtQuick
 import "../../../common/theme"
 import "../../../common/scroll"
 import "../../../common/components"
+import "../../../common/components/Mix.js" as Mix
+import "../../../common/locale"
 import "PlayerFormat.js" as Fmt
 
 // =============================================================================
@@ -59,7 +61,6 @@ Item {
 
     property color listBoxColor: Theme.listBox
     property color headerBoxColor: Theme.headerBox
-    property color surfaceColor: Theme.surface
     property color bevelColor: Theme.bevel
     property color borderColor: Theme.border
     property color textColor: Theme.textPrimary
@@ -87,6 +88,11 @@ Item {
     readonly property bool _isAlbum: page.kind === "album"
     readonly property var _i: page.info || ({})
     readonly property int _backH: 34
+    // Unified playing stripe drained color (matches PlayerQueue and PlayerLibrary).
+    readonly property color _drainedStripe: Qt.hsla(
+        page.accentColor.hslHue, 0.22,
+        page.listBoxColor.hslLightness
+            + (0.5 - page.listBoxColor.hslLightness) * 0.4732, 1.0)
 
     // Where the page is scrolled to: the host keeps it while the page waits under another.
     property alias scrollY: pageFlick.contentY
@@ -329,7 +335,6 @@ Item {
                         fontPixelSize: 11
                         horizontalPadding: 12
                         minWidth: 56
-                        surfaceColor: page.listBoxColor
                         plateauColor: page.buttonPlateauColor
                         plateauHoverColor: page.buttonPlateauHoverColor
                         bevelColor: page.buttonBevelColor
@@ -370,29 +375,42 @@ Item {
 
                         property real _hov: rowArea.containsMouse && !row._isLabel ? 1 : 0
                         Behavior on _hov { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                        property real _playF: row._current && page.playing ? 1 : 0
+                        Behavior on _playF { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
 
-                        // song: number | title ... length
+                        // Unified playing mark: 3 px rounded accent stripe, drained when paused
+                        // (one mark for the playing song, matching PlayerQueue and PlayerLibrary).
+                        Rectangle {
+                            visible: row._current
+                            x: 0
+                            y: 4
+                            width: 3
+                            height: Math.max(0, row.height - 8)
+                            radius: 1.5
+                            color: Mix.c(page._drainedStripe, page.accentColor, row._playF)
+                        }
+
+                        // song: [stripe] number | title ... length
                         Text {
                             visible: row._isSong
-                            x: 0
-                            width: 26
+                            x: 10
+                            width: 24
                             anchors.verticalCenter: parent.verticalCenter
                             horizontalAlignment: Text.AlignRight
                             text: row._isSong ? (row.modelData.track > 0 ? String(row.modelData.track) : "") : ""
-                            color: row._current ? page.accentColor : page.faintColor
+                            color: page.faintColor
                             font.family: page.fontFamily
                             font.pixelSize: 11
                         }
                         Text {
                             visible: row._isSong
-                            x: 38
-                            width: durText.x - 8 - x
+                            x: 42
+                            width: Math.max(0, durText.x - 8 - x)
                             anchors.verticalCenter: parent.verticalCenter
                             text: row._isSong ? row.modelData.title : ""
-                            color: row._current ? page.accentColor : Qt.tint(page.textColor, Qt.rgba(page.accentColor.r, page.accentColor.g, page.accentColor.b, 0.85 * row._hov))
+                            color: Mix.c(page.textColor, page.accentColor, 0.85 * row._hov)
                             font.family: page.fontFamily
                             font.pixelSize: 13
-                            font.bold: row._current && page.playing
                             elide: Text.ElideRight
                         }
                         Text {
@@ -444,7 +462,7 @@ Item {
                             Text {
                                 width: parent.width
                                 text: !row._isSong && !row._isLabel ? row.modelData.title : ""
-                                color: Qt.tint(page.textColor, Qt.rgba(page.accentColor.r, page.accentColor.g, page.accentColor.b, 0.85 * row._hov))
+                                color: Mix.c(page.textColor, page.accentColor, 0.85 * row._hov)
                                 font.family: page.fontFamily
                                 font.pixelSize: 13
                                 elide: Text.ElideRight
@@ -561,7 +579,7 @@ Item {
         const i = page._i;
         const parts = [];
         if (page._isAlbum) {
-            if (i.date) parts.push(Fmt.dateText(i.date));
+            if (i.date) parts.push(Fmt.dateText(i.date, Notation.style));
             else if (i.year > 0) parts.push(String(i.year));
         }
         if (i.genre) parts.push(i.genre);
@@ -576,7 +594,8 @@ Item {
             if (n > 0) parts.push(Fmt.plural(n, "song"));
             if (i.discs > 1) parts.push(Fmt.plural(i.discs, "disc"));
         } else {
-            parts.push(Fmt.plural((i.albums || []).length, "album"));
+            const na = (i.albums || []).length;
+            if (na > 0) parts.push(Fmt.plural(na, "album"));
             if (i.songCount > 0) parts.push(Fmt.plural(i.songCount, "song"));
         }
         const d = Fmt.long(i.duration);
@@ -621,6 +640,14 @@ Item {
                 const dl = Fmt.long(a.duration);
                 if (dl) sub.push(dl);
                 out.push({ k: "album", albumArtist: a.albumArtist, album: a.album, title: a.album, sub: sub.join(" · "), coverUrl: a.coverUrl || "" });
+            }
+            const songs = i.songs || [];
+            if (songs.length > 0) {
+                if (albums.length > 0) out.push({ k: "label", text: "Tracks" });
+                for (let j = 0; j < songs.length; j++) {
+                    const s = songs[j];
+                    out.push({ k: "song", file: s.file, title: s.title || s.file, track: albums.length > 0 ? 0 : (j + 1), duration: s.duration || 0 });
+                }
             }
         }
         return out;

@@ -432,10 +432,12 @@ function codesCaption(it) {
 function layout(sections, g) {
     var inner = Math.max(1, g.width - 2 * g.pad);
     var rows = [];
+    var tileRows = [];
     var flat = [];
     var rowOf = [];
     var secY = {};
     var secCols = {};
+    var secFirst = {};
     var y = g.padTop;
     var maxCols = 1;
     var minRowH = 1e9;
@@ -450,6 +452,7 @@ function layout(sections, g) {
         maxCols = Math.max(maxCols, cols);
         secCols[sec.id] = cols;
         secY[sec.id] = y;
+        secFirst[sec.id] = flat.length;
         if (sec.label !== "") {
             rows.push({ kind: "head", y: y, h: g.headH, label: sec.label, sec: sec.id });
             minRowH = Math.min(minRowH, g.headH);
@@ -457,7 +460,8 @@ function layout(sections, g) {
         }
         for (var i = 0; i < sec.items.length; i += cols) {
             var n = Math.min(cols, sec.items.length - i);
-            rows.push({ kind: "tiles", y: y, h: p.h, sec: sec.id, profile: sec.profile, start: flat.length, n: n, cols: cols });
+            rows.push({ kind: "tiles", y: y, h: p.h, sec: sec.id, profile: sec.profile, start: flat.length, n: n, cols: cols, tileIdx: tileRows.length });
+            tileRows.push(rows.length - 1);
             for (var c = 0; c < n; c++) {
                 flat.push(sec.items[i + c]);
                 rowOf.push(rows.length - 1);
@@ -468,10 +472,12 @@ function layout(sections, g) {
     }
     return {
         rows: rows,
+        tileRows: tileRows,
         flat: flat,
         rowOf: rowOf,
         secY: secY,
         secCols: secCols,
+        secFirst: secFirst,
         height: y + g.padBottom,
         inner: inner,
         pad: g.pad,
@@ -527,17 +533,8 @@ function move(L, i, dRow, dCol) {
     var ri = L.rowOf[i];
     var r = L.rows[ri];
     var col = i - r.start;
-    var tileRows = [];
-    var at = 0;
-    for (var k = 0; k < L.rows.length; k++) {
-        if (L.rows[k].kind === "tiles") {
-            if (k === ri)
-                at = tileRows.length;
-            tileRows.push(k);
-        }
-    }
-    var to = Math.max(0, Math.min(tileRows.length - 1, at + dRow));
-    var t = L.rows[tileRows[to]];
+    var to = Math.max(0, Math.min(L.tileRows.length - 1, r.tileIdx + dRow));
+    var t = L.rows[L.tileRows[to]];
     return t.start + Math.min(col, t.n - 1);
 }
 

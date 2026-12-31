@@ -13,7 +13,7 @@ import "modules/idle/SoftRules.js" as Rules
 // tools/dev/qml/sleep_dim_probe.qml -- an idle SUSPEND after SoftIdle's dimming gives back the brightness the panel had BEFORE the dimming
 // (feedback/general.md "Screen brightness after resume from idle suspend"). tools/dev/sleep_dim_probe.sh runs it in a sandbox copy with
 // stubs: a `brightnessctl` over a fake backlight directory (FAKE: brightness / max_brightness) and a brightness script whose --resume is
-// the user's (the state file read, set, removed). Nothing of the machine is read or written; the delay inhibitor is `echo held; sleep`.
+// the user's (the state file read, set, removed; it says it ran), which is not there in the first cases. Nothing of the machine is read or written; the delay inhibitor is `echo held; sleep`.
 //
 // The pieces are the REAL ones, live, in the shell's own wiring (IdleService hands SleepFade's settings to both and listens to it):
 // SoftIdle (its dim and deep steps and its --resume run the stub programs; `setIdle()` stands for the compositor's idle monitors) and
@@ -33,6 +33,8 @@ Window {
     readonly property string stateFile: Quickshell.env("STATE") || ""
     readonly property string stubs: Quickshell.env("STUBS") || ""
     readonly property int full: 400
+    // no script at first (a machine that has none: the shell gives the brightness back itself), then the user's
+    property string script: win.stubs + "/none.sh"
 
     property int fails: 0
     property int checks: 0
@@ -79,6 +81,11 @@ Window {
         writer.command = ["bash", "-c", "echo " + v + " > \"$1\"", "w", win.fake + "/brightness"];
         writer.running = true;
     }
+    // a brightness key while the steps run: the stub puts it in at its next call
+    function pressKey(v: int): void {
+        writer.command = ["bash", "-c", "echo " + v + " > \"$1.new\" && mv \"$1.new\" \"$1\"", "w", win.fake + "/key"];
+        writer.running = true;
+    }
     FileView {
         id: devicesFile
         path: win.fake + "/devices"
@@ -90,6 +97,16 @@ Window {
         devicesFile.reload();
         return String(devicesFile.text()).split("\n").filter(l => l !== "").map(l => l.split(" ")[0]);
     }
+    FileView {
+        id: callsFile
+        path: win.fake + "/calls"
+        blockAllReads: true
+        printErrors: false
+    }
+    function scriptRuns(): int {
+        callsFile.reload();
+        return String(callsFile.text()).split("\n").filter(l => l === "script").length;
+    }
     function dropState(): void {
         writer.command = ["rm", "-f", win.stateFile];
         writer.running = true;
@@ -98,9 +115,10 @@ Window {
     // ---- the pieces ---------------------------------------------------------------------------------------------------------
     readonly property var settings: Cfg.parse({
         stateFile: win.stateFile,
-        script: win.stubs + "/brightness.sh",
+        script: win.script,
         brightnessctl: win.stubs + "/brightnessctl",
         sleepFadeTime: 0.6,
+        dimAfter: 0, deepAfter: 0,  // the probe drives setIdle() itself
         awayAfter: 0
     }, "/nonexistent")
 
@@ -134,6 +152,8 @@ Window {
         windows: false
         settings: win.settings
         watcher: fakeWatcher
+        guardClock: win.fake + "/clock"
+        wakeWaitMs: 500
         marginMs: 100
         capCommand: ["echo", "t 1500000"]
         inhibitCommand: ["sh", "-c", "echo held; exec sleep infinity"]
@@ -152,7 +172,7 @@ Window {
     property int at: -1
     property int ticks: 0
     property bool acted: false
-    property int mark: 0
+    property real guardAt: 0
     property int dimmedPanel: -1
 
     // the monitors report dimAfter, deepAfter; the panel is deep (a quarter of full on the default curve)
@@ -178,6 +198,32 @@ Window {
             { act: () => { fakeWatcher.resumed(); }, cond: () => fade.phase === "rest" }
         ];
     }
+    // Let the real watchdog run before logind's signal. Advance only its fake sleep offset.
+    function guardAnswer(): string {
+        const answer = fade.log.find(e => e.at >= win.guardAt && e.event === "guard" && e.result.startsWith("slept "));
+        return answer ? answer.result : "";
+    }
+    function guardWake(offset: int, failure: string): var {
+        return [
+            { act: () => { fade.stuckS = 1; }, wait: 1 },
+            ...win.dimDeep(),
+            ...win.sleep(),
+            { act: () => {
+                  win.guardAt = Date.now();
+                  writer.command = ["bash", "-c", '[ -z "$2" ] || touch "$1/fail-$2"; echo "$3" > "$1/clock"', "w", win.fake, failure, String(offset)];
+                  writer.running = true;
+              }, cond: () => win.guardAnswer() !== "",
+              then: () => {
+                  fade.stuckS = 20;
+                  if (failure === "") {
+                      win.check("the watchdog itself restored the panel", win.guardAnswer() === "slept restored " + win.full && win.panel() === win.full, win.guardAnswer());
+                  } else {
+                      win.check("guard " + failure + " failure leaves the dark panel and saved level for resume",
+                          win.guardAnswer() === "slept fail" && fade.phase === "asleep" && fade.backlightOurs && win.panel() === 0 && win.saved() === win.full, fade.phase + " panel " + win.panel());
+                  }
+              } }
+        ];
+    }
     // after a give-back: the panel, the rules' level and the state file agree
     function agree(tag: string, want: int): void {
         win.check(tag + "the climb lands on " + want + " (what the panel was before the dimming)", win.panel() === want, String(win.panel()));
@@ -186,7 +232,7 @@ Window {
     // and the next idleness dims from that value, saving it (not the dimmed one)
     function nextDim(tag: string, want: int): var {
         return [
-            { act: () => { win.mark = soft.log.length; soft.setIdle(true, false); }, cond: () => soft.level === 1,
+            { act: () => { soft.setIdle(true, false); }, cond: () => soft.level === 1,
               then: () => win.check(tag + "the next dim saves " + want + " and dims from it (no second step, no stale level)", win.saved() === want && win.panel() < want && win.panel() > 0, "saved " + win.saved() + " panel " + win.panel()) },
             { act: () => { soft.setIdle(false, false); }, cond: () => soft.level === 0,
               then: () => win.check(tag + "... and the first input gives " + want + " back", win.panel() === want && win.saved() === -1, win.panel() + " saved " + win.saved()) }
@@ -203,12 +249,37 @@ Window {
               // a rule that names no device would only time out the steps below, minutes later: end the run here
               if (win.fails > 0) { win.finish(); win.at = win.seq.length; }
           } },
+        // ----- no brightness script: a dim an earlier run left (the runner's state file says 333) and one of our own are given back all the same
+        { act: () => {}, cond: () => win.panel() === 333 && win.saved() === -1,
+          then: () => win.check("no script: a dim left by an earlier run is given back at start", win.panel() === 333, String(win.panel())) },
+        ...win.dimDeep(),
+        { act: () => { soft.setIdle(false, false); }, cond: () => soft.level === 0,
+          then: () => win.check("no script: the first input gives the full value back, by the shell itself", win.panel() === win.full && win.saved() === -1 && win.scriptRuns() === 0, win.panel() + " saved " + win.saved()) },
+        { act: () => { win.script = win.stubs + "/brightness.sh"; }, wait: 3 },
         // ----- THE USER'S CASE: dim, deep, hypridle's suspend, nobody touches anything before the climb
         ...win.dimDeep(),
         ...win.sleep(),
         ...win.wake(),
         { act: () => {}, wait: 8, then: () => win.agree("silent monitors: ", win.full) },
         ...win.nextDim("silent monitors: ", win.full),
+
+        // The guard woke first but could not restore. The real signal follows, or goes missing.
+        ...win.guardWake(10, "set"),
+        ...win.wake(),
+        { act: () => {}, wait: 8, then: () => win.agree("failed guard: ", win.full) },
+        ...win.guardWake(20, "g"),
+        { act: () => {}, cond: () => fade.phase === "rest" },
+        { act: () => {}, wait: 8, then: () => win.agree("missed signal: ", win.full) },
+        ...win.guardWake(30, "set"),
+        { act: () => { win.setPanel(250); }, cond: () => fade.phase === "rest",
+          then: () => win.check("a brightness key before the watchdog retry wins", win.panel() === 250 && soft.level === 0 && win.saved() === -1, String(win.panel())) },
+        ...win.guardWake(40, ""),
+        ...win.wake(),
+        { act: () => {}, wait: 8, then: () => {
+              const wakes = fade.log.filter(e => e.at >= win.guardAt && e.event === "resume");
+              win.check("a late resume signal does not start a second wake", wakes.length === 1 && wakes[0].result === "guard", JSON.stringify(wakes));
+              win.agree("successful guard: ", win.full);
+          } },
 
         // ----- the key that woke the machine reaches SoftIdle first: its --resume gives the full value while the panel is dark
         ...win.dimDeep(),
@@ -227,7 +298,7 @@ Window {
         ...win.dimDeep(),
         ...win.sleep(),
         { act: () => { fakeWatcher.resumed(); }, cond: () => fade.phase === "rising" && win.panel() > 0 },
-        { act: () => { win.setPanel(250); }, cond: () => fade.phase === "rest",
+        { act: () => { win.pressKey(250); }, cond: () => fade.phase === "rest",
           then: () => {
               win.check("a key during the climb wins: the panel stays where the key put it", win.panel() === 250, String(win.panel()));
               win.check("... and SoftIdle holds no saved value for it (level 0, no state file)", soft.level === 0 && win.saved() === -1, "level " + soft.level + " saved " + win.saved());
@@ -242,7 +313,10 @@ Window {
         // ----- no suspend at all: the dimming gives the brightness back at the first input (as it always did)
         ...win.dimDeep(),
         { act: () => { soft.setIdle(false, false); }, cond: () => soft.level === 0,
-          then: () => win.check("no suspend: the first input gives the full value back", win.panel() === win.full && win.saved() === -1, win.panel() + " saved " + win.saved()) },
+          then: () => {
+              win.check("no suspend: the first input gives the full value back", win.panel() === win.full && win.saved() === -1, win.panel() + " saved " + win.saved());
+              win.check("where the script exists, it is the one that gives back", win.scriptRuns() > 0, String(win.scriptRuns()));
+          } },
 
         // ----- the shell's wiring: IdleService hands the sleep fade's give-back to SoftIdle
         { act: () => {}, wait: 2, then: () => {

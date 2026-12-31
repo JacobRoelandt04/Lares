@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Window
 import Quickshell
 import Quickshell.Io
 
@@ -36,11 +35,8 @@ import "modules/common/system/PackageJobRules.js" as PkRules
 //
 // ShellServices in mock mode is the whole wiring (the Bindings of ShellServices.qml); nothing is held, nothing of the desktop is read.
 // Prints `ICAUSE ok|FAIL <check>` and `ICAUSE RESULT PASS|FAIL (<n>/<n> checks)`.
-Window {
+ShellRoot {
     id: win
-    visible: true
-    width: 80
-    height: 40
 
     property int fails: 0
     property int checks: 0
@@ -180,6 +176,10 @@ Window {
             [w("pacman", ["pacman", "-Syu"]), w("pacman", ["pacman", "-S", "foo", "bar"]), w("pacman", ["pacman", "-U", "/tmp/foo-1-1-x86_64.pkg.tar.zst"])].join(" | "));
         win.check("a bare yay is an update (yay -Syu); yay's own --sudo value is no package", w("yay", ["yay"]) === "Updating packages (yay)"
             && w("yay", ["yay", "--sudo", "/h/sudo-askpass", "-Syu", "--sudoloop"]) === "Updating packages (yay)", w("yay", ["yay", "--sudo", "/h/sudo-askpass", "-Syu"]));
+        const d = (comm, argv) => PkRules.jobs({ lock: false, others: false, procs: [Object.assign(win._pr(700, comm, argv, [1000]), { db: true })] }, [], false).map(x => x.what).join();
+        const said = [d("apt-get", ["apt-get", "-y", "install", "foo"]), d("dnf", ["dnf", "upgrade", "--refresh"]), d("unattended-upgr", ["/usr/bin/python3", "/usr/bin/unattended-upgrade"]),
+            d("rpm", ["rpm", "--root", "/", "-e", "foo"]), d("packagekitd", ["/usr/libexec/packagekitd"])];
+        win.check("a holder of dpkg's or rpm's database is a job, in its verb's words", said.join(" | ") === "Installing packages (apt-get) | Updating packages (dnf) | Updating packages (unattended-upgr) | Removing packages (rpm) | Installing packages (packagekitd)", said.join(" | "));
         const chk = { lock: true, others: false, procs: [
             win._pr(800, "pacman", ["fakeroot", "--", "pacman", "-Sy", "--config", "/tmp/c.conf", "--dbpath", "/tmp/checkup-db-1000/", "--logfile", "/dev/null"], [790]),
             win._pr(801, "pacman", ["pacman", "-Qu", "--dbpath", "/tmp/checkup-db-1000/"], [790]),
@@ -224,6 +224,8 @@ Window {
     readonly property string pkFns: 'P=$1; shift; mk() { pid=$1; comm=$2; ppid=$3; cwd=$4; shift 4; d=$P/proc/$pid; mkdir -p "$d"; echo "$comm" > "$d/comm"; '
         + 'printf "%s\\0" "$@" > "$d/cmdline"; echo "$pid ($comm) S $ppid 0 0 0" > "$d/stat"; if [ "$cwd" != - ]; then ln -sfn "$cwd" "$d/cwd"; fi; }; '
         + 'rmp() { rm -rf "$P/proc/$1"; }; '
+        // held <pid> <file> READ|WRITE [->]: the line the kernel's /proc/locks has for it, instead of the pid's line before
+        + 'held() { i=$(stat -c %i "$P/$2"); { grep -v " $1 00" "$P/locks" 2> /dev/null; echo "1: ${4:-}POSIX  ADVISORY  $3 $1 00:1b:$i 0 EOF"; } > "$P/locks.n"; mv "$P/locks.n" "$P/locks"; }; '
     function pkProc(script: string): void {
         ops.command = ["bash", "-c", win.pkFns + script, "bash", win.pk];
         ops.running = true;
@@ -371,6 +373,18 @@ Window {
         { name: "the debounce is shortened for the probe", act: () => { win.idle.auto.onMs = 250; win.idle.auto.offMs = 700; }, ms: 10 },
 
         // ---- the screen share
+        { name: "the shell's TV cast needs no portal or recorder event", act: () => {
+            services.panorama.castConfig = true;
+            services.cast.scanMs = 20;
+            services.cast.stepMs = 20;
+            services.cast.stopMs = 20;
+            services.cast.scan();
+        }, until: () => services.panorama.castDevices.length > 0, within: 1000, detail: () => services.panorama.castPhase },
+        { name: "a TV cast holds the toasts while streaming", act: () => { services.panorama.castStart(services.panorama.castDevices.find(d => d.capable).id); },
+          until: () => services.panorama.castPhase === "streaming" && win.share.active && services.notifications.holdReason === "screencast",
+          within: 2500, detail: () => services.panorama.castPhase + " / " + services.notifications.holdReason },
+        { name: "stopping the TV releases the hold", act: () => { services.panorama.castStop(); },
+          until: () => !win.share.active && !services.notifications.holds.screencast && win.idle.mode === "off", within: 2500, detail: () => services.panorama.castPhase },
         { name: "a share is read by the shell's ONE watcher: the toasts' holds use it", act: () => { win.share.castNodes = 1; }, until: () => services.notifications.holds.screencast === true && services.notifications.holdReason === "screencast", within: 600,
           detail: () => "screencast " + services.notifications.holds.screencast + " reason " + services.notifications.holdReason },
         { name: "the holds read the SAME watcher (no second reader)", after: 10, check: () => services.notifications.holds.share === win.share && services.notifications.holds.castNodes === 1, detail: () => "" },
@@ -428,7 +442,7 @@ Window {
         // ---- package jobs: pkgjobs.py against a fake /proc and a fake lock file in PK_DIR
         { name: "(the package watcher is pointed at the fake /proc, the minimum age shortened to 800 ms)", act: () => {
             win.pkProc('mkdir -p "$P/proc"; : > "$P/db.lck"');
-            win.pj.procRoot = win.pk + "/proc"; win.pj.lockPath = win.pk + "/db.lck"; win.pj.intervalS = 0.1; win.pj.minAgeMs = 800; win.pj.gapMs = 500;
+            win.pj.procRoot = win.pk + "/proc"; win.pj.lockPath = win.pk + "/db.lck"; win.pj.dbLocks = win.pk + "/lock-frontend:" + win.pk + "/lock"; win.pj.locksPath = win.pk + "/locks"; win.pj.intervalS = 0.1; win.pj.minAgeMs = 800; win.pj.gapMs = 500;
             win.pj.ownPid = 0; win.pj.ownRun = false; }, ms: 200 },
         { name: "(the scanner starts)", act: () => { win.pj.watch = true; }, ms: 700 },
         { name: "a stale lock with no process holds nothing", after: 1300, check: () => !win.pj.active && win.pj.jobs.length === 0 && win.idle.mode === "off", detail: () => JSON.stringify(win.pj.jobs) + " " + win.idle.mode },
@@ -451,6 +465,18 @@ Window {
         { name: "a pacman transaction counts after the minimum age, in the command's words", act: () => win.pkProc('mk 520 pacman 400 - pacman -Syu; : > "$P/db.lck"'),
           until: () => win.pj.active && win.pj.what === "Updating packages (pacman)", within: 2200, detail: () => "active " + win.pj.active + " what '" + win.pj.what + "'" },
         { name: "(it ends)", act: () => win.pkProc('rmp 520; rm -f "$P/db.lck"'), until: () => win.idle.mode === "off", within: 3000, detail: () => win.idle.mode },
+
+        // apt, dnf, zypper: the database's file is always there; its write lock is the transaction, whoever has it
+        { name: "dpkg's lock file with nobody's lock on it, or a read lock, is no job",
+          act: () => win.pkProc('mk 540 apt-get 400 - apt-get upgrade; : > "$P/lock-frontend"; : > "$P/lock"; held 540 lock-frontend READ'),
+          after: 1300, check: () => !win.pj.active && win.pj.jobs.length === 0, detail: () => JSON.stringify(win.pj.jobs) },
+        { name: "a lock that is only waited for is no job either", act: () => win.pkProc('held 540 lock-frontend WRITE "-> "'),
+          after: 1000, check: () => !win.pj.active && win.pj.jobs.length === 0, detail: () => JSON.stringify(win.pj.jobs) },
+        { name: "whoever holds it counts, once with the dpkg it started, in the verb's words",
+          act: () => win.pkProc('mk 541 dpkg 540 - dpkg --unpack a.deb; held 540 lock-frontend WRITE; held 541 lock WRITE'),
+          until: () => win.pj.active && win.pj.jobs.length === 1 && win.pj.what === "Updating packages (apt-get)", within: 2200,
+          detail: () => "active " + win.pj.active + " " + JSON.stringify(win.pj.jobs) },
+        { name: "(it ends)", act: () => win.pkProc('rm -f "$P/locks"; rmp 540; rmp 541'), until: () => win.idle.mode === "off", within: 3000, detail: () => win.idle.mode },
 
         // ---- the shell's own update keeps its own cause
         { name: "the shell's own update: its tree (the supervisor's pid among the ancestors) keeps the update's cause and words",

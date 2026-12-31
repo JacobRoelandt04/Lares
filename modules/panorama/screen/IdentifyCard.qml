@@ -51,11 +51,9 @@ Item {
         baseRadius: root.style.cardRadius
         bevelWidth: 1.5
         shadowWidth: 5
-        surfaceColor: Theme.surface
         backgroundColor: Theme.buttonPlateau
         bevelColor: Theme.buttonBevel
         shadowColor: Theme.buttonShadow
-        shadowToAlpha: true
         Column {
             anchors.centerIn: parent
             spacing: 6

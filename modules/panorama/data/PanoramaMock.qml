@@ -114,42 +114,36 @@ Item {
     readonly property bool castMirrored: castKeeper.virtual
     readonly property string castDisplayName: castKeeper.virtual ? Staging.CAST_STANDIN : castKeeper.outputName
     function castSetMirror(on: bool): void {
-        const ident = castKeeper.identity, S = root._S;
-        if (ident === "" || root.castDisplayName === "" || !root.plan || !Eng.internalOf(S))
-            return;
-        const d = Staging.castSetup(S.data, root.plan, ident, Eng.autoName(S, M.labels(S.outs)), Math.floor(root._now() / 1000), sp => {
-            sp.mirror = on === true;
-            sp.enabled = true;
-        });
-        if (d === null)
+        if (root.castDisplayName === "" || !Eng.internalOf(root._S))
             return;
         root.discard();
-        S.data = d;
-        root._say("mirror " + ident + " " + (on === true));
-        Eng.apply(S, root._now(), "mirror");
-        root._refresh();
+        root.castSave(root.castActiveDevice, null, on);
     }
     function castStop(): void {
         castKeeper.stop();
     }
     function castQualityOf(name: string): var {
         const sp = root.plan ? root.plan.specs[name] : null;
-        return Staging.castQuality(sp && sp.cast ? sp.cast : {}, root.settings.castQuality);
+        return Staging.castQuality(sp && sp.cast, root.castActiveDevice === "moonlight" ? Staging.MOONLIGHT_QUALITY : root.settings.castQuality);
     }
     function castApplyQuality(q: var): void {
-        const name = root.castDisplayName, ident = castKeeper.identity, S = root._S;
-        if (name === "" || ident === "" || !root.plan)
-            return;
-        const d = Staging.castSetup(S.data, root.plan, ident, Eng.autoName(S, M.labels(S.outs)), Math.floor(root._now() / 1000), sp => {
-            sp.cast = { res: q.res, fps: q.fps, bitrate: q.bitrate, audio: q.audio !== false };
-        });
-        if (d === null)
-            return;
-        S.data = d;
-        root._say("quality " + ident + " " + JSON.stringify(q));
-        Eng.apply(S, root._now(), "quality");
+        if (root.castDisplayName !== "" && root.castSave(root.castActiveDevice, q, null))
+            castKeeper.applyQuality(q);
+    }
+
+    // Before connection this writes only the future setup. Its display appears on an explicit cast click.
+    function castSave(device: string, q: var, mirror: var): bool {
+        if (!device || !root.castEnabled)
+            return false;
+        const id = "cast:" + device, label = root.castNameOf(id) || "TV";
+        const title = Eng.autoName(root._S, M.labels(root._S.outs)) + (root.castActive && device === root.castActiveDevice ? "" : " + " + label);
+        const d = Staging.saveCast(root._S.data, root._S.outs, id, label, title, Math.floor(root._now() / 1000), q, mirror);
+        if (!d)
+            return false;
+        root._S.data = d;
+        Eng.apply(root._S, root._now(), "cast settings");
         root._refresh();
-        castKeeper.applyQuality(q);
+        return true;
     }
 
     readonly property alias castKeeper: castKeeper
@@ -165,7 +159,7 @@ Item {
         outputs: root._outs
         castMap: root._castMap
         plan: root.plan
-        storedFor: ident => Staging.castStored(root._S.outs.filter(o => o.standIn !== true), root._S.data, ident)
+        storedFor: ident => Staging.castStored(root._outs, root._S.data, ident)
         // a cast that mirrors has no output: the TV's stand-in joins (and leaves) the fake compositor's list
         onVirtualChanged: {
             const S = root._S;

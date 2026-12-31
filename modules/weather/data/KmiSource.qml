@@ -25,7 +25,8 @@ import Quickshell.Io
 // repointed). The cache paints first; the fetch is scheduled for
 // when the cache turns everyMs old (now, when it is missing), then every
 // everyMs, retryMs after a failure. refresh() fetches now (the popup's
-// nowcast cadence). Not wanted (`wanted` false): no request, `forecasts` null.
+// nowcast cadence). Not wanted (`wanted` false: switched off, or a place that
+// is not in Belgium): no request, `forecasts` null.
 // =============================================================================
 Item {
     id: root
@@ -33,7 +34,7 @@ Item {
     // ---- Inputs ------------------------------------------------------------
     property var lat: null
     property var lon: null
-    property bool wanted: true             // config.sources.kmi.enabled
+    property bool wanted: true             // the service: switched on, and a place in Belgium
     property bool active: false            // the service: the cache directory exists
     property int everyMs: 15 * 60000
     property int retryMs: 2 * 60000
@@ -52,6 +53,7 @@ Item {
     property string lastError: ""
     property real fetchedAtMs: 0           // savedAtMs of what `forecasts` holds (cache or live)
     property bool fromCache: false
+    property bool settled: true            // the place's cache has answered (or there is nothing to ask)
     signal fetched()
     signal failed(string error)
 
@@ -100,6 +102,7 @@ Item {
         if (root._jsonView) { root._jsonView.destroy(); root._jsonView = null; }
         if (root._svgView) { root._svgView.destroy(); root._svgView = null; }
         root.forecasts = null; root.pollenSvg = ""; root.fetchedAtMs = 0; root.fromCache = false;
+        root.settled = root.place === "";
         if (root.place === "") return;
         const base = root.cacheDir + "/kmi-" + root.place;
         root._jsonView = cacheComp.createObject(root, { path: base + ".json", kind: "json", gen: root._gen });
@@ -120,11 +123,13 @@ Item {
             root.fetchedAtMs = obj.savedAtMs;
             root.forecasts = obj.forecasts;
         }
+        root.settled = true;
         root.schedule(obj.savedAtMs + root.everyMs - Date.now());
     }
 
     function _cacheMissing(cv) {
         if (cv.gen !== root._gen || cv.kind !== "json") return;
+        root.settled = true;
         root.schedule(0);
     }
 

@@ -8,26 +8,25 @@ import "../system"
 // =============================================================================
 // MockupStore -- the file side of a mockup's control panel.
 //
-// "Save" does two things with the modified values, in one process
-// (tools/dev/mockup_promote.py save):
-//   - it writes the MODULE: for each row it finds where the module ships that
-//     default and writes it there (the module's own declaration, or -- for a
-//     component other modules share -- the module's own use of it), refusing
-//     what would break (a binding default, a sentinel, a colour literal over a
-//     theme token, a protected module). The files it wrote are committed, and
-//     the running shell follows, through tools/shell/lares apply --commit.
-//     The user's idea (PLAN.md answer 21): the mockups retire as the settings
-//     panels of their modules; tweak with live feedback, press Save, done.
-//   - it hands the same values to tools/dev/mockup_save_defaults.py, which rewrites
-//     the matching `val:` literals in the mockup file and reports each one; what
-//     it reports as written becomes the in-memory default too, so the * marks
-//     clear without a restart. This half has always been Save to mockup.
-// Nothing writes the module from a COPY of the config (tools/dev/sandbox.sh): its
-// files are the repo's, so `moduleBlock` says why and only the mockup's val: is
-// written (it lands in the repo through MOCKUP_REPO, as before).
+// "Save" keeps the modified values beside the user's config, in
+// config/looks.json (tools/lib/looks.py), through tools/dev/mockup_promote.py
+// save. git does not see that folder, so a Save never stands in the way of the
+// next `git pull`. The script finds where the module ships each value (its own
+// declaration, or -- for a component other modules share -- the module's own
+// use of it) and refuses what would break (a binding default, a sentinel, a
+// colour literal over a theme token, a protected module): such a row is kept
+// too, and only the mockup shows it. Then `lares looks apply` makes the
+// deployed copy again with the values laid over it, and the shell restarts on
+// it. No source file changes: `lares looks ship <module>` is the command that
+// turns the values into a commit.
 //
-// A value goes into both in the form its entry holds it: a number as a
-// number, a colour as "#RRGGBB", a bool as `val: true` / JSON `true`.
+// A mockup a person opens shows the kept values (`loadLooks`), and they are
+// what the * marks and Reset compare against. A scripted run (a grab, a probe)
+// shows the `val:` entries, so its picture does not depend on whose machine it
+// is on; MOCKUP_LOOKS names a file for one that wants it.
+//
+// A value is kept in the form its entry holds it: a number as a
+// number, a colour as "#RRGGBB", a bool as JSON `true`.
 //
 // Profiles are one JSON file each under `profileDir`, in the same
 // {listId: {prop: value}} shape the save script takes
@@ -45,7 +44,7 @@ Scope {
     id: store
 
     property MockupRegistry registry: null
-    // Absolute path of the file whose `val:` entries a save rewrites.
+    // Absolute path of the mockup's own file: its rows are read from it.
     property string mockupFile: ""
     // Directory the profile JSON files live in.
     property string profileDir: ""
@@ -56,14 +55,11 @@ Scope {
     // One line for the strip: what the last Save did to the module (files, commit, refusals)
     property string saveSummary: ""
     property bool saveSummaryBad: false
-    // WHERE A SAVE WOULD GO, PROVEN BEFORE THE BUTTON IS DRAWN. `mockupFile`
-    // is derived from `moduleId` unless the mockup says otherwise, so a file
-    // whose name is not mockups/<moduleId>.qml wrote its defaults into a path
-    // that does not exist -- silently, because the failure surfaced only in
-    // `saveStatus`, which is rendered on the Profiles tab and not beside the
-    // button (round 16: three of the framework's own mockups were doing it,
-    // this module's among them). `blockLoading` because the answer is wanted
-    // in the same frame as the button.
+    // THE MOCKUP'S FILE, PROVEN BEFORE THE BUTTON IS DRAWN. `mockupFile` is
+    // derived from `moduleId` unless the mockup says otherwise, and a deploy
+    // finds the kept values' rows by that file's name: with a wrong one they
+    // would be kept and never reach the shell. `blockLoading` because the
+    // answer is wanted in the same frame as the button.
     readonly property bool mockupFileFound: store._probeText.length > 0
     property string _probeText: ""
     function _probe() {
@@ -77,7 +73,7 @@ Scope {
         blockLoading: true
         printErrors: false
         // A FileView does NOT load again when its path is repointed, and this
-        // one is pointed once the window has resolved PANEL_MOCKUP_PATH.
+        // one is pointed once the window has resolved MOCKUP_REPO.
         onPathChanged: { reload(); store._probe(); }
         onLoaded: store._probe()
         onTextChanged: store._probe()
@@ -85,18 +81,42 @@ Scope {
     Component.onCompleted: store._probe()
     readonly property bool saving: saveProc.running
 
-    // ---- the module side of Save ----------------------------------------------
-    // The tree whose module files Save writes (MockupWindow.repoDir), the mockup's path in it, the module's
-    // name (what the commit is titled with), and why the module is NOT written from here ("" = it is).
+    // ---- where a Save goes ------------------------------------------------------
+    // The tree the mockup belongs to (MockupWindow.repoDir), the mockup's path in it, the file the values are
+    // kept in, and why the deployed shell is NOT asked to follow from here ("" = it is).
     property string repoDir: ""
     property string mockupRel: ""
-    property string moduleId: ""
-    property string moduleBlock: ""
-    // The panel's self-test: the module is planned and reported, nothing of it written.
-    property bool moduleDry: false
+    property string looksFile: ""
+    property string shellBlock: ""
     // tools/shell/lares; "" = <repoDir>/tools/shell/lares. A probe names its stub.
     property string lares: ""
     property var _pendingSave: ({})
+    // The mockup's name in the file: its own file's (tools/lib/looks.py).
+    readonly property string looksName: store.mockupFile.replace(/^.*\//, "").replace(/\.qml$/, "")
+
+    FileView {
+        id: looksView
+        path: store.looksFile
+        blockLoading: true
+        printErrors: false
+    }
+    // The kept values into the mockup, as what is saved: no * on them, and Reset goes back to them.
+    function loadLooks() {
+        const text = looksView.text();
+        if (!text || !store.registry)
+            return;
+        try {
+            const mine = (JSON.parse(text) || {})[store.looksName];
+            if (!mine || typeof mine.values !== "object")
+                return;
+            store.registry.applyValues(mine.values);
+            store.registry.adoptDefaults(mine.values);
+            store.registry.pickShared(mine.shared || []);
+        } catch (e) {
+            store.saveSummary = store.looksFile + " is not used: " + e;
+            store.saveSummaryBad = true;
+        }
+    }
 
     Process {
         id: saveProc
@@ -123,17 +143,15 @@ Scope {
         // launch): registry.savedIds().
         const changes = store.registry.collect(store.registry.savedIds(), true);
         if (Object.keys(changes).length === 0) {
-            store.saveStatus = "nothing to save: no value of the mockup's own differs from its val:";
+            store.saveStatus = "nothing to save: no value of the mockup's own differs from the saved one";
             store.saveSummary = "";
             return;
         }
         store._pendingSave = changes;
         const args = ["python3", store.scriptsDir + "/mockup_promote.py", "save", store.mockupRel !== "" ? store.mockupRel : store.mockupFile,
-                      JSON.stringify(changes), "--root", store.repoDir !== "" ? store.repoDir : RepoRoot.dir, "--mockup-file", store.mockupFile];
-        if (store.moduleBlock !== "")
-            args.push("--no-module", store.moduleBlock);
-        else if (store.moduleDry)
-            args.push("--module-dry");
+                      JSON.stringify(changes), "--root", store.repoDir !== "" ? store.repoDir : RepoRoot.dir, "--looks", store.looksFile];
+        if (store.shellBlock !== "")
+            args.push("--no-shell", store.shellBlock);
         const picks = store.registry.sharedKeys(changes);
         if (picks.length > 0)
             args.push("--shared", picks.join(","));
@@ -147,12 +165,11 @@ Scope {
     function _saveDone() {
         const out = saveOut.text.trim();
         const err = saveErr.text.trim();
-        // Adopt exactly what the script wrote (or found already there), so a
-        // prop it skipped keeps its * and its old default.
+        // Adopt exactly what the script kept, so a prop it did not keeps its * and its old default.
         const adopted = {};
         const lines = out.split("\n");
         for (const line of lines) {
-            const m = /^(set|same)\s+(\w+)\.(\w+):/.exec(line);
+            const m = /^(kept|back)\s+(\w+)\.(\w+):/.exec(line);
             if (!m || !store._pendingSave[m[2]])
                 continue;
             if (!adopted[m[2]])
@@ -162,43 +179,34 @@ Scope {
         store.registry.adoptDefaults(adopted);
         store.saveStatus = out + (err.length > 0 ? "\nsave failed:\n" + err : "");
         store.saveSummary = store._summary(lines, err);
-        store.saveSummaryBad = err.length > 0 || /FAILED|commit failed/.test(out);
+        store.saveSummaryBad = err.length > 0 || /FAILED/.test(out);
     }
     // The line under the strip: what happened, the most important first, short enough to read in the panel's
     // width (the whole report is on hover and on the Profiles tab).
     function _summary(lines, err) {
-        const files = lines.filter(l => l.indexOf("FILE ") === 0).length;
-        const dry = lines.some(l => /\(dry run\)/.test(l));
-        const blocked = lines.find(l => l.indexOf("module not written: ") === 0);
-        const failed = lines.some(l => /^module: FAILED/.test(l));
-        const refused = lines.filter(l => l.indexOf("REFUSE") === 0).length;
-        const exit = lines.find(l => /^commit: lares apply exited \d+/.test(l)) || "";
-        const code = exit === "" ? -1 : Number(/exited (\d+)/.exec(exit)[1]);
-        const committed = lines.find(l => /^commit: apply: committed /.test(l)) || "";
-        const none = lines.find(l => l.indexOf("commit: ") === 0 && l.indexOf("nothing is committed") > 0);
+        const count = /^looks: (\d+) kept, (\d+) back to Lares's own, (\d+) only shown by the mockup;/.exec(lines.find(l => l.indexOf("looks: ") === 0) || "");
+        const code = /^shell: lares looks apply exited (\d+)/.exec(lines.find(l => /^shell: lares looks apply exited/.test(l)) || "");
+        const has = t => lines.some(l => l.indexOf("shell: ") === 0 && l.indexOf(t) > 0);
         const parts = [];
-        if (blocked) {
-            const why = blocked.substring("module not written: ".length);
-            parts.push("module not written: " + (/copy of the config/.test(why) ? "runs from a copy of the config"
-                : /redirected/.test(why) ? "a redirected save (a test)" : /not inside/.test(why) ? "the mockup is outside the config tree"
-                : /git work tree/.test(why) ? "the tree is not a git work tree" : why.substring(0, 50)));
-        } else if (failed) {
-            parts.push("module FAILED before writing anything");
-        } else if (files > 0) {
-            parts.push((dry ? "would write " : "wrote ") + files + " module file" + (files === 1 ? "" : "s"));
-        } else {
-            parts.push("no module file changed");
+        if (count) {
+            if (Number(count[1]) > 0)
+                parts.push("saved " + count[1]);
+            if (Number(count[2]) > 0)
+                parts.push(count[2] + " back to Lares's own");
+            if (Number(count[3]) > 0)
+                parts.push(count[3] + " only shown here");
         }
-        if (refused > 0)
-            parts.push(refused + " kept in the mockup only");
-        if (code === 0)
-            parts.push(committed !== "" ? "committed " + (/committed (\w+)/.exec(committed) || ["", ""])[1] : "nothing to commit");
-        else if (code === 4)
-            parts.push("committed, shell NOT restarted (a package update runs)");
-        else if (code === 1 || code === 2)
-            parts.push("COMMIT FAILED");
-        else if (none)
-            parts.push("not committed (no lares)");
+        if (code && Number(code[1]) === 0)
+            parts.push(has("nothing is deployed") ? "nothing is deployed yet" : has("the shell restarted") ? "the shell restarted with it"
+                : has("no shell runs") ? "the next shell wears it" : "the shell wears it already");
+        else if (code && Number(code[1]) === 4)
+            parts.push("the shell follows later (a package update runs)");
+        else if (code)
+            parts.push("the shell did NOT follow (lares looks apply)");
+        else if (has("not asked: "))
+            parts.push("the shell was not asked");
+        else if (has("is not there"))
+            parts.push("no lares here to ask the shell");
         if (err.length > 0)
             parts.push("FAILED: " + err.split("\n").pop());
         return parts.join("; ");
@@ -224,9 +232,7 @@ Scope {
         }
     }
     function loadPlan() {
-        // Where the module is not written (a copy of the config, a redirected save) its rows' tips and
-        // switches would promise what Save will not do: the plan is not asked for.
-        if (planProc.running || !store.registry || store.mockupRel === "" || store.moduleBlock !== "")
+        if (planProc.running || !store.registry || store.mockupRel === "")
             return;
         planProc.command = ["python3", store.scriptsDir + "/mockup_promote.py", "plan", store.mockupRel, "--root", store.repoDir];
         planProc.running = true;

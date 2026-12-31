@@ -48,12 +48,12 @@ A second scene writes its own `<scene>_materials.glsl` against its own `MAT_*` i
 `node tools/dev/board_gen/gen.js <scene> [--check] [names]` assembles a scene's `*.frag.in` / `*.vert.in` templates into its generated shaders; `--check`
 is the gate (`<NAME> RESULT PASS|FAIL`, exit status). `lib/` is the machinery: `geometry.js` (the generated block `// @@GEOM`), `cast.js` (the nearest hit,
 the camera ray's tests, rows as one primitive, the shadow accumulate), `rows.js`, `traces.js` (the copper, blend groups, the flow coordinates), `fmt.js`.
-`scenes/<name>.js` is a scene's description. `tools/dev/silicon_shader_gen.js` is `gen.js silicon`, kept because the gates and docs name it.
+`scenes/<name>.js` is a scene's description. `tools/dev/silicon_shader_gen.js` is `gen.js silicon`, for both of silicon's boards.
 Bake with `tools/dev/bake_shaders.sh` (add the scene's `shaders/` dir to its `DIRS`), prove with `tools/dev/shader_glslang_gate.sh`.
 
 Template markers (a line by itself): `// @@GEOM`, `// @@CONSTS` (the constants only, for a shader that does not look at the board), `// @@INCLUDE x.glsl`
 (looked for in the scene's src, then here in `shaders/`; an included file may include others) and `// @@<NAME>`, a marker of the scene's own
-(`scene.markers.<NAME>(G, ctx)`; silicon has `SEGFIG`, `BOARD_UBO`).
+(`scene.markers.<NAME>(G, ctx)`; silicon has `SEGFIG`, `FIGS`, `AOLEVEL`, `BOARD_UBO`).
 
 ## A NEW SCENE must provide
 
@@ -73,7 +73,9 @@ Template markers (a line by itself): `// @@GEOM`, `// @@CONSTS` (the constants o
    camera ray's cheap ones), `basePart`, `shadowWeight(group)`, `hitSign` (the GLSL expression of the winner's face sign), `optsFor(shaderName)` (`glow`,
    `flow`, `packHalf`: which shader is the board's, the glow's, the particles'), `constantsLines(G)`, `preludeLines(G)`, `extentGrow(part, G)`,
    `groupFrame(G)` (the GLSL of the groups' frames: `groupRay`, flags, `cutPart`, `groupNormal`, `inZone`), `aoBlock(G, opts)` (the contact darkening; return a
-   GLSL string with `sceneAo(p, sh, lvl, two)` for the board's shader), `flowTables(G)`, `traceTailLines(G)`, `tailLines(G)`, `markers`. Silicon's is the
+   GLSL string with `sceneAo(p, sh, lvl, two)` for the board's shader), `flowTables(G)`, `traceTailLines(G)`, `tailLines(G)`, `markers`. Two
+   more are optional: `templates` (only these of the src folder) and `outName(template)` (what the shader made of one is called), for a second scene on the
+   same templates: silicon's smaller board (`silicon_solo.js`) is one, and its geometry is loaded by `lib/load_geometry.js`. Silicon's is the
    worked example; `lib/geometry.js`'s header says each hook's place in the output.
 3. **Shader templates** in the scene's `shaders/src/`: a board template that defines `Surf`, the uniform block, `shadeSurface` / `shadeGround` and includes
    the toolkit's pieces; optionally a glow, a hologram and a particle template. A board shader has its OWN vertex shader (`<name>.vert.in`, Qt's two lines with the

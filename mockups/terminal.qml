@@ -216,7 +216,7 @@ MockupWindow {
                     text: "^C"
                     Layout.fillWidth: true
                     enabled: termBackend.running
-                    onClicked: termBackend.sendInterrupt()
+                    onClicked: termBackend.write("\x03")
                 }
                 Button {
                     text: "Clear"

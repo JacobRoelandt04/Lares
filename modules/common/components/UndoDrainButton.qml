@@ -56,11 +56,9 @@ Item {
     property string text: "Clear"
     property string undoText: "Undo"
     property int drainMs: 10000
-    property color surfaceColor: Theme.surface
     property bool accent: false
     property string fontFamily: "Inter"
     property real fontPixelSize: 12
-    property bool shadowToAlpha: false
     // The sweep's colour. On the accent plateau an accent band would not
     // show, and textOnAccent is the theme's surface -- a light glow in light
     // mode, a dark band in dark -- so it is the deep shadow there: an inset
@@ -162,7 +160,6 @@ Item {
         fontFamily: root.fontFamily
         fontPixelSize: root.fontPixelSize
         minWidth: root._reserve + button.horizontalPadding * 2
-        surfaceColor: root.surfaceColor
         plateauColor: Theme.buttonPlateau
         plateauHoverColor: Theme.buttonPlateauHover
         bevelColor: Theme.buttonBevel
@@ -170,7 +167,6 @@ Item {
         accentColor: Theme.accent
         accentHoverColor: Theme.accentHover
         accentBevelColor: Theme.accentBevel
-        shadowToAlpha: root.shadowToAlpha
         onClicked: {
             if (!root._undoing) {
                 root.clicked();
@@ -185,7 +181,6 @@ Item {
             visible: root._inkF > 0
             opacity: root._inkF
             baseRadius: button.radius
-            surfaceColor: "transparent"
             bevelColor: "transparent"
             backgroundColor: "transparent"
             shadowColor: "transparent"

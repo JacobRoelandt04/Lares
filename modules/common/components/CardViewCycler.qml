@@ -354,7 +354,6 @@ Item {
         ShadowBox {
             anchors.fill: parent
             baseRadius: root.overlayRadius
-            surfaceColor: "transparent"
             bevelColor: root.bevelColor
             shadowColor: Theme.border
             backgroundColor: Qt.rgba(root.groundColor.r, root.groundColor.g, root.groundColor.b, root.veilAlpha)

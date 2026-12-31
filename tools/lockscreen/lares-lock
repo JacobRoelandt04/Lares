@@ -50,7 +50,7 @@
 #     workspace from the request until the lock has drawn; the cover must be opaque in its first frame, and a layer fades in over
 #     ~0.5 s otherwise (the user's `fade` animation). Back to no_anim = false on the way out.
 #
-# THE GPU. When the boot GPU is Intel's, the lock and hyprlock load Mesa's EGL only (__EGL_VENDOR_LIBRARY_FILENAMES),
+# THE GPU. When the boot GPU is Intel's or AMD's, the lock and hyprlock load Mesa's EGL only (__EGL_VENDOR_LIBRARY_FILENAMES),
 # as tools/lockscreen/lares-lock-warm and tools/dev/lock_env.sh do. Under glvnd's own order a fresh locker loads NVIDIA's
 # whole EGL stack too, and suspend hangs went with a fresh
 # locker starting at before_sleep (memory: suspend hang). Never pinned when the boot GPU is NVIDIA's (dGPU-only MUX
@@ -77,8 +77,8 @@
 # LOG_KEEP kept) -- this supervisor's own lines and everything the lock prints, as it prints it. Nothing typed is ever in it:
 # the lock never logs a key's text.
 #
-# THE STATUS LINES. The lock prints `LARESLOCK secure` and `LARESLOCK unlocked` with
-# console.log; quickshell writes them to its log stream, which goes to a file
+# THE STATUS LINES. The lock prints `LARESLOCK secure` and, only after Hyprland
+# confirms release, `LARESLOCK unlocked` with console.info. Quickshell writes them to a file
 # here ($XDG_RUNTIME_DIR/lares-lock.log, 0600) and is polled every 100 ms. A file
 # and not a pipe: this shell must never block on, or die with, a reader.
 #
@@ -107,6 +107,7 @@ fi
     exit 2
 }
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
+. "$ROOT/tools/lockscreen/egl.sh"
 RT="${XDG_RUNTIME_DIR:?lares-lock: XDG_RUNTIME_DIR is not set}"
 LOG="$RT/lares-lock.log"
 CHILD="$RT/lares-lock.child"     # the running Lares lock's pid, for --rescue (never hyprlock's: killing that is lockdead)
@@ -227,12 +228,11 @@ settings_back() {   # the way out: what lock_settings changed
 
 # ---- the GPU (THE GPU above) ------------------------------------------------------------------------------
 EGL_PIN=()
-if [ -z "${__EGL_VENDOR_LIBRARY_FILENAMES:-}" ] && [ -f /usr/share/glvnd/egl_vendor.d/50_mesa.json ]; then
-    for c in /sys/class/drm/card*; do
+if [ -z "${__EGL_VENDOR_LIBRARY_FILENAMES:-}" ] && MESA=$(egl_file mesa); then
+    for c in "${LARES_SYSFS_ROOT:-/sys}"/class/drm/card*; do
         case "${c##*/}" in *-*) continue ;; esac   # a connector (card1-eDP-1), not a card
         [ "$(cat "$c/device/boot_vga" 2> /dev/null)" = 1 ] || continue
-        [ "$(cat "$c/device/vendor" 2> /dev/null)" = 0x8086 ] \
-            && EGL_PIN=(__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json)
+        case "$(cat "$c/device/vendor" 2> /dev/null)" in 0x8086|0x1002) EGL_PIN=(__EGL_VENDOR_LIBRARY_FILENAMES="$MESA") ;; esac
         break
     done
 fi
@@ -428,7 +428,8 @@ rm -f "$RESCUE"
 
 # ---- last resort -------------------------------------------------------------------------------------
 say "the lock failed twice: handing over to hyprlock"
-HL=/usr/bin/hyprlock
+HL=/usr/bin/hyprlock     # by its path: a script of that name on the PATH can be one that starts this lock
+[ -x "$HL" ] || HL=$(type -P hyprlock) || HL=/usr/bin/hyprlock
 # A test env substitutes its own locker; the real one never can be.
 [ -n "${LOCK_ENV_DIR:-}" ] && [ -n "${LARES_LOCK_HYPRLOCK:-}" ] && HL="$LARES_LOCK_HYPRLOCK"
 # The restore stays allowed while hyprlock holds the session; the shell's layer goes UNDER it (hyprlock is a whole

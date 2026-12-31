@@ -1,0 +1,3 @@
+singleton Notation 1.0 Notation.qml
+LocaleConfig 1.0 LocaleConfig.qml
+singleton SystemPlace 1.0 SystemPlace.qml

@@ -13,7 +13,6 @@ import "Mix.js" as Mix
 //   label        the word under the tile (11 px, body ink)
 //   tileSize     the tile's side, 68
 //   radius       the tile's corner, 14 (the shell's container radius: it meets a container's corner on the same curve)
-//   surfaceColor the GROUND the tile stands on: its drop shadow fades into it, so a tile on a card takes the card's fill
 //   enabledLook  false = the tile cannot act now: a faint glyph and label and no raised colour, but it stays hoverable
 //                so its tip can say why
 //   clickable    the pointer is a hand and a click is meant. Follows `enabledLook`; a host whose tile still does
@@ -47,7 +46,6 @@ Item {
     property real glyphSize: 28
     property real labelSize: 11
     property real labelGap: 6
-    property color surfaceColor: Theme.listBox
     property bool enabledLook: true
     property bool clickable: tile.enabledLook
     property bool active: false
@@ -189,8 +187,6 @@ Item {
             baseHeight: plate.height
             baseRadius: tile.radius
             raised: true
-            shadowToAlpha: true
-            surfaceColor: tile.surfaceColor
             backgroundColor: tile._plateau
             bevelColor: Mix.c(Theme.buttonBevel, Theme.accentBevel, tile._onF)
             shadowColor: Theme.buttonShadow
@@ -207,7 +203,6 @@ Item {
             baseRadius: tile.radius
             opacity: tile._press
             visible: tile._press > 0.01
-            surfaceColor: "transparent"
             backgroundColor: tile._plateau
             bevelColor: Theme.bevel
             shadowColor: Theme.border

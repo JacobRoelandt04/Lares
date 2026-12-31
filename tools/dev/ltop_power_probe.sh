@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # ltop_power_probe.sh -- ltop's total power in QML (tools/dev/qml/ltop_power_probe.qml, offscreen, in a sandbox copy): PictureProbe's
 # luminance on known pictures, then LtopPower fed scripted ticks -- the battery's watts while discharging, the screen sampler's asks,
-# two hours of discharge that teach the model, the estimate on AC within 6 %, the sensor winning, power.estimate off, and
+# the lessons that teach the model and end, the estimate on AC within 6 %, the sensor winning, another place, power.estimate off, and
 # power-model.json written and read back by a second LtopPower. A private state dir and a stand-in backlight file; nothing of the
 # machine is read but PanelBacklight's own read-only scan. The fit's numbers are tools/dev/ltop_power_cases.js's (node, quick tier).
 #
 #   tools/dev/ltop_power_probe.sh                 LTOP_POWER_PROBE RESULT PASS | FAIL
 #   ARM=nosensor   the sensor is not looked at first                   -> "sensor: on AC the sensor wins"
 #   ARM=noload     power-model.json is not read at the start            -> "state: power-model.json brings the model back"
-#   ARM=nolearn    the tracker is never fed                             -> "estimate: the model learned on battery"
+#   ARM=nolearn    no sample reaches the model                          -> "estimate: the model learned on battery"
+#   ARM=blind      the quick ticks go on while the screen is not seen     -> "lesson: rests while the screen is not"
+#   ARM=noplace    nobody asks where the model is                         -> "place: a new one brings a lesson back"
 #   ARM=noluma     PictureProbe sums no luminance                        -> "luma: grey"
 #   ARM=openblind  the sampler does not speed up with ltop open on AC    -> "sampler: ltop open on AC asks every 5 s"
 set -u
@@ -31,9 +33,9 @@ case "${ARM:-}" in
         return' 'if (false)
         return'; NEEDLE="sensor: on AC the sensor wins" ;;
     noload) arm modules/ltop/data/LtopPower.qml 'root._loaded = text ? JSON.parse(text) : null;' 'root._loaded = null;'; NEEDLE="state: power-model.json brings the model back" ;;
-    nolearn) arm modules/ltop/data/LtopPower.qml 'if (root.estimate) {
-            const r = P.track' 'if (false) {
-            const r = P.track'; NEEDLE="estimate: the model learned on battery" ;;
+    nolearn) arm modules/ltop/data/LtopPowerModel.js '    addSample(m, x, tr.yL, opts);' ''; NEEDLE="estimate: the model learned on battery" ;;
+    blind) arm modules/ltop/data/LtopPower.qml 'root._due && (root._seen || !root._looks)' 'root._due'; NEEDLE="lesson: rests while the screen is not" ;;
+    noplace) arm modules/ltop/data/LtopPower.qml 'P.at(root._model, root.place, wall)' 'false'; NEEDLE="place: a new one brings a lesson back" ;;
     noluma) arm modules/common/components/PictureProbe.qml 'sum += lum[code] || 0;' 'sum += 0;'; NEEDLE="luma: grey" ;;
     openblind) arm modules/ltop/data/LtopPower.qml 'readonly property int lumaIntervalMs: root.open ? 5000 : 20000' 'readonly property int lumaIntervalMs: 20000'; NEEDLE="sampler: ltop open on AC asks every 5 s" ;;
     *) echo "unknown ARM=$ARM"; exit 2 ;;

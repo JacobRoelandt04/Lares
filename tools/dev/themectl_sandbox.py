@@ -78,7 +78,7 @@ WATCH = [
     ".config/yazi", ".config/nwg-look", ".local/share/nwg-look",
 ]
 
-STUBS = ["hyprctl", "pkill", "killall", "kill", "kitty", "kitten", "btop", "awww", "awww-daemon", "makoctl", "mako",
+STUBS = ["hyprctl", "pgrep", "pkill", "killall", "kill", "kitty", "kitten", "btop", "awww", "awww-daemon", "makoctl", "mako",
          "waybar", "wofi", "xfconf-query", "notify-send", "systemctl", "busctl", "dbus-send", "gdbus", "hyprpm",
          "hyprlock", "hypridle", "swaync", "dunstctl", "code", "fastfetch", "starship", "mpc", "hyprpaper"]
 
@@ -91,6 +91,9 @@ name=$(basename "$0")
     printf '\n'
 } >> "${STUB_LOG:-/dev/null}"
 case "$name" in
+    pgrep) for p in ${STUB_PIDS-4242}; do echo "$p"; done; [ -n "${STUB_PIDS-4242}" ] || exit "${STUB_PGREP_RC:-1}"; exit "${STUB_PGREP_RC:-0}" ;;
+    kill) exit "${STUB_KILL_RC:-0}" ;;
+    kitten) exit "${STUB_KITTEN_RC:-0}" ;;
     pkill|killall) exit "${STUB_PKILL_RC:-0}" ;;
     hyprctl) if [ "${1:-}" = hyprpaper ]; then
                  # forced answers (a daemon that is down, an error) win; otherwise a model of hyprpaper 0.8.5: a fallback picture and one per
@@ -187,6 +190,8 @@ def make(root, seed=None):
             f.write(STUB_SH)
         os.chmod(p, 0o755)
     open(os.path.join(root, "stub.log"), "w").close()
+    with open(os.path.join(root, "os-release"), "w") as f:
+        f.write("ID=arch\nLOGO=archlinux-logo\n")
     if seed is None:
         _seed_gsettings(sb)
     return env_of(root)
@@ -228,6 +233,8 @@ def env_of(root):
         "STUB_HYPRPAPER_STATE": root + "/hyprpaper.state",
         "LANG": "C.UTF-8",
         "PYTHONDONTWRITEBYTECODE": "1",
+        "LARES_OS_RELEASE": root + "/os-release",       # Arch, whatever the tests run on
+        "THEMECTL_TARGETS": "all",          # every program follows the theme, as on a desktop whose owner said yes to each
         "USER": os.environ.get("USER", "user"),
     }
 

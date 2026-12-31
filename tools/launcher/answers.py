@@ -7,18 +7,23 @@ rates are being fetched is `pending` and is followed by a second reply with the 
 
 Standard library only, no eval: a real tokenizer and parser for the arithmetic, exact Fractions where it can be.
 Stdout carries replies and nothing else; trouble is one line on stderr.
-Options (launcher.jsonc "answers"): --home-currency XXX, --currencies XXX,YYY (the ones shown beside an amount), --kinds a,b (the
+Options (launcher.jsonc "answers"): --home-currency XXX ("": the money of the country of the system's time zone), --currencies XXX,YYY (the ones shown beside an amount), --kinds a,b (the
 families that answer, by name). Home settings (tests override them): LARES_HOME_CURRENCY, LARES_ANSWERS_TZ,
 LARES_ANSWERS_NOW, LARES_ECB_URL, XDG_CACHE_HOME.
 """
-import sys, os, re, json, math, threading, time
+import sys, os, re, json, math, subprocess, threading, time
 from fractions import Fraction
 from decimal import Decimal, localcontext, ROUND_HALF_EVEN
 import datetime as dt
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+import notation  # noqa: E402
+
+STYLE = notation.style()          # the user's way of writing a time and a date (locale.jsonc, else the system)
+
 NNBSP = " "
 DIG = "0123456789"
-HOME_CUR = os.environ.get("LARES_HOME_CURRENCY", "EUR").upper()
+HOME_CUR = os.environ.get("LARES_HOME_CURRENCY", "").upper()          # "": home_currency(), as the child starts
 CURRENCIES = ["USD", "EUR", "GBP", "JPY", "CHF"]
 
 
@@ -1903,7 +1908,11 @@ def resolve_zone(text):
 
 
 def fmt_date(d):
-    return f"{DAYS[d.weekday()]} {d.day} {MONTHS[d.month - 1].capitalize()} {d.year}"
+    return f"{DAYS[d.weekday()]} {notation.day(d.day, d.month, STYLE, d.year)}"
+
+
+def fmt_time(d):
+    return notation.clock(d.hour, d.minute, STYLE)
 
 
 def plural(n, w):
@@ -2093,7 +2102,7 @@ def fam_date(orig, low):
         if r is None:
             return None
         a, b = r
-        return [A("date", f"{a.day} {MONTHS[a.month - 1].capitalize()} – {b.day} {MONTHS[b.month - 1].capitalize()} {b.year}", a.isoformat(),
+        return [A("date", f"{notation.day(a.day, a.month, STYLE)} – {notation.day(b.day, b.month, STYLE, b.year)}", a.isoformat(),
                   f"week {m.group(1)} {y}", "ISO week, Monday to Sunday", [alt("monday", a.isoformat()), alt("sunday", b.isoformat())])]
     m = re.fullmatch(r"(?:week(?: number| of year| no)?|current week|which week|what week)(?:\s+(?:of|is)\s+(.+))?", t)
     if m and (m.group(1) or t != "week"):
@@ -2121,7 +2130,7 @@ def span_answer(base, sign, n, unit, expr):
     if u in ("h", "mi"):
         now = now_utc().astimezone(home_zone())
         d = now + dt.timedelta(hours=float(sg * n)) if u == "h" else now + dt.timedelta(minutes=float(sg * n))
-        return [A("date", d.strftime("%a %-d %b %Y %H:%M"), d.strftime("%Y-%m-%d %H:%M"), expr, "", [])]
+        return [A("date", f"{d.strftime('%a')} {notation.day(d.day, d.month, STYLE, d.year)} {fmt_time(d)}", d.strftime("%Y-%m-%d %H:%M"), expr, "", [])]
     r = add_span(base, sg, n, unit)
     if r is None:
         return None
@@ -2165,9 +2174,9 @@ def zone_out(srcdt, dstdt, slab, dlab, expr, home_dst=False):
     dd = (dstdt.date() - srcdt.date()).days
     mark = {0: "", 1: " (tomorrow)", -1: " (yesterday)"}.get(dd, f" ({dd:+d} days)")
     ab = dstdt.tzname() or ""
-    hm = dstdt.strftime("%H:%M")
+    hm = fmt_time(dstdt)
     v = f"{hm} {ab}".strip() + mark
-    h12 = dstdt.strftime("%-I:%M %p")
+    other = alt("24 h", dstdt.strftime("%H:%M")) if STYLE["h12"] else alt("12 h", dstdt.strftime("%-I:%M %p"))
     sab = srcdt.tzname() or ""
     def off(d):
         o = d.utcoffset()
@@ -2175,9 +2184,9 @@ def zone_out(srcdt, dstdt, slab, dlab, expr, home_dst=False):
         s = "+" if mins >= 0 else "-"
         mins = abs(mins)
         return f"UTC{s}{mins // 60}" + (f":{mins % 60:02d}" if mins % 60 else "")
-    det = f"{slab} {srcdt.strftime('%H:%M')} {sab} ({off(srcdt)}) = {dlab} {hm} {ab} ({off(dstdt)}) · {dstdt.strftime('%a %-d %b')}"
+    det = f"{slab} {fmt_time(srcdt)} {sab} ({off(srcdt)}) = {dlab} {hm} {ab} ({off(dstdt)}) · {dstdt.strftime('%a')} {notation.day(dstdt.day, dstdt.month, STYLE)}"
     return [A("zone", v, hm, expr, det,
-              [alt("12 h", h12), alt("UTC", dstdt.astimezone(dt.timezone.utc).strftime("%H:%M UTC")), alt("iso", dstdt.isoformat(timespec="minutes"))])]
+              [other, alt("UTC", dstdt.astimezone(dt.timezone.utc).strftime("%H:%M UTC")), alt("iso", dstdt.isoformat(timespec="minutes"))])]
 
 
 NOWWORDS = r"(?:time|now|current time|the time|what time is it|what's the time|whats the time|time now|time right now)"
@@ -2321,11 +2330,25 @@ def words(text):
     return [w.strip() for w in text.split(",") if w.strip()]
 
 
+def home_currency():
+    """The money of the country the system is in, where the ECB has a rate for it; everywhere else an amount is turned into euros."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    try:
+        said = subprocess.run([os.path.join(here, "../lib/system_place.sh")], stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=3).stdout
+        with open(os.path.join(here, "../../modules/common/locale/Money.js"), encoding="utf-8") as f:      # the shell's table: XX XXX XXX
+            money = dict(re.findall(r"\b([A-Z]{2}) [A-Z]{3} ([A-Z]{3})\b", f.read())).get(said[:2])
+    except (OSError, subprocess.SubprocessError):
+        money = None
+    return money if money in CODES else "EUR"
+
+
 def main(argv):
     global HOME_CUR, CURRENCIES, FAMILIES
     home, shown, kinds = (option(argv, n) for n in ("--home-currency", "--currencies", "--kinds"))
     if home:
         HOME_CUR = home.upper()
+    HOME_CUR = HOME_CUR or home_currency()
     if shown is not None:
         CURRENCIES = [c.upper() for c in words(shown)]
     if kinds is not None:

@@ -21,13 +21,13 @@ import "../bar/reel/ReelFlourish.js" as Flourish
 //     lock       <state>/lares/lock/current/tools/lockscreen/lares-lock-session   the Lares lock, from its snapshot, when that
 //                file is executable; else ~/.local/bin/hyprlock (the fallback lock) -- never nothing. Detached: a lock
 //                that the shell's restart could unlock is no lock
-//     hibernate  NOTHING until power.jsonc gives it a command: it says so in a notification.
+//     hibernate  no command of its own: the reel offers it once power.jsonc gives it one (ShellServices.powerItems).
 //     power.jsonc `commands` replaces an item's command (never Lock's); `waitForFlourish` false runs every item at once.
 //     THE SESSION'S SAVE comes first for logout, reboot and poweroff while session restore is on (`sessionTool`, from
 //     SessionService): `lares-session end <id>` under a 3 s deadline, its status ignored, THEN the item's own command, in one
 //     `sh -c` -- a save that fails or hangs never keeps the session from ending, and nothing changes while the feature is off.
 //   idle reel   (the mode SELECTED is the mode APPLIED: scroll to one and let it rest, or click the selected icon)
-//     off / soft / normal / hard   IdleService.setMode. A mode the service refuses (soft with no brightness script, a
+//     off / soft / normal / hard   IdleService.setMode. A mode the service refuses (soft with no brightnessctl, a
 //     hard lock that could not be held) is SAID -- a notice with the service's own reason -- and the reel turns back to the
 //     mode in force (ShellFrame's ReelFollow; `idleWaiting` keeps the reel the user's for the 400 ms a scroll is still
 //     waiting to apply). While the AUTO layer holds the mode the reel takes no input but a Ctrl+click or Ctrl+scroll: those
@@ -149,11 +149,6 @@ QtObject {
 
     function _runPower(id: string): bool {
         const argv = root.commandOf(id);
-        if (id === "hibernate" && !argv) {
-            if (root.notifier)
-                root.notifier.notify("hibernate", { title: "Hibernate is not set up yet", body: "It has no command: power.jsonc \"commands\" gives it one.", urgency: "low", timeoutMs: 5000 });
-            return false;
-        }
         if (!argv || !root.runner)
             return false;
         root.runner.run(argv, { detached: id === "lock" });

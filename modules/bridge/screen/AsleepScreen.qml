@@ -5,6 +5,7 @@ import QtQuick
 import ".."
 import "../../common/theme"
 import "../../common/components"
+import "../../common/locale"
 import "../../common/components/RelTime.js" as RelTime
 import "../data/BridgeModel.js" as Model
 
@@ -28,7 +29,6 @@ Item {
     property string fontFamily: "Inter"
     property BridgeStyle style: BridgeStyle {}
     property Item overlayItem: null
-    property color ground: Theme.listBox
     property real roomTop: 0
     property real roomHeight: height
 
@@ -47,7 +47,7 @@ Item {
         id: clock
     }
     // The wall can be ahead of a clock that has not ticked (a screen shown again): never read it bare.
-    readonly property var _rel: RelTime.format(screen.dev ? screen.dev.lastSeen * 1000 : 0, Math.max(clock.now, Date.now()), { justNow: "just now", suffix: " ago" })
+    readonly property var _rel: RelTime.format(screen.dev ? screen.dev.lastSeen * 1000 : 0, Math.max(clock.now, Date.now()), { justNow: "just now", suffix: " ago" }, Notation.style)
     on_RelChanged: clock.request(screen._rel.nextMs)
     Component.onCompleted: clock.request(screen._rel.nextMs)
 
@@ -97,7 +97,6 @@ Item {
         minWidth: 120
         fontFamily: screen.fontFamily
         fontPixelSize: screen.style.bodySize
-        surfaceColor: screen.ground
         text: "Look again"
         onClicked: {
             if (screen.service)

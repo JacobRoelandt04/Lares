@@ -5,6 +5,7 @@ import QtQuick.Window
 import Quickshell
 
 import "modules/common/theme"
+import "modules/bar/llm"
 import "modules/bar/llm/components"
 
 // =============================================================================
@@ -14,6 +15,10 @@ import "modules/bar/llm/components"
 //   offline (backend said so)   -> "Ollama is not running"
 //   online with none            -> "No models installed"
 //   with a model                -> none of the three words is drawn (no empty line at all)
+// And the flag an open list sets on the service (`vramLive`): a second, shut copy that comes and goes (the prewarm's) leaves it, an open one
+// that goes takes it along.
+// And what a row's tip says: the real services on the canned run (no network) answer once; the speed file remembers it, and the tip
+// holds that figure, the server's facts, and nothing written by hand.
 // Run by tools/dev/llm_picker_empty_probe.sh; bare it quits at once (no LPE_RUN). One `LPE ok|FAIL <id>: what` line per check, then `LPE DONE PASS|FAIL`.
 // =============================================================================
 ShellRoot {
@@ -47,6 +52,18 @@ ShellRoot {
             offline: false
         }
     }
+
+    QtObject { id: standIn; property bool vramLive: false }
+    Component { id: pickerCopy; LlmModelPicker { width: 360; service: standIn } }
+    // a canned answer long enough to time, from a model that sits for 28 % on the card
+    LlmServices { id: chat }
+    readonly property var speeds: chat.store.speeds
+    function tipOf(id: string): string {
+        const m = chat.backend.models.find(x => x.id === id);
+        return picker.tipLinesOf(m).map(l => l.text).join(" | ");
+    }
+    property var held: null
+    property var shut: null
 
     readonly property var words: ["Loading models…", "Ollama is not running", "No models installed"]
     // the visible empty-list Texts of the picker: any Text item showing one of the three words (case as shipped)
@@ -102,7 +119,28 @@ ShellRoot {
             () => {},
             () => probe.check("healthy", probe.said() === "", "a healthy list draws none of the empty words (read: '" + probe.said() + "')"),
             () => { picker.offline = true; },
-            () => probe.check("healthy.offline", probe.said() === "", "offline with a model listed still draws no empty word (read: '" + probe.said() + "')")
+            () => probe.check("healthy.offline", probe.said() === "", "offline with a model listed still draws no empty word (read: '" + probe.said() + "')"),
+            () => { probe.held = pickerCopy.createObject(win.contentItem); probe.held.open = true; probe.shut = pickerCopy.createObject(win.contentItem); },
+            () => { probe.check("live.open", standIn.vramLive, "an open list asks for the live figures"); probe.shut.destroy(); },
+            () => {},
+            () => { probe.check("live.copy", standIn.vramLive, "a shut copy that goes leaves them on"); probe.held.destroy(); },
+            () => {},
+            () => probe.check("live.gone", !standIn.vramLive, "an open list that goes takes them along"),
+            () => { picker.service = chat.service; },
+            () => probe.check("tip.fresh", probe.tipOf("mock:large").startsWith("Not measured here yet"), "no answer yet: '" + probe.tipOf("mock:large") + "'"),
+            () => probe.speeds.noteAnswer("mock:large", "mock-large-0001", { evalTokens: 200, tokensPerSecond: 43.24, loadMs: 8337 }, -1),
+            () => probe.check("tip.speed", probe.tipOf("mock:large").startsWith("43 tokens a second here, loads in 8 s"), "the figure without a place: '" + probe.tipOf("mock:large") + "'"),
+            () => { chat.service._placing = "mock:large"; chat.backend.loaded = { "mock:large": { sizeVram: 28, size: 100, ctx: 4096, expiresAt: "" } }; },
+            () => probe.check("tip.place", probe.tipOf("mock:large").indexOf("28 % on the card") > 0 && probe.tipOf("mock:large").indexOf("4 of its 64 experts") > 0, "the place lands with the next read: '" + probe.tipOf("mock:large") + "'"),
+            () => probe.speeds.noteAnswer("mock:large", "mock-large-0001", { evalTokens: 5, tokensPerSecond: 900, loadMs: 0 }, 1),
+            () => probe.check("tip.short", probe.speeds.recordOf("mock:large", "mock-large-0001").tps === 43.2, "an answer of five tokens times nothing"),
+            () => probe.check("tip.digest", probe.speeds.recordOf("mock:large", "another") === null, "a model pulled again starts without figures"),
+            () => { chat.service.incognito = true; chat.service.model = "mock:medium"; chat.service.ask("hello", []); },
+            () => { if (chat.service.generating) probe.stepAt--; },
+            () => { probe.check("tip.private", probe.speeds.byModel["mock:medium"] === undefined, "a private conversation leaves no figure"); chat.service.setIncognito(false); chat.service.newChat(); },
+            () => chat.service.ask("hello", []),
+            () => { if (chat.service.generating) probe.stepAt--; },
+            () => probe.check("tip.answer", /^\d+(\.\d)? tokens a second here/.test(probe.tipOf("mock:medium")), "an answer writes its figure: '" + probe.tipOf("mock:medium") + "' " + JSON.stringify(chat.service._lastStats))
         ];
         driver.start();
     })

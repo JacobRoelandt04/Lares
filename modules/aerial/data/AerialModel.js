@@ -4,7 +4,7 @@
 // AerialModel.js -- the pure logic of aerial's data layer (node-testable: tools/dev/aerial_model_cases.js).
 //
 // What lives here: MEMBERS (contract docs/contracts/aerial.md section 2), the fold of the helper's snapshots (`wifi`, `devices`,
-// `active`, `profiles`, `nm`, `link`) into the facts (`wifi`, `wired`, `hotspot`, `proton`, `bt`, `health`), signal bands with
+// `active`, `profiles`, `nm`, `link`) into the facts (`wifi`, `wired`, `hotspot`, `proton`, `vpn`, `bt`, `health`), signal bands with
 // hysteresis, security from flags, Bluetooth kinds / rings / battery / the low-battery rule, usage arithmetic, the auto-tunnel
 // rule, the speed-test gate and the error records. AerialService and AerialMock both call `compose()`, so the two build the SAME
 // shapes from the same raw state; neither holds a rule of its own.
@@ -13,7 +13,7 @@
 // =============================================================================
 
 var MEMBERS = {
-    props: ["live", "popupOpen", "serial", "helper", "wifi", "wired", "hotspot", "bt", "proton", "catalog", "health", "rates",
+    props: ["live", "popupOpen", "serial", "helper", "wifi", "card", "lacks", "wired", "hotspot", "bt", "proton", "vpn", "catalog", "health", "rates",
             "usage", "speed", "airplane", "errors", "config", "watch"],
     signals: ["osd", "secret", "failed", "cue"],
     intents: ["scan", "connect", "disconnect", "forget", "setRadio", "setAutoconnect", "setPriority", "revealSecret",
@@ -21,7 +21,7 @@ var MEMBERS = {
               "connectWired", "disconnectWired", "startHotspot", "stopHotspot", "configureHotspot",
               "setBtPowered", "btSearch", "btVisible", "btConnect", "btDisconnect", "btPair", "btCancelPair", "btTrust", "btBlock",
               "btForget", "btRename", "btSetProfile", "btAnswer",
-              "vpnConnect", "vpnDisconnect", "vpnSet", "setAutoTunnel", "refreshCatalog",
+              "vpnConnect", "vpnDisconnect", "vpnSet", "setAutoTunnel", "refreshCatalog", "vpnRaise", "vpnDrop", "vpnAnswer",
               "testPad", "openPortal", "armSpeedTest", "runSpeedTest", "cancelSpeedTest", "setAirplane", "dismissError", "touch", "refresh", "startWatch", "stopWatch", "openWatchReport"]
 };
 
@@ -47,6 +47,7 @@ var DEFAULT_CONFIG = {
     autoTunnelOn: "any",
     newNetworks: "public",
     bar: { traffic: true, trafficFromMbps: 10 },
+    trafficExclude: [],
     btLow: [20, 10],
     sounds: true
 };
@@ -71,7 +72,7 @@ function configFrom(raw, warn) {
         c.look.secondarySide = raw.look.secondarySide;
     else if (raw.look && typeof raw.look === "object" && "secondarySide" in raw.look)
         bad("look.secondarySide", "must be \"start\", \"end\" or \"far\"");
-    if ("autoTunnelTo" in raw) { if (typeof raw.autoTunnelTo === "string" && /^(fastest|[A-Z]{2})$/.test(raw.autoTunnelTo)) c.autoTunnelTo = raw.autoTunnelTo; else bad("autoTunnelTo", "must be \"fastest\" or a country's two capitals"); }
+    if ("autoTunnelTo" in raw) { if (typeof raw.autoTunnelTo === "string" && /^(fastest|[A-Z]{2}|vpn:.+)$/.test(raw.autoTunnelTo)) c.autoTunnelTo = raw.autoTunnelTo; else bad("autoTunnelTo", "must be \"fastest\", a country's two capitals or \"vpn:\" and a saved VPN's name"); }
     if ("autoTunnelOn" in raw) { if (raw.autoTunnelOn === "any" || raw.autoTunnelOn === "wifi") c.autoTunnelOn = raw.autoTunnelOn; else bad("autoTunnelOn", "must be \"any\" or \"wifi\""); }
     if ("newNetworks" in raw) { if (raw.newNetworks === "public" || raw.newNetworks === "trusted") c.newNetworks = raw.newNetworks; else bad("newNetworks", "must be \"public\" or \"trusted\""); }
     if (raw.bar && typeof raw.bar === "object") {
@@ -84,8 +85,102 @@ function configFrom(raw, warn) {
         else
             bad("btLow", "must be a list of at most four whole numbers 1..50");
     }
+    if ("trafficExclude" in raw) {
+        if (Array.isArray(raw.trafficExclude) && raw.trafficExclude.length <= 64) {
+            var ex = [];
+            for (var ei = 0; ei < raw.trafficExclude.length; ei++) {
+                var norm = normalizeExcludeEntry(raw.trafficExclude[ei]);
+                if (norm !== null)
+                    ex.push(norm);
+                else
+                    bad("trafficExclude[" + ei + "]", "is not a valid exclusion rule");
+            }
+            c.trafficExclude = ex;
+        } else {
+            bad("trafficExclude", "must be a list of at most 64 exclusion rules");
+        }
+    }
     if ("sounds" in raw) { if (typeof raw.sounds === "boolean") c.sounds = raw.sounds; else bad("sounds", "must be true or false"); }
     return c;
+}
+
+function isValidExcludeDest(s) {
+    if (typeof s !== "string") return false;
+    var t = s.trim();
+    if (/^lan$/i.test(t)) return true;
+    var slash = t.indexOf("/");
+    var addr = slash >= 0 ? t.substring(0, slash) : t;
+    var pfx = slash >= 0 ? t.substring(slash + 1) : "";
+    if (slash >= 0 && !/^\d{1,3}$/.test(pfx)) return false;
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(addr)) {
+        var parts = addr.split(".");
+        for (var i = 0; i < 4; i++) {
+            var n = parseInt(parts[i], 10);
+            if (!(n >= 0 && n <= 255)) return false;
+        }
+        return slash < 0 || parseInt(pfx, 10) <= 32;
+    }
+    if (addr.indexOf(":") >= 0 && /^[0-9a-fA-F:]+$/.test(addr))
+        return slash < 0 || parseInt(pfx, 10) <= 128;
+    return false;
+}
+
+function isValidExcludePort(v) {
+    if (typeof v === "number")
+        return isFinite(v) && Math.floor(v) === v && v >= 1 && v <= 65535;
+    if (typeof v === "string") {
+        var m = /^\s*(\d{1,5})\s*-\s*(\d{1,5})\s*$/.exec(v);
+        if (!m) return false;
+        var lo = parseInt(m[1], 10), hi = parseInt(m[2], 10);
+        return lo >= 1 && hi <= 65535 && lo <= hi;
+    }
+    return false;
+}
+
+function normalizeExcludeEntry(v) {
+    if (typeof v === "string") {
+        var s = v.trim();
+        return s.length > 0 ? s : null;
+    }
+    if (!v || typeof v !== "object" || Array.isArray(v))
+        return null;
+    var out = {}, count = 0;
+    for (var k in v) {
+        if (!Object.prototype.hasOwnProperty.call(v, k)) continue;
+        if (k !== "process" && k !== "cmd" && k !== "dest" && k !== "port") return null;
+    }
+    if ("process" in v && v.process !== undefined && v.process !== null) {
+        if (typeof v.process !== "string" || v.process.trim() === "") return null;
+        out.process = v.process.trim();
+        count++;
+    }
+    if ("cmd" in v && v.cmd !== undefined && v.cmd !== null) {
+        if (typeof v.cmd !== "string" || v.cmd.trim() === "") return null;
+        out.cmd = v.cmd.trim();
+        count++;
+    }
+    if ("dest" in v && v.dest !== undefined && v.dest !== null) {
+        if (!isValidExcludeDest(v.dest)) return null;
+        out.dest = v.dest.trim();
+        count++;
+    }
+    if ("port" in v && v.port !== undefined && v.port !== null) {
+        if (!isValidExcludePort(v.port)) return null;
+        out.port = typeof v.port === "string" ? v.port.trim() : v.port;
+        count++;
+    }
+    return count > 0 ? out : null;
+}
+
+// Wire-format rules for ltopd's `exclude` command (strings become `{ process }`).
+function excludeRulesOf(list) {
+    var src = _arr(list), out = [];
+    for (var i = 0; i < src.length && out.length < 64; i++) {
+        var norm = normalizeExcludeEntry(src[i]);
+        if (norm === null) continue;
+        out.push(typeof norm === "string" ? { process: norm } : norm);
+    }
+    return out;
 }
 
 // ------------------------------------------------------------------------------------------------ small helpers
@@ -260,6 +355,7 @@ function _isWiredType(t) { t = _str(t); return t === "802-3-ethernet" || t === "
 
 // The physical device carrying the active non-VPN default connection; "" when none. Routing is by policy (S0), so the main table's
 // default route alone is not read: an active connection that is not a tunnel, not a dummy, holds the default and is on a real link.
+// A plugin's VPN that carries all traffic takes the default from the link it runs over, and names that link: it is the carrying one.
 function carryingIface(active, devices) {
     var act = _arr(active), devs = _arr(devices);
     function physical(name) {
@@ -269,8 +365,8 @@ function carryingIface(active, devices) {
     }
     var fallback = "";
     for (var i = 0; i < act.length; i++) {
-        var a = act[i];
-        if (a.vpn === true || isKillswitch(a) || isProtonConn(a) || _activeState(a.state) !== "activated")
+        var a = act[i], over = a.type === "vpn" && (a.default4 === true || a.default6 === true);
+        if ((a.vpn === true && !over) || isKillswitch(a) || isProtonConn(a) || _activeState(a.state) !== "activated")
             continue;
         var ds = _arr(a.devices);
         for (var j = 0; j < ds.length; j++) {
@@ -367,6 +463,12 @@ function foldProfiles(profiles, trust, scannedSsids, trustAbsent) {
         };
     });
     return out;
+}
+
+// What the card can do, of NetworkManager's WirelessCapabilities. Nothing where it does not say.
+function wifiAbilities(bits) {
+    return [[0x200, "2.4 GHz"], [0x400, "5 GHz"], [0x800, "6 GHz"], [0x40, "Hotspot"]]
+        .filter(function (a) { return (_num(bits, 0) & a[0]) !== 0; }).map(function (a) { return a[1]; });
 }
 
 // The wifi fact. `s`: { wifiSnap, devices, active, profiles, nm, link, dbm, trust, prevBands, overrides, activeSince, bootMs, nowMs, hotspotSsids }.
@@ -478,7 +580,7 @@ function buildWifi(s) {
 
     return {
         present: present, iface: iface, mac: _str(dev.hwAddress || (wd && wd.hwAddress)), permMac: _str(dev.permHwAddress || (wd && wd.permHwAddress)),
-        driver: _str(dev.driver || (wd && wd.driver)), firmware: _str(dev.firmware), country: _str(dev.country),
+        driver: _str(dev.driver || (wd && wd.driver)), firmware: _str(dev.firmware), country: _str(dev.country), abilities: wifiAbilities(dev.capabilities),
         radioOn: present && nm.wirelessEnabled !== false, softBlocked: nm.wirelessEnabled === false,
         hardBlocked: nm.wirelessHardwareEnabled === false || (nm.wirelessHardwareEnabled === undefined && snap.hardwareEnabled === false),
         scanning: snap.scanning === true, lastScanMs: _num(snap.lastScanMs, 0) > 0 ? snap.lastScanMs : _fromBoot(snap.lastScan, 1, bootMs), powersave: dev.powersave === true || dev.powersave === 3,
@@ -545,13 +647,15 @@ function buildHotspot(s, wifi, wired) {
     for (var i = 0; i < act.length; i++)
         for (var j = 0; j < profiles.length; j++)
             if (act[i].uuid === profiles[j].uuid && _activeState(act[i].state) !== "deactivated") { on = act[i]; prof = profiles[j]; }
-    var missing = !wifi.present ? "device" : (s.dnsmasq === false ? "dnsmasq" : "");
+    // "device": no Wi-Fi card, or one that cannot be an access point (a card that does not say what it can may try).
+    var can = _arr(wifi.abilities);
+    var missing = !wifi.present || can.length > 0 && can.indexOf("Hotspot") < 0 ? "device" : (s.dnsmasq === false ? "dnsmasq" : "");
     var state = on ? (_activeState(on.state) === "activated" ? "active" : _activeState(on.state) === "activating" ? "starting" : "stopping") : "off";
     var cable = _arr(wired && wired.jacks).some(function (j) { return j.connected; });
     return {
         available: missing === "", missing: missing, active: on !== null && _activeState(on.state) === "activated", state: state,
         uuid: prof ? _str(prof.uuid) : "", ssid: prof ? _str(prof.ssid) : "", band: prof ? _str(prof.band) : "",
-        hasPassword: prof ? profileSecurity(prof.security) !== "open" : true,
+        hasPassword: prof !== null && profileSecurity(prof.security) !== "open",
         clients: _arr(s.clients).map(function (c) { return { mac: _str(c.mac), ip: _str(c.ip), name: _str(c.name), dbm: _num(c.dbm, 0) }; }),
         uplink: cable ? "cable" : "none"
     };
@@ -655,13 +759,81 @@ function buildProton(s) {
     };
 }
 
+// ------------------------------------------------------------------------------------------------ every tunnel but Proton's own, and which one counts
+// A VPN saved in NetworkManager that is not one of Proton's (its tool makes a profile for every server it visits).
+function isSavedVpn(p) {
+    return !!p && !!p.vpn && p.vpn.kind !== "protun" && !/^ProtonVPN /i.test(_str(p.id));
+}
+// s.vpnState: { asked: uuid -> true (raised, and not in NetworkManager's list yet), failed: uuid -> true, prompt }. -> the `vpn` fact:
+//   saved   [{ uuid, name, kind, full, state, sinceMs, lastUsedMs, autoconnect }] by name. `full`: it carries all traffic -- what the profile means to, and for a
+//           plugin's VPN that is up what NetworkManager did (the server has a say); WireGuard routes by policy, so its default route is never NetworkManager's.
+//   quick   the uuid one press means where Proton is not installed: the tunnel's, else the one used last
+//   tunnel  THE ONE THAT COUNTS for the whole module, Proton's too: { state, by: "proton" | uuid | "", name, country, full }. One that carries all traffic before one
+//           that does not, and one that is up before one on its way.
+//   prompt  { rid, uuid, name, keys, message } | null: the password a VPN on its way up asks for
+function buildVpn(s, proton) {
+    var st = _obj(s.vpnState), asked = _obj(st.asked), failed = _obj(st.failed), act = _arr(s.active), since = _obj(s.activeSince);
+    var saved = _arr(s.profiles).filter(isSavedVpn).map(function (p) {
+        var conn = null;
+        for (var i = 0; i < act.length; i++) if (act[i].uuid === p.uuid && _activeState(act[i].state) !== "deactivated") conn = act[i];
+        var a = conn ? _activeState(conn.state) : "";
+        var state = a === "activated" ? "up" : a === "deactivating" ? "disconnecting" : a !== "" || asked[p.uuid] === true ? "connecting" : failed[p.uuid] === true ? "failed" : "down";
+        return { uuid: p.uuid, name: _str(p.id), kind: p.vpn.kind, full: state === "up" && p.vpn.kind !== "wireguard" ? conn.default4 === true || conn.default6 === true : p.vpn.full === true,
+                 state: state, sinceMs: conn ? _num(since[p.uuid], 0) : 0, lastUsedMs: _num(p.timestamp, 0) * 1000, autoconnect: p.autoconnect === true };
+    });
+    saved.sort(function (a, b) { return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : a.name.toLowerCase() > b.name.toLowerCase() ? 1 : a.uuid < b.uuid ? -1 : 1; });
+    var tunnel = { state: "down", by: "", name: "", country: "", full: false }, best = 0;
+    function offer(t) {
+        if (t.state === "down" || t.state === "failed") return;
+        var rank = (t.full ? 2 : 0) + (t.state === "up" ? 2 : 1);      // up 4, on its way 3; a partial one 2 and 1
+        if (rank > best) { best = rank; tunnel = t; }
+    }
+    if (proton) offer({ state: proton.state, by: "proton", name: proton.server ? proton.server.name : "", country: proton.server ? proton.server.country : "", full: true });
+    var quick = null;
+    saved.forEach(function (v) {
+        offer({ state: v.state, by: v.uuid, name: v.name, country: "", full: v.full });
+        if (quick === null || v.lastUsedMs > quick.lastUsedMs) quick = v;
+    });
+    var q = st.prompt || null, of = q ? saved.filter(function (v) { return v.uuid === q.uuid; })[0] : null;
+    return { saved: saved, quick: tunnel.by !== "" && tunnel.by !== "proton" ? tunnel.by : quick ? quick.uuid : "", tunnel: tunnel,
+             prompt: q ? { rid: q.rid, uuid: q.uuid, name: of ? of.name : "VPN", keys: _arr(q.keys), message: _str(q.message) } : null };
+}
+// The words of a VPN that did not come up. `reason`: the helper's (`vpn_end`); `gave`: a password was given to it in this attempt.
+function vpnFailText(reason, gave, kind, name) {
+    if (kind === "openconnect") return "It signs in through a window of its own. In a terminal: nmcli --ask connection up \"" + name + "\"";
+    switch (_str(reason)) {
+    case "no-secrets": return gave ? "The password was not accepted." : "It needs a password, and none was given.";
+    case "login-failed": return "The login was not accepted.";
+    case "timeout": return "The server did not answer.";
+    case "ip-config": return "The server handed out no usable address.";
+    case "start-timeout": case "start-failed": case "service-stopped": return "NetworkManager's plugin for it stopped.";
+    case "device-gone": case "dependency": return "The network under it went away.";
+    case "device-failed": return "Its network device could not be made.";
+    case "removed": return "The connection was removed.";
+    }
+    return gave ? "The server refused it. Check the password." : "The server refused it, or the saved password is wrong.";
+}
+// NetworkManager's own refusal of an activation, in words a person can use where there are some.
+function vpnRefusal(error) {
+    var e = _str(error).replace(/^org\.freedesktop\.[\w.]+: /, "");
+    if (/could not find source connection/i.test(e)) return "There is no network to run it over.";
+    if (/plugin .* not installed/i.test(e)) return "NetworkManager's plugin for this kind of VPN is not installed.";
+    return e;
+}
+
 // ------------------------------------------------------------------------------------------------ the auto-tunnel rule
-// Inputs: { enabled, installed, signedIn, hasNetwork, trusted, netPad: "unknown"|"testing"|"ok"|"warn"|"fail", portal: bool,
-//           protonState, suppressed }. -> "raise" | "wait-portal" | "wait-link" | "none".
+// Where it goes (`aerial.jsonc` autoTunnelTo): the saved VPN "vpn:<name>" names, or Proton, installed and signed in. Null: nowhere, so no tunnel is raised.
+function autoTarget(to, proton, vpn) {
+    if (_str(to).indexOf("vpn:") !== 0) return proton.installed === true && proton.signedIn === "yes" ? { proton: to === "fastest" ? {} : { country: to } } : null;
+    var v = vpn.saved.filter(function (x) { return x.name === to.substring(4); })[0];
+    return v ? { uuid: v.uuid } : null;
+}
+// Inputs: { enabled, target (autoTarget), tunnel (the `vpn` fact's), hasNetwork, trusted, netPad: "unknown"|"testing"|"ok"|"warn"|"fail", portal: bool, suppressed }.
+// -> "raise" | "wait-portal" | "wait-link" | "none".
 function autoTunnelDecision(i) {
-    if (!i || i.enabled !== true || i.installed !== true || i.signedIn !== "yes") return "none";
+    if (!i || i.enabled !== true || !i.target) return "none";
     if (i.hasNetwork !== true || i.trusted === true || i.suppressed === true) return "none";
-    if (i.protonState === "up" || i.protonState === "connecting" || i.protonState === "disconnecting") return "none";
+    if (i.tunnel.state !== "down" && (i.tunnel.full || i.tunnel.by === i.target.uuid)) return "none";
     if (i.portal === true || i.netPad === "warn") return "wait-portal";      // a login page is up: no tunnel before the login
     if (i.netPad === "ok") return "raise";
     return "wait-link";                                                      // unknown / testing / fail: no verified internet yet
@@ -826,7 +998,7 @@ function compose(s) {
     var health = buildHealth(s, wifi, wired);
     var proton = buildProton(s);
     var bt = buildBt(s);
-    return { wifi: wifi, wired: wired, hotspot: hotspot, health: health, proton: proton, bt: bt, bands: bandsOf(wifi),
+    return { wifi: wifi, wired: wired, hotspot: hotspot, health: health, proton: proton, vpn: buildVpn(s, proton), bt: bt, bands: bandsOf(wifi),
              rateIface: carryingIface(s.active, s.devices) };
 }
 
@@ -955,10 +1127,80 @@ function parseProcNetDev(text) {
     }
     return out;
 }
+// Active VPN tunnel device names (e.g. ["proton0"]) whose encrypted traffic rides over the carrying physical interface.
+function vpnTunnelIfaces(active) {
+    var act = _arr(active), out = [];
+    for (var i = 0; i < act.length; i++) {
+        var a = act[i];
+        if (!a || isKillswitch(a) || _activeState(a.state) !== "activated")
+            continue;
+        if (a.vpn !== true && !isProtonConn(a))
+            continue;
+        // a plugin's VPN names the link it runs OVER; its own device is another connection in the list (`tun0`)
+        var ds = a.type !== "vpn" ? _arr(a.devices)
+            : act.map(function (x) { return _str(_arr(x.devices)[0]); }).filter(function (d) { return /^(tun|tap|ppp)\d/.test(d); });
+        for (var j = 0; j < ds.length; j++) {
+            var name = _str(ds[j]);
+            if (name !== "" && out.indexOf(name) < 0)
+                out.push(name);
+        }
+    }
+    return out;
+}
+
 // Bytes per second from two counter reads (a backwards counter counts from 0).
 function rateBps(prev, cur, dtMs) {
     if (!prev || !cur || !(dtMs > 0)) return { rxBps: 0, txBps: 0 };
     return { rxBps: Math.round(counterDelta(prev.rx, cur.rx) * 1000 / dtMs), txBps: Math.round(counterDelta(prev.tx, cur.tx) * 1000 / dtMs) };
+}
+
+// Combine an interface's [totRx, totTx, exRx, exTx] with any active VPN tunnels riding over it (tunnels contribute only their excluded bytes).
+function excludedCountersOf(ifacesMap, iface, tunnels) {
+    if (!ifacesMap || !iface || !ifacesMap[iface])
+        return null;
+    var row = ifacesMap[iface];
+    if (!row || row.length < 4)
+        return null;
+    var totRx = _num(row[0], 0), totTx = _num(row[1], 0), exRx = _num(row[2], 0), exTx = _num(row[3], 0);
+    var ts = _arr(tunnels);
+    for (var i = 0; i < ts.length; i++) {
+        var t = ts[i];
+        if (!t || t === iface || !ifacesMap[t] || ifacesMap[t].length < 4)
+            continue;
+        exRx += _num(ifacesMap[t][2], 0);
+        exTx += _num(ifacesMap[t][3], 0);
+    }
+    return { totRx: totRx, totTx: totTx, exRx: exRx, exTx: exTx };
+}
+
+// One beat of total + excluded counters -> effective (non-excluded) monotonic counters and live rates.
+// prev: null | { iface, totRx, totTx, exRx, exTx, exclGen, effRx, effTx }
+// cur:  null | { iface, totRx, totTx, exRx, exTx, exclGen }
+function netStep(prev, cur, dtMs) {
+    if (!cur || !cur.iface)
+        return { next: null, rxBps: 0, txBps: 0, reset: !!prev };
+    if (!prev || prev.iface !== cur.iface) {
+        return {
+            next: { iface: cur.iface, totRx: cur.totRx, totTx: cur.totTx, exRx: cur.exRx, exTx: cur.exTx, exclGen: cur.exclGen, effRx: cur.totRx, effTx: cur.totTx },
+            rxBps: 0, txBps: 0, reset: !!prev
+        };
+    }
+    var wrapped = cur.totRx < prev.totRx || cur.totTx < prev.totTx;
+    var dTotRx = wrapped ? cur.totRx : cur.totRx - prev.totRx;
+    var dTotTx = wrapped ? cur.totTx : cur.totTx - prev.totTx;
+    var sameGen = cur.exclGen > 0 && cur.exclGen === prev.exclGen;
+    var dExRx = sameGen && cur.exRx >= prev.exRx ? cur.exRx - prev.exRx : 0;
+    var dExTx = sameGen && cur.exTx >= prev.exTx ? cur.exTx - prev.exTx : 0;
+    var netRx = Math.max(0, dTotRx - dExRx);
+    var netTx = Math.max(0, dTotTx - dExTx);
+    var effRx = wrapped ? netRx : prev.effRx + netRx;
+    var effTx = wrapped ? netTx : prev.effTx + netTx;
+    return {
+        next: { iface: cur.iface, totRx: cur.totRx, totTx: cur.totTx, exRx: cur.exRx, exTx: cur.exTx, exclGen: cur.exclGen, effRx: effRx, effTx: effTx },
+        rxBps: dtMs > 0 ? Math.round(netRx * 1000 / dtMs) : 0,
+        txBps: dtMs > 0 ? Math.round(netTx * 1000 / dtMs) : 0,
+        reset: wrapped
+    };
 }
 
 // ------------------------------------------------------------------------------------------------ errors
@@ -977,7 +1219,7 @@ function partOf(intent, arg) {
     case "forget": case "setAutoconnect": case "setPriority": case "revealSecret": case "updateProfile": case "mergeDoubles": case "addNetwork": case "setTrusted": return "mem";
     case "connectWired": case "disconnectWired": return "jack";
     case "startHotspot": case "stopHotspot": case "configureHotspot": return "hotspot";
-    case "vpnConnect": case "vpnDisconnect": case "vpnSet": case "setAutoTunnel": case "refreshCatalog": return "globe";
+    case "vpnConnect": case "vpnDisconnect": case "vpnSet": case "setAutoTunnel": case "refreshCatalog": case "vpnRaise": case "vpnDrop": return "globe";
     case "testPad": return arg !== "" && arg !== "all" ? "pad." + arg : "pad.net";
     case "openPortal": return "pad.net";
     case "startWatch": case "stopWatch": case "openWatchReport": return "pad.net";
@@ -1004,7 +1246,10 @@ function wayOf(part) {
 }
 function errorRecord(intent, arg, text, nowMs) {
     var part = partOf(intent, arg);
-    return { id: intent + ":" + _str(arg), part: part, text: _str(text), way: wayOf(part), sinceMs: nowMs };
+    return { id: intent + ":" + _str(arg), part: part, text: _str(text), way: intent === "vpnRaise" || intent === "vpnDrop" ? "" : wayOf(part), sinceMs: nowMs };
+}
+function _savedVpn(facts, uuid) {
+    return _arr(facts && facts.vpn && facts.vpn.saved).filter(function (v) { return v.uuid === uuid; })[0] || {};
 }
 // A new list: the record replaces one of the same id, else it is appended.
 function errorsPush(errors, rec) {
@@ -1036,6 +1281,7 @@ function errorsPrune(errors, facts) {
             for (var k = 0; k < pads.length; k++) if ("pad." + pads[k].id === p) return pads[k].state !== "ok";
             return true;
         }
+        if (e.id.indexOf("vpnRaise:") === 0) return _savedVpn(facts, e.id.substring(9)).state === "failed" || _savedVpn(facts, e.id.substring(9)).state === "down";
         if (p === "globe") return !(facts.proton && facts.proton.state === "up" && e.id.indexOf("vpnConnect") === 0);
         if (p === "hotspot") return !(facts.hotspot && facts.hotspot.active && e.id.indexOf("startHotspot") === 0);
         if (p === "dip.wifi") return !(facts.wifi && facts.wifi.radioOn && e.id.indexOf("setRadio") === 0);
@@ -1069,10 +1315,12 @@ function toastWords(rec, facts) {
     }
     if (part === "pad.net" && _str(rec.id).indexOf("openPortal") !== 0 && facts && facts.health && facts.health.portal && facts.health.portal.present === true)
         action = "portal";
+    if (_str(rec.id).indexOf("vpnRaise:") === 0)
+        title = "Could not connect to " + (_savedVpn(facts, rec.id.substring(9)).name || "the VPN");
     if (part === "globe" && /not signed in/i.test(text))
         way = "Run `protonvpn signin` in a terminal, then try again.";
     else if (part === "globe" && /not installed/i.test(text))
-        way = "Install the ProtonVPN command line tool (protonvpn), then try again.";
+        way = "Install its command line tool (protonvpn), or save another VPN in NetworkManager.";
     return { key: toastKey(rec.id), title: title, body: way !== "" ? text + " " + way : text, action: action };
 }
 

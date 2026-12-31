@@ -17,7 +17,7 @@ import "popup/PopupLayout.js" as Layout
 // SiliconPopup.qml -- silicon's popup content (CONTRACT.md section 9): the isometric board, its overlays
 // and its input, the director that moves it, and the engine's secondary (SiliconSecondary).
 //
-// ONE LAYOUT, 760 wide, as tall as the board (`scene.naturalHeight`), no views. From the bottom up:
+// ONE LAYOUT, as wide as its board (SceneGeometry.WIDTH: 760, SoloGeometry's: less), as tall as it needs (`scene.naturalHeight`), no views. From the bottom up:
 //
 //   SiliconScene     the board: the CPU package, the card in its slot, the pack, the DIP switch, the plug -- and the
 //                    pack's and the memory's figures, printed on it (seven-segment displays, board text)
@@ -132,7 +132,7 @@ PopupStage {
     // one layout, no views: as tall as the board needs at this width (the scene's own answer, which does not read its size). The sizes are the DESIGN
     // ones, in the px every child below is laid out in; PopupStage makes them the engine's (x `sizeScale`: SiliconBarOwner.sizeScale) and puts the children
     // in a stage drawn that much larger.
-    designWidth: 760
+    designWidth: boardScene.geo.WIDTH
     designHeight: boardScene.naturalHeight
 
     // what an owner or the mockup reaches
@@ -154,6 +154,8 @@ PopupStage {
     // (along it). The user's setting -- silicon.jsonc look.secondarySide, SiliconBarOwner hands it down, the mockup's panel overrides
     // it -- because it depends on how the shell is finally assembled.
     property string secondarySide: "far"
+    // the most a panel or a dialog takes: on a small screen the popup leaves it that room (the engine's THE FIT)
+    readonly property size detailSize: Qt.size(400, 470)
     // the panel the user opened ("tuning" | "gpu", "" none) and where it hangs; a dialog over it does not close it
     property string _panelKey: ""
     property point _panelAnchor: Qt.point(0, 0)
@@ -301,12 +303,14 @@ PopupStage {
     // scale it is drawn at (`renderScale` x `stageScale`).
     SiliconScene {
         id: boardScene
+        solo: root.vm !== null && root.vm.graphics === "processor"
         width: root.designWidth
         height: boardScene.naturalHeight
         family: root.family
         renderScale: root.renderScale * root.stageScale
         figures: root._shownFigures
         memory: root._memory
+        names: root.vm ? root.vm.names : ({ cpu: "", gpu: "", board: "" })
         forceCardPatch: root.prewarm
     }
     // The board through a theme switch: cut out of the crossfade's picture, a ghost in the old palette fading over it (SiliconIsland). Declared
@@ -375,7 +379,7 @@ PopupStage {
     // readings whose serial is a multiple of K = readings in a second (4 in the mock's 250 ms tick, 1 in the service's alive beat and
     // every slower one) and keeps what it shows on the others. The first reading replaces the dashes at once. `readingSerial` is written
     // last in a build, so by then the facts are the whole reading.
-    readonly property var _cpuLive: root.vm ? Fig.cpuFigures(root.vm.cpu) : null
+    readonly property var _cpuLive: root.vm ? Fig.cpuFigures(root.vm.cpu, boardScene.solo ? root.vm.igpu : null) : null
     readonly property string _clockLive: root._cpuLive ? root._cpuLive.cpuClock : ""
     property string _clockHeld: ""
     readonly property int _clockEvery: root.vm ? Math.max(1, Math.round(1000 / root.vm.readingMs)) : 1
@@ -566,6 +570,10 @@ PopupStage {
         anchors.fill: parent
         scene: boardScene
         regions: root._regions
+        offers: intent => {
+            const l = root.vm && root.vm.lacks ? root.vm.lacks : {};
+            return intent === "gpu" ? !l.gpu || root._gpu.present : intent === "limit" ? !l.limit : !l.profiles || root.vm.helper.ok;
+        }
         onActivity: root._touch()
         onClicked: (intent, at) => {
             if (root._confirmOpen) {
@@ -600,7 +608,8 @@ PopupStage {
     // level: the die the GPU's hangs from is 5 mm above the package's top) and the plate is as tall as its rows are now, so a tail that comes pushes
     // the head up and never down into the hologram. A plate never rises above the popup's padding.
     readonly property real _cpuFoot: Layout.holoTop(boardScene.geo, boardScene.cam, "cpuHolo") - root.plateGap
-    readonly property real _gpuFoot: Layout.holoTop(boardScene.geo, boardScene.cam, "gpuHolo") - root.plateGap
+    readonly property string _gpuAnchor: boardScene.solo ? "igpuTile" : "gpuHolo"          // (the board without a card has nothing to say there)
+    readonly property real _gpuFoot: Layout.holoTop(boardScene.geo, boardScene.cam, root._gpuAnchor) - root.plateGap
     ZoneBlock {
         id: cpuPlate
         islandArmed: boardIsland.armed
@@ -621,8 +630,9 @@ PopupStage {
     }
     ZoneBlock {
         id: gpuPlate
+        visible: !boardScene.solo
         islandArmed: boardIsland.armed
-        x: Math.round(Layout.anchorPx(boardScene.geo, boardScene.cam, "gpuHolo")[0] - width / 2)
+        x: Math.round(Layout.anchorPx(boardScene.geo, boardScene.cam, root._gpuAnchor)[0] - width / 2)
         y: Math.max(root.margin, Math.round(root._gpuFoot - height))
         plateWidth: root.gpuPlateWidth
         fontFamily: root.fontFamily

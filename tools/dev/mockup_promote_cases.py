@@ -20,11 +20,13 @@ applied to copies in a scratch directory and imported instead), so a case that c
   hexoverwrite   a hex may replace a token-bound colour            C21b
   nonatomic      a failed write leaves the files it did write      C26
   noprotect      the protected module is written                   C15
+  leftquiet      lay does not name what it leaves out               C36
+  onlynames      a row only the mockup shows renames the copy        C28e
+  overbroken     Save writes over a looks.json that is broken       C30b
 """
 import json
 import os
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -41,16 +43,21 @@ ARMS = {
     "hexoverwrite": [("mockup_promote.py", '        if k == "token":\n            raise Refuse("the default follows the theme', '        if False:\n            raise Refuse("the default follows the theme')],
     "nonatomic": [("mockup_promote.py", "        except Exception:\n            for rel in done:\n                with open(self.repo.abspath(rel), \"w\", encoding=\"utf-8\", newline=\"\") as f:\n                    f.write(old[rel])\n            raise", "        except Exception:\n            raise")],
     "noprotect": [("mockup_model.py", "    def protected(self, rel):\n        return any(", "    def protected(self, rel):\n        return False and any(")],
+    "leftquiet": [("mockup_promote.py", '        print("left out: %s %s: %s" % (name, row, why))', "        pass")],
+    "onlynames": [("mockup_promote.py", '("mockupOnly", key in only)', '("mockupOnly", False)')],
+    "overbroken": [("mockup_promote.py", '        print("save: FAILED, %s is left as it is: %s" % (path, e), file=sys.stderr)\n        return 1', "        have = {}")],
 }
-MUST = {"bindingwrite": "C17", "sharedleak": "C02 C08 C10", "sentinel": "C18", "hexoverwrite": "C21b", "nonatomic": "C26", "noprotect": "C15"}
+MUST = {"bindingwrite": "C17", "sharedleak": "C02 C08 C10", "sentinel": "C18", "hexoverwrite": "C21b", "nonatomic": "C26", "noprotect": "C15", "leftquiet": "C36", "onlynames": "C28e", "overbroken": "C30b"}
 
 LIB = HERE
 if ARM and ARM != "all":
     if ARM not in ARMS:
         raise SystemExit("unknown ARM=%s (%s)" % (ARM, ", ".join(sorted(ARMS))))
     LIB = tempfile.mkdtemp(prefix="promote-arm-lib-", dir=SCRATCH_ROOT)
-    for f in ("mockup_qmlscan.py", "mockup_model.py", "mockup_promote.py", "mockup_save_defaults.py"):
+    for f in ("mockup_qmlscan.py", "mockup_model.py", "mockup_promote.py", "mockup_save_defaults.py", "mockup_promote_hints.json"):
         shutil.copy(os.path.join(HERE, f), os.path.join(LIB, f))
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lib"))
+    os.environ["PYTHONPATH"] = os.path.join(os.path.dirname(HERE), "lib")
     for fname, a, b in ARMS[ARM]:
         path = os.path.join(LIB, fname)
         src = open(path, encoding="utf-8").read()
@@ -403,78 +410,114 @@ def insert_cases(tree):
          '        gap: 7\n        label: "second"\n        radiusPx: 3\n' in out, out[out.find("id: secondBox") - 10:out.find("id: secondBox") + 120])
 
 
+def git(root, *args):
+    return subprocess.run(["git", "-C", root, "-c", "user.email=a@b", "-c", "user.name=t"] + list(args), check=True, capture_output=True, text=True).stdout
+
+
 def cli_cases(tree):
     t = Tree()
-    stub = os.path.join(t.root, "tools", "shell")
-    os.makedirs(stub)
+    # as in the repository: the mockup under mockups/
+    os.makedirs(t.path("mockups"))
+    with open(t.path("mockups/alpha.qml"), "w", encoding="utf-8") as f:
+        f.write(t.read("test_alpha.qml").replace('import "modules/', 'import "../modules/'))
+    stub = os.path.join(t.dir, "lares")
     log = os.path.join(t.dir, "lares.log")
-    with open(os.path.join(stub, "lares"), "w") as f:
-        f.write('#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "%s"\necho "apply: stub says ${STUB_SAYS:-done}"\nexit ${STUB_STATUS:-0}\n' % log)
-    os.chmod(os.path.join(stub, "lares"), os.stat(os.path.join(stub, "lares")).st_mode | stat.S_IXUSR)
-    subprocess.run(["git", "init", "-q", t.root], check=True)
-    subprocess.run(["git", "-C", t.root, "add", "-A"], check=True)
-    subprocess.run(["git", "-C", t.root, "-c", "user.email=a@b", "-c", "user.name=t", "commit", "-qm", "base"], check=True)
+    with open(stub, "w") as f:
+        f.write('#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "%s"\necho "lares: stub"\nexit ${STUB_STATUS:-0}\n' % log)
+    os.chmod(stub, 0o755)
+    git(t.root, "init", "-q")
+    git(t.root, "add", "-A")
+    git(t.root, "commit", "-qm", "base")
+    looks = os.path.join(t.dir, "looks.json")
+    kept = lambda: json.load(open(looks)) if os.path.exists(looks) else {}
+    said = lambda: open(log).read().split() if os.path.exists(log) else []
+    clean = lambda: git(t.root, "status", "--porcelain").strip() == ""
+
+    def cli(cmd, *args, **env):
+        if os.path.exists(log):
+            os.unlink(log)
+        rc, out, err = run_cli([cmd] + list(args) + ["--looks", looks] + (["--root", t.root] if cmd != "lay" else []) + (["--lares", stub] if cmd != "lay" else []), env)
+        return rc, out, err
+
+    def save(changes, *more, **env):
+        return cli("save", "mockups/alpha.qml", json.dumps(changes), *more, **env)
     try:
-        changes = json.dumps({"popupParams": {"width0": 130, "titleSize": 18}, "boxAParams": {"gap": 10, "ratio": 99}})
-        # the dry run writes nothing
-        rc, out, err = run_cli(["save", "test_alpha.qml", changes, "--root", t.root, "--dry-run"])
-        case("C28a", "save --dry-run plans the module and the mockup's val: and writes neither",
-             "AlphaPopup.qml" in out and "(dry run)" in out and "width0: 100" in t.read("modules/alpha/AlphaPopup.qml")
-             and "val: 120" in t.read("test_alpha.qml"), out[-300:])
-        # --no-module: only the mockup's own val:, with the reason
-        rc, out, err = run_cli(["save", "test_alpha.qml", json.dumps({"popupParams": {"width0": 130}}), "--root", t.root, "--no-module", "runs from a copy"])
-        case("C28b", "--no-module writes only the mockup's val: lines (the report keeps today's shape) and says why",
-             "module not written: runs from a copy" in out and "set  popupParams.width0: val: 120 -> 130" in out and "1 changed, 0 skipped" in out
-             and "width0: 100" in t.read("modules/alpha/AlphaPopup.qml") and not os.path.exists(log), out)
-        # the real thing: module + val: + the commit through the (stub) lares
-        rc, out, err = run_cli(["save", "test_alpha.qml", changes, "--root", t.root, "--lares", os.path.join(stub, "lares")])
-        args = open(log).read().split() if os.path.exists(log) else []
-        src = t.read("modules/alpha/AlphaPopup.qml")
-        case("C28c", "save writes the module and the mockup, then runs `lares apply --commit <module> <files>` on exactly those files",
-             rc == 0 and "property real width0: 130" in src and "property real titleSize: 18" in src and "gap: 10" in src
-             and args[:3] == ["apply", "--commit", "alpha"] and set(os.path.relpath(a, t.root) for a in args[3:]) == {"modules/alpha/AlphaPopup.qml", "test_alpha.qml"},
-             (rc, args, out[-400:], err[-300:]))
-        case("C28d", "the binding row was refused in the same save; the host's override and the stale comment are told",
-             "binding default" in out and "sets `titleSize: 14` itself" in out and "quotes the old value 16" in out, out)
-        case("C28e", "the mockup's own val: took every saved value, the refused one included (the * clears)",
-             "val: 130" in t.read("test_alpha.qml") and "val: 18" in t.read("test_alpha.qml"))
-        # lares's four statuses (3, "redeploy not built", went with the turnover's deploy: 4 is the restart refused by the package guard)
+        changes = {"popupParams": {"width0": 130, "titleSize": 18}, "boxAParams": {"gap": 10, "ratio": 99}}
+        rc, out, err = save(changes, "--dry-run")
+        case("C28a", "save --dry-run says what would be kept and writes nothing", rc == 0 and "(dry run)" in out and not os.path.exists(looks) and clean() and not said(), out[-300:])
+        rc, out, err = save({"popupParams": {"width0": 130}}, "--no-shell", "runs from a copy")
+        case("C28b", "--no-shell keeps the values, does not ask the shell to follow and says why",
+             rc == 0 and kept() == {"alpha": {"values": {"popupParams": {"width0": 130}}}} and "shell: not asked: runs from a copy" in out and not said(), out)
+        rc, out, err = save(changes)
+        case("C28c", "save keeps every value in looks.json, changes no source file, and asks `lares looks apply`",
+             rc == 0 and kept() == {"alpha": {"values": changes, "mockupOnly": ["boxAParams.ratio"]}} and clean() and said() == ["looks", "apply"], (rc, kept(), said(), out[-300:], err[-300:]))
+        case("C28d", "a row the shell cannot take is kept and named, with the reason; the host's override is told",
+             "binding default" in out and "1 only shown by the mockup" in out and "sets `titleSize: 14` itself" in out, out)
+        rc, out, err = save(changes)
+        rc2, out2, err2 = save({"boxAParams": {"ratio": 98}})
+        case("C28e", "the same Save again, and one of a row only the mockup shows, ask for no new copy",
+             rc == 0 and "shell:" not in out and rc2 == 0 and not said() and kept()["alpha"]["values"]["boxAParams"]["ratio"] == 98, out + out2)
+        rc, out, err = save({"popupParams": {"width0": 120}})
+        case("C28f", "a value that is the mockup's own again leaves the file", rc == 0 and "width0" not in kept()["alpha"]["values"]["popupParams"] and "back popupParams.width0: 120" in out, out)
         meanings = {}
         for status in (0, 1, 2, 4):
-            tt = Tree()
-            try:
-                os.makedirs(os.path.join(tt.root, "tools", "shell"))
-                sp = os.path.join(tt.root, "tools", "shell", "lares")
-                with open(sp, "w") as f:
-                    f.write('#!/usr/bin/env bash\necho "apply: stub"\nexit %d\n' % status)
-                os.chmod(sp, 0o755)
-                subprocess.run(["git", "init", "-q", tt.root], check=True)
-                rc, out, err = run_cli(["save", "test_alpha.qml", json.dumps({"popupParams": {"width0": 140}}), "--root", tt.root, "--lares", sp])
-                meanings[status] = (rc, out, err)
-            finally:
-                tt.clean()
-        ok = (meanings[0][0] == 0 and "done" in meanings[0][1]
-              and meanings[1][0] == 1 and "FAILED" in meanings[1][1] and "commit failed" in meanings[1][2]
-              and meanings[2][0] == 1 and "usage" in meanings[2][1]
-              and meanings[4][0] == 0 and "NOT restarted" in meanings[4][1])
-        case("C29", "lares's statuses are told: 0 done, 1 failed, 2 usage (both exit 1), 4 committed but not restarted (exit 0)", ok, {k: v[:2] for k, v in meanings.items()})
-        # a missing lares is told, not an error
-        tt = Tree()
-        try:
-            subprocess.run(["git", "init", "-q", tt.root], check=True)
-            rc, out, err = run_cli(["save", "test_alpha.qml", json.dumps({"popupParams": {"width0": 140}}), "--root", tt.root])
-            case("C30", "without tools/shell/lares the files are written and the panel is told nothing is committed",
-                 rc == 0 and "nothing is committed" in out, out[-200:])
-        finally:
-            tt.clean()
-        tn = Tree()                       # not a git work tree at all: nothing could be committed or undone
-        try:
-            rc, out, err = run_cli(["save", "test_alpha.qml", json.dumps({"popupParams": {"width0": 141}}), "--root", tn.root])
-            case("C30b", "outside a git work tree the module is not written (reason told), the mockup's val: still is",
-                 "module not written" in out and "not the top of a git work tree" in out and "width0: 100" in tn.read("modules/alpha/AlphaPopup.qml")
-                 and "val: 141" in tn.read("test_alpha.qml"), out[-300:])
-        finally:
-            tn.clean()
+            meanings[status] = save({"popupParams": {"width0": 140 + status}}, STUB_STATUS=str(status))
+        case("C29", "lares's statuses are told: 0 done, 1 failed, 2 usage (both exit 1), 4 not now (exit 0); the values are kept in each",
+             [meanings[k][0] for k in (0, 1, 2, 4)] == [0, 1, 1, 0] and "done" in meanings[0][1] and "FAILED" in meanings[1][1] and "usage" in meanings[2][1]
+             and "NOT done now" in meanings[4][1] and kept()["alpha"]["values"]["popupParams"]["width0"] == 144, {k: v[:2] for k, v in meanings.items()})
+        rc, out, err = run_cli(["save", "mockups/alpha.qml", json.dumps({"popupParams": {"width0": 150}}), "--root", t.root, "--looks", looks])
+        case("C30", "without tools/shell/lares the values are kept, and it is told",
+             rc == 0 and "is not there" in out and kept()["alpha"]["values"]["popupParams"]["width0"] == 150, out[-200:])
+        with open(looks, "w") as f:
+            f.write('{ "alpha": ')
+        rc, out, err = save({"popupParams": {"width0": 151}})
+        case("C30b", "a looks.json that does not parse is never written over (exit 1, said)", rc == 1 and "does not parse" in err and open(looks).read() == '{ "alpha": ', err)
+        os.unlink(looks)
+
+        # ---- the copy a deploy makes: no tools/dev in it, as `lares deploy` leaves it out
+        shutil.copy(t.path("mockups/alpha.qml"), t.path("mockups/beta.qml"))
+        git(t.root, "add", "-A")
+        git(t.root, "commit", "-qm", "a second mockup")
+        copy = os.path.join(t.dir, "copy")
+        shutil.copytree(t.root, copy, ignore=shutil.ignore_patterns(".git", "dev"))
+        in_copy = lambda rel: open(os.path.join(copy, rel), encoding="utf-8").read()
+        rc, out, err = cli("lay", "--root", copy)
+        case("C34", "lay without a looks.json changes nothing and says nothing", rc == 0 and out == "" and in_copy("modules/alpha/AlphaPopup.qml") == t.read("modules/alpha/AlphaPopup.qml"), out + err)
+        save(dict(changes, partParams={"nonesuch": 3}), "--no-shell", "x")
+        have = kept()
+        have["zeta"] = {"values": {"someParams": {"gap": 1}}}
+        have["beta"] = {"values": {"boxAParams": {"ratio": 97}}}         # refused now, and not when it was saved
+        with open(looks, "w") as f:
+            json.dump(have, f)
+        rc, out, err = cli("lay", "--root", copy)
+        src = in_copy("modules/alpha/AlphaPopup.qml")
+        case("C35", "lay writes the values into the copy where the module ships them; the source is untouched",
+             rc == 0 and "property real width0: 130" in src and "property real titleSize: 18" in src and "gap: 10" in src and clean(), (rc, out, err))
+        case("C36", "what finds no place is left out and named with its reason (a refusal, a row that is gone, a mockup that is gone), the rest is laid; a row marked mockupOnly is not tried",
+             all(x in out for x in ("left out: beta boxAParams.ratio: ", "left out: alpha partParams.nonesuch: the mockup has no such row", "left out: zeta someParams.gap: there is no mockups/zeta.qml"))
+             and "alpha boxAParams.ratio" not in out, out)
+        rec = json.loads(in_copy(".looks.json"))
+        case("C37", "the copy keeps a record: the values, the files, what was left out",
+             rec["looks"]["alpha"]["values"]["popupParams"]["width0"] == 130 and rec["files"] == ["modules/alpha/AlphaPopup.qml"] and len(rec["left"]) == 3, rec)
+        rc, out, err = cli("lay", "--root", copy, "--id", "000000000000")
+        case("C38", "lay refuses values that are not the ones the copy is named after", rc == 1 and "changed meanwhile" in err, err)
+
+        # ---- ship: whoever works on Lares itself
+        rc, out, err = cli("ship", "alpha", "--dry-run")
+        case("C39a", "ship --dry-run writes nothing", rc == 0 and clean() and "alpha" in kept() and not said(), out[-300:])
+        rc, out, err = cli("ship", "alpha", STUB_STATUS="1")
+        case("C39b", "a commit that fails leaves the values in looks.json (exit 1)", rc == 1 and kept()["alpha"]["values"]["popupParams"] == {"titleSize": 18, "width0": 130}, (rc, kept(), err))
+        git(t.root, "checkout", "-q", "--", ".")
+        rc, out, err = cli("ship", "alpha")
+        args = said()
+        case("C39c", "ship writes the module and the mockup's own val:, commits exactly those files and takes them out of looks.json",
+             rc == 0 and "property real width0: 130" in t.read("modules/alpha/AlphaPopup.qml") and "val: 130" in t.read("mockups/alpha.qml") and args[:3] == ["apply", "--commit", "alpha"]
+             and {os.path.relpath(a, t.root) for a in args[3:]} == {"modules/alpha/AlphaPopup.qml", "mockups/alpha.qml"}
+             and "nonesuch" in str(kept()["alpha"]["values"]) and "popupParams" not in kept()["alpha"]["values"], (rc, args, kept(), out[-400:], err[-300:]))
+        rc, out, err = cli("ship", "gamma")
+        case("C39d", "ship of a mockup that keeps nothing is refused", rc != 0 and "keeps nothing of 'gamma'" in err, err)
+        git(t.root, "checkout", "-q", "--", ".")
+        os.unlink(looks)
         # the panel's per-row view
         rc, out, err = run_cli(["plan", "test_alpha.qml", "--root", t.root])
         pj = json.loads(out)

@@ -4,6 +4,7 @@ import QtQuick
 
 import "../../common/theme"
 import "../../common/components"
+import "../../common/locale"
 import "../../common/icons"
 import "../../common/components/Mix.js" as Mix
 import "../../common/components/RelTime.js" as RelTime
@@ -137,7 +138,6 @@ Item {
         baseWidth: card.width
         baseHeight: card.height
         baseRadius: card.st.cardRadius
-        surfaceColor: card.shelf.ground
         bevelColor: Theme.bevel
         shadowColor: Theme.border
         backgroundColor: Mix.c(Theme.listBox, Theme.panelSunk, 0.5 * card.hoverF)
@@ -153,8 +153,6 @@ Item {
         baseHeight: card.height
         baseRadius: card.st.cardRadius
         raised: true
-        shadowToAlpha: true
-        surfaceColor: card.shelf.ground
         bevelColor: Theme.buttonBevel
         shadowColor: Theme.buttonShadow
         backgroundColor: Mix.c(Theme.buttonPlateau, Theme.buttonPlateauHover, card.hoverF)
@@ -241,7 +239,6 @@ Item {
             rec: card.d
             fw: card.faceW
             fh: card.faceH
-            ground: card.fill
             radius: Math.max(4, card.st.cardRadius - 2)
         }
     }
@@ -296,7 +293,7 @@ Item {
     // A card never reads a clock older than the wall (NoteTile's rule): `now`
     // moves on a boundary somebody asked for, and a card built after the last
     // one would otherwise read a stale instant.
-    readonly property var rel: card.stamp > 0 ? RelTime.format(card.stamp, Math.max(card.shelf.clock.now, Date.now())) : null
+    readonly property var rel: card.stamp > 0 ? RelTime.format(card.stamp, Math.max(card.shelf.clock.now, Date.now()), {}, Notation.style) : null
     onRelChanged: card._ask()
     onItemChanged: card._ask()
     function _ask(): void {

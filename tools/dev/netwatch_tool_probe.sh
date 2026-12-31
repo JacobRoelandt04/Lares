@@ -10,6 +10,7 @@
 #     onebad      one bad sample opens a fault                 -> "one bad sample opens no fault"
 #     forkloop    a ping child per look                        -> "gateway: ONE long-lived ping child, no fork per look"
 #     noverdict   the run's verdict is always clean            -> "routerdns: the verdict is routerdns"
+#     german      ping speaks the system's language             -> "clean: the verdict is clean"
 # Run it in a sandbox copy: SANDBOX=/tmp/lares-sbx-netwatch tools/dev/sandbox.sh tools/dev/netwatch_tool_probe.sh
 # The world: every process carries NETWATCH_PROBE=<work dir> in its environment and is found through /proc/<pid>/environ (never by name). The
 # run starts under `env -i`: the desktop's bus, display and runtime dir never reach it.
@@ -46,6 +47,7 @@ arm_needle() {
         onebad)    echo "one bad sample opens no fault" ;;
         forkloop)  echo "gateway: ONE long-lived ping child, no fork per look" ;;
         noverdict) echo "routerdns: the verdict is routerdns" ;;
+        german)    echo "clean: the verdict is clean" ;;
     esac
 }
 
@@ -68,6 +70,8 @@ elif arm == "forkloop":
     patch('argv = ["ping", "-n", "-i"', 'argv = ["ping", "-c", "1", "-n", "-i"')
 elif arm == "noverdict":
     patch("        verdict = V.verdict(stats)\n        with self.lock:", "        verdict = V.verdict({'durationMs': 1, 'episodes': []})\n        with self.lock:")
+elif arm == "german":
+    patch('os.environ["LC_ALL"] = "C"  ', 'pass  ')
 else:
     print("no such ARM: " + arm); sys.exit(3)
 PY
@@ -115,7 +119,7 @@ one() {   # one [arm]
 
 if [ "${ARM:-}" = all ]; then
     bad=0
-    for a in cacheddns onebad forkloop noverdict; do
+    for a in cacheddns onebad forkloop noverdict german; do
         out=$(one "$a" 2>&1)
         echo "$out" | grep -a "^$NAME ARM"
         rl_isnoresult "$out" && bad=1

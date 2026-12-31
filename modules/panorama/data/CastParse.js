@@ -4,7 +4,7 @@
 // and a node case file read the same rules. The model is plain data; every function returns a NEW object.
 //
 //   { state: "idle"|"connecting"|"negotiating"|"streaming"|"stopping"|"failed", device, monitor, mode: {width,height,fps}|null,
-//     failure: {reason, detail}|null, retried, step (the tool's own: "trial"|"card"|"find"|"pair"|"dialogue"|"display"|"picture", "" before
+//     failure: {reason, detail}|null, retried, step (the tool's own: "trial"|"card"|"find"|"pair"|"dialogue"|"display"|"picture"|"launch"|"desktop", "" before
 //     the first), started (latched when streaming was first reached), ended ("" until the tool's `ended`, then "stopped"|"failed"|"peer-gone") }
 //
 // THE FIGURES (the tool's `stats`, one set a beat) are a reducer of their own (`figures`), so a beat touches nothing of the model above:
@@ -95,6 +95,8 @@ function reduce(m, ev) {
         break;
     case "mode":
         n.mode = { width: ev.width | 0, height: ev.height | 0, fps: ev.fps | 0 };
+        if (ev.choices)
+            n.mode.choices = ev.choices;
         break;
     case "failed":
     case "error":
@@ -119,19 +121,81 @@ function reduce(m, ev) {
     return n;
 }
 
+// The TV's offered sizes -> fps -> maximum Mbit/s at the negotiated H.264 level.
+// The sender's full list comes from the same tool that negotiates its modes.
+var COMMON = { "1920x1080": { 30: 20, 60: 20 }, "1280x720": { 30: 20, 60: 20 } };
+var MOONLIGHT = { "1920x1080": { 30: 40, 60: 40 }, "1280x720": { 30: 40, 60: 40 } };
+
+// A damaged receiver cache must not leave the settings panel with no usable first size or rate.
+function usableModes(options) {
+    if (!options || typeof options !== "object" || !Object.keys(options).length)
+        return null;
+    for (const size of Object.keys(options)) {
+        const byRate = options[size];
+        if (!/^[1-9]\d*x[1-9]\d*$/.test(size) || !byRate || typeof byRate !== "object" || !Object.keys(byRate).length)
+            return null;
+        for (const fps of Object.keys(byRate))
+            if (!/^[1-9]\d*$/.test(fps) || !Number.isFinite(byRate[fps]) || byRate[fps] <= 0)
+                return null;
+    }
+    return options;
+}
+
+function sizes(mode) {
+    if (!mode)
+        return {};
+    if (mode.choices)
+        return mode.choices;
+    var one = {}, rates = {};
+    rates[mode.fps] = 20;
+    one[mode.width + "x" + mode.height] = rates;
+    return one;
+}
+
+function rates(options, res) {
+    return Object.keys(options[res] || {}).map(Number).sort(function (a, b) { return a - b; });
+}
+
+// Old setups can ask for more than this TV takes. Start the draft at what is actually playing.
+// On a size change keep the rate when possible, else the nearest one below, or the lowest offered.
+function quality(mode, q, playing) {
+    if (!mode)
+        return q;
+    var opts = sizes(mode), res = playing || !opts[q.res] ? mode.width + "x" + mode.height : q.res;
+    var list = rates(opts, res), fps = playing ? mode.fps : list[0];
+    if (!playing)
+        for (var i = 0; i < list.length; i++)
+            if (list[i] <= q.fps)
+                fps = list[i];
+    var max = opts[res][fps], rate = q.bitrate;
+    if (parseFloat(rate) * (/k$/i.test(rate) ? 0.001 : 1) > max)
+        rate = max + "M";
+    return { res: res, fps: fps, bitrate: rate, audio: q.audio };
+}
+
+function bitrates(options, q) {
+    var limit = (options[q.res] || {})[q.fps] || 20;
+    var list = [2, 4, 6, 8, 10, 12, 14, 16, 20, 25, 30, 35, 40].filter(function (n) { return n <= limit; }).map(function (n) { return n + "M"; });
+    if (list.indexOf(q.bitrate) === -1)
+        list.push(q.bitrate);
+    return list.map(function (rate) { return { key: rate, label: rate }; });
+}
+
 // ---- the words ------------------------------------------------------------------------------------------------------------------------------
 // Why a cast ended, for its chip: the tool's reason (wfd/session.py), its own detail where that says more.
 var WHY = { "not-found": "The TV was not found", activation: "The TV did not answer", refused: "Refused by the TV", silent: "The TV stopped answering",
-    card: "The Wi-Fi card crashed while pairing", wifi: "The laptop's Wi-Fi did not come back", dialogue: "The TV did not take the stream",
+    card: "The Wi-Fi card crashed while pairing", wifi: "Your Wi-Fi did not come back", dialogue: "The TV did not take the stream",
     display: "The display could not be made", link: "The Wi-Fi link to the TV broke", "peer-gone": "The TV ended the stream", late: "No picture came through" };
 function failureText(failure, reason) {
     var r = failure && failure.reason ? failure.reason : reason, d = String((failure && failure.detail) || "").slice(0, 60);
+    if (r === "moonlight")
+        return d || "Host unavailable";
     return WHY[r] || (r === "capture" ? "The picture could not be made" : "Casting failed") + (d ? ": " + d : "");
 }
 
 // What a cast on its way is doing, by the tool's own step ("" when it has said none yet). After a second try began, the way to the TV reads as one.
 var DOING = { trial: "Preparing…", card: "Preparing…", find: "Looking for the TV…", pair: "Connecting…", dialogue: "Negotiating…", display: "Starting the picture…",
-    picture: "Starting the picture…" };
+    picture: "Starting the picture…", launch: "Opening Moonlight…", desktop: "Select Desktop on TV" };
 function stepText(step, retried) {
     return retried && (step === "card" || step === "find" || step === "pair") ? "Retrying…" : DOING[step] || "";
 }
@@ -234,11 +298,16 @@ function parseScan(text) {
             return { error: "tool: no answer" };
         }
     }
+    if (!o || typeof o !== "object")
+        return { error: "tool: no answer" };
     if (o.event === "error")
         return { error: (o.reason || "tool") + (o.detail ? ": " + o.detail : "") };
     var out = [];
-    var list = o.devices || [];
-    for (var i = 0; i < list.length; i++)
+    var list = Array.isArray(o.devices) ? o.devices : [];
+    for (var i = 0; i < list.length; i++) {
+        if (!list[i] || typeof list[i].id !== "string" || !list[i].id)
+            continue;
         out.push({ id: String(list[i].id), name: String(list[i].name || ""), protocol: String(list[i].protocol || "wfd"), capable: list[i].capable === true, note: String(list[i].note || "") });
-    return { devices: out };
+    }
+    return { devices: out, senderModes: o.senderModes, watchTV: o.watchTV };
 }

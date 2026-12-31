@@ -229,7 +229,6 @@ Item {
                 baseWidth: width
                 baseHeight: height
                 baseRadius: root.st.cardRadius + well.pad
-                surfaceColor: root.ground
                 bevelColor: Theme.bevel
                 shadowColor: Theme.border
                 backgroundColor: Theme.panelSunk

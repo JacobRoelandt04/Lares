@@ -22,7 +22,6 @@ Item {
     property int lines: 5
     property real radius: 8
     // What the swatch is carved into (the card's fill).
-    property color ground: Theme.listBox
 
     readonly property var c: Parse.colour(face.rec ? face.rec.text : "")
     readonly property color value: Qt.rgba(face.c.r, face.c.g, face.c.b, face.c.a)
@@ -37,7 +36,6 @@ Item {
         baseWidth: width
         baseHeight: height
         baseRadius: face.radius
-        surfaceColor: face.ground
         bevelColor: Theme.bevel
         shadowColor: Theme.border
         backgroundColor: face.c.ok && face.c.a >= 0.999 ? face.value : Theme.panelSunk
@@ -65,7 +63,7 @@ Item {
         elide: Text.ElideRight
         maximumLineCount: 1
         color: Theme.textPrimary
-        font.family: "Consolas"
+        font.family: Fonts.mono
         font.bold: true
         font.pixelSize: 12
     }

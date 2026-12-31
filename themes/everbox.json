@@ -406,23 +406,29 @@
             "gtkTheme": [
                 "Colloid-Teal-Light-Everforest",
                 "Colloid-Light-Everforest",
-                "XFCE_Colour_Lite_Beryl"
+                "Adwaita"
             ],
             "iconTheme": "Papirus-Light",
             "fastfetchLogo": "archlogo_everforest.png",
             "btopTheme": "/usr/share/btop/themes/everforest-light-medium.theme",
-            "vscodeTheme": "Everforest Pro Light"
+            "vscodeTheme": [
+                "Everforest Pro Light",
+                "Light Modern"
+            ]
         },
         "dark": {
             "gtkTheme": [
                 "Colloid-Teal-Dark-Gruvbox",
                 "Colloid-Dark-Gruvbox",
-                "XFCE_Colour_Dark_Beryl"
+                "Adwaita-dark"
             ],
             "iconTheme": "Papirus-Dark",
             "fastfetchLogo": "archlogo_gruvbox.png",
             "btopTheme": "/usr/share/btop/themes/gruvbox_dark_v2.theme",
-            "vscodeTheme": "Gruvbox Dark Medium"
+            "vscodeTheme": [
+                "Gruvbox Dark Medium",
+                "Dark Modern"
+            ]
         }
     }
 }

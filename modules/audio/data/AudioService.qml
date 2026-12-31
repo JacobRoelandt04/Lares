@@ -59,8 +59,8 @@ Item {
     property real volumeTolerance: 0.025
     // How the tone is played (a probe's stub). `node.dont-fallback`: a tone for a device that is gone FAILS, it never plays on another.
     property string playBin: "pw-play"
-    property string toneFile: "/usr/share/sounds/freedesktop/stereo/audio-test-signal.oga"
-    property string tickFile: "/usr/share/sounds/freedesktop/stereo/audio-volume-change.oga"
+    property string toneFile: SystemSounds.file("audio-test-signal.oga")
+    property string tickFile: SystemSounds.file("audio-volume-change.oga")
     property real toneVolume: 0.25
     property int toneDeadlineMs: 6000
     readonly property string diagPath: RepoRoot.dir + "/tools/audio/lares-audio-diag"
@@ -390,7 +390,7 @@ Item {
         id: events
         enabled: root.popupOpen && root.live
         what: "AudioService: pactl subscribe"
-        command: ["setpriv", "--pdeathsig", "TERM", "--", "pactl", "subscribe"]
+        command: ["setpriv", "--pdeathsig", "TERM", "--", "env", "LC_ALL=C", "pactl", "subscribe"]        // (its words are read here, and it speaks the system's language)
         onLine: text => {
             if (text.indexOf("client") < 0 && text.indexOf("module") < 0)
                 debounce.restart();

@@ -25,7 +25,7 @@ suspends and wake gently after.
 
 - **Pick a mode**: hover the cell and scroll; the mode applies once the reel has rested on it (400 ms), so scrolling past a mode
   applies nothing. A click on the selected icon applies it at once.
-- **When a mode is refused** (soft with no brightness script, a hard lock that could not be held) a notification gives the reason,
+- **When a mode is refused** (soft with no brightnessctl, a hard lock that could not be held) a notification gives the reason,
   and the reel turns back to the mode in force.
 - **When something needs the machine awake the mode rises by itself** (the auto layer, `modules/idle/IdleAuto.qml`): the mode in force is
   the higher of yours and theirs (off < soft < normal < hard).
@@ -36,7 +36,7 @@ suspends and wake gently after.
 | a system update run | soft | it may dim, it must never suspend mid-update (its own `systemd-inhibit` now holds sleep, shutdown and the lid, not idle) |
 | the LLM answering | soft | an answer must not stall in a suspend |
 | a timer counting (countdown, pomodoro phase, stopwatch; paused ones ask nothing) | soft | an alarm must ring on time |
-| the player playing (mpd) | soft | the music would stop |
+| the player playing (mpd, or whoever is on the record) | soft | the music would stop |
 | the screen shared or recorded (a portal cast session: OBS, a browser's or Discord's share; or a wlr recorder's process: `wf-recorder`, `wl-screenrec`, `wayvnc`) | normal | others see the screen: no dimming under them. Outranks every soft cause by its mode |
 | a wiki batch running (also the GPU-automatic ones, and the wait for the dGPU before one) | soft | the batch must not be cut by a suspend |
 | a file being downloaded into the download folder | soft | the download would stall in a suspend |
@@ -79,6 +79,8 @@ own folder, a Flatpak browser whose download folder is another path. It costs on
 
 A **pacman / yay / paru command line that is a transaction** (`-S` that is not a query, `-U`, `-R`; the restart guard's rule, see below), a
 **`makepkg` build** (an AUR build compiles for minutes holding no database lock), and a **GUI package manager's lock** (pamac, PackageKit).
+With apt, dnf and zypper it is **whoever holds the package database**: dpkg's and rpm's lock files are always there, and a write lock on one of them
+(`/proc/locks`) is the transaction, whatever program made it (a nightly upgrade too). The restart guard asks the same (`pm_lock_held`).
 Not counted: `checkupdates`' `pacman -Sy --dbpath <a copy>` (the shell's own update check, every few minutes), `yay -Qua`, a search or a query. A
 bare `yay` / `paru` counts (it is `-Syu`; `yay <term>` searches and then installs).
 
@@ -147,21 +149,22 @@ empty (<n>)` in the shell's log; after that the veil goes on without a picture (
 - **Who asks the screen to stay on** (`modules/idle/ContentHold.qml`): browsers' requests to `org.freedesktop.ScreenSaver` (read with
   `dbus-monitor`), windows holding a Wayland idle inhibitor or an `idle_inhibit` rule (`hyprctl -j clients`), and logind idle
   inhibitors (`systemd-inhibit --what=idle`).
-- **Brightness**: `brightnessctl`, and the user's own brightness script (`script`), whose `--resume` gives back the saved value.
+- **Brightness**: `brightnessctl`, which also gives the saved value back; the user's own brightness script does that where it exists (`script`, its `--resume`).
 - **External displays** (`modules/idle/DdcDim.qml` + `DdcDimRules.js`; a desktop has no panel to dim): the same idleness, the same two steps, sent
   as ONE DDC write each (about 0.3 s on a quick monitor) through the displays service's one lane (`PanoramaService.ddc*`, so the module `panorama`
   must be on). Before the first step the display is read afresh and its figure saved in `~/.local/state/lares/ddc-dim.json` under its identity (make,
   model, serial); the first input writes that figure back, a brightness key pressed as that input keeps its step, and a display that was switched
   off, replugged elsewhere or did not answer (after a resume) gets its own figure the moment it does -- a restarted shell included. On a machine with
-  no panel `soft` needs no brightness script. Gate: `tools/dev/ddc_dim_probe.sh` (6 ARMs), `idle_mode_probe.sh`'s desktop run.
+  no panel `soft` needs no brightnessctl. Gate: `tools/dev/ddc_dim_probe.sh` (6 ARMs), `idle_mode_probe.sh`'s desktop run.
 - **Which backlight is the panel's** (`modules/common/system/PanelBacklight.qml` + `PanelBacklightRules.js`, the ONE rule): the backlight of the GPU
-  that DRIVES the eDP (`/sys/class/drm/card*-eDP-*` -> its card's `driver`): Hybrid (i915 / xe) the raw `intel_backlight`, dGPU-only (nvidia) `nvidia_0`
-  (brightnessctl max 100). A stray `nvidia_0` in Hybrid is never picked (writing it correlated with the suspend hangs). Where the driver cannot be
+  that DRIVES the panel (its connector in `/sys/class/drm`: eDP, LVDS or DSI -> its card's `driver`): Hybrid (i915 / xe) the raw `intel_backlight`, dGPU-only
+  (nvidia) `nvidia_0` (brightnessctl max 100). A stray `nvidia_0` in Hybrid is never picked (writing it correlated with the suspend hangs). A panel whose GPU
+  has none is lit by the firmware or a platform driver (`acpi_video0`, `nvidia_wmi_ec_backlight`; its `type` says so): that one. Where the driver cannot be
   read: the non-NVIDIA backlight, else the only one; nothing found is "no device" and every consumer behaves as before with none. Re-read at the start,
   at 2, 5, 15 and 45 s while none was found (nvidia_0 registers late) and on every resume. SoftIdle, LidDim, SleepFade (and `sleep_guard.py`'s
   `device=`) and the OSD keys all take the device from it, and every brightnessctl call names it (`-c backlight -d <device>`; no bare call).
-  **Where 0 is not black** (`zeroIsBlack`; the table says no for `nvidia_0`, yes for the rest; `idle.jsonc` `"zeroIsBlack": {"<device>": bool}`
-  overrides it): "dark" is the lowest value written AND black drawn over the panel -- the sleep fade's veil dims the panel's picture itself, and the
+  **Where 0 is not black** (`zeroIsBlack`; known black is `intel_backlight` only: amdgpu's 0 is its lowest visible level; `idle.jsonc`
+  `"zeroIsBlack": {"<device>": bool}` overrides it): "dark" is the lowest value written AND black drawn over the panel -- the sleep fade's veil dims the panel's picture itself, and the
   lid closed in hard idle asks the veil to HOLD the panel's output black (`SleepFade.lidHold`, phase `lidhold`) until the lid opens, when the climb
   takes over. The OSD's keys stop at the floor rung there (they never write 0). The user's own `brightness.sh` (hypridle's pre-idle / idle,
   `set 0`) is bare `brightnessctl`: on a dGPU-only boot that is nvidia_0 too, and its `set 0` is not black there.
@@ -184,10 +187,10 @@ The commented example `.examples/idle.jsonc` is the full list; every value in it
 | `ddcDim` | dim the external displays over DDC too: `true`, `false`, or `null` = only on a machine with no laptop panel | `null` |
 | `ddcDimLevel` / `ddcDeepLevel` | an external display's own brightness figure at the two steps, as a share of what it was | 0.35 / 0 |
 | `awayAfter` | seconds with the focus on an external output until the laptop panel dims | 300 |
-| `panel` | the laptop panel: the output whose name starts with this | `"eDP"` |
-| `script` / `stateFile` | the user's brightness script and where it keeps the saved value | `~/.config/hypr/scripts/brightness.sh`, `/tmp/idle_backlight_value` |
+| `panel` | the laptop panel: `""` finds it (an output named `eDP-`, `LVDS-` or `DSI-`), else the output whose name starts with this | `""` |
+| `script` / `stateFile` | your own brightness script, which gives the brightness back where it exists (else the shell does), and where the value is kept meanwhile | none, `""` = a file of the session's own (with a script: name that script's file) |
 | `brightnessctl` | the program that reads and sets the brightness | `"brightnessctl"` |
-| `zeroIsBlack` | per backlight device, whether raw 0 turns the panel black (the shell's table: `nvidia_0` no, the rest yes) | `{}` |
+| `zeroIsBlack` | per backlight device, whether raw 0 turns the panel black (the shell's table: `intel_backlight` yes, the rest no) | `{}` |
 | `lidRestore` | seconds the panel takes to climb back when the lid opens in hard mode | 2.5 |
 | `sleepFade` | the sleep fade on or off (off: no sleep inhibitor is held) | `true` |
 | `sleepFadeTime` | seconds of the fall and of the climb (or `sleepFallTime` / `sleepClimbTime` apart) | 1.5 |
@@ -265,10 +268,17 @@ Shared: `modules/bar/reel/` (the reel), `CommandRunner` (every command; recorded
 
 - The mode is not remembered: the shell starts in `off`.
 - `lares.jsonc` `"modules": { "idle": false }`: no reel, no dimming, no hold of any kind; hypridle's own times are all there is.
-- `soft` needs the brightness script; without it the mode is refused and says so.
-- `soft` and `off` dim the laptop panel only; an external screen is left alone, and a machine with no backlight dims nothing (`soft` still holds the screen on). Where the dimming cannot run (no brightness script or no brightnessctl) `off` dims nothing and does not say so; `soft` is refused.
+- `soft` needs brightnessctl on a laptop; without it the mode is refused and says so.
+- `soft` and `off` dim the laptop panel only; an external screen is left alone, and a machine with no backlight dims nothing (`soft` still holds the screen on). Where the dimming cannot run (no brightnessctl) `off` dims nothing and does not say so; `soft` is refused.
 - A `hypridle.conf` that still has its own brightness listeners dims as well as an `off` shell: the two fight. The file is yours; nothing edits it.
 - The lock and suspend times of `off` are hypridle's own (`~/.config/hypr/hypridle.conf`: suspend at 240 s), not this module's; the dimming times are this module's (`dimAfter` / `deepAfter`).
+
+## Traps
+
+- After suspend-then-hibernate the watchdog can run before logind reports the resume. `slept` says only that the
+  machine slept. Only `restored` or `kept` confirms the panel has light. On `slept fail`, keep the saved level for
+  the resume signal. If the signal never comes, retry after four seconds. A brightness key during that wait wins.
+  Once the wake has begun, a late signal cannot start another one.
 
 ## How to change it
 
@@ -288,8 +298,10 @@ Shared: `modules/bar/reel/` (the reel), `CommandRunner` (every command; recorded
   `transacts()` in `PackageJobRules.js`; the idle causes probe holds both to the table.
 - **The level the sleep fade gives back** (`SleepFade` `_read`, `SleepRules.parseLevel`, `SoftIdle.panelGivenBack`, `IdleService`'s `onGaveBack`): then
   `tools/dev/sleep_dim_probe.sh` (SoftIdle and SleepFade live on a stub `brightnessctl` over a fake backlight and a stub `--resume`: dim, deep,
-  suspend, climb with silent monitors / the wake key heard before / after the climb / a brightness key during it, a plain suspend, no suspend; ARMs
-  `oldsaved`, `nosync`, `nostatefile`, `keyloses`, `barectl`; it runs on a dGPU-only fixture tree and fails any brightnessctl call without `-d`).
+  suspend, climb with silent monitors / the wake key heard before / after the climb / a brightness key during it, a plain suspend, no suspend).
+  It runs the watchdog with failed reads and writes, missed and late resume signals, and a brightness key during recovery.
+  `ARM=guardfail` counts a failed restore as success. Other faults include `oldsaved`, `nosync`, `nostatefile`, `keyloses` and `barectl`.
+  The probe runs on a dGPU-only fixture tree and fails any brightnessctl call without `-d`.
 - **The panel's backlight** (`PanelBacklight*`, `LidDim`, `SleepFade.lidHold`, `SoftRules`, the OSD's `BacklightSource`): `tools/dev/panel_backlight_probe.sh`
   (six fixture sysfs trees: Hybrid, Hybrid with a stray nvidia_0, dGPU-only, nothing, driver unreadable x2; the OSD key, the lid hold and SoftRules'
   argv on each; ARMs `hybridstray`, `barectl`, `nohold`).

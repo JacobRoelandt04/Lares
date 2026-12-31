@@ -4,6 +4,7 @@ import QtQuick
 
 import "../common/theme"
 import "../common/components"
+import "../common/locale"
 import "data/StocksFormat.js" as F
 import "data/StockSeries.js" as SS
 import "../common/scroll"
@@ -76,6 +77,7 @@ Item {
     property real stripHeight: 42
 
     readonly property var _p: card.service ? card.service.portfolio : null
+    readonly property string currency: card._p ? card._p.currency : ""
     readonly property bool _ready: !!card._p && !(card.service && card.service.loading)
     readonly property bool real: !!card.service && card.service.showReal
     // The real flip's flash, 0..1: the service's one clock.
@@ -106,16 +108,6 @@ Item {
             color: card._role(s.role || s.color)
         }));
     }
-    // The axis in whole euros, thousands as k: "€40k", "€12.5k", "€800".
-    function _axisMoney(v) {
-        const a = Math.abs(v);
-        const s = v < 0 ? "\u2212" : "";
-        if (a >= 1e6)
-            return s + "\u20AC" + (a / 1e6).toFixed(a % 1e6 === 0 ? 0 : 1) + "M";
-        if (a >= 1e3)
-            return s + "\u20AC" + (a / 1e3).toFixed(a % 1e3 === 0 ? 0 : 1) + "k";
-        return s + "\u20AC" + Math.round(a);
-    }
     function _num(v) {
         return typeof v === "number" && isFinite(v) ? v : 0;
     }
@@ -140,7 +132,7 @@ Item {
         font.family: card.fontFamily
         font.pixelSize: card.figureSize
         font.bold: true
-        text: F.signedMoneyTemplate(Math.max(888.88, Math.abs(card.totalGain), Math.abs(card.dayGain), Math.abs(card.topGain)))
+        text: F.signedMoneyTemplate(Math.max(888.88, Math.abs(card.totalGain), Math.abs(card.dayGain), Math.abs(card.topGain)), card.currency)
     }
     TextMetrics {
         id: pctSlot
@@ -163,7 +155,6 @@ Item {
     ShadowBox {
         anchors.fill: parent
         baseRadius: card.radius
-        surfaceColor: Theme.surface
         bevelColor: Theme.bevel
         shadowColor: Theme.border
         backgroundColor: Theme.listBox
@@ -198,13 +189,13 @@ Item {
             const n = statusText.n;
             if (!n || n.loading)
                 return "";
-            const at = n.at > 0 ? Qt.formatDateTime(new Date(n.at), "HH:mm") : "";
+            const at = n.at > 0 ? Notation.text(n.at, "HH:mm") : "";
             if (n.configError)
                 return "stocks.jsonc has an error";
             if (n.offline)
                 return "offline" + (at ? ", from " + at : "");
             if (n.rateLimited)
-                return "rate limited" + (n.retryAtMs > 0 ? ", retry " + Qt.formatDateTime(new Date(n.retryAtMs), "HH:mm") : "");
+                return "rate limited" + (n.retryAtMs > 0 ? ", retry " + Notation.text(n.retryAtMs, "HH:mm") : "");
             if (n.stale)
                 return "stale" + (at ? ", from " + at : "");
             return at ? "updated " + at : "";
@@ -257,7 +248,7 @@ Item {
         objectName: "summaryTotal"
         x: card.cardPadding
         y: titleText.y + titleText.height + 2
-        text: card._ready ? F.money(card._num(card._p.value)) : "—"
+        text: card._ready ? F.money(card._num(card._p.value), card.currency) : "—"
         font.family: card.fontFamily
         font.pixelSize: card.totalSize
         font.bold: true
@@ -326,7 +317,7 @@ Item {
                     height: parent.height
                     horizontalAlignment: Text.AlignRight
                     verticalAlignment: Text.AlignVCenter
-                    text: card._ready ? F.signedMoney(line.money) : "—"
+                    text: card._ready ? F.signedMoney(line.money, card.currency) : "—"
                     color: card._ready ? line.tone : Theme.textFaint
                     font.family: card.fontFamily
                     font.pixelSize: card.figureSize
@@ -431,11 +422,11 @@ Item {
             return [];
         const r = card.real;
         return [
-            { label: "Unrealised", value: F.signedMoney(card._num(r ? p.unrealisedReal : p.unrealised)) },
-            { label: "Realised", value: F.signedMoney(card._num(r ? p.realisedReal : p.realised)) },
-            { label: "Dividends, net", value: F.signedMoney(card._num(r ? p.dividendsReal : p.dividends)) },
-            { label: "Fees (included above)", value: F.money(card._num(p.fees)) },
-            { label: r ? "Bought, in today's euros" : "Bought", value: F.money(card._num(r ? p.boughtReal : p.bought)) }
+            { label: "Unrealised", value: F.signedMoney(card._num(r ? p.unrealisedReal : p.unrealised), card.currency) },
+            { label: "Realised", value: F.signedMoney(card._num(r ? p.realisedReal : p.realised), card.currency) },
+            { label: "Dividends, net", value: F.signedMoney(card._num(r ? p.dividendsReal : p.dividends), card.currency) },
+            { label: "Fees (included above)", value: F.money(card._num(p.fees), card.currency) },
+            { label: r ? "Bought, in today's " + (card.currency === "EUR" ? "euros" : card.currency) : "Bought", value: F.money(card._num(r ? p.boughtReal : p.bought), card.currency) }
         ];
     }
 
@@ -452,7 +443,7 @@ Item {
         // The plot's width from the chart's own box (not its px0: that follows
         // the axis labels, which follow this spec) less a nominal label column.
         return SS.summarySpec(s, { range: card.service.summaryRange,
-                                   plotPx: Math.max(120, chart.width - 2 * chart.padding - 48) });
+                                   plotPx: Math.max(120, chart.width - 2 * chart.padding - 48), style: Notation.style });
     }
     // What it SHOWS: every change is a morph (a range, a refresh, 5D's data
     // landing), the first picture a jump. Ranges differ in slot count (1D
@@ -516,7 +507,7 @@ Item {
     }
     readonly property bool scrubbing: !!card.scrub
     function _dateFormat(r) {
-        return r === "1D" ? "hh:mm" : r === "5D" ? "ddd hh:mm" : "d MMM yyyy";
+        return r === "1D" ? "HH:mm" : r === "5D" ? "ddd HH:mm" : "d MMM yyyy";
     }
 
     // The readout's slots. The date slot is the widest the range's format can
@@ -539,15 +530,15 @@ Item {
     // { "1D": w, "5D": w, other: w } at the current font.
     readonly property var _dateSlots: {
         void readM.font;
-        const widest = (fmt, dates) => dates.reduce((w, d) => Math.max(w, Math.ceil(readM.advanceWidth(Qt.formatDateTime(d, fmt).replace(/\d/g, "8")))), 0);
+        const widest = (fmt, dates) => dates.reduce((w, d) => Math.max(w, Math.ceil(readM.advanceWidth(Notation.text(d, fmt).replace(/\d/g, "8")))), 0);
         const months = [], days = [];
         for (let k = 0; k < 12; k++)
-            months.push(new Date(2026, k, 28, 18, 58));
+            months.push(new Date(2026, k, 28, 22, 58));
         for (let k = 0; k < 7; k++)
-            days.push(new Date(2026, 0, 5 + k, 18, 58));
+            days.push(new Date(2026, 0, 5 + k, 22, 58));
         return {
-            "1D": widest("hh:mm", days.slice(0, 1)),
-            "5D": widest("ddd hh:mm", days),
+            "1D": widest("HH:mm", days.slice(0, 1)),
+            "5D": widest("ddd HH:mm", days),
             other: widest("d MMM yyyy", months)
         };
     }
@@ -557,7 +548,7 @@ Item {
         void readBoldM.font;
         const p = card._p;
         const m = Math.max(88888.88, p ? Math.abs(card._num(p.value)) : 0, p ? Math.abs(card._num(p.bought)) : 0);
-        return Math.ceil(readBoldM.advanceWidth(F.moneyTemplate(m)));
+        return Math.ceil(readBoldM.advanceWidth(F.moneyTemplate(m, card.currency)));
     }
     readonly property real _sepW: {
         void readM.font;
@@ -597,7 +588,7 @@ Item {
             width: card._dateW
             height: parent.height
             verticalAlignment: Text.AlignVCenter
-            text: card.scrub && card.scrub.t ? Qt.formatDateTime(new Date(card.scrub.t), card._dateFormat(card.range)) : ""
+            text: card.scrub && card.scrub.t ? Notation.text(card.scrub.t, card._dateFormat(card.range)) : ""
             color: Theme.textMuted
             font.family: card.fontFamily
             font.pixelSize: card.figureSize
@@ -620,7 +611,7 @@ Item {
             height: parent.height
             horizontalAlignment: Text.AlignRight
             verticalAlignment: Text.AlignVCenter
-            text: card.scrub ? F.money(card.scrub.v) : ""
+            text: card.scrub ? F.money(card.scrub.v, card.currency) : ""
             color: card._role(card._spec ? card._spec.role : "gain")
             font.family: card.fontFamily
             font.pixelSize: card.figureSize
@@ -648,7 +639,7 @@ Item {
             height: parent.height
             horizontalAlignment: Text.AlignRight
             verticalAlignment: Text.AlignVCenter
-            text: card.scrub && card.scrub.inv !== null ? F.money(card.scrub.inv) : ""
+            text: card.scrub && card.scrub.inv !== null ? F.money(card.scrub.inv, card.currency) : ""
             color: Theme.textMuted
             font.family: card.fontFamily
             font.pixelSize: card.figureSize
@@ -700,7 +691,7 @@ Item {
         // A gain turning into a loss passes through the faint grey, not brown.
         morphColorVia: Theme.textFaint
         yMinSpan: card._spec && card._spec.yMinSpan ? card._spec.yMinSpan : 0
-        yFormat: v => card._axisMoney(v)
+        yFormat: v => F.axisMoney(v, card.currency)
         // Three ticks in 96 px (five sit 16 px apart and read as a ladder).
         // `yTicks` is a target SPAN count that the axis pads to nice steps:
         // two spans of 1 / 2.5 / 5 give three ticks for the usual shapes, four

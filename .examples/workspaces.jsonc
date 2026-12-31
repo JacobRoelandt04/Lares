@@ -6,5 +6,8 @@
     "shown": [1, 2, 3, 4],
     // "all": every bar shows every workspace. "screen": a bar shows only the workspaces that are on its own display (and, of "shown", the
     // ones that are nowhere yet or that Panorama keeps on that display). "all" | "screen".
-    "scope": "all"
+    "scope": "all",
+    // A small diamond past the last dot while a special workspace (a scratchpad) exists: empty while it is out of sight, filled while this display
+    // shows it. A click shows or hides it. With several of them it stands for the one shown last. true | false.
+    "special": false
 }

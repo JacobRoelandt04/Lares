@@ -271,7 +271,6 @@ Item {
         dev: screen.kind === "pairing" ? null : screen.dev
         fontFamily: screen.fontFamily
         style: screen.style
-        ground: screen.ground
     }
 
     // ---- the screen left behind ---------------------------------------------------------------------------------------
@@ -296,7 +295,6 @@ Item {
             fontFamily: screen.fontFamily
             style: screen.style
             overlayItem: screen.overlayItem
-            ground: screen.ground
             roomTop: screen.pageTop
             roomHeight: screen.pageHeight
             onPageRequested: p => screen.openPage(p)
@@ -311,7 +309,6 @@ Item {
             fontFamily: screen.fontFamily
             style: screen.style
             overlayItem: screen.overlayItem
-            ground: screen.ground
             roomTop: screen.pageTop
             roomHeight: screen.pageHeight
             onMenuRequested: anchor => screen.menuRequested(anchor)
@@ -324,7 +321,6 @@ Item {
             fontFamily: screen.fontFamily
             style: screen.style
             overlayItem: screen.overlayItem
-            ground: screen.ground
             roomTop: screen.pageTop
             roomHeight: screen.pageHeight
         }
@@ -386,7 +382,6 @@ Item {
                     fontFamily: screen.fontFamily
                     style: screen.style
                     overlayItem: screen.overlayItem
-                    ground: screen.ground
                     onBack: screen.goBack()
                     // Mirror or Desktop on the phone's own screen: the cast starts and its page grows out of the Mirror tile
                     onCastRequested: (mode, record) => {
@@ -427,7 +422,6 @@ Item {
                     fontFamily: screen.fontFamily
                     style: screen.style
                     overlayItem: screen.overlayItem
-                    ground: screen.ground
                     onBack: screen.goBack()
                 }
             }
@@ -444,7 +438,6 @@ Item {
                     fontFamily: screen.fontFamily
                     style: screen.style
                     overlayItem: screen.overlayItem
-                    ground: screen.ground
                     onBack: screen.goBack()
                 }
             }
@@ -460,7 +453,6 @@ Item {
                     fontFamily: screen.fontFamily
                     style: screen.style
                     overlayItem: screen.overlayItem
-                    ground: screen.ground
                     roomTop: 0
                     roomHeight: screen._full.h
                     onBack: screen.goBack()
@@ -483,7 +475,6 @@ Item {
             baseWidth: indicator.width
             baseHeight: indicator.height
             baseRadius: indicator.height / 2
-            surfaceColor: screen.ground
             backgroundColor: Theme.panelSunk
             bevelColor: Theme.bevel
             shadowColor: Theme.border

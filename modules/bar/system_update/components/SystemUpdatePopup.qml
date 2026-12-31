@@ -273,7 +273,8 @@ Item {
     // because it is a ground and not a placeholder. Verbose's list panel gets
     // none: at three tenths of the width there is no room for a mark that
     // reads.
-    property url archLogoSource: "file://" + RepoRoot.dir + "/assets/logos/archlinux.png"
+    readonly property bool _appsOnly: !!root.availableUpdates && root.availableUpdates.archReady === false
+    property url archLogoSource: "file://" + RepoRoot.dir + "/assets/logos/" + (root._appsOnly ? "linux.png" : "archlinux.png")
     property int archLogoSize: 150
     property int terminalLogoSize: 260
     // How far the terminal's own ground is pushed toward the theme's rim and
@@ -412,7 +413,8 @@ Item {
     PopupKeys {
         id: popupKeys
         mode: "hoverPulse"
-        pulseOnHover: false
+        // while the run waits in the terminal, coming to the popup is enough to type
+        pulseOnHover: root._terminalAsked
         target: root
         live: true
     }
@@ -448,6 +450,8 @@ Item {
     }
     property bool secondaryOpen: false
     readonly property string secondarySide: "start"
+    // the room a small screen's popup leaves the snapshots page (the engine's THE FIT)
+    readonly property size detailSize: root._snapReady ? Qt.size(380, 560) : Qt.size(0, 0)
     readonly property point secondaryAnchor: Qt.point(root._pageW / 2, root._pageH / 2)
     readonly property bool secondaryOverhang: root._pageH > root.implicitHeight + 0.5
     readonly property real secondaryInset: 0
@@ -558,7 +562,10 @@ Item {
             root._runHeld = false; root._hasAurWork = false; root._hasSnapshotWork = false;
             root._clearRunOverlay();
         }
-        else if (root._parserHasPackages) { root._runHeld = true; root._runEndedAtMs = Date.now(); }
+        else {
+            root._runEndedAtMs = Date.now();
+            root._runHeld = root._parserHasPackages;
+        }
         root._updateStep();
         root._recomputePackageSummary();
     }
@@ -597,6 +604,36 @@ Item {
     readonly property bool _awaiting: (!!root.parser && root.parser.awaitingUserInput)
                                    || (!!root.backend && root.backend.awaitingInput)
     readonly property bool _completed: root._idle && root.parser && root.parser.phase !== "INITIAL"
+    // The run was ended by the user (Stop, or Ctrl-C from a terminal): no failure, and nothing is done either.
+    readonly property bool _stopped: root._completed && root.parser.phase === "STOPPED"
+    // Stop is there until packages are being changed: from then on it would leave half an update.
+    readonly property bool _stoppable: root._active && !!root.backend.stop && !!root.parser && root.parser.packagesTouched === false
+
+    // ---- The run waits for something this card has no words for: an editor, a pager, a question nobody foresaw ----
+    //
+    // The popup goes to its terminal and what is typed goes to the run; when the wait is over it goes back to the view it came
+    // from, unless the user has gone elsewhere meanwhile. The keyboard is taken only from a user who is on the popup: a window
+    // being typed in must not answer the run.
+    readonly property bool _terminalAsked: root._active && root.allowPromptReply && !!root.backend && !!root.backend.waitsFor
+        && root._promptKind.length === 0 && !root._askpassWaiting
+    property string _viewBefore: ""
+    // A Flatpak consent question refers to the table of changes and permissions
+    // above it. Show the terminal with the card, including when opened mid-run.
+    readonly property bool _showQuestion: root._terminalAsked || (root._active && root.parser?.appStage === "flatpak" && root._promptKind !== "")
+    on_ShowQuestionChanged: root._followWait()
+    function _followWait() {
+        if (root._showQuestion) {
+            if (root.verbosityMode !== "verbose") {
+                root._viewBefore = root.verbosityMode;
+                root.verbosityMode = "verbose";
+            }
+            termView.takeKeys();
+            if (popupKeys.hovered) root.pulseKeyboard();
+        } else {
+            if (root._viewBefore.length > 0 && root.verbosityMode === "verbose") root.verbosityMode = root._viewBefore;
+            root._viewBefore = "";
+        }
+    }
 
     // Has a run happened during this popup's lifetime?
     //
@@ -621,6 +658,8 @@ Item {
     })
 
     readonly property string _promptKind: {
+        // a program has the terminal: whatever was asked before it is answered
+        if (root.backend && root.backend.fullScreen === true) return "";
         if (root.parser && root.parser.currentPromptKind.length > 0)
             return root.parser.currentPromptKind;
 
@@ -633,7 +672,7 @@ Item {
         // phase says we are at a prompt and the process is still running, keep
         // offering the matching input.
         if (root._active && root.parser
-            && root.parser.phase !== root._answeredPhase) {
+            && root.parser.phase !== root.parser.answeredPhase) {
             const byPhase = root._phasePromptKinds[root.parser.phase];
             if (byPhase) return byPhase;
         }
@@ -861,7 +900,7 @@ Item {
     readonly property bool _authenticating: !!root.backend
         && root.backend.running
         && !root._passwordNeeded
-        && root._phase === "INITIAL"
+        && !root._appsOnly && root._phase === "INITIAL"
         && (!root.backend.linesModel || root.backend.linesModel.count === 0)
     // sudo is asking for the password -- the face unlock failed or is not set
     // up, or the ticket ran out mid-run. The run cannot go on without the
@@ -896,7 +935,7 @@ Item {
         if (root._completed && root.parser && root.parser.errorCount > 0)
             return "Finished with " + root.parser.errorCount + " error"
                 + (root.parser.errorCount === 1 ? "" : "s");
-        if (root._completed) return Work.endLabel(root._runKind, true);
+        if (root._completed) return Work.endLabel(root._runKind, true, root._stopped);
         return root._workLabel;
     }
     // What the run is doing, whatever it is waiting for: the title of the
@@ -917,7 +956,7 @@ Item {
     // a digit gained on the right must not shove the ones on its left.
     function _progressInfo() {
         const none = {done: -1, total: -1, unit: "", bytesDone: 0, bytesTotal: 0, rate: "", eta: ""};
-        if (!root.parser || root._idle) return none;
+        if (!root.parser || root._idle || root.parser.appStage) return none;
         const p = root.parser;
         // The AUR source fetch: curl's figures for the file on the wire.
         if (p.phase === "AUR_SRC_FETCH" && p.aurBuildsTotal > 0)
@@ -1020,10 +1059,11 @@ Item {
         // fires and the regular awaiting-input path takes over.
         if (root._authenticating) return "verifying with Howdy or sudo";
         if (root._passwordNeeded) {
-            if (!root._askpassWaiting) return "sudo is asking on the terminal";
+            if (!root._askpassWaiting) return "sudo is asking in the terminal";
             return root._howdyTimedOut ? "Howdy timed out, answer in the toast" : "answer in the toast";
         }
         const p = root.parser;
+        if (root._terminalAsked) return "waiting for you in the terminal";
         if (p.awaitingUserInput) return "waiting for your input";
         if (p.phase === "DB_SYNC_1" || p.phase === "DB_SYNC_2") return "syncing package databases";
         if (p.phase === "AUR_SEARCH") return "querying AUR";
@@ -1109,10 +1149,8 @@ Item {
     // only one doing anything and the others are shut, so leaving it under
     // three closed headers buries the one list that is moving.
     //
-    // The rule lives HERE, on the merged list, rather than where the run's own
-    // categories are built -- there it would be discarded for any category
-    // the idle scan had already reported, because `_desiredCategories` takes
-    // POSITION from the service and only the count from the run.
+    // Apply this after merging the idle and run categories, so it also
+    // covers categories the check already reported.
     //
     // "" is the run's own decision; the mockup's debug tool forces either.
     property string categoryOrderOverride: ""
@@ -1154,6 +1192,11 @@ Item {
                 else { seen[c.key] = out.length; out.push({catKey: c.key, catLabel: c.label, catCount: c.count}); }
             }
         }
+        // A repo first seen in the transaction belongs with its peers, even
+        // if the idle list already contained Flatpak or Snap.
+        const a = root.availableUpdates;
+        if (a && a.categoryRank)
+            out.sort((x, y) => a.categoryRank(x.catKey) - a.categoryRank(y.catKey) || x.catKey.localeCompare(y.catKey));
         return root._applyCategoryOrder(out);
     }
     // The reorder is intercepted HERE, the one place the model's order can
@@ -1293,7 +1336,7 @@ Item {
         // Plain rank order. Which category LEADS is decided once, on the
         // merged list, in _applyCategoryOrder -- deciding it here would reach the
         // model only for a category the service has never reported.
-        const order = ["core", "extra", "multilib", "aur"];
+        const order = root.availableUpdates?.categoryOrder || ["core", "extra", "multilib", "aur"];
         const out = [];
         if (root._showingRun) {
             for (const k of order)
@@ -1354,6 +1397,7 @@ Item {
         root._promptReady = true;
         root._tabsReady = true;
         root._syncPromptDisplay();
+        if (root._showQuestion) root._followWait();
         // A CONTENT BORN MID-RUN SEATS ITS BALL where the run stands. The step and its
         // progress are written a turn later by their own handlers (the progress through
         // Qt.callLater), so the facts are settled here by hand, the notch list first
@@ -1371,6 +1415,8 @@ Item {
     // the rest of the run rather than re-spacing mid-flight.
     readonly property var _phaseSteps: {
         // An undo is pacman -U of old packages: nothing to sync, nothing to download.
+        const apps = (root.parser?.appStages || []).map(k => ({key: k, label: Work.apps[k]}));
+        if (root.parser?.appsOnly) return apps;
         const undo = root._runKind === "undo";
         const out = undo ? [{key: "resolve", label: "Resolve"}] : [
             {key: "sync",     label: "Sync"},
@@ -1394,7 +1440,7 @@ Item {
         // appeared during the PRE-hooks, which would make the install and the hooks look
         // skipped. It is shown as the operation text inside Install and Hooks.
         if (root._hasAurWork)    out.push({key: "aur",    label: "AUR"});
-        return out;
+        return out.concat(apps);
     }
 
     // The single package a step is focused on, where a step has one.
@@ -1481,6 +1527,7 @@ Item {
     // and it reuses the stripe the progress indicator already drives.
     readonly property var _promptCategories: {
         if (!root.parser || root._idle) return [];
+        if (root.parser.appStage) return [root.parser.appStage];
         if (root._promptKind !== "pacman_proceed") return [];
         const aurPhase = root.parser.phase === "AUR_INSTALL";
         const out = [];
@@ -1681,6 +1728,7 @@ Item {
     readonly property string _rawStep: {
         if (!root.parser || root._idle) return "";
         const p = root.parser;
+        if (p.appStage) return p.appStage;
         switch (p.phase) {
             // Authentication happens before any output arrives. It belongs to
             // the first notch rather than falling through to the default,
@@ -1761,15 +1809,15 @@ Item {
         // run ends; "Update complete" holds until the service has checked
         // again since. Otherwise the card would say "157 updates available" for
         // the second the refresh takes to come back with zero.
-        if (root._completed && !root._refreshedSinceRun) return Work.endLabel(root._runKind, true);
+        if (root._completed && !root._refreshedSinceRun) return Work.endLabel(root._runKind, true, root._stopped);
         if (root._availableTotal > 0)
             return root._availableTotal + " update" + (root._availableTotal === 1 ? "" : "s")
                 + " available";
-        if (root._completed) return Work.endLabel(root._runKind, true);
-        if (root._scanning) return "Checking for updates…";
         if (root._checkFailed) return "Could not check for updates";
+        if (root._completed) return Work.endLabel(root._runKind, true, root._stopped);
+        if (root._scanning) return "Checking for updates…";
         if (root._hasService)
-            return root.availableUpdates.lastRefreshAtMs > 0 ? "System up to date"
+            return root.availableUpdates.lastRefreshAtMs > 0 ? (root._appsOnly ? "Apps up to date" : "System up to date")
                                                               : "No updates checked yet";
         return "No update running";
     }
@@ -1786,7 +1834,7 @@ Item {
         // Nothing under "Update complete", before or after the re-check:
         // "checked just now" is not a fact anyone acts on right after
         // updating.
-        if (root._completed && (!root._refreshedSinceRun || root._availableTotal === 0)) return "";
+        if (root._completed && (!root._refreshedSinceRun || (root._availableTotal === 0 && !root._checkFailed))) return "";
         const a = root.availableUpdates;
         // Under "Could not check for updates": the reason, in words (the tool's own text is in the log).
         if (root._checkFailed) return "error";
@@ -1802,8 +1850,8 @@ Item {
         return "";
     }
     function _sourceNames(list) {
-        const names = { official: "Official repos", aur: "AUR", flatpak: "Flatpak" };
-        return list.map(k => names[k] || k).join(" and ");
+        const names = { official: "Official repos", aur: "AUR", updates: "Updates" };
+        return list.map(k => names[k] || Work.apps[k] || k).join(" and ");
     }
     // The check's raw failure line ("aur: error: failed retrieving file ...") in a sentence.
     function _failWords(raw, failed) {
@@ -1890,10 +1938,12 @@ Item {
         if (root._completed && root.parser && root.parser.errorCount > 0) return root.errColor;
         // "Update complete" is the headline until a check made AFTER the run says otherwise (above),
         // so it takes the ok colour even while the count held from before the run is above zero.
+        if (root._stopped && !root._refreshedSinceRun) return root.primaryText;
         if (root._completed && !root._refreshedSinceRun) return root.okColor;
         if (root._availableTotal > 0) return root.accent;
-        if (root._completed) return root.okColor;
         if (root._checkFailed) return root.warnStrongColor;
+        if (root._stopped) return root.primaryText;
+        if (root._completed) return root.okColor;
         if (root._hasService && root.availableUpdates.lastRefreshAtMs > 0) return root.okColor;
         return root.primaryText;
     }
@@ -1920,15 +1970,16 @@ Item {
     // "5 updates available" (the parser keeps COMPLETE until the next run starts, long after
     // new updates have been found).
     readonly property string _outcome: {
-        if (!root._completed || !root.parser) return "";
+        if (!root._completed || !root.parser || root._stopped) return "";
         if (root.parser.errorCount > 0) return "failed";
-        if (root._refreshedSinceRun && root._availableTotal > 0) return "";
+        if (root._refreshedSinceRun && (root._availableTotal > 0 || root._checkFailed)) return "";
         return "ok";
     }
     readonly property string _actionGlyph: {
         if (!root.parser || root._idle) {
             if (root._outcome === "failed") return root.glyphWarn;
             if (root._outcome === "ok") return root.glyphCheck;
+            if (root._appsOnly && !root.availableUpdates.pendingApps?.length) return "\uf021";
             return root.glyphDownload;
         }
         // The rule is the bar button's too (a run's phase mark): one copy, SystemUpdateProgress.js's
@@ -2046,14 +2097,12 @@ Item {
             objectName: "modeTabs"
             // The selector's own defaults are eva-light literals, so on a dark theme it would
             // be a light pill on a dark card. Its palette is the popup's.
-            trackSurfaceColor: root.surfaceColor
             trackBevelColor: root.borderColor
             trackShadowColor: root.headerBoxShadowColor
             trackBackgroundColor: root.panelColor
             // The pill is a raised box: the surface is the TRACK it
             // stands on, the bevel a highlight inside its edge, the
             // shadow the one it drops onto the track.
-            pillSurfaceColor: root.panelColor
             pillBevelColor: root.promptAccentBevelColor
             pillShadowColor: root.promptButtonShadowColor
             pillBackgroundColor: root.accent
@@ -2142,7 +2191,6 @@ Item {
             Layout.preferredHeight: _bodyHeight + promptBanner.height
 
             baseRadius: root.listBoxRadius
-            surfaceColor: root.surfaceColor
             bevelColor: root.bevelColor
             shadowColor: root.borderColor
             // Same carved surface as the list below it, so the two read as one
@@ -2231,6 +2279,7 @@ Item {
                         anchors.left: parent.left
                         anchors.top: parent.top
                         width: parent.width - (runGlyph.visible ? runGlyph.width + 10 : 0)
+                               - (stopButton.visible ? (stopButton.width + 10) * stopButton.shown : 0)
                                - (retryButton.visible && !textBlock._snapFailed ? retryButton.width + 10 : 0)
                         height: parent.height
 
@@ -2518,7 +2567,6 @@ Item {
                         height: root.promptInputHeight
                         text: "Retry"
                         accent: true
-                        surfaceColor: headerCard.backgroundColor
                         fontFamily: root.fontFamily
                         shadowWidth: root.promptButtonShadowWidth
                         bevelWidth: root.promptButtonBevelWidth
@@ -2535,6 +2583,38 @@ Item {
                         accentTextColor: root.textOnAccent
                         onClicked: root.startUpdateRequested()
                     }
+                    // Ends the run, where Retry stands after one that failed. It is there until packages are being
+                    // changed; then it goes, and the texts take its room at the pace the card changes its height.
+                    RaisedButton {
+                        id: stopButton
+                        objectName: "stopButton"
+                        property real shown: root._stoppable ? 1 : 0
+                        Behavior on shown {
+                            NumberAnimation { duration: root.containerResizeMs; easing.type: Easing.OutCubic }
+                        }
+                        visible: root._active && stopButton.shown > 0
+                        opacity: stopButton.shown
+                        enabled: root._stoppable && root.backend.stopping !== true
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: root.promptInputHeight
+                        text: "Stop"
+                        fontFamily: root.fontFamily
+                        shadowWidth: root.promptButtonShadowWidth
+                        bevelWidth: root.promptButtonBevelWidth
+                        radius: root.promptButtonRadius
+                        plateauColor: root.promptButtonColor
+                        plateauHoverColor: root.promptButtonHoverColor
+                        bevelColor: root.promptButtonBevelColor
+                        shadowColor: root.promptButtonShadowColor
+                        accentColor: root.accent
+                        accentHoverColor: root.accentHover
+                        accentBevelColor: root.promptAccentBevelColor
+                        textColor: root.primaryText
+                        faintTextColor: root.faintText
+                        accentTextColor: root.textOnAccent
+                        onClicked: root.backend.stop()
+                    }
                     // The snapshot could not be taken and pacman stopped before it changed anything: go on without one.
                     RaisedButton {
                         id: noSnapshotButton
@@ -2545,7 +2625,6 @@ Item {
                         anchors.bottom: parent.bottom
                         height: root.promptInputHeight
                         text: "Update without it"
-                        surfaceColor: headerCard.backgroundColor
                         fontFamily: root.fontFamily
                         shadowWidth: root.promptButtonShadowWidth
                         bevelWidth: root.promptButtonBevelWidth
@@ -2612,7 +2691,7 @@ Item {
                     currentKey: root._currentStep
                     stepProgress: root._stepProgress
                     failed: !!root.parser && root.parser.errorCount > 0
-                    allDone: root._completed
+                    allDone: root._completed && !root._stopped
                              && (!root.parser || root.parser.errorCount === 0)
                     active: root._active
 
@@ -2734,7 +2813,6 @@ Item {
                                 Layout.preferredHeight: root.promptInputHeight
                                 text: "Yes"
                                 accent: root._yesNoDefault === "Y"
-                                surfaceColor: headerCard.backgroundColor
                                 fontFamily: root.fontFamily
                                 shadowWidth: root.promptButtonShadowWidth
                                 bevelWidth: root.promptButtonBevelWidth
@@ -2756,7 +2834,6 @@ Item {
                                 Layout.preferredHeight: root.promptInputHeight
                                 text: "No"
                                 accent: root._yesNoDefault === "N"
-                                surfaceColor: headerCard.backgroundColor
                                 fontFamily: root.fontFamily
                                 shadowWidth: root.promptButtonShadowWidth
                                 bevelWidth: root.promptButtonBevelWidth
@@ -2806,7 +2883,6 @@ Item {
                                 baseRadius: root.promptButtonRadius
                                 // Carved INTO the card: the ground outside
                                 // its edge is the card's own fill.
-                                surfaceColor: headerCard.backgroundColor
                                 backgroundColor: root.promptFieldColor
                                 bevelColor: root.promptFieldBevelColor
                                 shadowColor: root.promptFieldShadowColor
@@ -2840,7 +2916,6 @@ Item {
                                 text: root._promptDisplayKind === "yay_exclude" ? "Exclude" : "Apply"
                                 accent: true
                                 enabled: listField.text.trim().length > 0
-                                surfaceColor: headerCard.backgroundColor
                                 fontFamily: root.fontFamily
                                 shadowWidth: root.promptButtonShadowWidth
                                 bevelWidth: root.promptButtonBevelWidth
@@ -2861,7 +2936,6 @@ Item {
                                 visible: root._promptIsList
                                 Layout.preferredHeight: root.promptInputHeight
                                 text: root._promptDefaultLabel
-                                surfaceColor: headerCard.backgroundColor
                                 fontFamily: root.fontFamily
                                 shadowWidth: root.promptButtonShadowWidth
                                 bevelWidth: root.promptButtonBevelWidth
@@ -2965,7 +3039,8 @@ Item {
                 wrapLines: root.terminalWrapLines
                 color: root.terminalBgColor
                 radius: 10
-                border.color: root.borderColor
+                // the colour of a question (the prompt banner's stripe) while the run waits in here
+                border.color: root._terminalAsked ? root.warnStrongColor : root.borderColor
                 selectionColor: root.terminalSelectionColor
                 selectedTextColor: root.terminalSelectionTextColor
                 border.width: 1
@@ -3010,7 +3085,6 @@ Item {
                 Layout.minimumWidth: 200
                 Layout.horizontalStretchFactor: 3
                 baseRadius: root._listRadius
-                surfaceColor: root.surfaceColor
                 bevelColor: root.bevelColor
                 shadowColor: root.borderColor
                 backgroundColor: root.boxedList ? root.listBoxColor : root.surfaceColor
@@ -3668,7 +3742,6 @@ Item {
                 faintColor: root.faintText
                 fontFamily: root.fontFamily
                 boxColor: root.headerBoxColor
-                boxSurfaceColor: root.listBoxColor
                 boxBevelColor: root.headerBoxBevelColor
                 boxShadowColor: root.headerBoxShadowColor
                 boxPadding: root.headerBoxPadding
@@ -4317,7 +4390,6 @@ Item {
     // the answer (it only moves on when the next phase marker arrives), so
     // without this the backstop above would keep the input on screen after it
     // had been submitted.
-    property string _answeredPhase: ""
 
     // Bumped every time the AUR rows are put back to "not installed yet", so
     // the sections can start their drain over without the step key -- and the
@@ -4338,7 +4410,6 @@ Item {
 
     function _sendPromptReply(text) {
         if (!root.backend || !root._promptVisible) return;
-        if (root.parser) root._answeredPhase = root.parser.phase;
         // "Proceed?" for the AUR transaction. The parser reaches the same
         // latched call when pacman's integrity pass starts, but that is a
         // second or two later; doing it on the click is what makes the answer
@@ -4423,7 +4494,6 @@ Item {
         backgroundColor: root.errTint
         shadowColor: root.errColor
         bevelColor: root.bevelColor
-        surfaceColor: root.listBoxColor
         shadowWidth: 3
         bevelWidth: 1
 
@@ -4543,7 +4613,9 @@ Item {
                     service: root.availableUpdates
                     // Run dress only once the parser knows the transaction;
                     // until then the cached idle rows stay on screen.
-                    runMode: root._showingRun && root._parserHasPackages && root._runListSettled
+                    // Portable rows belong to their own manager. Only yay's
+                    // categories can switch to its live transaction model.
+                    runMode: !Work.apps[catSection.catKey] && root._showingRun && root._parserHasPackages && root._runListSettled
                     keepFavorites: root._preDownload
                     showStepCounts: !root._preDownload
                     // Verbose's narrow list: count on the title line, the
@@ -4551,7 +4623,7 @@ Item {
                     compactLayout: panel.compact
                     busyLink: root._opener.busyName
                     onOpenUrlRequested: (name, isAur) => {
-                        root._opener.open(name, isAur);
+                        root._opener.open(name, isAur, catSection.catKey);
                         root.closeRequested();
                     }
                     // Every header's box shares the container's corner

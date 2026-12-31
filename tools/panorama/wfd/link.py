@@ -28,11 +28,68 @@ PROPS = "org.freedesktop.DBus.Properties"
 TYPE_P2P = 30
 ACTIVE_UP, ACTIVE_DOWN = 2, 4
 UNIT = "lares-wifi-renew.service"
-SYSNET = os.environ.get("LARES_CAST_SYSNET", "/sys/class/net")
+SYSNET = os.environ.get("LARES_CAST_SYSNET") or os.path.join(os.environ.get("LARES_SYSFS_ROOT") or "/sys", "class/net")
 
 
 class LinkError(Exception):
     pass
+
+
+class WifiWatch:
+    """Observe short Wi-Fi losses, including a failed roam that returns to the same AP.
+
+    NetworkManager can keep the connection active throughout. The supplicant's network
+    object identifies the original profile for the lifetime of that supplicant.
+    """
+    IFACE = WPA + ".Interface"
+
+    def __init__(self, link, path):
+        self.link, self.path = link, path
+        self.owner = link.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                               "GetNameOwner", GLib.Variant("(s)", (WPA,)))[0]
+        self.lost = None
+        self.network = self.get("CurrentNetwork")
+        self.state = self.get("State")
+        self.subscription = link.bus.signal_subscribe(self.owner, PROPS, "PropertiesChanged", path, self.IFACE, 0, self.changed)
+
+    def get(self, name):
+        return self.link.get(self.owner, self.path, self.IFACE, name)
+
+    def changed(self, _bus, _sender, _path, _iface, _signal, params):
+        state = params.unpack()[1].get("State")
+        if state is None:
+            return
+        if self.state in ("completed", "scanning") and state in ("disconnected", "authenticating", "associating"):
+            self.lost = time.monotonic()
+            self.link.log("Wi-Fi interrupted")
+        self.state = state
+
+    def interrupted(self, since):
+        # A failed roam can finish several seconds before Sunshine reports the loss.
+        return self.lost is not None and self.lost >= since and time.monotonic() - self.lost <= 8
+
+    def same_network(self):
+        return self.get("State") == "completed" and self.get("CurrentNetwork") == self.network
+
+    def close(self):
+        self.link.bus.signal_unsubscribe(self.subscription)
+
+
+def watch_wifi(loop, name, log):
+    """Optional and read-only. Without reliable events a client disconnect ends the cast."""
+    if name.startswith("wl"):
+        try:
+            link = Link(loop, log)
+            path = link.wpa_interface(name)
+            if path:
+                watch = WifiWatch(link, path)
+                if watch.network and watch.network != "/" and watch.state == "completed":
+                    return watch
+                watch.close()
+        except GLib.Error:
+            pass
+        log("Wi-Fi interruption detection unavailable")
+    return None
 
 
 def groups():

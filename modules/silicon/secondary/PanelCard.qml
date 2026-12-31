@@ -28,7 +28,6 @@ Item {
     ShadowBox {
         anchors.fill: parent
         baseRadius: card.look ? card.look.radius : 14
-        surfaceColor: Theme.surface
         backgroundColor: Theme.listBox
         bevelColor: Theme.bevel
         shadowColor: Theme.border

@@ -141,7 +141,7 @@ Item {
 
     // ---- Type and measure -------------------------------------------------
     property string fontFamily: "Inter"
-    property string monoFamily: "Consolas"
+    property string monoFamily: Fonts.mono
     property int    figureSize: 10
     property int    codePixelSize: 12
     property int    maxLines: 40
@@ -373,7 +373,6 @@ Item {
         id: material
         anchors.fill: parent
         baseRadius: root.boxRadius
-        surfaceColor: root.surfaceColor
         backgroundColor: root.headerBoxColor
         bevelColor: root.bevelColor
         shadowColor: root.borderColor
@@ -591,7 +590,6 @@ Item {
                 radius: root.boxRadius
                 padding: root.codePadding
                 headerHeight: root.codeHeaderHeight
-                surfaceColor: root.headerBoxColor
                 backgroundColor: root.codeBgColor
                 bevelColor: root.bevelColor
                 shadowColor: root.borderColor
@@ -618,7 +616,6 @@ Item {
                 radius: root.boxRadius
                 padding: root.codePadding
                 headerHeight: root.codeHeaderHeight
-                surfaceColor: root.headerBoxColor
                 backgroundColor: root.codeBgColor
                 bevelColor: root.bevelColor
                 shadowColor: root.borderColor

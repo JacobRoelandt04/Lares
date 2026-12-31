@@ -6,6 +6,7 @@
 #   ARM=ignorestall tools/dev/battery_notifier_probe.sh   the notifier ignores chargeStalled -> stalled-posts FAILS
 #   ARM=stuckrail   the progress follow-up waits for Discharging only      -> stalled-follows FAILS
 #   ARM=repost      the rail's follow-up posts the card again, as it did       -> discarded-stays-away FAILS
+#   ARM=deadbutton  Hibernate is on the card whatever the power button offers  -> hibernate-gone FAILS
 #   ARM=diskrepost  the same in the disk's                                     -> disk-discarded-stays-away FAILS
 #   ARM=all         every ARM; BATTERY-NOTIFIER ARMS PASS when each one failed
 cd "$(dirname "$0")/../.." || exit 1
@@ -39,6 +40,7 @@ run_once() {  # arm -> prints the verdict, returns its status
         ignorestall) arm "$tree/$N" 'const draining = b.status === "Discharging" || b.chargeStalled === true;' 'const draining = b.status === "Discharging";' || return 3 ;;
         stuckrail) arm "$tree/$N" '} else if (src._levelUid !== "" && draining && b.percent !== src._lastPct) {' '} else if (src._levelUid !== "" && b.status === "Discharging" && b.percent !== src._lastPct) {' || return 3 ;;
         repost) arm "$tree/$N" 'if (!src.update(src._levelUid, { progress: Levels.share(b.percent, src._target) }))' 'src.post("level", { title: "Battery very low", progress: Levels.share(b.percent, src._target) }); if (false)' || return 3 ;;
+        deadbutton) arm "$tree/$N" 'lv.hibernate && src._hibernate.length > 0' 'lv.hibernate' || return 3 ;;
         diskrepost) arm "$tree/modules/notifications/sources/DiskNotifier.qml" 'if (src.update(src._cards[g.device].uid, { progress: t.usedPct }))' 'if (src.post(key, { title: t.title, progress: t.usedPct }) !== "")' || return 3 ;;
         *) echo "unknown ARM $1"; return 3 ;;
     esac
@@ -57,7 +59,7 @@ run_once() {  # arm -> prints the verdict, returns its status
 
 if [ "${ARM:-}" = all ]; then
     bad=0
-    for a in ignorestall stuckrail repost diskrepost; do
+    for a in ignorestall stuckrail repost deadbutton diskrepost; do
         o=$(run_once "$a"); rc=$?
         if rl_isnoresult "$o"; then echo "ARM $a: did not load (proves nothing)"; bad=1
         elif [ "$rc" = 0 ]; then echo "ARM $a: still PASSES (toothless)"; bad=1

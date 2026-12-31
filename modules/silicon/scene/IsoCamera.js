@@ -32,12 +32,12 @@ function lightDir(angleDeg, elevation) {
     return Core.lightDir(angleDeg, elevation);
 }
 
-// The camera that fits the scene into w x h: the board's eight corners and, above the two
-// hologram anchors, `holoTop` mm of headroom; margins {l, r, t, b} px. Whole-pixel origin.
+// The camera that fits the scene into w x h: the board's eight corners and, above the
+// hologram anchors (G.HOLOS), `holoTop` mm of headroom; margins {l, r, t, b} px. Whole-pixel origin.
 function fit(G, w, h, margins, holoTop) {
     var pts = Core.boxCorners(G.BOARD);
     var top = holoTop === undefined ? 58 : holoTop;
-    ["cpuHolo", "gpuHolo"].forEach(function (a) {
+    G.HOLOS.forEach(function (a) {
         var p = G.ANCHORS[a];
         pts.push([p[0], p[1] + top, p[2]]);
     });
@@ -53,8 +53,8 @@ function fit(G, w, h, margins, holoTop) {
 // board then differ there by 14..53 levels (1 px, only while the patch is up). 62 keeps that pixel off the edge and a pixel of room.
 var PLATE_ROOM = 62;
 
-// The camera at a given WIDTH, with the height the scene needs (the popup's `implicitHeight`): the fit of 760 x 560, scaled by
-// the width alone -- the scale and the board's horizontal place are exactly what fit() gave there -- and `height` is where
+// The camera at a given WIDTH, with the height the scene needs (the popup's `implicitHeight`): the fit of 760 x 560 (WIDTH: a board that is less
+// wide in millimetres is as much narrower in px), scaled by the width alone -- the scale and the board's horizontal place are exactly what fit() gave there -- and `height` is where
 // the board's front corner ends plus the bottom margin, so nothing below it is blank.
 // The top is the fit's too, less what is blank above the tallest name plate (PLATE_ROOM): `oy` and `height` both lose that room, so the board
 // and everything on it rise by it and the popup is that much shorter. It reads no height of its own: the popup binds its height to this one.
@@ -70,7 +70,7 @@ function fitNatural(G, w, margins, holoTop) {
                 minY = Math.min(minY, y);
             }
     var top = minY;
-    ["cpuHolo", "gpuHolo"].forEach(function (a) {
+    G.HOLOS.forEach(function (a) {
         top = Math.min(top, holoRect(G.ANCHORS[a], cam, HOLO.w, HOLO.base, HOLO.h, 0).y - PLATE_ROOM);
     });
     var trim = Math.max(0, Math.floor(top - m.t));

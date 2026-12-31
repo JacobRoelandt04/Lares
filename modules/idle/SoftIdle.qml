@@ -17,8 +17,8 @@ import "../osd/data/OsdKinds.js" as Osd
 //
 // WHAT IT DOES TO THE MACHINE is one thing: the laptop panel's brightness, in three levels. It does the two dimming steps ITSELF
 // (at 2 min: `dimLevel`, 0.7, of how bright the panel looked; at 3 min: `deepLevel`, 0.5) on the OSD's own perceived-brightness curve,
-// saving the full raw value in the script's state file first, and gives the saved value back with the user's script (--resume on
-// activity). SOFT NEVER GOES DARK: it never runs their --pre-idle (half by integer division: 0 on a panel at 1) or --idle
+// saving the full raw value in the state file first, and gives the saved value back on activity: with the user's brightness script (its
+// --resume) where there is one, else itself. SOFT NEVER GOES DARK: it never runs their --pre-idle (half by integer division: 0 on a panel at 1) or --idle
 // (brightnessctl set 0); its steps are never below raw 1, never raise the panel, and leave a panel the user set to 0 at 0. It never
 // blanks, locks or suspends either -- IdleService holds the Wayland inhibitor while soft is applied, so hypridle's own listeners
 // (their dim, their suspend) stay quiet and these rules are the only ones that act. SoftRules.js has the levels and the steps.
@@ -43,8 +43,8 @@ import "../osd/data/OsdKinds.js" as Osd
 // flight cannot be taken back, so a new answer waits for it and replaces what had not started: activity while the dim step runs
 // makes the plan "--resume" next, and a queued deep step never runs.
 //
-// A DIM LEFT BEHIND by an earlier run (the shell restarted or crashed while the panel was dimmed: the script's state file is still
-// there) is given back at start.
+// A DIM LEFT BEHIND by an earlier run (the shell restarted or crashed while the panel was dimmed: the state file is still
+// there) is given back at start, once the panel's device is known.
 //
 // NOT LIVE (the mock mode of the whole shell, every probe that is not the nested-compositor one): no IdleMonitor is enabled and no
 // script runs; each step is recorded in `log` and counts as done at once. `setIdle()` stands in for the monitors, a FocusedScreen
@@ -55,12 +55,12 @@ Item {
 
     // ---- in ------------------------------------------------------------------------------------------------------------------
     property bool live: false
-    // the dimming applies (IdleService.dims: the mode is off or soft, and the brightness script is there)
+    // the dimming applies (IdleService.dims: the mode is off or soft, and brightnessctl is there)
     property bool active: false
     // FocusedScreen: `name`, `monitors`. null: the attention rule is off.
     property var focusSource: null
     // IdleConfig.parse(): dimAfterS, deepAfterS, dimLevel, deepLevel, awayAfterS, panel, script, stateFile, brightnessctl
-    property var settings: Cfg.parse(undefined, Quickshell.env("HOME") || "")
+    property var settings: Cfg.parse(undefined, Quickshell.env("HOME") || "", Quickshell.env("XDG_RUNTIME_DIR") || "")
     // the panel's backlight, by name (PanelBacklight: the GPU that drives the eDP). The rules' steps name it in every brightnessctl call.
     property string device: PanelBacklight.device
     readonly property var _rs: Object.assign({}, root.settings, { device: root.device })
@@ -145,7 +145,10 @@ Item {
         root._soon();
     }
 
-    onDeviceChanged: root._soon()
+    onDeviceChanged: {
+        Qt.callLater(root._recover);         // (a turn later: `_rs` follows the device after this handler)
+        root._soon();
+    }
     onActiveChanged: {
         if (!root.active) {
             root._idleDim = false;
@@ -256,19 +259,19 @@ Item {
             return;
         root._current = null;
         // A dim or deep step that did not complete (nothing to read, the state file unwritable, brightnessctl refused) left the panel
-        // where it was: the level only moves on a step that worked. The script's --resume always counts -- it is the way back, and
+        // where it was: the level only moves on a step that worked. The --resume always counts -- it is the way back, and
         // it complains when there is nothing to give back.
         const own = step.arg === Rules.DIM_ARG || step.arg === Rules.DEEP_ARG;
         if (code === 0 || !own)
             root._level = step.end;
         root._note({ event: "done", arg: step.arg, code: code, level: root._level });
         if (code !== 0)
-            console.log("IdleService: " + (own ? "the " + step.arg + " step (" + root.settings.brightnessctl + ", " + root.settings.stateFile + ")" : root.settings.script + " " + step.arg) + " exited " + code);
+            console.log("IdleService: " + (own ? "the " + step.arg + " step (" + root.settings.brightnessctl + ", " + root.settings.stateFile + ")" : "the way back (" + root.settings.script + " or our own, " + root.settings.stateFile + ")") + " exited " + code);
         root.stepped(root._level);
         root._pump();
     }
 
-    // The script's --resume, and the second half of a dim / deep step (save and set).
+    // The --resume, and the second half of a dim / deep step (save and set).
     Process {
         id: run
         onExited: (code, status) => root._finish(code)
@@ -311,18 +314,23 @@ Item {
     }
 
     // ---- a dim an earlier run left ----------------------------------------------------------------------------------------------
-    // The script's state file exists only between a dim step (which saves the full value there) and its --resume.
+    // The state file exists only between a dim step (which saves the full value there) and its --resume.
     Process {
         id: recover
-        command: ["bash", "-c", "test -e \"$1\" || exit 99; bash \"$2\" --resume", "idle-recover", root.settings.stateFile, root.settings.script]
         onExited: (code, status) => {
             if (code !== 99)
                 root._note({ event: "recover", arg: "--resume", code: code });
         }
     }
 
-    Component.onCompleted: {
-        if (root.live)
-            recover.running = true;
+    property bool _recovered: false
+    function _recover(): void {
+        if (!root.live || root.device === "" || root._recovered)
+            return;
+        root._recovered = true;
+        recover.command = ["bash", "-c", "[ -e \"$1\" ] || exit 99; shift; exec \"$@\"", "idle-recover", root.settings.stateFile].concat(Rules.argvOf("--resume", root._rs));
+        recover.running = true;
     }
+
+    Component.onCompleted: root._recover()
 }

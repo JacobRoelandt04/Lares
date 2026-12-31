@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Quickshell
 
 import "../../../common/theme"
 import "../../../common/scroll"
@@ -69,10 +70,72 @@ Rectangle {
     // Monospace font. QML `font.family` is a SINGLE family name — comma
     // stacks aren't parsed like CSS. If the named family isn't installed,
     // Qt picks a system default which is often proportional, silently
-    // breaking terminal column alignment. Default to Consolas (widely
-    // installed). Bind to backend.fontFamily so the in-HTML CSS and the
+    // breaking terminal column alignment. Fonts.mono is there on every
+    // machine. Bind to backend.fontFamily so the in-HTML CSS and the
     // TextEdit.font agree.
-    property string monoFamily: root.backend ? root.backend.fontFamily : "Consolas"
+    property string monoFamily: root.backend ? root.backend.fontFamily : Fonts.mono
+
+    // ---- Typing into the run ----
+    //
+    // While the run waits for something the host has no words for, the keys go to it as a terminal sends them, one by one: the
+    // program echoes them, so there is no field. The cursor says whether they arrive: filled with the keyboard here, an outline
+    // without. A click takes the keyboard; text is still selected by dragging, Ctrl+Shift+C copies it.
+    readonly property bool typing: !!root.backend && !!root.backend.waitsFor
+    readonly property bool _page: !!root.backend && root.backend.fullScreen === true
+    readonly property bool _focused: root.activeFocus || _historyEdit.activeFocus || _tailEdit.activeFocus
+    function takeKeys() {
+        root.forceActiveFocus();
+    }
+    Keys.enabled: root.typing
+    Keys.onPressed: event => {
+        const made = _keys.write(event);
+        const text = made === event.text ? root._keyText(event) : made;
+        if (text.length > 0) root.backend.write(text);
+        event.accepted = text.length > 0 || made !== event.text;
+    }
+    ComposeKeys { id: _keys }
+    readonly property var _keyNames: ({
+        [Qt.Key_Up]: "A", [Qt.Key_Down]: "B", [Qt.Key_Right]: "C", [Qt.Key_Left]: "D", [Qt.Key_End]: "F", [Qt.Key_Home]: "H",
+        [Qt.Key_Insert]: "2~", [Qt.Key_Delete]: "3~", [Qt.Key_PageUp]: "5~", [Qt.Key_PageDown]: "6~",
+        [Qt.Key_F1]: "P", [Qt.Key_F2]: "Q", [Qt.Key_F3]: "R", [Qt.Key_F4]: "S", [Qt.Key_F5]: "15~", [Qt.Key_F6]: "17~",
+        [Qt.Key_F7]: "18~", [Qt.Key_F8]: "19~", [Qt.Key_F9]: "20~", [Qt.Key_F10]: "21~", [Qt.Key_F11]: "23~", [Qt.Key_F12]: "24~"
+    })
+    // A key as xterm sends it, "" for one that is not the run's.
+    function _keyText(event) {
+        const shift = (event.modifiers & Qt.ShiftModifier) !== 0;
+        const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
+        const alt = (event.modifiers & Qt.AltModifier) !== 0;
+        if (event.modifiers & Qt.MetaModifier) return "";
+        if (ctrl && shift && event.key === Qt.Key_C) {
+            (_historyEdit.selectedText.length > 0 ? _historyEdit : _tailEdit).copy();
+            return "";
+        }
+        if ((ctrl && shift && event.key === Qt.Key_V) || (shift && event.key === Qt.Key_Insert)) {
+            const pasted = String(Quickshell.clipboardText || "").replace(/\r?\n/g, "\r");
+            return root.backend.screenWants("paste") ? "\x1b[200~" + pasted + "\x1b[201~" : pasted;
+        }
+        const name = root._keyNames[event.key];
+        if (name !== undefined) {
+            const mod = 1 + (shift ? 1 : 0) + (alt ? 2 : 0) + (ctrl ? 4 : 0);
+            const digits = name.length > 1 ? name.slice(0, -1) : "";
+            if (mod > 1) return "\x1b[" + (digits || "1") + ";" + mod + name.slice(-1);
+            if (digits.length > 0) return "\x1b[" + name;
+            return (/[PQRS]/.test(name) || root.backend.screenWants("appKeys") ? "\x1bO" : "\x1b[") + name;
+        }
+        const meta = alt ? "\x1b" : "";
+        switch (event.key) {
+        case Qt.Key_Return: case Qt.Key_Enter: return meta + "\r";
+        case Qt.Key_Backspace: return meta + (ctrl ? "\b" : "\x7f");
+        case Qt.Key_Tab: return meta + "\t";
+        case Qt.Key_Backtab: return "\x1b[Z";
+        case Qt.Key_Escape: return "\x1b";
+        case Qt.Key_Space: return meta + (ctrl ? "\0" : " ");
+        }
+        // Ctrl and a letter or one of [ \ ] ^ _ : the control character, whatever text the layout gives
+        if (ctrl && event.key >= Qt.Key_A && event.key <= Qt.Key_Underscore)
+            return meta + String.fromCharCode(event.key & 0x1f);
+        return event.text.length > 0 ? meta + event.text : "";
+    }
 
     // UI toggles.
     property bool showInputRow: true
@@ -450,9 +513,63 @@ Rectangle {
         }
     }
 
+    // A full-screen program's page, in the output's place. The run's terminal takes the columns and rows that fit here.
+    TextMetrics {
+        id: _cell
+        font.family: root.monoFamily
+        font.pixelSize: root.fontPixelSize
+        font.bold: root.fontBold
+        text: "MMMMMMMMMM"
+    }
+    readonly property real _cellW: _cell.advanceWidth / 10
+    readonly property real _cellH: Math.ceil(_cell.height)
+    readonly property size _fit: Qt.size(Math.floor((root.width - 2 * root.contentMargin) / Math.max(1, root._cellW)),
+                                         Math.floor((root.height - 2 * root.contentMargin) / Math.max(1, root._cellH)))
+    Binding {
+        target: root.backend
+        property: "screenFit"
+        value: root._fit
+        when: root.visible && root._page
+        restoreMode: Binding.RestoreNone
+    }
+    Item {
+        id: _pageItem
+        anchors.fill: parent
+        anchors.margins: root.contentMargin
+        visible: root._page
+        clip: true
+        Repeater {
+            model: root._page ? root.backend.screenModel : null
+            Text {
+                required property int index
+                required property string html
+                y: index * root._cellH
+                height: root._cellH
+                text: html
+                textFormat: Text.RichText
+                font: _cell.font
+                color: root.backend.defaultFg
+            }
+        }
+        TerminalCursor {
+            x: root._page ? root.backend.screenCursor.x * root._cellW : 0
+            y: root._page ? root.backend.screenCursor.y * root._cellH : 0
+            visible: root._page && root.backend.screenCursorShown
+        }
+        TapHandler { onPressedChanged: if (pressed) root.takeKeys() }
+    }
+    component TerminalCursor: Rectangle {
+        width: root._cellW
+        height: root._cellH
+        color: root._focused ? Qt.alpha(root.textColor, 0.55) : "transparent"
+        border.width: 1
+        border.color: root.textColor
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: root.contentMargin
+        visible: !root._page
         spacing: 6
 
         // Two TextEdits rather than a delegate per line: per-line delegates
@@ -476,6 +593,10 @@ Rectangle {
             interactive: false
             contentWidth: root.wrapLines ? width : Math.max(width, _outputCol.implicitWidth)
             contentHeight: _outputCol.implicitHeight
+            TapHandler {
+                enabled: root.typing
+                onPressedChanged: if (pressed) root.takeKeys()
+            }
 
             // No horizontal bar even when horizontally scrollable — the
             // gesture is the affordance.
@@ -526,12 +647,21 @@ Rectangle {
             onWidthChanged: root._clampScroll()
             onContentWidthChanged: root._clampScroll()
 
+            // the cursor of a run that waits, after the last thing it printed
+            TerminalCursor {
+                readonly property rect _end: root.typing && _tailEdit.text.length > 0
+                    ? _tailEdit.positionToRectangle(_tailEdit.length) : Qt.rect(0, 0, 0, 0)
+                x: _end.x
+                y: _tailEdit.y + _end.y
+                visible: root.typing
+            }
             Column {
                 id: _outputCol
                 width: root.wrapLines ? _scroller.width : Math.max(_scroller.width, implicitWidth)
 
                 TextEdit {
                     id: _historyEdit
+                    Keys.forwardTo: root.typing ? [root] : []
                     // contentWidth, not implicitWidth: the implicit-width path re-lays
                     // out the whole document on every content change.
                     width: root.wrapLines ? _outputCol.width : contentWidth
@@ -552,6 +682,7 @@ Rectangle {
 
                 TextEdit {
                     id: _tailEdit
+                    Keys.forwardTo: root.typing ? [root] : []
                     // contentWidth, not implicitWidth: the implicit-width path re-lays
                     // out the whole document on every content change.
                     width: root.wrapLines ? _outputCol.width : contentWidth
@@ -640,7 +771,6 @@ Rectangle {
 
             RaisedButton {
                 text: "Send"
-                surfaceColor: root.color
                 fontPixelSize: 11
                 horizontalPadding: 10
                 minWidth: 0
@@ -656,7 +786,6 @@ Rectangle {
             RaisedButton {
                 visible: root.showYesNoShortcuts
                 text: "y"
-                surfaceColor: root.color
                 fontPixelSize: 11
                 horizontalPadding: 10
                 minWidth: 0
@@ -668,7 +797,6 @@ Rectangle {
             RaisedButton {
                 visible: root.showYesNoShortcuts
                 text: "n"
-                surfaceColor: root.color
                 fontPixelSize: 11
                 horizontalPadding: 10
                 minWidth: 0
@@ -681,7 +809,6 @@ Rectangle {
             RaisedButton {
                 visible: root.showCopyAllButton
                 text: "⧉"
-                surfaceColor: root.color
                 fontPixelSize: 11
                 horizontalPadding: 10
                 minWidth: 0

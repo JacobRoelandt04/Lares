@@ -59,7 +59,7 @@
     // The folder the attach button's file chooser starts in.
     "attachFrom": "~",
 
-    // THE SPOKEN QUESTION (Alt+fn+F10).
+    // THE SPOKEN QUESTION (the key you gave `dictate-ask`).
     "voice": {
         // The model that answers it; "" = the chat's current one.
         "model": "",

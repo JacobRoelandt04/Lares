@@ -25,7 +25,6 @@ Item {
     property string fontFamily: "Inter"
     property BridgeStyle style: BridgeStyle {}
     property Item overlayItem: null
-    property color ground: Theme.listBox
 
     signal back
 
@@ -64,7 +63,6 @@ Item {
         fontFamily: page.fontFamily
         style: page.style
         overlayItem: page.overlayItem
-        ground: page.ground
     }
     FilesRow {
         id: wifi
@@ -78,7 +76,6 @@ Item {
         fontFamily: page.fontFamily
         style: page.style
         overlayItem: page.overlayItem
-        ground: page.ground
     }
 
     // ---- storage ----------------------------------------------------------------------------------------------------

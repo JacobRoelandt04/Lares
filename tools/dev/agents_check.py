@@ -84,6 +84,14 @@ def findings(t):
             if name not in stems:
                 bad.append("%s names the part `%s`, and no file is called that" % (p, name))
 
+    # what goes public (tools/publish/exclude.txt) links to nothing that stays here
+    kept = tuple(l.strip() for l in t.read("tools/publish/exclude.txt").splitlines() if l.strip() and l[0] != "#")
+    for f in sorted(f for f in t.set if f.endswith(".md") and not f.startswith(kept)):
+        for link in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", t.read(f)):
+            to = os.path.normpath(os.path.join(os.path.dirname(f), link))
+            if "://" not in link and (not t.has(to) or (to + "/").startswith(kept) or to in kept):
+                bad.append("%s links to %s, which the public copy does not have" % (f, link))
+
     known = {f: set(LAW.findall(t.read(f))) for f in laws}
     code = [f for f in t.files + [c for c in t.change if c not in t.files] if re.search(r"\.(qml|js|py|sh|bash|frag|vert|glsl|in|rs|c|cpp|lua|jsonc|md)$", f)
             and not f.startswith(("feedback/", "docs/agent_added_files_and_folders/")) and f != "tools/dev/agents_check.py"]
@@ -111,6 +119,7 @@ def arms():
         "story": ({"docs/laws/qml.md": q + "- **Late.** It broke on 2026-11-14.\n"}, "never the story"),
         "orphan": ({"docs/laws/extra.md": "# Laws\n\n- **One.** Text.\n"}, "nobody will open it"),
         "deadlink": ({"AGENTS.md": a.replace("(docs/design.md)", "(docs/gone.md)")}, "links to docs/gone.md"),
+        "private": ({"docs/idle.md": t.read("docs/idle.md") + "[the notes](../feedback/general.md)\n"}, "the public copy does not have"),
         "deadpath": ({"AGENTS.md": a + "`tools/dev/gone.sh`\n"}, "names `tools/dev/gone.sh`"),
         "deadpart": ({"docs/parts.md": t.read("docs/parts.md") + "| x | `GoneThing` | y |\n"}, "no file is called that"),
         "deadcite": ({"modules/armed.js": "// why (docs/laws/qml.md, No such law)\n"}, "no such law"),

@@ -3,7 +3,7 @@
 // =============================================================================
 // AerialPill.js -- what the bar's pill draws of the AerialService's facts. Pure (node-testable: tools/dev/aerial_pill_cases.js).
 //
-// ONE record, `of(facts)`, from the facts the service publishes (wifi, wired, hotspot, bt, proton, health, airplane, rates, helper):
+// ONE record, `of(facts)`, from the facts the service publishes (wifi, wired, hotspot, bt, vpn, health, airplane, rates, helper):
 //   airplane   the master switch is in effect: the plane takes the Wi-Fi half's place
 //   wiredShown the wired socket is the net half's glyph (the cable carries the traffic, or there is no Wi-Fi device and a jack)
 //   hotspotOn  the own hotspot is up: the broadcasting glyph stands in place of the fan (the state wins over the fan's level)
@@ -11,8 +11,8 @@
 //   bars       0..4, the connected network's strength (4 - signalBand: the band has the service's hysteresis)
 //   fault      "" | "warn" | "error": the worst PAD that has been tested (a portal or a slow DNS is warn, a failed pad error; "warn" too while the network helper is dead)
 //   helperFailed the network helper is not running: the net glyph takes the warn colour, on or off
-//   vpnUp      Proton's tunnel is up                       -> a padlock badge on the net glyph
-//   publicOpen the joined Wi-Fi network is Public and no tunnel is up -> an open padlock mark, in the warn colour
+//   vpnUp      a tunnel that carries all traffic is up, Proton's or a saved VPN's -> a padlock badge on the net glyph
+//   publicOpen the joined Wi-Fi network is Public and there is no such tunnel -> an open padlock mark, in the warn colour
 //   btOn       the Bluetooth radio is on (an adapter, powered, not blocked);  btConnected  a device is connected
 // ON IS A COLOUR (no slashed glyph): the host mixes the half's on hue; the shapes that carry information stay.
 // =============================================================================
@@ -21,7 +21,7 @@ function _arr(a) { return a && a.length !== undefined ? a : []; }
 
 function of(f) {
     f = f || {};
-    var wifi = f.wifi || {}, wired = f.wired || {}, hot = f.hotspot || {}, bt = f.bt || {}, proton = f.proton || {}, health = f.health || {};
+    var wifi = f.wifi || {}, wired = f.wired || {}, hot = f.hotspot || {}, bt = f.bt || {}, tun = f.vpn ? f.vpn.tunnel : {}, health = f.health || {};
     var rates = f.rates || {};
     var helperFailed = !!f.helper && f.helper.state === "failed";
     var airplane = !!(f.airplane && f.airplane.on);
@@ -47,7 +47,7 @@ function of(f) {
         if (s === "fail") worst = "error";
         else if (s === "warn" && worst !== "error") worst = "warn";
     }
-    var tunnel = proton.state === "up";
+    var tunnel = tun.state === "up" && tun.full === true;
     var onWifi = !!joined && !cableCarries && !hotspotOn;
 
     var devs = _arr(bt.devices), connected = false;

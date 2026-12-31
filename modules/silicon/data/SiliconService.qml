@@ -10,7 +10,6 @@ import "../../common/power"
 import "../../common/system"
 import "HelperProto.js" as Proto
 import "SiliconModel.js" as Model
-import "PowerMath.js" as Pm
 
 // =============================================================================
 // SiliconService.qml -- silicon's data layer over the real machine: the battery, the CPU's power
@@ -44,7 +43,8 @@ import "PowerMath.js" as Pm
 //
 // WHERE EACH THING COMES FROM
 //   facts    SysfsPoller's FileViews on the paths the helper's `status` names (a path it does not
-//            report is a hidden feature); PowerMath for the battery; cardwire by busctl calls and ONE
+//            report is a hidden feature); the battery from the shell's one reader (`batteryReader`, a BatteryData:
+//            this service paces it, asking on its own beat); cardwire by busctl calls and ONE
 //            gdbus monitor; nvidia-smi ONLY while the dGPU is awake and has a real user; the memory
 //            from /proc/meminfo at the stats cadence; UPower's charge history (read-only, one gdbus
 //            call: UpowerHistory) for "when the pack was last full".
@@ -52,6 +52,10 @@ import "PowerMath.js" as Pm
 //   recorded itself (the pack reaching its target, and the pack LEAVING it -- the last moment it was full -- seen
 //   while the shell ran; SiliconState keeps it) and the one UPower's history gives (it covers the time the shell was
 //   not running); while the pack IS at its target the display reads 0 (`battery.atTarget`).
+//   profiles the helper; where that is not installed, or its machine has no profiles for it, power-profiles-daemon
+//            (PowerProfilesClient, asked only then). `_cpu` is whichever it is: the daemon switches the profile and
+//            has nothing else to tune, and it keeps the profile over a restart and a sleep by itself, so the boot
+//            profile, the resume's put-back and the kick below are the helper's alone. Holds and `onPower` work with both.
 //   writes   the helper through pkexec (HelperClient: ~300 ms settle, latest intent wins, one
 //            Process at a time, a 10 s watchdog, the helper's read-back checked against what was
 //            asked); cardwire through busctl set-property; `systemctl reboot` for the MUX.
@@ -108,29 +112,29 @@ Item {
         (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/lares/battery/last-full"
     property string updateMarkerPath:
         (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/lares/system-update/last-run.json"
-    property var helperStatusCommand: ["/usr/local/libexec/silicon-helper"]
-    property var helperWriteCommand: ["pkexec", "/usr/local/libexec/silicon-helper"]
+    property var helperStatusCommand: ["/usr/local/libexec/silicon-helper"].concat(SysRoot.helperArgs)
+    property var helperWriteCommand: (SysRoot.helperArgs.length ? [] : ["pkexec"]).concat(root.helperStatusCommand)
     property string cardwireBus: "system"
+    property string profilesBus: "system"         // power-profiles-daemon's (a probe's private bus: "session")
     property bool cardwireEnabled: true
     property string nvidiaSmi: "nvidia-smi"
     property string upowerGdbus: "gdbus"          // the one program that asks UPower (a probe's stub answers from a fixture)
     property bool upowerEnabled: true             // false: UPower is never asked
-    property string procRoot: "/proc"
-    property string drmRoot: "/sys/class/drm"        // the display connectors (the own DrmWatch's; a probe's fake one)
-    property string usbRoot: "/sys/bus/usb/devices"  // the own DrmWatch's DisplayLink look (a probe's fake one)
-    property string evdiModule: "/sys/module/evdi"
+    property string procRoot: SysRoot.proc
+    property string drmRoot: SysRoot.sys + "/class/drm"        // the display connectors (the own DrmWatch's; a probe's fake one)
+    property string usbRoot: SysRoot.sys + "/bus/usb/devices"  // the own DrmWatch's DisplayLink look (a probe's fake one)
+    property string evdiModule: SysRoot.sys + "/module/evdi"
     // The shell's ONE DrmWatch (modules/common/system/DrmWatch.qml), handed in by the host; null builds the service's own.
     property var drm: null
+    // The shell's ONE battery reader (modules/common/system/BatteryData.qml, `paced`: it reads when this service's beat asks); null: the pack is absent.
+    property var batteryReader: null
     property string udevadm: "udevadm"               // the one long-lived watcher of drm events (a probe's stand-in feeds it)
     property bool displayEnabled: true               // false: the own DrmWatch reads nothing and display.hdmi stays false
-    property bool powerEventsEnabled: true           // false: the power_supply udev monitor is never started (the battery is read on the beat only)
-    property int powerEventGapMs: 1500               // the least time between two battery reads that udev events ask for
     property string systemctl: "systemctl"
     // The argv of the restart `muxRebootNow` runs, when the host has one that saves the session first (the reel's reboot:
     // `lares-session end reboot`, then `systemctl reboot`); null or empty: a bare `systemctl reboot`.
     property var rebootArgv: null
     property string notifySend: "notify-send"
-    property var defaultPaths: ({ battery: "/sys/class/power_supply/BAT0", ac: "/sys/class/power_supply/AC0" })
     property int settleMs: 300
     property int helperTimeoutMs: 10000
     property int resumeWindowMs: 15000
@@ -166,15 +170,26 @@ Item {
     readonly property var igpu: vm.igpu
     readonly property var gpu: vm.gpu
     readonly property var memory: vm.memory
+    readonly property var names: vm.names
+    // (a daemon that can set a profile has found one where the machine's own facts show none)
+    readonly property var lacks: {
+        const l = Object.assign({}, Machine.lacks("silicon"));
+        if (daemon.ok)
+            delete l.profiles;
+        return l;
+    }
+    // where the machine's one graphics chip is. A card that cardwire knows can be switched, and is drawn and named as before: what is there may be
+    // in a dock, and with a MUX the other one may only be off
+    readonly property string graphics: cardwire.gpuName !== "" || vm.gpu.mux.available ? "" : Machine.graphics
+    onGraphicsChanged: root._changed()
+    readonly property string _gpuName: Machine.gpuAt(root.graphics !== "" ? Machine.graphicsChip.pci : cardwire.pci)
+    on_GpuNameChanged: root._changed()
     readonly property var display: vm.display
     // for the probes (not part of the contract): what the display watcher has read, and whether its udev monitor is up
     readonly property var _drm: root.drm !== null ? root.drm : ownDrm
     readonly property int displayScans: root._drm.scans
     readonly property var displayConnectors: root._drm.connectors
     readonly property bool displayWatching: root._drm.watching
-    // ... and the power watcher's: whether its udev monitor is up, how many battery reads its events asked for
-    readonly property bool powerWatching: powerWatch.watching
-    readonly property int powerEventPolls: root._powerPolls
     readonly property var battery: vm.battery
     readonly property var helper: vm.helper
     readonly property var caption: vm.caption
@@ -224,7 +239,7 @@ Item {
         if (!root._cpuReady())
             return root._refuse("cpu", root._cpuWhy());
         const merged = Object.assign({}, helperClient.applyPatch, patch);
-        const v = Proto.validatePatch(merged, helperClient.status);
+        const v = Proto.validatePatch(merged, root._cpu.status);
         if (!v.ok)
             return root._refuse("cpu", v.why);
         vm.clearError("cpu");
@@ -397,9 +412,9 @@ Item {
     // Everything again, now: the helper's status, cardwire, the battery and (open) the stats. A resume
     // and an explicit call; a popup opening asks for less (cardwire's signals have kept the rest).
     function refresh() {
-        helperClient.refreshStatus();
+        root._readStatus();
         cardwire.refresh();
-        poller.pollBattery();
+        root._readBattery();
         root._drm.rescan();
         if (root.upowerEnabled)
             upower.refresh(true);
@@ -412,10 +427,7 @@ Item {
     // =====================================================================================
     property var _paths: ({})
     property var _sensors: ({ clockMHz: null, loadPct: null, tempC: null, cores: [], igpuBusy: null })
-    property var _sample: null
-    property var _figures: null
-    property var _ac: null
-    property var _limitPct: null
+    property var _limitPct: null        // the last reading's, to see it move
     property var _limitAsked: []        // the limits THIS popup asked for and has not seen land: an own write is not news
     property string _dState: ""
     property string _sysDState: ""
@@ -429,14 +441,7 @@ Item {
     property bool _changeQueued: false
     property var _memory: null          // /proc/meminfo as SysfsParse.parseMeminfo reads it, or null
     property var _warned: ({})
-    readonly property var _pm: Pm.newState()
-    // How long "Charging with nothing flowing" lasts before the battery is called stalled (PowerMath.stalled). null: PowerMath's
-    // own 30 s; the service probe shortens it.
-    property var stallMs: null
-    property var _atTarget: null        // whether the last sample had the pack at its target (null: no sample yet)
-    // The battery's sysfs path as the poller reads it: the helper's, else the default.
-    readonly property string _batteryPath: root._paths && typeof root._paths.battery === "string" && root._paths.battery !== ""
-        ? root._paths.battery : root.defaultPaths.battery
+    property bool _atTarget: false      // whether the last reading had the pack at its target
 
     // `status` is the helper's whole report: a process, a fresh walk of the machine and a read of the GPU MUX through the ASUS
     // firmware (an ACPI method into the embedded controller). Asking it every 2 s while the popup is open is more than anything needs, and the EC of this
@@ -464,17 +469,18 @@ Item {
             return;
         const c = root._cadNow();
         if (c.battery > 0 && serial % c.battery === 0)
-            poller.pollBattery();
+            root._readBattery();
         if (c.stats > 0 && serial % c.stats === 0) {
             poller.pollStats();
             smi.poll();
+            chip.poll();
         }
         if (c.overhead > 0 && serial % c.overhead === 0)
             meter.poll();
         if (root._fanGuard && c.guard > 0 && serial % c.guard === 0)
             fan.sample();
         if (c.status > 0 && serial % c.status === 0)
-            helperClient.refreshStatus();
+            root._readStatus();
         // The bar's card shows the dGPU in use with the popup shut, and no signal says who opened a node. Only while the card is awake (asleep it
         // has nobody: this forks nothing at rest) and not when it is wired as the display, where nothing here depends on the list.
         if (!root.popupOpen && root._dState === "D0" && vm.gpu.wiring !== "dgpu")
@@ -496,6 +502,36 @@ Item {
         onWrote: result => root._onWrote(result)
     }
 
+    readonly property bool _helperProfiles: helperClient.ok && helperClient.status !== null && helperClient.status.features.profile
+    // Who sets the profile: the helper, or the daemon where the helper has none to give.
+    readonly property var _cpu: daemon.ok ? daemon : helperClient
+    PowerProfilesClient {
+        id: daemon
+        bus: root.profilesBus
+        // (a helper that had profiles and fails to answer for once still is the one that sets them)
+        wanted: helperClient.answered && !(helperClient.status !== null && helperClient.status.features.profile)
+        settleMs: root.settleMs
+        timeoutMs: root.helperTimeoutMs
+        onStatusRead: (status, fromWrite) => root._onDaemonStatus(status, fromWrite)
+        onStatusFailed: root._changed()
+        onWrote: result => root._onWrote(result)
+    }
+    function _readStatus() {
+        helperClient.refreshStatus();
+        daemon.refresh();
+    }
+    property string _daemonProfile: ""
+    function _onDaemonStatus(status, fromWrite) {
+        const before = root._daemonProfile;
+        root._daemonProfile = status.values.profile;
+        // the daemon alone says nothing of the machine; the cores' files are where every kernel has them
+        if (root._paths.cpufreq === undefined)
+            root._paths = Object.assign({}, root._paths, { cpufreq: SysRoot.sys + "/devices/system/cpu/cpufreq" });
+        if (!fromWrite && before !== "" && before !== root._daemonProfile)
+            root._onExternalProfile(status);
+        root._changed();
+    }
+
     CardwireClient {
         id: cardwire
         bus: root.cardwireBus
@@ -515,12 +551,17 @@ Item {
     SysfsPoller {
         id: poller
         paths: root._paths
-        defaults: root.defaultPaths
         procRoot: root.procRoot
         statsActive: root._cad.stats > 0
         onStatsRead: sample => { root.polled("stats"); root._onStats(sample); }
-        onBatteryRead: sample => { root.polled("battery"); root._onBattery(sample); }
         onKnobsRead: key => root._onKnobs(key)
+    }
+    // what the one chip is doing, unless its busy share is with the stats already (the helper's rc6)
+    GraphicsFiles {
+        id: chip
+        pci: root.graphics !== "" && !(root._paths && root._paths.rc6) ? Machine.graphicsChip.pci : ""
+        active: root.popupOpen
+        onReadingChanged: root._changed()
     }
     // An outside change (or silicon's own, whose reply already carried the status: one status more, harmless) moved a
     // knob the kernel keeps: ask the helper for the whole picture. The first key only seeds.
@@ -536,8 +577,8 @@ Item {
         id: smi
         command: root.nvidiaSmi
         // The ONE condition under which nvidia-smi may run: the card is awake, something is using
-        // it, and somebody is looking.
-        active: root.popupOpen && cardwire.holders.length > 0 && root._dState === "D0"
+        // it, and somebody is looking. (A machine's only card draws the desktop: it is never asleep.)
+        active: root.popupOpen && (root.graphics === "card" ? Machine.graphicsChip.id.startsWith("10de") : cardwire.holders.length > 0 && root._dState === "D0")
         onReadingChanged: root._changed()
         onRead: root.polled("smi")
     }
@@ -587,42 +628,10 @@ Item {
         }
     }
 
-    // A POWER EVENT IS A BATTERY READ NOW: the charge glyph must answer a plug without a significant delay. The
-    // beat reads the battery every 6 s with the popup closed, and the kernel's status follows a plug by a second or two on top;
-    // udev says when the mains or the pack changed, and one read answers it -- the EC is asked when the thing moves, not faster
-    // (the EC rule). At most one read per `powerEventGapMs`: an event inside the gap is answered when the gap ends
-    // (the second event of a plug -- the pack's status after the adapter's -- is exactly that), so a burst is one read and
-    // a chatty battery driver cannot become a 1 Hz poll.
-    PowerEventWatcher {
-        id: powerWatch
-        enabled: root.powerEventsEnabled && root._ready
-        udevadm: root.udevadm
-        onChanged: root._onPowerEvent()
-    }
-    property int _powerPolls: 0
-    property double _powerPollAt: 0
-    function _onPowerEvent() {
-        if (!root._ready)
-            return;
-        const wait = root._powerPollAt + root.powerEventGapMs - Date.now();
-        if (wait > 0) {
-            powerTrail.interval = Math.max(1, Math.ceil(wait));
-            powerTrail.restart();
-            return;
-        }
-        root._powerPoll();
-    }
-    function _powerPoll() {
-        root._powerPollAt = Date.now();
-        root._powerPolls++;
-        poller.pollBattery();
-    }
-    Timer { id: powerTrail; onTriggered: root._powerPoll() }
-
     UpowerHistory {
         id: upower
         gdbus: root.upowerGdbus
-        batteryPath: root.upowerEnabled ? root._batteryPath : ""
+        batteryPath: root.upowerEnabled && root.batteryReader ? root.batteryReader.path : ""
         popupOpen: root.upowerEnabled && root.popupOpen
         onChanged: root._changed()
     }
@@ -671,14 +680,16 @@ Item {
             config: cfg.config,
             helper: { installed: helperClient.installed, ok: helperClient.ok, why: helperClient.why, answered: helperClient.answered },
             status: helperClient.status,
-            sensors: root._sensors,
+            cpu: { ok: root._cpu.ok, why: root._cpuAway, status: root._cpu.status },
+            sensors: root.graphics === "processor" && chip.reading && chip.reading.util !== null
+                ? Object.assign({}, root._sensors, { igpuBusy: chip.reading.util / 100 }) : root._sensors,
             cardwire: {
                 present: cardwire.present, asked: cardwire.settled, why: cardwire.why, mode: cardwire.mode >= 0 ? cardwire.mode : null,
                 modes: cardwire.modes, dState: root._dState, holders: cardwire.holders, blocked: cardwire.blocked,
                 policies: cardwire.policies, config: cardwire.config
             },
-            smi: smi.reading,
-            battery: { sample: root._sample, figures: root._figures, ac: root._ac, limitPct: root._limitPct },
+            smi: smi.reading || (root.graphics === "card" ? chip.reading : null),
+            battery: root.batteryReader,
             overheadW: meter.overheadW,
             lastFullMs: st.lastFullMs,
             upower: { ms: upower.lastFullMs, ok: upower.ok, why: upower.why },
@@ -686,8 +697,11 @@ Item {
             muxOutcomeSeenAt: st.muxOutcomeSeenAt,
             ignoredApps: st.ignoredApps,
             afterMuxMode: st.afterMuxMode,
+            names: { cpu: Machine.cpu, gpu: root._gpuName, board: Machine.board },
+            graphics: root.graphics,
+            lacks: root.lacks,
             memory: root._memory,
-            display: { hdmi: root.displayEnabled && root._drm.nvidiaHdmi }
+            display: { hdmi: root.displayEnabled && (root.graphics === "card" ? root._drm.cardHdmi : root._drm.nvidiaHdmi) }
         });
         root._afterMux();
     }
@@ -744,46 +758,44 @@ Item {
         root._changed();
     }
 
-    function _onBattery(s) {
-        const sample = Pm.parseUevent(s.uevent);
-        const prevLimit = root._limitPct;
-        root._ac = s.ac;
-        root._limitPct = s.limitPct;
-        if (sample === null) {
-            root._sample = null;
-            root._figures = null;
-            root._atTarget = null;
-            root._changed();
-            return;
-        }
-        const opts = { limitPct: s.limitPct !== null ? s.limitPct : 100, stallMs: root.stallMs, lowChargeThreshold: cfg.config.battery.lowAt };
-        const r = Pm.step(root._pm, { status: sample.status, pct: sample.pct, ac: s.ac, powerNowW: sample.powerNowW }, Date.now(), opts);
-        root._sample = sample;
-        root._figures = Pm.figures(root._pm, sample, opts);
-        // The pack has just stopped being full (unplugged, or charging again below the limit): this is the last moment
-        // it was, and what "since full" counts from. (Reaching the target is the `full` event below.)
-        const at = Pm.atTarget(sample, opts);
-        if (root._atTarget === true && !at)
-            st.lastFullMs = Date.now();
-        root._atTarget = at;
-        r.events.forEach(function (kind) {
+    // The battery, now: the shell's reader reads it and says so (below). With no reading to come of it the knobs that ride with one are
+    // still looked at (a desktop has a profile too).
+    function _readBattery() {
+        if (!root.batteryReader || !root.batteryReader.read())
+            poller.pollKnobs();
+    }
+    Connections {
+        target: root.batteryReader
+        function onBatteryEvent(kind: string): void {
             if (kind === "full")
                 st.lastFullMs = Date.now();
-            // UPower writes the point of a pack that has become full (or stopped charging) a moment before this poll sees it
+            // UPower writes the point of a pack that has become full (or stopped charging) a moment before this reading sees it
             if ((kind === "full" || kind === "chargeStop" || kind === "chargeDone") && root.upowerEnabled)
                 upower.refreshSoon();
             root.batteryEvent(kind);
-        });
-        if (r.acChanged !== null)
-            root.acChanged(r.acChanged);
+        }
+        function onAcSwitched(on: bool): void { root.acChanged(on); }
+        function onReading(): void { root._onBattery(); }
+    }
+    function _onBattery() {
+        const r = root.batteryReader;
+        root.polled("battery");
+        // The pack has just stopped being full (unplugged, or charging again below the limit): this is the last moment
+        // it was, and what "since full" counts from. (Reaching the target is the `full` event above.)
+        if (root._atTarget && r.present && !r.atTarget)
+            st.lastFullMs = Date.now();
+        root._atTarget = r.atTarget;
         // A limit that moved and is not the one this popup asked for was set outside it.
-        if (prevLimit !== null && s.limitPct !== null && s.limitPct !== prevLimit) {
-            const own = root._limitAsked.indexOf(s.limitPct);
+        const prevLimit = root._limitPct;
+        root._limitPct = r.limitPct;
+        if (prevLimit !== null && r.limitPct !== null && r.limitPct !== prevLimit) {
+            const own = root._limitAsked.indexOf(r.limitPct);
             if (own >= 0)
                 root._limitAsked = root._limitAsked.slice(own + 1);     // it landed, and so did everything asked before it
             else if (!root._resuming())
-                root._osd(Model.osdLimit(s.limitPct));
+                root._osd(Model.osdLimit(r.limitPct));
         }
+        poller.pollKnobs();
         root._changed();
     }
 
@@ -796,11 +808,14 @@ Item {
         if (!fromWrite && prev !== null && !helperClient.pending) {
             if (root._resuming()) {
                 root._resumeUntil = 0;
-                const gone = Proto.changedKnobs(root._preSleep, status);
+                // (the firmware's limits are another pair on the other power source: they did not move, and are written again below)
+                const gone = Proto.changedKnobs(root._preSleep, status).filter(k => !Proto.limitsAreFirmware(status) || !k.startsWith("pl"));
                 if (gone.length > 0)
                     root._reapply(root._preSleep, gone);
                 if (gone.indexOf("chargeLimit") < 0)
                     root._reassertLimit(status);
+                if (Proto.limitsAreFirmware(status))
+                    root._limitsAgain(status.values.caps, status);
                 root._preSleep = null;
             } else {
                 const moved = Proto.changedKnobs(prev, status);
@@ -808,8 +823,31 @@ Item {
                     root._onExternalProfile(status);
             }
         }
+        if (root._plugDue !== null && !fromWrite) {     // (a write's answer may be from before the plug)
+            const on = root._plugDue;
+            root._plugDue = null;
+            if (!root._plugged(on) && Proto.limitsAreFirmware(status))
+                root._limitsAgain(Model.linkedPatch(cfg.config, status.values.profile, status).patch, status);
+        }
         root._changed();
         root._bootSoon();
+    }
+
+    // The profile may have brought its own power limits back (Proto.limitsAreFirmware): the ones asked for are written again.
+    function _limitsAgain(caps, status) {
+        const out = {};
+        ["pl1W", "pl2W"].filter(k => caps[k] !== undefined && !root._limitStands(k, caps[k], status)).forEach(k => out[k] = caps[k]);
+        if (Object.keys(out).length > 0)
+            helperClient.queueApply(out);
+    }
+
+    // Is the power limit `k` ("pl1W" | "pl2W") at `want` already? The firmware's own can load without the kernel knowing, so of those only
+    // the one that nobody asked for is.
+    function _limitStands(k, want, status) {
+        const live = status.values.caps ? status.values.caps[k] : null, ceil = status.limits.capCeilW;
+        const own = ceil ? ceil[k === "pl1W" ? "pl1" : "pl2"] : null;
+        const w = want === "firmware" ? own : want;
+        return typeof live === "number" && typeof w === "number" && Math.abs(live - w) <= 0.5 && (w === own || !Proto.limitsAreFirmware(status));
     }
 
     // The profile moved and this popup did not do it.
@@ -859,21 +897,10 @@ Item {
 
     // What of `patch` the machine does not already have.
     function _pruned(patch, status) {
-        const v = status.values;
-        const caps = v.caps || {};
-        const ceil = status.limits.capCeilW;
         const out = {};
         Object.keys(patch).forEach(function (k) {
-            let live = v[k];
-            let want = patch[k];
-            if (k === "pl1W" || k === "pl2W") {
-                live = caps[k];
-                if (want === "firmware")
-                    want = ceil ? ceil[k === "pl1W" ? "pl1" : "pl2"] : want;
-                if (typeof live === "number" && typeof want === "number" && Math.abs(live - want) <= 0.5)
-                    return;
-            }
-            if (live !== want)
+            const there = k === "pl1W" || k === "pl2W" ? root._limitStands(k, patch[k], status) : status.values[k] === patch[k];
+            if (!there)
                 out[k] = patch[k];
         });
         return out;
@@ -891,13 +918,13 @@ Item {
 
     // ---- profile switching -------------------------------------------------------------------------------------
     function _cpuReady() {
-        return helperClient.ok && helperClient.status !== null && helperClient.status.features.profile;
+        return root._helperProfiles || daemon.ok;
     }
 
+    // Why nobody sets the profile, in the words of the one that should.
+    readonly property string _cpuAway: daemon.wanted ? daemon.why : helperClient.why
     function _cpuWhy() {
-        return helperClient.installed
-            ? "Power control is unavailable: " + helperClient.why
-            : "Power profiles need the silicon helper, which is not installed";
+        return "Power control is unavailable: " + root._cpuAway;
     }
 
     // A manual profile change: every hold is dropped, nothing is restored.
@@ -907,14 +934,14 @@ Item {
 
     // Aim at a profile and send its linked values (a profile switch ends every tweak).
     function _switchProfile(name) {
-        const lp = Model.linkedPatch(cfg.config, name, helperClient.status);
+        const lp = Model.linkedPatch(cfg.config, name, root._cpu.status);
         root._noteOnce(name, lp.notes);
-        const v = Proto.validatePatch(lp.patch, helperClient.status);
+        const v = Proto.validatePatch(lp.patch, root._cpu.status);
         if (!v.ok)
             return root._refuse("cpu", v.why);
         vm.aim("cpu", Model.profileIndex(name));
         vm.aimTuning(root._tuningOf(lp.patch));
-        helperClient.replaceApply(lp.patch);
+        root._cpu.replaceApply(lp.patch);
         return true;
     }
 
@@ -928,7 +955,7 @@ Item {
     HoldFollower {
         id: holds
         current: Model.PROFILES[vm.profileTarget]
-        ready: helperClient.ok && helperClient.status !== null && helperClient.status.features.profile
+        ready: root._cpuReady()
         onSwitchRequested: name => root._switchProfile(name)
     }
     Connections {
@@ -941,23 +968,35 @@ Item {
     // resume window, where the profile from before the sleep is put back, waits for its end). While a hold has raised the profile the plug
     // changes what comes back after it. A profile picked by hand stays until the next plug.
     onAcChanged: on => root._onPlug(on)
+    property var _plugDue: null             // a plug whose switch waits for the helper: true (in), false (out)
     function _onPlug(on) {
         if (root._resuming()) {
             plugLater.restart();
             return;
         }
+        // the firmware's own limits have a range per power source, which a profile's numbers have to fit
+        if (Proto.limitsAreFirmware(helperClient.status)) {
+            root._plugDue = on;
+            helperClient.refreshStatus();
+        } else {
+            root._plugged(on);
+        }
+    }
+    // -> true when it switched the profile
+    function _plugged(on) {
         const name = on ? cfg.config.onPower.ac : cfg.config.onPower.battery;
         if (name === null || !root._cpuReady() || vm.cpu.profiles.indexOf(name) < 0 || holds.rebase(name))
-            return;
+            return false;
         if (Model.PROFILES[vm.profileTarget] === name || !root._switchProfile(name))
-            return;
+            return false;
         root._osd(Model.osdProfile(name));
         Qt.callLater(holds.follow);             // a floor that held the machine where it was holds it above this one too
+        return true;
     }
     Timer {
         id: plugLater
         interval: root.resumeWindowMs + 500
-        onTriggered: root._onPlug(root._ac === true)
+        onTriggered: root._onPlug(!!root.batteryReader && root.batteryReader.ac === true)
     }
 
     // ---- the fan guard and the re-kick ----------------------------------------------------------------------------------
@@ -965,7 +1004,7 @@ Item {
         id: fan
         reader: poller
         profile: vm.cpu.profile
-        ready: root._fanGuard && root._ready && helperClient.ok && helperClient.status !== null && helperClient.status.features.profile
+        ready: root._fanGuard && root._ready && root._helperProfiles
         persist: root.persist
         statePath: root.thermalBaselinePath
         onKickRequested: why => { root._kickTries = 0; root._kickProfile(why); }
@@ -993,7 +1032,7 @@ Item {
     // Re-program the firmware's fan logic by writing the platform profile again. Waits (3 s, five times) for a write of the user's or
     // a hold's to finish, never queues behind or between them.
     function _kickProfile(why) {
-        if (!root._cpuReady())
+        if (!root._helperProfiles)
             return;
         const cur = helperClient.status.values.profile;
         if (Model.PROFILES.indexOf(cur) < 0)
@@ -1036,7 +1075,7 @@ Item {
         // A write's end settles ITS zone's target, and only when nothing newer of that zone waits: a
         // profile step and the DIP switch in one breath are two writes, and neither strands the other.
         if (r.kind === "apply") {
-            const newer = helperClient.applyPending;
+            const newer = root._cpu.applyPending;
             if (r.ok) {
                 if (!newer)
                     vm.settle("cpu");
@@ -1060,7 +1099,7 @@ Item {
         } else if (r.kind === "chargeLimit") {
             const newer = helperClient.limitPending;
             if (r.ok) {
-                poller.pollBattery();       // the move lands, and is known as ours, before the ask is forgotten
+                root._readBattery();        // the move lands, and is known as ours, before the ask is forgotten
                 if (!newer)
                     vm.settle("battery");
             } else {

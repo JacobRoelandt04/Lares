@@ -218,8 +218,8 @@ Item {
             hdmi: !!vm.display && vm.display.hdmi === true,
             limit: root._num(vm.chargeLimitTarget, 100),
             // a zone without its daemon never powers on; a MUX request waits for its restart
-            cpuOn: !!vm.helper && vm.helper.ok === true,
-            gpuOn: gpu.present === true,
+            cpuOn: cpu.present === true,
+            gpuOn: gpu.present === true || gpu.lone === true,
             muxPending: !!gpu.mux && gpu.mux.pending === true
         };
     }
@@ -234,7 +234,7 @@ Item {
         const cpu = vm.cpu || {}, gpu = vm.gpu || {}, bat = vm.battery || {};
         return [vm.profileTarget, vm.gpuModeTarget, vm.chargeLimitTarget, vm.profileIndex, vm.gpuMode, gpu.dState, bat.ac, bat.limitOn,
                 root._waitFor(gpu) > 0, cpu.tweaked === true, !!gpu.mux && gpu.mux.pending === true,
-                !!vm.helper && vm.helper.ok === true, gpu.present === true, !!vm.display && vm.display.hdmi === true].join("|");
+                cpu.present === true, gpu.present === true || gpu.lone === true, !!vm.display && vm.display.hdmi === true].join("|");
     }
 
     // ---- the entrance ----

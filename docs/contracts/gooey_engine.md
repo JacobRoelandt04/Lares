@@ -1319,6 +1319,19 @@ Snapped, a bead 10 px over a bar's face was drawn 26 px tall, a thread (the
 review's F5); the probe's ARM `snapping` pulls the ball's foot 17.7 px onto the
 face and stretches every droplet.
 
+**A chain adrift.** `adrift: "<name>"` on every body of a floating popup and its details (THE FLOATING POPUP): among themselves they are
+joined as on a bar, at any depth; with everything of another name, the bars first, they are as free bodies. `join` (0 .. 1, the way home)
+weighs the joins with the bars alone, never a detail's with its popup. Held by `tools/dev/float_chain_cases.js` (ARMs `free`, `join`).
+
+**A popup under a fullscreen window.** `popupCovered`: the open popup stood docked when the window went fullscreen. It stays, asks for no
+keyboard (`keyboardFocus`), and gives way unseen to any popup that opens (`dropCovered()`). A joiner that opens over it remembers it as
+`covered` and gives it back when the fullscreen ends, not at its own close.
+
+**The bars leave with their edge.** `barsAway` (0 .. 1, the host's hide clock): the shadow and the ring are one for all the field draws, so
+they are never faded with the bars -- a popup that floats, or stays out while the bars go, keeps its own. Instead every bar is drawn `barsOut`
+px further off the screen (`GooeyField.edgeReach`: as far as shadow, ring and aura are seen), its sky with it, and the host's rows move by the
+same. Its rect, the reserve and what hangs from it stay where they are. Held by `chain.edge` of `tools/dev/fullscreen_env_probe.sh` (ARM `edge`).
+
 **A close of its own.** `close(opts)`, opts `{ ms, easingIndex, overshoot, hold }`
 for that close (defaults openMs, openEasingIndex, openOvershoot: `close()` is
 the close it always was). `hold: true` holds it -- the box stays where it is (at
@@ -2071,3 +2084,20 @@ with `noStack` and any close that gives nothing back forget them all; a remember
 **Opened by its key** is a fact the engine keeps: `open(..., widthFrom, { byKey: true })` puts the owner in `keyOwners` before the content is
 built, and it leaves when its popup closes, is replaced or is given back from under a joiner (which then has the pointer's rules). The
 owners' `keyOpened` ([popup_owner](popup_owner.md)) reads it. Gate of both: `tools/dev/gooey_stack_probe.sh` (ARMs onelevel, nofilter, keepstale).
+
+## The fit
+
+No popup is larger than the screen, and nobody has to think of it: `GooeyBody.fit`, a factor on the popup's ratio, 1 wherever it fits.
+
+- **A popup** that asks for more than its bar has room for (`hostRoom.out`, and its edge between the bars at the ends) is drawn that much smaller, whole.
+  `_fitOf`, at every placement.
+- **A detail** opens on the side it asks for (`secondarySide`); without room there on the opposite side, then away from the bar; and where no side has room, on the
+  roomiest, drawn smaller, up to the bar there. The side is chosen before anything of it is drawn (`_chooseSide`) and stays; its size follows its own and
+  its parent's (`_refitChild`). A content does not look at the screen itself for this: aerial and panorama did, each its own way.
+- **`size detailSize`** (content, optional): the most its detail gets, in the detail's units. Where the detail would have no room, the popup rests further along its
+  bar, and only if that is not enough are the two drawn smaller, together. All of it at the open: nothing moves when the detail comes out. The side is judged by
+  this size too, because a list that is still being built is one line high. Weather, the clock, silicon and the system update say it.
+- **`PopupOwner.room`** ({ w, h }, `engine.roomFor`): for a content with a size of the user's own (ltop), which asks for less instead of being drawn smaller.
+
+Probe: `popup_fit_probe.sh`, every popup, view and detail at five sizes; inside the screen, off the bars, and never under three quarters of its size. A new
+popup, view or detail is a row in its `cases`.

@@ -4,6 +4,7 @@ import QtQuick
 
 import "../../../common/theme"
 import "../../../common/components"
+import "../../../common/locale"
 import "../../../common/popup"
 import "SnapshotWords.js" as Words
 
@@ -68,7 +69,6 @@ Item {
             width: view._showUp ? Math.ceil(implicitWidth) : 0
             text: view._inVersions ? "Back" : "Up"
             fontFamily: view.fontFamily
-            surfaceColor: Theme.surface
             enabled: !view.busy
             onClicked: view.stepBack()
         }
@@ -96,7 +96,6 @@ Item {
             width: view._showFolderBtn ? Math.ceil(implicitWidth) : 0
             text: "Folder history"
             fontFamily: view.fontFamily
-            surfaceColor: Theme.surface
             enabled: !view.busy
             onClicked: if (view.service) view.service.inspectHomeFile(view._path)
         }
@@ -137,7 +136,6 @@ Item {
         ShadowBox {
             anchors.fill: parent
             baseRadius: view.cardRadius
-            surfaceColor: Theme.surface
             backgroundColor: Theme.listBox
             bevelColor: Theme.bevel
             shadowColor: Theme.border
@@ -323,7 +321,7 @@ Item {
                                     text: {
                                         const sp = vcard.ver.firstSnap && vcard.ver.firstSnap !== vcard.snapNum
                                             ? ("#" + vcard.ver.firstSnap + "–#" + vcard.snapNum) : ("#" + vcard.snapNum);
-                                        return sp + " · " + Words.whenText((vcard.ver.time || 0) * 1000, view.nowMs).text;
+                                        return sp + " · " + Words.whenText((vcard.ver.time || 0) * 1000, view.nowMs, Notation.style).text;
                                     }
                                     elide: Text.ElideRight
                                     color: Theme.textPrimary
@@ -357,7 +355,6 @@ Item {
                                     height: 26
                                     width: Math.ceil(implicitWidth)
                                     fontFamily: view.fontFamily
-                                    surfaceColor: Theme.panelSunk
                                     enabled: !view.busy
                                     onClicked: {
                                         view.confirmReplaceSnap = "";
@@ -373,7 +370,6 @@ Item {
                                     height: 26
                                     width: Math.ceil(implicitWidth)
                                     fontFamily: view.fontFamily
-                                    surfaceColor: Theme.panelSunk
                                     enabled: !view.busy
                                     onClicked: {
                                         if (vcard.confirmingThis) {
@@ -391,7 +387,6 @@ Item {
                                     height: 26
                                     width: vcard.confirmingThis ? Math.ceil(implicitWidth) : 0
                                     fontFamily: view.fontFamily
-                                    surfaceColor: Theme.panelSunk
                                     onClicked: view.confirmReplaceSnap = ""
                                 }
                             }

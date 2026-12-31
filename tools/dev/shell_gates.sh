@@ -109,7 +109,8 @@ if [ "$LIST" = 0 ] && [ "$FNMODE" = 0 ]; then
     mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 fi
 SB="/tmp/lares-sandbox-shellgates-$$"       # the sandboxes this run names (deleted at the end, and only these): $SB for the box gates,
-SBT="$SB-tree"                           # $SBT for the gates that sandbox themselves and are told where
+SBT="$SB-tree"                           # $SBT for the gates that sandbox themselves and are told where (a box gate too: many make a second copy
+                                         # under a fixed name in /tmp, and two runs at once wrote into each other's running shell)
 
 # ---------------------------------------------------------------------------------------------------------------------
 # the tables.   tier  name  kind  [%tmo=S] [%render] [%smoke] [%keep] [%lockenv=a,b] [NAME=VALUE ...] [UNSET=NAME ...] command words
@@ -146,20 +147,39 @@ quick  themectl_cases   run  python3 -B tools/dev/themectl_cases.py
 quick  hidden_repaint_cases run python3 -B tools/dev/hidden_repaint_cases.py
 quick  hidden_repaint_cases_arms run ARM=all python3 -B tools/dev/hidden_repaint_cases.py
 quick  session_cases    run  python3 -B tools/dev/session_cases.py
+quick  notation_cases   run  node tools/dev/notation_cases.js
+quick  notation_cases_arms run ARM=all node tools/dev/notation_cases.js
+quick  stocks_money   run  node tools/dev/stocks_money_cases.js
+quick  stocks_money_arms run ARM=all node tools/dev/stocks_money_cases.js
+quick  names_cases     run  node tools/dev/names_cases.js
+quick  names_cases_arms run ARM=all node tools/dev/names_cases.js
+quick  system_defaults run  node tools/dev/system_defaults_cases.js
+quick  system_defaults_arms run ARM=all node tools/dev/system_defaults_cases.js
+quick  lares_open_cases run  python3 -B tools/dev/lares_open_cases.py
+quick  lares_open_cases_arms run ARM=all python3 -B tools/dev/lares_open_cases.py
 quick  session_cases_arms run ARM=all python3 -B tools/dev/session_cases.py
 quick  session_hook     run  bash tools/dev/session_hook_probe.sh
 quick  session_hook_arms run ARM=all bash tools/dev/session_hook_probe.sh
 quick  lares_watchdog   run  bash tools/dev/lares_watchdog_probe.sh
+quick  machine          run  python3 -B tools/dev/machine_cases.py
+quick  machine_arms     run  ARM=all python3 -B tools/dev/machine_cases.py
 quick  lares_init       run  python3 -B tools/dev/lares_init_cases.py
 quick  lares_init_arms  run  ARM=all python3 -B tools/dev/lares_init_cases.py
 quick  lares_migrate    run  python3 -B tools/dev/lares_config_migrate_cases.py
 quick  lares_migrate_arms run  ARM=all python3 -B tools/dev/lares_config_migrate_cases.py
+quick  lares_keep       run  python3 -B tools/dev/lares_config_keep_cases.py
+quick  lares_keep_arms  run  ARM=all python3 -B tools/dev/lares_config_keep_cases.py
 quick  suspend_lab      run  python3 -B tools/dev/suspend_lab_cases.py
 quick  suspend_lab_arms run  ARM=all python3 -B tools/dev/suspend_lab_cases.py
 quick  shell_remap_cases run node tools/dev/shell_remap_cases.js
+quick  float_chain     run  node tools/dev/float_chain_cases.js
+quick  float_chain_arm run ARM=free node tools/dev/float_chain_cases.js
+quick  float_chain_arm2 run ARM=join node tools/dev/float_chain_cases.js
 quick  agents_check    run  python3 -B tools/dev/agents_check.py
 quick  agents_check_arms run ARM=all python3 -B tools/dev/agents_check.py
 quick  one_of_each     run  python3 -B tools/dev/one_of_each.py
+quick  compose_cases   run  node tools/dev/compose_cases.js
+quick  compose_cases_arms run ARM=all node tools/dev/compose_cases.js
 quick  one_of_each_arms run ARM=all python3 -B tools/dev/one_of_each.py
 quick  config_paths    run  python3 -B tools/dev/config_paths_check.py
 quick  config_paths_arm run  env ARM=old python3 -B tools/dev/config_paths_check.py
@@ -178,6 +198,8 @@ quick  noload_shards   fn   gate_noload_shards
 quick  silicon_shader_gen run node tools/dev/silicon_shader_gen.js --check
 quick  aerial_model     run  node tools/dev/aerial_model_cases.js
 quick  ltop_model       run  node tools/dev/ltop_model_cases.js
+quick  update_terminal  run  node tools/dev/update_terminal_cases.js
+quick  update_terminal_arms run ARMS=1 node tools/dev/update_terminal_cases.js
 quick  ltop_gpu_guard   run  node tools/dev/ltop_gpu_guard_cases.js
 quick  ltop_layout      run  node tools/dev/ltop_layout_cases.js
 quick  ltop_power       run  node tools/dev/ltop_power_cases.js
@@ -191,6 +213,7 @@ quick  aerial_rig_dry   run bash tools/dev/aerial_rig_probe.sh --selftest
 quick  weather_aq_axis  run  bash tools/dev/weather_aq_axis_probe.sh
 quick  wiki_potd_title  run  python3 -B tools/dev/wiki_potd_title_cases.py
 quick  wiki_key         run  python3 -B tools/dev/wiki_key_cases.py
+quick  wiki_installed   run  python3 -B tools/dev/wiki_installed_cases.py
 quick  wiki_key_arms    run  env ARM=all python3 -B tools/dev/wiki_key_cases.py
 quick  privacy          run  python3 -B tools/publish/privacy_check.py
 quick  privacy_cases    run  python3 -B tools/dev/privacy_check_cases.py
@@ -198,6 +221,8 @@ quick  privacy_arms     run  env ARM=all python3 -B tools/dev/privacy_check_case
 quick  publish_cases    run  python3 -B tools/dev/publish_cases.py
 quick  publish_arms     run  env ARM=all python3 -B tools/dev/publish_cases.py
 quick  bar_hues         run  bash tools/dev/bar_hues_table.sh
+quick  machine_names    run  node tools/dev/machine_names_cases.js
+quick  machine_names_arms run node tools/dev/machine_names_cases.js --arms
 quick  dst_audit        run  node tools/dev/dst_audit_cases.js
 quick  notif_linkify    run  node tools/dev/notif_linkify_cases.js
 quick  netwatch_cases   run  python3 tools/dev/netwatch_cases.py
@@ -207,10 +232,15 @@ quick  ical_zone_arm    run  node tools/dev/ical_zone_cases.js --arm notz
 quick  themectl_programs run  python3 -B tools/dev/themectl_programs_probe.py
 quick  flourish_parts   run  python3 -B tools/dev/flourish_parts.py --check
 quick  reel_outlines    run  python3 -B tools/dev/reel_glyph_outlines.py --check
+quick  weather_warnings run python3 -B tools/dev/weather_warnings_cases.py
+quick  weather_warnings_arms run ARM=all python3 -B tools/dev/weather_warnings_cases.py
 quick  weather_ink_parts run python3 -B tools/dev/weather_ink_parts.py --check
 quick  hypr_joint_cases run  node tools/dev/hypr_joint_cases.js
 quick  bridge_cases     run  python3 -B tools/dev/bridge_cases.py
 quick  bridge_cases_arms run ARM=all python3 -B tools/dev/bridge_cases.py
+quick  phone_design     run  node tools/dev/phone_design_cases.js
+quick  phone_design_arms run ARM=all node tools/dev/phone_design_cases.js
+quick  phone_decor      run  python3 -B tools/dev/phone_decor_cases.py
 quick  panorama_cases   run  node tools/dev/panorama_cases.js
 quick  panorama_cases_arms run node tools/dev/panorama_cases.js --arms
 quick  panorama_lua     run  lua tools/dev/panorama_cases.lua
@@ -220,11 +250,15 @@ quick  panorama_layout_arms run node tools/dev/panorama_layout_cases.js --arms
 quick  panorama_import  run  bash tools/dev/panorama_import_probe.sh
 quick  panorama_ddc_parse run node tools/dev/panorama_ddc_parse_cases.js
 quick  osd_pointer      run  node tools/dev/osd_pointer_cases.js
+quick  player_rules     run  node tools/dev/player_rules_cases.js
 quick  cast_parse       run  node tools/dev/cast_parse_cases.js
 quick  cast_parse_arms  run  node tools/dev/cast_parse_cases.js --arms
+quick  moonlight        run  python3 -B tools/dev/moonlight_probe.py
 quick  bridge_cast_cases run python3 -B tools/dev/bridge_cast_cases.py
 quick  launcher_answers run  bash tools/dev/launcher_answers_probe.sh
 quick  airplay_setup    run  bash tools/dev/airplay_setup_probe.sh
+quick  helpers_get      run  bash tools/dev/helpers_get_probe.sh
+quick  helpers_get_arms run  ARM=all bash tools/dev/helpers_get_probe.sh
 quick  snapshot_setup   run  bash tools/dev/snapshot_setup_probe.sh
 quick  snapshot_setup_arms run ARM=all bash tools/dev/snapshot_setup_probe.sh
 quick  snapshot_cases   run  python3 -B tools/dev/snapshot_cases.py
@@ -288,6 +322,12 @@ qml  boost_client       box   boost_client_probe.sh
 qml  config_loaders     box   config_loaders_probe.sh
 qml  config_watch       box   config_watch_probe.sh
 qml  config_watch_arms  box   %tmo=900 ARM=all config_watch_probe.sh
+qml  machine_check      tree  %tmo=120 machine_check_probe.sh
+qml  machine_check_arms tree  %tmo=300 ARM=all machine_check_probe.sh
+qml  machine_lacks      tree  %tmo=120 machine_lacks_probe.sh
+qml  machine_lacks_arms tree  %tmo=300 ARM=all machine_lacks_probe.sh
+qml  report_machines    tree  %tmo=120 report_machines.sh
+qml  report_machines_arms tree %tmo=300 ARM=all report_machines.sh
 qml  config_files       box   config_files_probe.sh
 qml  config_files_arm   box   ARM=noformer config_files_probe.sh
 qml  config_files_arm2  box   ARM=notheme config_files_probe.sh
@@ -296,6 +336,7 @@ qml  bar_clicks_arms    box   %tmo=600 ARM=all bar_clicks_probe.sh
 qml  shell_options      box   %tmo=300 shell_options_probe.sh
 qml  shell_options_arms box   %tmo=900 ARM=all shell_options_probe.sh
 qml  lares_tool      box   %tmo=1500 lares_tool_probe.sh
+qml  lares_unseen    box   lares_unseen_probe.sh
 qml  lares_deploy    box   %tmo=900 lares_deploy_probe.sh
 qml  mockup_promote_probe tree %tmo=1800 mockup_promote_probe.sh
 qml  shader_compile     tree  shader_compile_probe.sh
@@ -323,12 +364,16 @@ qml  stocks_header      tree  stocks_header_probe.sh
 qml  osd_layout         tree  osd_layout_probe.sh
 qml  silicon_mux_notice tree  %tmo=300 silicon_mux_notice_probe.sh
 qml  battery_notifier   tree  %tmo=120 battery_notifier_probe.sh
+qml  battery_reader     tree  %tmo=120 battery_reader_probe.sh
+qml  battery_reader_arms tree %tmo=300 ARM=all battery_reader_probe.sh
 qml  silicon_mux_watcher tree %tmo=300 silicon_mux_watcher_probe.sh
 qml  session_service    tree  %tmo=300 session_service_probe.sh
 qml  session_service_arms tree %tmo=900 ARM=all session_service_probe.sh
 qml  presets_popup      tree  %tmo=200 presets_popup_probe.sh
 qml  session_toast    tree  %tmo=400 session_toast_probe.sh
 qml  session_toast_arms tree %tmo=900 ARM=all session_toast_probe.sh
+qml  silicon_silk       run   %tmo=300 bash tools/dev/silicon_silk_probe.sh
+qml  silicon_silk_arms  run   %tmo=300 ARM=all bash tools/dev/silicon_silk_probe.sh
 qml  silicon_glyph      tree  %tmo=300 silicon_glyph_probe.sh
 qml  tray_reel          box   tray_reel_probe.sh
 qml  gooey_overshoot    tree  %tmo=900 gooey_overshoot_poses.sh @OUT
@@ -364,15 +409,21 @@ qml  llm_picker_empty   box   %tmo=300 llm_picker_empty_probe.sh
 qml  llm_picker_empty_arms box %tmo=900 ARM=all llm_picker_empty_probe.sh
 qml  player_library_empty box  %tmo=300 player_library_empty_probe.sh
 qml  player_library_empty_arms box %tmo=900 ARM=all player_library_empty_probe.sh
+qml  player_others      tree  %tmo=300 player_others_probe.sh
+qml  player_others_arms tree  %tmo=600 ARM=all player_others_probe.sh
+qml  player_swap        tree  %tmo=300 player_swap_probe.sh
+qml  player_swap_arms   tree  %tmo=600 ARM=all player_swap_probe.sh
 qml  su_check_failed    box   %tmo=300 su_check_failed_probe.sh
 qml  su_check_failed_arms box  %tmo=900 ARM=all su_check_failed_probe.sh
+qml  update_run         run   %tmo=300 bash tools/dev/update_run_probe.sh
+qml  update_run_arms    run   %tmo=600 ARM=all bash tools/dev/update_run_probe.sh
 qml  su_snapshot        box   %tmo=600 su_snapshot_probe.sh
 qml  su_snapshot_arms   box   %tmo=1800 ARM=all su_snapshot_probe.sh
 qml  snapshot_ui        box   %tmo=600 snapshot_ui_probe.sh
 qml  snapshot_ui_arms   box   %tmo=1800 ARM=all snapshot_ui_probe.sh
 qml  snapshot_engine    tree  %tmo=900 snapshot_engine_probe.sh
 qml  snapshot_engine_arms tree %tmo=2400 ARM=all snapshot_engine_probe.sh
-qml  su_snapnull        tree  %tmo=900 su_snapnull_sheet.sh --vs-rev 5240ca80
+qml  su_snapnull        tree  %tmo=900 su_snapnull_sheet.sh --vs-rev c4031377
 qml  snapshot_restic_arms run %tmo=2400 ARM=all bash tools/dev/snapshot_restic_probe.sh
 qml  aerial_helper_dead box   %tmo=300 aerial_helper_dead_probe.sh
 qml  aerial_helper_dead_arms box %tmo=900 ARM=all aerial_helper_dead_probe.sh
@@ -389,11 +440,14 @@ qml  tray_pocket        tree  %tmo=900 tray_pocket_probe.sh @OUT
 qml  picture_probe      box   picture_probe.sh
 qml  flourish_pool      box   flourish_pool_probe.sh
 qml  weather_ink        box   weather_ink_probe.sh @OUT
+qml  weather_place      run   %tmo=300 bash tools/dev/weather_place_probe.sh
+qml  weather_place_arms run   %tmo=300 ARM=all bash tools/dev/weather_place_probe.sh
 qml  weather_offline    box   %tmo=300 weather_offline_probe.sh
 qml  weather_offline_arms box %tmo=600 ARM=all weather_offline_probe.sh
 qml  calendar_failed    box   %tmo=300 calendar_failed_probe.sh
 qml  calendar_failed_arms box %tmo=900 ARM=all calendar_failed_probe.sh
 qml  osd_hide           tree  %tmo=600 osd_hide_probe.sh
+qml  shell_plate        tree  %tmo=300 shell_plate_probe.sh @OUT
 qml  osd_lockkeys_card  box   osd_lockkeys_card_probe.sh
 qml  osd_lockkeys_card_arms box %tmo=600 ARM=all osd_lockkeys_card_probe.sh
 qml  osd_ddc            tree  %tmo=300 osd_ddc_probe.sh
@@ -412,6 +466,8 @@ qml  gooey_seam         tree  %tmo=600 gooey_seam_shadow_probe.sh
 qml  gooey_stack        tree  %tmo=300 gooey_stack_probe.sh
 qml  gooey_stack_arms   tree  %tmo=600 ARM=all gooey_stack_probe.sh
 qml  popup_owner        box   popup_owner_probe.sh
+qml  popup_fit          tree  %tmo=400 popup_fit_probe.sh
+qml  popup_fit_arms     tree  %tmo=300 ARM=all popup_fit_probe.sh
 qml  popup_owner_arms   box   %tmo=600 ARM=all popup_owner_probe.sh
 qml  float_probe        tree  float_probe.sh
 qml  glyph_flourish     box   glyph_flourish_probe.sh
@@ -438,7 +494,10 @@ qml  reel_strip         box   %tmo=600 reel_flourish_strip.sh @OUT
 qml  bridge_tool        run   %tmo=600 bash tools/dev/bridge_tool_probe.sh
 qml  bridge_decor       run   %tmo=300 python3 -B tools/bridge/make_decor.py --check
 qml  bridge_service     box   bridge_service_probe.sh
+qml  phone_tip          tree  %tmo=120 phone_tip_probe.sh
+qml  phone_tip_arms     tree  %tmo=180 ARM=all phone_tip_probe.sh
 qml  bridge_popup       box   bridge_popup_probe.sh
+qml  phone_design_ui    box   phone_design_probe.sh
 qml  bridge_cast        box   %tmo=600 bridge_cast_probe.sh
 qml  bridge_resize      box   %tmo=300 bridge_resize_probe.sh
 qml  panorama_ui        tree  %tmo=900 panorama_ui_probe.sh
@@ -462,6 +521,8 @@ env  visible_ink        env   %tmo=900 %lockenv=ikvi visible_ink_probe.sh
 env  aerial_keys        env   %tmo=900 %lockenv=aerkeys LOCK_ENV=aerkeys aerial_keys_env_probe.sh
 env  aerial_keys_arms   env   %tmo=2400 %lockenv=akoldre ARM=all aerial_keys_env_probe.sh
 env  shell_probe_scale  env   %tmo=1500 %lockenv=shps SCALE=1.25 HYPR_SCALE=1.5 SCALE_OUT2=1.75 shell_probe.sh
+env  shell_probe_auto   env   %tmo=1500 %lockenv=shpa SCALE=auto HYPR_SCALE=1.25 shell_probe.sh
+env  shell_probe_fit    env   %tmo=900 %lockenv=shpf SCALE=auto HYPR_SCALE=2.4 ONLY=p12 shell_probe.sh
 env  idle_hold          env   %tmo=900 %lockenv=idlehold idle_hold_env_probe.sh
 env  idle_hold_arms     env   %tmo=2400 %lockenv=idlehold ARM=all idle_hold_env_probe.sh
 env  lock_targets       env   %tmo=600 %lockenv=r2b_tg lock_env/probes/b_targets_probe.sh
@@ -509,6 +570,12 @@ env  sleep_film_emptypic env  %tmo=900 %lockenv=slpfilm ARM=emptypic sleep_locke
 env  sleep_film_emptys0 env   %tmo=900 %lockenv=slpfilm ARM=emptys0 sleep_lockenv_film.sh @OUT
 env  osd_hide_live      env   %tmo=600 %lockenv=osdhide LIVE=1 osd_hide_probe.sh
 env  osd_lockkeys       env   %tmo=600 %lockenv=osdlockkeys osd_lockkeys_probe.sh
+env  dead_keys          env   %tmo=300 %lockenv=deadkeys dead_keys_env_probe.sh
+env  dead_keys_arms     env   %tmo=600 %lockenv=deadkeys ARM=all dead_keys_env_probe.sh
+env  lares_lua          env   %tmo=300 %lockenv=lareslua lares_lua_env_probe.sh
+env  lares_lua_arm1     env   %tmo=300 %lockenv=lareslua ARM=silent lares_lua_env_probe.sh
+env  lares_lua_arm2     env   %tmo=300 %lockenv=lareslua ARM=nolock lares_lua_env_probe.sh
+env  lares_lua_arm3     env   %tmo=300 %lockenv=lareslua ARM=nostart lares_lua_env_probe.sh
 env  side_swipe_env     env   %tmo=300 %lockenv=sideswipe side_swipe_env_probe.sh
 env  fade_edges_env     env   %tmo=2400 %lockenv=fadeedge ENV=1 fade_edges_probe.sh @OUT
 env  title_fade_env     env   %tmo=600 %lockenv=titlefade title_fade_probe.sh
@@ -518,6 +585,10 @@ env  notes_keys_arm2    env   %tmo=600 %lockenv=nkeys ARM=onDemand notes_keys_en
 env  ltop_keys          env   %tmo=600 %lockenv=lkeys ltop_keys_env_probe.sh
 env  ltop_keys_arm      env   %tmo=600 %lockenv=lkeys ARM=grab ltop_keys_env_probe.sh
 env  ltop_keys_arm2     env   %tmo=600 %lockenv=lkeys ARM=hover ltop_keys_env_probe.sh
+env  fullscreen_env     env   %tmo=300 %lockenv=fs fullscreen_env_probe.sh
+env  fullscreen_arms    env   %tmo=600 %lockenv=fs ARM=all fullscreen_env_probe.sh
+env  special_mark       env   %tmo=150 %lockenv=sm special_mark_env_probe.sh
+env  special_mark_arm   env   %tmo=150 %lockenv=sm ARM=fullname special_mark_env_probe.sh
 env  smoke_panelwindow  fn    %tmo=900 %lockenv=vspw SMOKE_SECS=@SMOKE_SECS gate_smoke_panelwindow
 env  noload_table_1     fn    %meta %tmo=1800 gate_noload_rows 1 8
 env  noload_table_2     fn    %meta %tmo=1800 gate_noload_rows 2 8
@@ -542,6 +613,7 @@ exclusive bridge_flip_perf box %tmo=600 bridge_flip_perf.sh @OUT
 exclusive wiki_veil_cost env  %tmo=1800 %lockenv=wkcost wiki_veil_cost.sh
 exclusive silicon_mux_score run bash tools/dev/silicon_mux_score_probe.sh
 exclusive snapshot_vm  run   %tmo=7200 bash tools/dev/snapshot_vm.sh
+exclusive ltopd_root   run   %tmo=600 bash tools/dev/ltopd_root_test.sh
 "
 
 # The runners of tools/dev/runner_noload_check.sh's table that are deliberately in NO tier: `pattern  reason`, one per line, the pattern a shell glob
@@ -555,7 +627,7 @@ ROWLESS="
 # the static checks (fn gates). Each prints `<NAME> RESULT PASS|FAIL (...)` and returns 0 on a pass.
 gate_bash_syntax() {
     local bad=0 n=0 f
-    for f in tools/dev/*.sh tools/dev/perf/*.sh tools/dev/lock_env/*.sh tools/system_update/*.sh tools/shell/lares tools/shell/lares-lib.sh tools/shell/lares-supervise; do
+    for f in tools/dev/*.sh tools/dev/perf/*.sh tools/dev/lock_env/*.sh tools/system_update/*.sh tools/shell/lares tools/shell/lares-lib.sh tools/shell/lares-uninstall.sh tools/shell/lares-ask.sh tools/shell/lares-setup-run.sh tools/shell/lares-supervise; do
         [ -f "$f" ] || continue
         n=$((n + 1))
         bash -n "$f" 2> /tmp/lares-sg-bn.$$ || { echo "SYNTAX $f: $(head -2 /tmp/lares-sg-bn.$$)"; bad=$((bad + 1)); }
@@ -1433,8 +1505,11 @@ ALLOW = [
   "the python of the clipboard service probe is the stub of its runner (STUB_DIR/slowpy): smoked bare the path does not exist (the config read the jsonc round added at start-up)",
   ("test_clipboard_service_probe.qml",)),
  (r"^WARN: Cannot create idle monitor as ext-idle-notify-v1 is not supported by the current compositor\.$",
-  "the sleep / dim probe runs the real SoftIdle, whose idle monitors need a compositor: its runner drives them by hand (sleep_dim_probe.sh), and smoked bare there is none; the idle-cause and shell-hosted probes build the real idle layer the same way",
-  ("tools/dev/qml/sleep_dim_probe.qml", "tools/dev/qml/idle_auto_causes_probe.qml", "tools/dev/qml/shell_hosted_m1_probe.qml")),
+  "the sleep / dim probe runs the real SoftIdle, whose idle monitors need a compositor: its runner drives them by hand (sleep_dim_probe.sh), and smoked bare there is none; the idle-cause and shell-hosted probes build the real idle layer the same way; the break probe asks the real BreakClock, which is live until the probe says otherwise; the others hold the real notification service, whose NotificationHolds listens for an idle user",
+  ("tools/dev/qml/break_model_probe.qml", "tools/dev/qml/sleep_dim_probe.qml", "tools/dev/qml/idle_auto_causes_probe.qml", "tools/dev/qml/shell_hosted_m1_probe.qml", "mockups/shell.qml",
+   "tools/dev/qml/flourish_pool_probe.qml", "tools/dev/qml/ltop_shell_probe.qml", "tools/dev/qml/machine_lacks_probe.qml",
+   "tools/dev/qml/oled_shift_probe.qml", "tools/dev/qml/popup_fit_probe.qml", "tools/dev/qml/shell_plate_probe.qml",
+   "tools/dev/qml/shell_modules_probe.qml", "tools/dev/qml/shell_options_probe.qml", "tools/dev/qml/toast_routes_probe.qml")),
  (r"tools/dev/qml/tools/dev/fixtures/stock_notif/cases\.js|^ERROR: Failed to load configuration$|caused by @stock_notif_(probe|sheet)\.qml\[\d+:\d+\]: Script qs:@/qs/tools/dev/fixtures/stock_notif/cases\.js unavailable|caused by @tools/dev/fixtures/stock_notif/cases\.js\[-1:-1\]: File not found",
   "the stocks card harnesses are copied by their runner to its config root (stock_notif_probe.sh notif_run), where tools/dev/fixtures/stock_notif resolves; smoked in place the import cannot, and stock_notif_probe.sh is their gate",
   ("tools/dev/qml/stock_notif_probe.qml", "tools/dev/qml/stock_notif_sheet.qml")),
@@ -1584,7 +1659,7 @@ fi
 CUR_UNIT=""
 cleanup() {
     [ -n "$CUR_UNIT" ] && systemctl --user stop "$CUR_UNIT.scope" > /dev/null 2>&1
-    case "$SB" in /tmp/lares-sandbox-shellgates-*) rm -rf "$SB" "$SB.lrrt" "$SB-out" "$SBT" "$SBT.lrrt" "$SB-nl" "$SB-nl.lrrt" ;; esac    # only the copies this run named ($SB-out: shell_hosted_m3's default output dir, ROOT-out; six of them sat in /tmp)
+    case "$SB" in /tmp/lares-sandbox-shellgates-*) rm -rf "$SB" "$SB.lrrt" "$SB-out" "$SBT"* "$SB-nl" "$SB-nl.lrrt" ;; esac    # only the copies this run named ($SB-out: shell_hosted_m3's default output dir, ROOT-out; six of them sat in /tmp)
 }
 trap cleanup EXIT
 trap 'cleanup; exit 130' INT TERM HUP
@@ -1673,10 +1748,10 @@ one_run() {
     case "$kind" in
         box|boxh)
             if [ "${ARM:-}" = break ] && [ "$key" = configfile ]; then
-                cmd=("$ROOT/tools/dev/sandbox.sh" -u SANDBOX "${base_u[@]}" "${unsets[@]}" "${base_s[@]}" QT_QPA_PLATFORM=offscreen "${envs[@]}" \
+                cmd=("$ROOT/tools/dev/sandbox.sh" -u SANDBOX "${base_u[@]}" "${unsets[@]}" "${base_s[@]}" QT_QPA_PLATFORM=offscreen "SANDBOX=$SBT" "${envs[@]}" \
                      bash -c 'printf "\n}}} broken on purpose by ARM=break\n" >> tools/dev/qml/configfile_probe.qml; exec bash "$@"' gate "tools/dev/$runner" "${args[@]}")
             else
-                cmd=("$ROOT/tools/dev/sandbox.sh" -u SANDBOX "${base_u[@]}" "${unsets[@]}" "${base_s[@]}" QT_QPA_PLATFORM=offscreen "${envs[@]}" bash "tools/dev/$runner" "${args[@]}")
+                cmd=("$ROOT/tools/dev/sandbox.sh" -u SANDBOX "${base_u[@]}" "${unsets[@]}" "${base_s[@]}" QT_QPA_PLATFORM=offscreen "SANDBOX=$SBT" "${envs[@]}" bash "tools/dev/$runner" "${args[@]}")
             fi ;;
         tree)
             cmd=(env -u SANDBOX "${base_u[@]}" "${unsets[@]}" "${base_s[@]}" QT_QPA_PLATFORM=offscreen "SANDBOX=$SBT" "${envs[@]}" bash "tools/dev/$runner" "${args[@]}") ;;

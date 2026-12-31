@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""make_silkscreen.py -- silicon's silkscreen as a board-space SIGNED-DISTANCE mask the board shader samples.
+"""make_silkscreen.py -- silicon's silkscreens as board-space SIGNED-DISTANCE masks the board shader samples.
 
-    tools/silicon/make_silkscreen.py            writes modules/silicon/assets/silkscreen.png
+    tools/silicon/make_silkscreen.py            writes modules/silicon/assets/silkscreen.png and silkscreen_solo.png
 
-One texel per 1/8 mm of the board (SceneGeometry.js BOARD rect): u along x, v along z, so text drawn
+One mask for each of the two boards (SceneGeometry.js, and SoloGeometry.js for a machine whose graphics are in the processor), by the name in its MASK.
+
+What is the same on every machine. The names of this machine's own parts (SceneGeometry.js PRINTS) are printed over it at run time by
+modules/silicon/scene/SilkPrint.qml, whose passes compute the same field.
+
+One texel per 1/8 mm of the board (the geometry's BOARD rect): u along x, v along z, so text drawn
 upright in the image reads with its top toward -z on the board. One channel per family, each in that
 family's lettering (the shader picks its channel): R Material, G Blueprint (B is empty).
 
@@ -12,7 +17,7 @@ inside by 1/255 per 2/255 mm (RANGE_MM = 1.0 either side of the edge). board_mat
 `sd_mm = (texel - 0.5) * 2 * SILK_RANGE` (positive inside) and shapes the ink from it, so a letter is
 crisp at any zoom and an engraving's bevel / inner shadow is a distance, not a blurred copy.
 
-The labels (text, place, size, turn) come from SceneGeometry.js LABELS and nowhere else. The marks
+The labels (text, place, size, turn) come from the geometry's LABELS and nowhere else. The marks
 below (the drawing sheet's frame, ticks and title block) are decoration with no meaning: they live in
 board space here because the silkscreen is the one place the board carries them, and they keep clear
 of the CPU zone, where the package lifts and turns.
@@ -21,15 +26,16 @@ import json
 import os
 import subprocess
 import sys
+from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-GEOM = os.path.join(ROOT, "modules/silicon/scene/SceneGeometry.js")
-OUT = os.path.join(ROOT, "modules/silicon/assets/silkscreen.png")
-BOXES = os.path.join(ROOT, "modules/silicon/assets/silkscreen_labels.json")
+GEOMS = [os.path.join(ROOT, "modules/silicon/scene", n) for n in ("SceneGeometry.js", "SoloGeometry.js")]
+ASSETS = os.path.join(ROOT, "modules/silicon/assets")
+LOADER = os.path.join(ROOT, "tools/dev/board_gen/lib/load_geometry.js")
 PX_PER_MM = 8          # texels per mm of the written mask
 HI = 3                 # supersampling of the field's source (the distance is taken on this grid)
 RANGE_MM = 1.0         # the field covers +-RANGE_MM around the edge (the shader's SILK_RANGE)
@@ -58,10 +64,8 @@ def load_font(path, size, axes):
     return font
 
 
-def geometry():
-    js = "const fs=require('fs');const s=fs.readFileSync(process.argv[1],'utf8').replace(/^\\.pragma.*$/m,'');" \
-         "process.stdout.write(new Function(s+';return json();')());"
-    return json.loads(subprocess.check_output(["node", "-e", js, GEOM]))
+def geometry(path):
+    return json.loads(subprocess.check_output(["node", LOADER, path]))
 
 
 class Sheet:
@@ -188,7 +192,7 @@ def tag(S, path, axes, text, x, z, size, k, rot=0):
 
 def marks(ch, S, G, path, axes, k):
     """Decoration per channel (board mm). Kept clear of the CPU zone."""
-    B, P, D, J, SL = G["BOARD"], G["PACK"], G["DIP"], G["JACK"], G["SLOT"]
+    B = G["BOARD"]
     if ch == "g":
         # a drawing sheet: a border frame with corner ticks, a title block, centre marks
         w = 0.34
@@ -206,14 +210,15 @@ def marks(ch, S, G, path, axes, k):
         S.line([(bx0 + 17.0, bz0), (bx0 + 17.0, bz1)], 0.2)
         S.line([(bx0, (bz0 + bz1) / 2), (bx1, (bz0 + bz1) / 2)], 0.2)
         tag(S, path, axes, "SILICON", bx0 + 8.5, bz0 + 1.7, 2.6, k)
-        tag(S, path, axes, "N6506MV", bx0 + 8.5, bz1 - 1.5, 1.7, k)
+        # (the cell under SILICON is the mainboard's name: SilkPrint.qml prints it, with the chips')
         tag(S, path, axes, "SHEET 1/1", bx0 + 27.0, bz0 + 1.6, 1.7, k)
         tag(S, path, axes, "SCALE 1:1", bx0 + 27.0, bz1 - 1.5, 1.7, k)
 
 
-def main():
-    G = geometry()
+def write(path):
+    G = geometry(path)
     B = G["BOARD"]
+    out_png = os.path.join(ASSETS, G["MASK"] + ".png")
     chans = {}
     boxes = {}
     for ch, (pattern, k, axes, sign) in FONTS.items():
@@ -228,14 +233,18 @@ def main():
         chans[ch] = S.field()
     W, H = chans["r"].shape[1], chans["r"].shape[0]
     out = np.dstack([chans["r"], chans["g"], np.zeros_like(chans["r"])])
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    Image.fromarray(out, "RGB").save(OUT, optimize=True)
+    Image.fromarray(out, "RGB").save(out_png, optimize=True)
     # every label's real ink box (board mm): parts and traces are kept off it
-    with open(BOXES, "w") as fh:
+    with open(os.path.join(ASSETS, G["MASK"] + "_labels.json"), "w") as fh:
         json.dump([{"text": L["text"], "x0": round(boxes[i][0], 2), "z0": round(boxes[i][1], 2), "x1": round(boxes[i][2], 2), "z1": round(boxes[i][3], 2)}
                    for i, L in enumerate(G["LABELS"])], fh, indent=1)
         fh.write("\n")
-    print("wrote", OUT, f"{W}x{H}", "labels", len(G["LABELS"]), "sdf range +-%.1f mm" % RANGE_MM)
+    print("wrote", out_png, f"{W}x{H}", "labels", len(G["LABELS"]), "sdf range +-%.1f mm" % RANGE_MM)
+
+
+def main():
+    with ProcessPoolExecutor() as pool:
+        list(pool.map(write, GEOMS))
 
 
 if __name__ == "__main__":

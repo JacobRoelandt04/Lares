@@ -64,12 +64,13 @@ import "modules/notifications/sources/SourceGlyphs.js" as SourceGlyphs
 // the spot): the panel keeps the private file in step with its knobs -- only
 // the keys the panel changed, merged over what the file held -- and the
 // service hot-reloads it. The Config lists are FILE-BACKED (fileBackedLists):
-// the file keeps them across runs, so Save to mockup leaves them out and their
-// val: stays the code's default (R2E P1.2).
+// the file keeps them across runs, so Save leaves them out and their
+// val: stays the code's default.
 //
-// SAVE AND PROFILES land in the real tree: tools/dev/notifications_mockup.sh runs
-// this from a sandbox copy, and tools/dev/sandbox.sh hands the framework the real
-// one (MOCKUP_REPO).
+// PROFILES land in the real tree and a Save beside the real config:
+// tools/dev/notifications_mockup.sh runs this from a sandbox copy, and
+// tools/dev/sandbox.sh hands the framework the real tree (MOCKUP_REPO). The shell
+// follows such a Save with `lares looks apply`.
 //
 // Holds are driven by hand here (liveSignals false): the Run page toggles
 // do-not-disturb, fullscreen, a screen share, the lock and idleness.
@@ -761,7 +762,7 @@ MockupWindow {
             if (m) m.filter = arg;
             break;
         case "dnd":
-            svc.dnd = !svc.dnd;
+            svc.toggleDnd();
             break;
         case "hold":
             svc.holds[arg] = true;
@@ -851,9 +852,9 @@ MockupWindow {
         // JSON text (the rows validate it before it lands here)
         property string dndBreakthrough: "[\"clock\",\"auth\"]"
         property string soundsLow: "[]"
-        property string soundsNormal: "[\"~/.local/share/sounds/notification.mp3\",\"/usr/share/sounds/notification.mp3\"]"
-        property string soundsCritical: "[\"~/.local/share/sounds/notification-critical.mp3\",\"~/.local/share/sounds/notification.mp3\",\"/usr/share/sounds/notification.mp3\"]"
-        property string appsRules: "{\"kitty\":{\"focusSuppress\":false},\"org.freedesktop.network-manager-applet\":{\"drop\":true},\"NetworkManager Applet\":{\"drop\":true},\"nm-applet\":{\"drop\":true},\"blueman\":{\"drop\":true},\"blueman-applet\":{\"drop\":true}}"
+        property string soundsNormal: "[\"~/.local/share/sounds/notification.mp3\"]"
+        property string soundsCritical: "[\"~/.local/share/sounds/notification-critical.mp3\",\"~/.local/share/sounds/notification.mp3\"]"
+        property string appsRules: "{\"org.freedesktop.network-manager-applet\":{\"drop\":true},\"NetworkManager Applet\":{\"drop\":true},\"nm-applet\":{\"drop\":true},\"blueman\":{\"drop\":true},\"blueman-applet\":{\"drop\":true}}"
         property string sourcesRules: "{}"
         // the spot: an index into win.corners, one past them = along a bar,
         // the bar (an index into win.spotBars) and where along it (0..1)
@@ -1185,13 +1186,13 @@ MockupWindow {
                 blurb: "Driven by hand here (liveSignals off)."
             }
             TipRow {
-                tip: "Do not disturb: toasts stop (critical and the breakthrough sources still show), everything lands in the manager. Fullscreen / sharing / locked hold toasts and release them as one summary when they end (Config > Holds decides whether fullscreen and sharing hold at all)."
+                tip: "Do not disturb: shows on for manual DND and for active auto-holds (fullscreen, sharing, holdApps). Switching it off also dismisses any active auto-hold until that activity ends and starts anew. Fullscreen / sharing / locked hold toasts and release them as one summary when they end (Config > Holds decides whether fullscreen and sharing hold at all)."
                 Layout.fillWidth: true
                 spacing: 6
                 CheckBox {
                     text: "DND"
-                    checked: svc.dnd
-                    onToggled: svc.dnd = checked
+                    checked: svc.dndActive
+                    onToggled: svc.setDnd(checked)
                 }
                 CheckBox {
                     text: "fullscreen"
@@ -1269,6 +1270,7 @@ MockupWindow {
                 wrapMode: Text.Wrap
                 text: "records " + (svc.serial >= 0 ? svc.store.all().length : 0)
                     + "   shown " + svc.toasts.shown.length + "   more " + svc.toasts.moreCount
+                    + "   dnd " + (svc.dnd ? "manual" : svc.dndActive ? "auto" : "off")
                     + "   hold " + (svc.holdReason || "-") + "   dot " + (svc.dotGroup || "-")
                     + "   lane " + win.laneMode
                 color: "#8A8A8C"
@@ -2893,8 +2895,8 @@ MockupWindow {
             label: "normal",
             prop: "soundsNormal",
             group: "Sounds",
-            tip: "A normal notification's sound: the first of these that exists. The user's own file first, then the system's -- until one is added it is silent, as mako was.",
-            val: "[\"~/.local/share/sounds/notification.mp3\",\"/usr/share/sounds/notification.mp3\"]",
+            tip: "A normal notification's sound: the first of these that exists. Lares comes without a sound, so it is silent until a file is there.",
+            val: "[\"~/.local/share/sounds/notification.mp3\"]",
             kind: "json",
             shape: "strings"
         },
@@ -2903,7 +2905,7 @@ MockupWindow {
             prop: "soundsCritical",
             group: "Sounds",
             tip: "A critical notification's sound: its own file first, then the normal ones. A critical held at the lock screen still sounds.",
-            val: "[\"~/.local/share/sounds/notification-critical.mp3\",\"~/.local/share/sounds/notification.mp3\",\"/usr/share/sounds/notification.mp3\"]",
+            val: "[\"~/.local/share/sounds/notification-critical.mp3\",\"~/.local/share/sounds/notification.mp3\"]",
             kind: "json",
             shape: "strings"
         },
@@ -2913,7 +2915,7 @@ MockupWindow {
             group: "Rules",
             blurb: "notifications.jsonc `apps` and `sources`: rules per app (its desktop entry or name, case-insensitive) and per shell source, as JSON objects. Keys: mute, urgency, group, timeoutMs, sound (a path or \"none\"), history, focusSuppress. A rule merges over the code's own key by key.",
             tip: "Per-app rules, e.g. {\"discord\": {\"urgency\": \"low\"}, \"spotify\": {\"mute\": true}}. The code's own: kitty's focusSuppress off (a terminal's notification shows while it is focused) and the network applets' posts dropped (nm-applet, Blueman: the OSD tells the network and the bluetooth news) -- removing a rule here leaves the code's in force (the merge keeps it); set {\"drop\": false} on one to bring it back.",
-            val: "{\"kitty\":{\"focusSuppress\":false},\"org.freedesktop.network-manager-applet\":{\"drop\":true},\"NetworkManager Applet\":{\"drop\":true},\"nm-applet\":{\"drop\":true},\"blueman\":{\"drop\":true},\"blueman-applet\":{\"drop\":true}}",
+            val: "{\"org.freedesktop.network-manager-applet\":{\"drop\":true},\"NetworkManager Applet\":{\"drop\":true},\"nm-applet\":{\"drop\":true},\"blueman\":{\"drop\":true},\"blueman-applet\":{\"drop\":true}}",
             kind: "json",
             shape: "rules"
         },

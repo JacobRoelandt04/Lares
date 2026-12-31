@@ -13,6 +13,7 @@ ARMs (group that must fail):
   weakmerge   (merge)    two phones with one name are merged
   noident     (merge)    the addresses the phone reports over the cable join nothing (the user's phone came up twice, 2026-11-18)
   computers   (merge)    a computer KDE Connect knows is offered as a phone
+  latinname   (merge)    of a phone's name only its Latin letters count
   nomdnsjoin  (merge)    Wireless debugging's own transport (named after the serialno) stays a stranger
   nopinneeded (caps)     unlock is offered with no PIN kept
   usbnone     (parse)    a phone's facts with no `screen_unlocked_functions=` line do not read "none"
@@ -22,6 +23,7 @@ ARMs (group that must fail):
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -45,6 +47,7 @@ ARMS = {
     "calmmtp": ("argv", "bridgelib/argv.py", '*(["mtp"] if on else [])', '*["mtp"]'),
     "nodpclamp": ("config", "bridgelib/state.py", 'ca.get("desktopMinDp"), 320, 240, 1200', 'ca.get("desktopMinDp"), 320, 0, 1200'),
     "nomtpask": ("caps", "bridgelib/caps.py", '    elif not u.get("mtpIface") and not u.get("adbIface"):', '    elif not u.get("mtpIface"):'),
+    "latinname": ("merge", "bridgelib/merge.py", '    return "".join(names.words(s))\n', '    return re.sub(r"[^a-z0-9]", "", str(s).lower())\n'),
     "nomdnsjoin": ("merge", "bridgelib/merge.py", '        sn = parse.mdns_serial(t["serial"])\n', '        sn = ""\n'),
 }
 
@@ -210,6 +213,11 @@ def g_parse():
     check("parse", "usbUnlocked: no line reads none (usbUnlocked: no line reads none)", fn.get("usbUnlocked") == "none", fn)
     check("parse", "usbUnlocked: other functions and an empty value", (parse.parse_usb_unlocked("  screen_unlocked_functions=PTP"), parse.parse_usb_unlocked("screen_unlocked_functions="),
           parse.parse_usb_unlocked("screen_unlocked_functions=none")) == ("ptp", "none", "none"))
+    fw = lambda t: parse.parse_facts_blob("==model\nX\n==wm\n" + t + "\n==usb\n").get("screen")
+    check("parse", "screen: the panel's own pixels, an override in their place, nothing when the phone does not say",
+          (fw("Physical size: 1216x2688"), fw("Physical size: 1440x3120\nOverride size: 1080x2340"), fw("wm: not found"), f.get("screen")) ==
+          ({"w": 1216, "h": 2688}, {"w": 1080, "h": 2340}, None, None), fw("Physical size: 1216x2688"))
+    check("parse", "the facts script asks the phone its screen", "echo ==wm; wm size;" in parse.FACTS_SCRIPT)
     check("parse", "the facts script asks dumpsys usb on the phone", "dumpsys usb | grep screen_unlocked_functions" in parse.FACTS_SCRIPT)
     i = parse.parse_ident(fx("ident_blob.txt"))
     check("parse", "ident: the phone's addresses (loopback out) and its device name",
@@ -267,6 +275,8 @@ def g_merge():
     check("merge", "...and writes no link (an address is never kept)", m["links"] == {}, m["links"])
     m = do_merge([kd("k1")], [ad("S9", model="NX789J")], [ub("S9")])
     check("merge", "a name both sides have once joins them", keys(m) == ["kdc:k1"] and m["links"] == {"k1": "S9"}, (keys(m), m["links"]))
+    m = do_merge([kd("k1", name="Телефон"), kd("k2", name="我的手机", addresses=())], [], [ub("S9", name="телефон")])
+    check("merge", "a name in another script too, among others in one", keys(m) == ["kdc:k1", "kdc:k2"] and m["links"] == {"k1": "S9"}, (keys(m), m["links"]))
     m = do_merge([kd("k1", name="Pixel 8"), kd("k2", name="Pixel 8", addresses=())], [], [ub("S3", name="Pixel 8")])
     check("merge", "two phones with one name are not merged", len(m["devices"]) == 3 and m["links"] == {}, keys(m))
     m = do_merge([kd("k1", name="Pixel 8")], [ad("A1", model="Pixel_8"), ad("A2", model="Pixel_8")], [])
@@ -292,6 +302,11 @@ def g_merge():
     check("merge", "hidden by name is dropped; a key's skin wins over the name table",
           "kdc:k1" not in keys(m) and dev_of(m, "kdc:z")["skin"] == "generic" and dev_of(m, "kdc:y")["skin"] == "generic", [(d["key"], d["skin"]) for d in m["devices"]])
     m = do_merge([kd("k1")], [], [])
+    body = open(os.path.join(ROOT, "modules/bridge/body/BodyGeometry.js"), encoding="utf-8").read()
+    skins = set(re.findall(r'^    "([a-z0-9-]+)": \{$', body, re.M))
+    told = set(re.findall(r'"([a-z0-9-]+)"', re.search(r"a skin to draw \(([^)]*)\)", open(os.path.join(ROOT, ".examples/bridge.jsonc"), encoding="utf-8").read()).group(1)))
+    check("merge", "every body is named in the example config, and the name table and the fallback name bodies that exist",
+          told == skins and {s for _, s in merge.SKIN_NAMES} | {merge.GENERIC} <= skins, (sorted(told), sorted(skins)))
     check("merge", "skin by the name table", dev_of(m)["skin"] == "redmagic-10s-pro-moonlight", dev_of(m)["skin"])
     m = do_merge([], [ad("RZ1", model="Pixel_8")], [ub("RZ1", name="Pixel 8")])
     check("merge", "an adb-only device is keyed by its serial", keys(m) == ["adb:RZ1"] and dev_of(m)["name"] == "Pixel 8" and dev_of(m)["type"] == "phone", keys(m))
@@ -438,7 +453,7 @@ def g_caps():
     check("caps", "exactly the contract's actions", list(c) == list(caps.ACTIONS) == ["mirror", "mountUsb", "mountWifi", "send", "shot", "ring", "clip", "key", "pair", "unpair", "arm", "facts", "unlock"], list(c))
     check("caps", "every entry has ok / why / hint / via", all(set(v) == {"ok", "why", "hint", "via"} for v in c.values()))
     check("caps", "a phone on the LAN with adb: mirror is ok, via tcp", c["mirror"]["ok"] and c["mirror"]["via"] == "tcp", c["mirror"])
-    check("caps", "sshfs missing says so", not c["mountWifi"]["ok"] and c["mountWifi"]["why"] == "sshfs is missing" and c["mountWifi"]["hint"] == "sudo pacman -S sshfs", c["mountWifi"])
+    check("caps", "sshfs missing says so", not c["mountWifi"]["ok"] and c["mountWifi"]["why"] == "sshfs is missing" and c["mountWifi"]["hint"] == caps.HINT_SETUP, c["mountWifi"])
     check("caps", "with sshfs it is ok", can(lan, {"have": dict(ENV["have"], sshfs=True)})["mountWifi"]["ok"])
     check("caps", "send over KDE Connect when adb is not up", c["send"]["ok"] and c["send"]["via"] == "kdeconnect", c["send"])
     check("caps", "ring / clip / unpair are ok, pair is not (already paired)", c["ring"]["ok"] and c["clip"]["ok"] and c["unpair"]["ok"] and not c["pair"]["ok"])
@@ -456,7 +471,7 @@ def g_caps():
           can(do_merge([], [], [ub("S1", adb=True, mtp=False)]))["mountUsb"])
     check("caps", "...and no MTP mode says File transfer", can(do_merge([], [], [ub("S1", adb=False, mtp=False)]))["mountUsb"]["why"].count("File transfer") == 1)
     c = can(lan, {"have": dict(ENV["have"], adb=False)})
-    check("caps", "no adb: mirror says so with the pacman hint", not c["mirror"]["ok"] and c["mirror"]["why"] == "adb is missing" and "android-tools" in c["mirror"]["hint"], c["mirror"])
+    check("caps", "no adb: mirror says so with what names the package", not c["mirror"]["ok"] and c["mirror"]["why"] == "adb is missing" and c["mirror"]["hint"] == caps.HINT_SETUP, c["mirror"])
     c = can(lan, {"have": dict(ENV["have"], scrcpy="")})
     check("caps", "no scrcpy", c["mirror"]["why"] == "scrcpy is missing", c["mirror"])
     c = can(do_merge([], [], []) if False else do_merge([kd("k1", reachable=False, addresses=())], [], []))
@@ -487,7 +502,7 @@ def g_caps():
     c = can(cab, env={"usbMountDirOk": False})
     check("caps", "a missing mount folder names it", not c["mountUsb"]["ok"] and "/mnt/android" in c["mountUsb"]["why"] and "mkdir" in c["mountUsb"]["hint"], c["mountUsb"])
     c = can(cab, env={"have": dict(ENV["have"], aft=False)})
-    check("caps", "no aft-mtp-mount", c["mountUsb"]["why"] == "aft-mtp-mount is missing" and "android-file-transfer" in c["mountUsb"]["hint"], c["mountUsb"])
+    check("caps", "no aft-mtp-mount", c["mountUsb"]["why"] == "aft-mtp-mount is missing" and c["mountUsb"]["hint"] == caps.HINT_SETUP, c["mountUsb"])
     c = can(do_merge([kd("k1", plugins=("battery",))], [], []), {"have": dict(ENV["have"], sshfs=True)})
     check("caps", "a missing plugin is named", "File browsing" in c["mountWifi"]["why"] and not c["ring"]["ok"] and "Find my phone" in c["ring"]["why"], (c["mountWifi"], c["ring"]))
 
@@ -499,10 +514,11 @@ def g_config():
     check("config", "...and clamps to itself", state.clamp(ex) == state.DEFAULTS)
     bad = state.clamp({"files": {"usbMount": 5, "open": [1], "sendDir": ""}, "mirror": {"usb": {"maxSize": -4, "bitRate": "fast", "maxFps": "x"},
                        "wifi": {"maxSize": 99999999, "bitRate": "8m", "maxFps": 500}, "extraArgs": "no"}, "adb": {"start": "now", "idleKillS": 1, "port": 22},
-                       "flip": {"onOpen": "yes"}, "relight": 3, "devices": {"a": 5, "b": {"skin": 7, "hidden": "no"}, "c": {"hidden": True}}})
+                       "flip": {"onOpen": "yes"}, "relight": 3, "cable": "no", "devices": {"a": 5, "b": {"skin": 7, "hidden": "no"}, "c": {"hidden": True}}})
     d = state.DEFAULTS
     check("config", "every bad value falls back", bad["files"] == d["files"] and bad["mirror"]["usb"] == d["mirror"]["usb"] and bad["mirror"]["extraArgs"] == []
-          and bad["adb"] == {"start": "onDemand", "idleKillS": 5, "port": 1024} and bad["flip"] == d["flip"] and bad["relight"] is True, bad)
+          and bad["adb"] == {"start": "onDemand", "idleKillS": 5, "port": 1024} and bad["flip"] == d["flip"] and bad["relight"] is True and bad["cable"] is True
+          and state.clamp({"cable": False})["cable"] is False, bad)
     check("config", "wifi values clamp, a good bitRate stays", bad["mirror"]["wifi"] == {"maxSize": 16384, "bitRate": "8m", "maxFps": 240}, bad["mirror"]["wifi"])
     cs = state.clamp({"cast": {"desktopScale": 9, "desktopMinDp": 5, "desktopMinPx": 99999}})["cast"]
     check("config", "desktop keys clamp: scale to 3.0, dp to 240 (desktopMinDp clamps), px to 2400", (cs["desktopScale"], cs["desktopMinDp"], cs["desktopMinPx"]) == (3.0, 240, 2400), cs)

@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 
 import "../../../common/components"
+import "../../../common/locale"
 import "../../../common/components/JsonComments.js" as JsonComments
 import "../../../common/config/ConfigCheck.js" as Check
 import "../../../common/config/ConfigSpecs.js" as Specs
@@ -285,7 +286,7 @@ Item {
         root._records = records;
         const offs = root._offsite && root._offsite.snapshots ? root._offsite.snapshots : [];
         const bkind = root._status && root._status.backend === "btrfs" ? "btrfs" : "restic";
-        const rows = Words.rowsFromList(records, { offsite: offs, runActive: root.runActive, nowMs: Date.now(), backend: bkind });
+        const rows = Words.rowsFromList(records, { offsite: offs, runActive: root.runActive, nowMs: Date.now(), backend: bkind, style: Notation.style });
         root._rows = rows;
         root._syncModel(rows);
         root._rowsSerial++;

@@ -33,6 +33,7 @@ Window {
     readonly property bool wantZero: (Quickshell.env("EXPECT_ZERO") || "1") === "1"
     readonly property string stubs: Quickshell.env("STUBS") || ""
     readonly property bool hasDev: win.wantDev !== ""
+    readonly property int some: Math.round(win.wantMax * 0.6)
 
     property int fails: 0
     property int checks: 0
@@ -188,7 +189,7 @@ Window {
               win.check("no brightnessctl call anywhere was bare", win.calls().indexOf("BARE") < 0, win.calls().slice(-200));
           } },
         // ----- the lid: closed in hard idle puts the panel at 0 on THIS device; where 0 is lit the veil holds the panel black
-        { act: () => { if (win.hasDev) win.setRaw(win.wantMax === 100 ? 60 : 300); }, wait: 6 },
+        { act: () => { if (win.hasDev) win.setRaw(win.some); }, wait: 6 },
         { act: () => { if (win.hasDev) { win.mark = lid.log.length; lid.lidClosed = true; } }, cond: () => !win.hasDev || lid.log.length > win.mark,
           then: () => {
               if (!win.hasDev) return;
@@ -204,8 +205,7 @@ Window {
         { act: () => { if (win.hasDev) { win.mark = lid.log.length; lid.lidClosed = false; } }, cond: () => !win.hasDev || (lid.log.length > win.mark && fade.phase === "rest"),
           then: () => {
               if (!win.hasDev) return;
-              const full = win.wantMax === 100 ? 60 : 300;
-              win.check("the lid opening climbs back to the full value on " + win.wantDev, lid.log[lid.log.length - 1].result === "restored" && win.raw() === full, JSON.stringify(lid.log[lid.log.length - 1]) + " raw " + win.raw());
+              win.check("the lid opening climbs back to the full value on " + win.wantDev, lid.log[lid.log.length - 1].result === "restored" && win.raw() === win.some, JSON.stringify(lid.log[lid.log.length - 1]) + " raw " + win.raw());
               win.check("... and the veil is gone (rest)", fade.phase === "rest", fade.phase);
               win.check("no brightnessctl call anywhere was bare", win.calls().indexOf("BARE") < 0, win.calls().slice(-200));
           } }

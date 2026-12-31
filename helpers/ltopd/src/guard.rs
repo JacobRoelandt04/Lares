@@ -126,21 +126,21 @@ pub struct Watch {
 
 impl Watch {
     /// Decide this beat. `verdict`: the guard's `may_read`; `sleepless`: see there.
-    pub fn decide(&mut self, cfg: &WatchCfg, now: u64, open: bool, status: Option<&str>, verdict: bool, sleepless: bool) -> bool {
+    pub fn decide(
+        &mut self,
+        cfg: &WatchCfg,
+        now: u64,
+        open: bool,
+        status: Option<&str>,
+        verdict: bool,
+        sleepless: bool,
+    ) -> bool {
         if status == Some("active") {
             self.awake_since.get_or_insert(now);
         } else {
             self.awake_since = None;
         }
-        let read = if !verdict {
-            false
-        } else if open || sleepless {
-            true
-        } else if self.reading {
-            now < self.grace_until || self.average(cfg, now) >= cfg.busy_pct
-        } else {
-            self.awake_since.is_some_and(|a| now >= a + cfg.resume_ms)
-        };
+        let read = verdict && (sleepless || self.wants(cfg, now, open));
         if read && !self.reading {
             self.samples.clear();
             self.grace_until = if open { 0 } else { now + cfg.window_ms };
@@ -154,6 +154,16 @@ impl Watch {
         }
         self.reading = read;
         read
+    }
+
+    /// Whether a card the guard allows is read: always with ltop open; closed, one that is watched while it is busy, and one let go
+    /// once it has stayed awake without ltopd.
+    pub fn wants(&self, cfg: &WatchCfg, now: u64, open: bool) -> bool {
+        open || if self.reading {
+            now < self.grace_until || self.average(cfg, now) >= cfg.busy_pct
+        } else {
+            self.awake_since.is_some_and(|a| now >= a + cfg.resume_ms)
+        }
     }
 
     /// The reading this beat gave (only while reading).

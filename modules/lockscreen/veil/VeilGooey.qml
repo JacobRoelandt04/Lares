@@ -373,6 +373,7 @@ Item {
 
     ShaderEffect {
         id: fx
+        property Item backdrop: root.host ? root.host.backdrop : null
         anchors.fill: parent
         visible: root._opaque || root._presenceOut > 0.001
         blending: true
@@ -400,9 +401,9 @@ Item {
         property real shellInset: root._shellInset
         property vector4d light1: Qt.vector4d(root.shadowSpread, root.shadowStrength, root.bevelWidth, root.bevelStrength)
         property vector4d light2: Qt.vector4d(root.lightBias, root.pillow, root.shadowDrop, 0)
-        // the ground drains as the tide goes: the dimming, the halo round the shell and the vignette follow the blobs' last third
+        // The halo fades with the blobs. The floor and blur leave together at the pour front.
         readonly property real _keep: 1 - root._smooth(0.3, 0.95, root._fx.ok)
-        property vector4d ground1: Qt.vector4d((root._dark ? root.groundAlphaDark : root.groundAlpha) * fx._keep, root.vignette, root.haloReach, root.haloStrength * fx._keep)
+        property vector4d ground1: Qt.vector4d(root._dark ? root.groundAlphaDark : root.groundAlpha, root.vignette, root.haloReach, root.haloStrength * fx._keep)
         property color cMat: root.materialColor
         property color cBevel: root.bevelColor
         property color cShadow: root.shadowColor

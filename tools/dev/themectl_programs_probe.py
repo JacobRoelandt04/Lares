@@ -40,7 +40,6 @@ import themectl_sandbox as sbx  # noqa: E402
 
 THEMECTL = REPO + "/tools/theme/themectl"
 FIXTURE = REPO + "/tools/dev/fixtures/themectl/home"
-USER_LOGOS = ("archlogo_evalight.png", "archlogo_evadark.png", "archlogo_everforest.png", "archlogo_gruvbox.png")
 ARM = os.environ.get("ARM", "")
 RESULTS = []
 
@@ -253,10 +252,6 @@ def main():
                 print("THEMECTL_PROGRAMS RESULT FAIL (themectl %s in the sandbox: %s)" % (a[0], out[-300:]))
                 return 1
         h = root + "/home"
-        for n in USER_LOGOS:
-            p = h + "/.config/fastfetch/" + n
-            if not os.path.exists(p):
-                open(p, "w").close()
         if hypr:
             r = lockenv("up", timeout=180)
             if r.returncode != 0:

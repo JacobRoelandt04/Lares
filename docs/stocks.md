@@ -38,7 +38,7 @@ Summary card
 List
 - Holdings and Watchlist tabs (a two-finger sideways swipe over the tab row switches). Type in the search field to look up a symbol on Yahoo
   (the list is replaced by results; Esc clears).
-- A holding row: logo, symbol, a day sparkline, the price in the stock's own currency, the day percent; second line: name, shares, value in EUR,
+- A holding row: logo, symbol, a day sparkline, the price in the stock's own currency, the day percent; second line: name, shares, value in your currency,
   total gain. A watchlist row: price, day percent, name and exchange. Outside regular hours a US listing shows its pre / post-market move.
 - The sort control in the list header picks Value, Day, Total or Name and the direction (remembered). Fully sold positions sit under a collapsed
   "Closed" header (open or shut is remembered).
@@ -59,7 +59,7 @@ Detail
 |---|---|---|
 | Prices, sparklines, charts, history, FX, search | Yahoo Finance (keyless, by `curl`) | `$XDG_CACHE_HOME/lares/stocks/` (`spark.json`, `history/`, `fx/`, `charts/`) |
 | Market cap, P/E, EPS, yield, beta, average volume | CNBC | in the detail's cache |
-| Inflation for the real figures | Eurostat HICP, monthly, for `inflation.geo` | `hicp-<geo>.json`, refetched at most daily |
+| Inflation for the real figures | consumer prices, monthly, for `inflation.geo`: Eurostat (HICP) in the euro area, the IMF (CPI) everywhere else; both without a key | `hicp-<geo>.json`, refetched at most daily |
 | Logos | fetched by `tools/stocks/stock_logo.py` and baked to a relief texture and a monogram | `logos/` under the cache |
 | Watchlist, sort, tab, ranges, the Closed fold, alert latches | the shell | `$XDG_STATE_HOME/lares/stocks/state.json` |
 
@@ -85,10 +85,10 @@ key with its default and a sample holding.
 
 | Key | Meaning | Default |
 |---|---|---|
-| `currency` | totals' currency (only `EUR`); stocks are shown in their own | EUR |
-| `inflation.geo` | Eurostat country for the real figures | BE |
-| `dividendWithholding` | share of each dividend kept back as tax, from 0 up to (not including) 1 (dividends are found automatically) | 0.30 |
-| `indices` | index cells: Yahoo symbols as strings or `{symbol, alias}` | BEL 20, AEX, Euro Stoxx 50, S&P 500, Nasdaq, EUR/USD |
+| `currency` | the currency of the totals, by its three letters; stocks are shown in their own | null: the money of the country of the system's time zone |
+| `inflation.geo` | whose prices the real figures use, two letters, `"EA"` the euro area | null: the country of the system's time zone where it uses the totals' currency, else the currency's own country (the euro: the euro area) |
+| `dividendWithholding` | share of each dividend kept back as tax, from 0 up to (not including) 1 (dividends are found automatically) | 0 |
+| `indices` | index cells: Yahoo symbols as strings or `{symbol, alias}` | Euro Stoxx 50, S&P 500, Nasdaq, FTSE 100, Nikkei 225, EUR/USD |
 | `detailMemoryMin` | the detail comes back with the popup when it was on screen less than this many minutes ago; 0 never | 10 |
 | `refreshSec` | quotes while a market is open: `open` with the popup open (30 .. 3600), `closed` with it shut (60 .. 86400); the 1D / 5D chart and the extended move follow | 60, 300 |
 | `extendedHours` | pre- and post-market prices shown (and the 1D chart asked with them) | true |
@@ -100,7 +100,7 @@ key with its default and a sample holding.
 | `holdings` | per stock: `symbol`, optional `alias`, `image`, `isin`, `cnbc`, and `actions` (`type` buy or sell, `date`, `shares` before any later split, `price` in the quote currency, `fees`, `comment`) | none |
 
 London quotes in pence: 93.30 means 93.30 p. Look and motion (popup width, row height, list rows, the strip's cycle, chart heights, where the detail opens) are
-tuned in `mockups/stocks.qml`; Save writes the module.
+tuned in `mockups/stocks.qml`; Save brings it to your shell.
 
 ## How it is built
 
@@ -116,7 +116,7 @@ tuned in `mockups/stocks.qml`; Save writes the module.
 | `modules/stocks/data/StocksService.qml` | the one service: cadence, caches, snapshots |
 | `modules/stocks/data/YahooSource.qml`, `CnbcSource.qml`, `HicpSource.qml`, `StocksFetch.qml` | the fetchers (a foreground and a background `curl` lane) |
 | `modules/stocks/data/StocksConfig.qml`, `StocksState.qml`, `StockLogos.qml` | `stocks.jsonc` loader; state file; the logo cache and its one worker |
-| `modules/stocks/data/Markets.js`, `Portfolio.js`, `StockSeries.js`, `StocksFormat.js` | pure JS: URLs and parsing, market hours, money (lots, splits, dividends, real values), chart specs, number formats |
+| `modules/stocks/data/Markets.js`, `Portfolio.js`, `StockSeries.js`, `StocksFormat.js` | pure JS: URLs and parsing, market hours, money (lots, splits, dividends, real values), chart specs, number formats; a country's currency and its sign: `modules/common/locale/Money.js` |
 | `modules/stocks/data/StocksViewModel.qml`, `StocksMock.qml` | the rows the popup reads; the same service surface on captured data (`modules/stocks/data/fixtures/`) |
 
 Shared components used: `ShadowBox`, `TabSelector`, `SortControl`, `ListSectionHeader`, `CarvedSearchField`, `ScrollDressing`, `SwapCurtain`,
@@ -124,7 +124,10 @@ Shared components used: `ShadowBox`, `TabSelector`, `SortControl`, `ListSectionH
 
 ## Limits
 
-- Only EUR totals; a stock in another currency is converted with its FX history.
+- A stock in another currency is converted with the pair's own history (`Markets.fxPair`). Yahoo rounds a live rate to four decimals, so a pair
+  whose rate would be below a tenth is asked the other way round and turned (yen in dollars: `USDJPY=X`).
+- No real figures where nobody publishes prices the IMF has (Taiwan), or for money several countries share outside them: the hover then changes
+  nothing. `inflation.geo` can name another country. New Zealand publishes by quarter.
 - The data is keyless and unofficial; Yahoo wants a browser User-Agent and rate-limits, CNBC's symbol is derived from Yahoo's unless `cnbc` is set.
 - A stock outside Yahoo's and CNBC's coverage shows "—" for what is missing.
 - The detail is a fixed height per kind of stock; only a screen too short for it scrolls its body.
@@ -136,7 +139,7 @@ Shared components used: `ShadowBox`, `TabSelector`, `SortControl`, `ListSectionH
 - Row height, list rows, popup width, chart height, strip timing: `mockups/stocks.qml` (`quickshell -p ~/.config/quickshell/mockups/stocks.qml`), change
   on the panel, Save.
 - The sort modes or ranges: `sortKeys`, `summaryRanges`, `detailRanges` at the top of `modules/stocks/data/StocksState.qml`.
-- Proof: `tools/dev/smoke.sh mockups/stocks.qml`, `tools/dev/mockup_panel_test.sh mockups/stocks.qml`, `tools/dev/config_loaders_probe.sh` (`stocks.jsonc`),
+- Proof: `node tools/dev/stocks_money_cases.js` (currencies, inflation; `ARM=all`), `SCENARIO=dollars` in the mockup, `tools/dev/smoke.sh mockups/stocks.qml`, `tools/dev/mockup_panel_test.sh mockups/stocks.qml`, `tools/dev/config_loaders_probe.sh` (`stocks.jsonc`),
   `tools/dev/sheet_check.sh`, `tools/dev/stocks_note_probe.sh` (the summary card's note), `tools/dev/stock_notif_probe.sh` (the cards' graph; `ARM=all`), `tools/dev/stock_notif_sheet.sh`
   (old against new cards), `tools/dev/glyph_flourish_probe.sh` (the bar flourish; ARMs stocksclosedarrow, stockswrongway, stocksrestwarp, stocksmodelive), `SITES=stocks tools/dev/fade_edges_probe.sh` (the list's
   fades cover what its clip lets through, at every device-pixel phase of the 1.25 shell).

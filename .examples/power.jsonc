@@ -8,8 +8,8 @@
     "rest": "lock",
 
     // What an item runs instead of its own command, as a list: { "sleep": ["systemctl", "suspend"], "poweroff": ["systemctl", "poweroff"],
-    // "reboot": ["systemctl", "reboot"], "logout": ["hyprctl", "dispatch", "hl.dsp.exit()"] } is what they run now. "hibernate" runs nothing (it
-    // says so in a notification) until it has a command here: ["systemctl", "hibernate"], ["systemctl", "suspend-then-hibernate"]. "lock" is
+    // "reboot": ["systemctl", "reboot"], "logout": ["hyprctl", "dispatch", "hl.dsp.exit()"] } is what they run now. "hibernate" is not
+    // on the reel until it has a command here: ["systemctl", "hibernate"], ["systemctl", "suspend-then-hibernate"]. "lock" is
     // the lock's own and cannot be changed. With session restore on, the session is still saved first for poweroff, reboot and logout.
     "commands": {},
 

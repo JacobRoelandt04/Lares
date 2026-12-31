@@ -8,34 +8,39 @@
    "type": "string"
   },
   "currency": {
-   "enum": [
-    "EUR"
+   "type": [
+    "string",
+    "null"
    ],
-   "default": "EUR",
-   "x-wants": "\"EUR\"",
-   "description": "Totals are reported in this currency. Only \"EUR\" is supported; every stock is still SHOWN in the currency it trades in.\n\nTakes \"EUR\". Default: \"EUR\"."
+   "pattern": "^[A-Z]{3}$",
+   "default": null,
+   "x-wants": "a text like USD or null",
+   "description": "The currency of the totals, by its three letters (\"USD\", \"CHF\"); every stock is still SHOWN in the currency it trades in. null: the money\nof the country of your system's time zone.\n\nTakes a text like USD or null. Default: null."
   },
   "inflation": {
    "type": "object",
    "additionalProperties": false,
    "properties": {
     "geo": {
-     "type": "string",
+     "type": [
+      "string",
+      "null"
+     ],
      "pattern": "^[A-Z]{2}$",
-     "default": "BE",
-     "x-wants": "a text like BE",
-     "description": "Takes a text like BE. Default: \"BE\"."
+     "default": null,
+     "x-wants": "a text like BE or null",
+     "description": "Takes a text like BE or null. Default: null."
     }
    },
-   "description": "Inflation: Eurostat's HICP for this country (a two-letter ISO code), monthly. Real figures are every cash flow re-expressed in\ntoday's euros with it."
+   "description": "Inflation: the consumer prices of this country (a two-letter ISO code, or \"EA\" for the euro area), monthly, from Eurostat for the euro\nand from the IMF for everywhere else. Real figures are every cash flow re-expressed in today's money with it. null: the country of the\nsystem's time zone where that uses the totals' currency, else the currency's own country (for the euro \"EA\")."
   },
   "dividendWithholding": {
    "type": "number",
    "minimum": 0,
    "maximum": 0.999,
-   "default": 0.3,
+   "default": 0,
    "x-wants": "a number 0 .. 0.999",
-   "description": "The share of every dividend kept back as tax, 0 up to (not including) 1 (0.30: the Belgian 30 % roerende voorheffing). Dividends are found\nautomatically.\n\nTakes a number 0 .. 0.999. Default: 0.3."
+   "description": "The share of every dividend your country keeps back as tax, 0 up to (not including) 1: 0.30 is 30 %. 0: dividends count as they are\npaid out. Dividends are found automatically.\n\nTakes a number 0 .. 0.999. Default: 0."
   },
   "indices": {
    "type": "array",
@@ -68,14 +73,6 @@
    },
    "default": [
     {
-     "symbol": "^BFX",
-     "alias": "BEL 20"
-    },
-    {
-     "symbol": "^AEX",
-     "alias": "AEX"
-    },
-    {
      "symbol": "^STOXX50E",
      "alias": "Euro Stoxx 50"
     },
@@ -88,12 +85,20 @@
      "alias": "Nasdaq"
     },
     {
+     "symbol": "^FTSE",
+     "alias": "FTSE 100"
+    },
+    {
+     "symbol": "^N225",
+     "alias": "Nikkei 225"
+    },
+    {
      "symbol": "EURUSD=X",
      "alias": "EUR/USD"
     }
    ],
    "x-wants": "a list of values (a text, or an object)",
-   "description": "The summary card's cycling index cells, in any order (hovering them shows the biggest movers): Yahoo symbols, each a string or\n{ \"symbol\": .., \"alias\": .. } (the alias is shown instead of the symbol).\n\nTakes a list of values (a text, or an object). Default: [{\"symbol\":\"^BFX\",\"alias\":\"BEL 20\"},{\"symbol\":\"^AEX\",\"alias\":\"AEX\"},{\"symbol\":\"^STOXX50E\",\"alias\":\"Euro Stoxx 50\"},{\"symbol\":\"^GSPC\",\"alias\":\"S&P 500\"},{\"symbol\":\"^IXIC\",\"alias\":\"Nasdaq\"},{\"symbol\":\"EURUSD=X\",\"alias\":\"EUR/USD\"}]."
+   "description": "The summary card's cycling index cells, in any order (hovering them shows the biggest movers): Yahoo symbols, each a string or\n{ \"symbol\": .., \"alias\": .. } (the alias is shown instead of the symbol).\n\nTakes a list of values (a text, or an object). Default: [{\"symbol\":\"^STOXX50E\",\"alias\":\"Euro Stoxx 50\"},{\"symbol\":\"^GSPC\",\"alias\":\"S&P 500\"},{\"symbol\":\"^IXIC\",\"alias\":\"Nasdaq\"},{\"symbol\":\"^FTSE\",\"alias\":\"FTSE 100\"},{\"symbol\":\"^N225\",\"alias\":\"Nikkei 225\"},{\"symbol\":\"EURUSD=X\",\"alias\":\"EUR/USD\"}]."
   },
   "detailMemoryMin": {
    "type": "number",

@@ -204,7 +204,6 @@ Item {
     property int    fadeMs: 160
 
     // ---- Palette ----
-    property color surfaceColor: Theme.listBox      // what the panel floats over
     property color fieldColor: Theme.panelSunk      // the panel's fill
     property color grooveColor: Theme.headerBox     // the slider's channel
     property color bevelColor: Theme.bevel
@@ -524,7 +523,6 @@ Item {
             ShadowBox {
                 anchors.fill: parent
                 baseRadius: root.radius
-                surfaceColor: root.surfaceColor
                 backgroundColor: root.fieldColor
                 bevelColor: root.bevelColor
                 shadowColor: root.shadowColor

@@ -62,7 +62,7 @@ function countdownStart(c, now) {
 function countdownPause(c, now) {
     if (c.state !== "running")
         return c;
-    return Object.assign({}, c, { state: "paused", remainMs: Math.max(0, c.endsAt - now) });
+    return Object.assign({}, c, { state: "paused", remainMs: countdownRemaining(c, now) });
 }
 
 function countdownResume(c, now) {
@@ -73,7 +73,11 @@ function countdownResume(c, now) {
 }
 
 function countdownRemaining(c, now) {
-    if (c.state === "running") return Math.max(0, c.endsAt - now);
+    if (c.state === "running") {
+        const cap = c.remainMs > 0 ? c.remainMs : c.totalMs;
+        const left = c.endsAt - now;
+        return Math.max(0, cap > 0 ? Math.min(cap, left) : left);
+    }
     if (c.state === "paused") return c.remainMs;
     if (c.state === "done") return 0;
     return c.setMs;
@@ -95,12 +99,13 @@ function countdownAdvance(c, now) {
 //   phase: "focus" | "short" | "long", session: 0..3,
 //   phaseMs, startedAt, endsAt, remainMs,
 //   pieces: [{ focus: 0|1, brk: 0|1 } x 4],   what is complete
-//   next: { phase, session } | null }        what "waiting" waits to start
+//   next: { phase, session } | null,         what "waiting" waits to start
+//   continueCycle: bool }                    whether a long break chains into another cycle (default false)
 //
 // cfg: { focusMs, shortMs, longMs, advanceMode: "wait" | "auto" | "breaksAuto" }
 function pomoFresh() {
     return { state: "idle", phase: "focus", session: 0, phaseMs: 0, startedAt: 0, endsAt: 0,
-             remainMs: 0, pieces: _emptyPieces(), next: null };
+             remainMs: 0, pieces: _emptyPieces(), next: null, continueCycle: false };
 }
 
 function _emptyPieces() {
@@ -155,7 +160,7 @@ function pomoStart(p, cfg, now) {
 function pomoPause(p, now) {
     if (p.state !== "running")
         return p;
-    return Object.assign({}, p, { state: "paused", remainMs: Math.max(0, p.endsAt - now) });
+    return Object.assign({}, p, { state: "paused", remainMs: pomoRemaining(p, null, now) });
 }
 
 function pomoResume(p, now) {
@@ -163,6 +168,21 @@ function pomoResume(p, now) {
         return p;
     const endsAt = now + p.remainMs;
     return Object.assign({}, p, { state: "running", endsAt: endsAt, startedAt: endsAt - p.phaseMs });
+}
+
+function pomoRemaining(p, cfg, now) {
+    if (!p)
+        return cfg ? cfg.focusMs : 0;
+    if (p.state === "running") {
+        const cap = p.remainMs > 0 ? p.remainMs : p.phaseMs;
+        const left = p.endsAt - now;
+        return Math.max(0, cap > 0 ? Math.min(cap, left) : left);
+    }
+    if (p.state === "paused")
+        return p.remainMs;
+    if (p.state === "waiting" && p.next)
+        return cfg ? phaseLength(cfg, p.next.phase) : 0;
+    return cfg ? cfg.focusMs : 0;
 }
 
 // The current phase completes at `at`: its piece is marked, and the next
@@ -174,23 +194,35 @@ function _complete(p, cfg, at) {
         pieces[p.session].focus = 1;
     else if (p.phase === "short")
         pieces[p.session].brk = 1;
+    if (p.phase === "long") {
+        // Long break ends the cycle cleanly to idle unless the user opted into
+        // another cycle (`continueCycle`), in which case it hands off to Focus 1.
+        if (!p.continueCycle)
+            return pomoFresh();
+        const fresh = pomoFresh();
+        const nx = { phase: "focus", session: 0 };
+        if (autoStarts(cfg, nx))
+            return _startPhase(fresh, cfg, nx.phase, nx.session, at);
+        return Object.assign({}, fresh, { state: "waiting", next: nx });
+    }
     const nx = nextPhase(p.phase, p.session);
     if (!nx)
-        return Object.assign(pomoFresh(), {});
+        return pomoFresh();
     const done = Object.assign({}, p, { pieces: pieces });
     if (autoStarts(cfg, nx))
         return _startPhase(done, cfg, nx.phase, nx.session, at);
     return Object.assign({}, done, { state: "waiting", next: nx, startedAt: 0, endsAt: 0, remainMs: 0 });
 }
 
-// { p, ended: [{ phase, session, at, next }] } -- every phase that ended by
-// `now`, oldest first.
+// { p, ended: [{ phase, session, at, phaseMs, continueCycle, next }] } -- every
+// phase that ended by `now`, oldest first.
 function pomoAdvance(p, cfg, now) {
     const ended = [];
     let guard = 0;
     while (p.state === "running" && now >= p.endsAt && guard++ < 16) {
         const at = p.endsAt;
-        const was = { phase: p.phase, session: p.session, at: at };
+        const was = { phase: p.phase, session: p.session, at: at, phaseMs: p.phaseMs,
+                      continueCycle: !!p.continueCycle };
         p = _complete(p, cfg, at);
         was.next = p.state === "waiting" ? p.next : (p.state === "running" ? { phase: p.phase, session: p.session } : null);
         ended.push(was);

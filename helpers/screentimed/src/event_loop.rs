@@ -144,8 +144,33 @@ pub fn default_config() -> PathBuf {
     base.join("quickshell/config/screentime.jsonc")
 }
 
+/// The day the system's weeks begin on (1 = Monday), by `locale` from LC_TIME: the shell's calendar begins them there too. Asked of a program because
+/// this one is linked statically and has no locales of its own.
+fn system_week_start() -> Option<u32> {
+    let mut child = std::process::Command::new("locale")
+        .args(["first_weekday", "week-1stday"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut said = String::new();
+    child.stdout.take()?.read_to_string(&mut said).ok()?;
+    let _ = child.wait(); // (its status is lost: SIGCHLD is ignored)
+    week_start_said(&said)
+}
+
+/// `first_weekday` counts from the weekday of the date `week-1stday`: 19971130 was a Sunday, 19971201 a Monday.
+fn week_start_said(text: &str) -> Option<u32> {
+    let mut lines = text.lines();
+    let first = lines.next()?.trim().parse::<u32>().ok().filter(|n| (1..=7).contains(n))?;
+    let from = if lines.next()?.trim() == "19971201" { 0 } else { 6 };
+    Some((from + first - 1) % 7 + 1)
+}
+
 fn load_cfg(opts: &Opts) -> Cfg {
     let mut cfg = load_config(&opts.config);
+    cfg.week_start = cfg.week_start.or_else(system_week_start);
     if let Some(f) = opts.flush_s {
         cfg.flush_s = f;
     }
@@ -926,6 +951,25 @@ pub fn serve_frozen(data: &Path, socket: &Path, now: i64, cfg: Cfg) -> i32 {
         }
         for i in dead.into_iter().rev() {
             clients.remove(i);
+        }
+    }
+}
+
+#[cfg(test)]
+mod week_tests {
+    use super::week_start_said;
+
+    #[test]
+    fn the_systems_first_day_of_the_week() {
+        for (said, day) in [
+            ("1\n19971130\n", Some(7)), // en_US: Sunday
+            ("2\n19971130\n", Some(1)), // nl_BE: Monday
+            ("7\n19971130\n", Some(6)), // ar_EG: Saturday
+            ("1\n19971201\n", Some(1)), // counted from a Monday
+            ("", None),
+            ("9\n19971130\n", None),
+        ] {
+            assert_eq!(week_start_said(said), day, "{said:?}");
         }
     }
 }

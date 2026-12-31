@@ -124,7 +124,6 @@ Item {
     ShadowBox {
         anchors.fill: parent
         baseRadius: list.look ? list.look.radius : 14
-        surfaceColor: Theme.surface
         backgroundColor: Theme.listBox
         bevelColor: Theme.bevel
         shadowColor: Theme.border
@@ -258,8 +257,8 @@ Item {
         }
     }
     ScrollDressing {
-        anchors.fill: flick
-        flick: flick
+        anchors.fill: list.flick
+        flick: list.flick
         ground: Theme.listBox
         fadeHeight: 18
     }

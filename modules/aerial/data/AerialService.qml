@@ -49,11 +49,18 @@ Item {
     property bool popupOpen: false
     property real serial: 0
     property var helper: ({ state: "off", error: "" })
-    property var wifi: ({ present: false, iface: "", mac: "", permMac: "", driver: "", firmware: "", country: "", radioOn: false, softBlocked: false, hardBlocked: false, scanning: false, lastScanMs: 0, powersave: false, networks: [], active: null, profiles: [] })
+    property var wifi: ({ present: false, iface: "", mac: "", permMac: "", driver: "", firmware: "", country: "", abilities: [], radioOn: false, softBlocked: false, hardBlocked: false, scanning: false, lastScanMs: 0, powersave: false, networks: [], active: null, profiles: [] })
+    readonly property var card: Machine.wifi
+    // what the machine has none of { wifi, wired, bluetooth }: a part of the board that needs it answers no click. (An adapter that is plugged in after all
+    // is a fact of its own, `present`, and comes first.)
+    readonly property var lacks: root._noManager ? Object.assign(Machine.lacks("aerial"), { manager: true, wifi: true, wired: true }) : Machine.lacks("aerial")
+    property bool _noManager: false      // something else runs this machine's network: nothing of it can be done here
     property var wired: ({ jacks: [] })
     property var hotspot: ({ available: false, missing: "device", active: false, state: "off", uuid: "", ssid: "", band: "", hasPassword: true, clients: [], uplink: "none" })
     property var bt: ({ present: false, powered: false, softBlocked: false, hardBlocked: false, discoverable: false, visibleUntilMs: 0, discovering: false, searchUntilMs: 0, name: "", address: "", devices: [], prompt: null })
     property var proton: ({ installed: false, signedIn: "unknown", locked: false, state: "down", server: null, sinceMs: 0, killSwitch: "off", netshield: "off", ipv6: false, customDns: "", autoTunnel: true, waiting: "", fastest: false })
+    // every VPN NetworkManager holds that is not Proton's, and the tunnel that counts of them all (Model.buildVpn)
+    property var vpn: ({ saved: [], quick: "", tunnel: { state: "down", by: "", name: "", country: "", full: false }, prompt: null })
     property var catalog: ({ serial: 0, tier: 0, countries: [] })
     property var health: ({ pads: [], portal: { present: false, url: "" } })
     property var rates: ({ iface: "", rxBps: 0, txBps: 0, atMs: 0 })
@@ -95,18 +102,20 @@ Item {
     property var btSource: Bluetooth
     property var btPartsOverride: null
     property bool upowerEnabled: true
-    property string procWirelessPath: "/proc/net/wireless"
-    property string procNetDevPath: "/proc/net/dev"
+    property string procWirelessPath: SysRoot.proc + "/net/wireless"
+    property string procNetDevPath: SysRoot.proc + "/net/dev"
     property string procUptimePath: "/proc/uptime"
+    // ltopd's Unix socket for traffic exclusion (`trafficExclude` in aerial.jsonc); never opened while the list is empty.
+    property string ltopdSocketPath: "/run/lares/ltop.sock"
     property string stateDir: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/lares/aerial"
     property string configPath: RepoRoot.dir + "/config/aerial.jsonc"
     property string netwatchTool: RepoRoot.dir + "/tools/aerial/lares-netwatch"
     property var netwatchCommand: ["python3", "-I", root.netwatchTool]
     property string watchRecordPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/lares/netwatch.json"
     property string watchTailPath: "tail"
-    property string protonPath: "/usr/bin/protonvpn"
+    property string protonPath: "protonvpn"
     property string protonCachePath: (Quickshell.env("HOME") || "") + "/.cache/Proton/VPN/serverlist.json"
-    property string dnsmasqPath: "/usr/bin/dnsmasq"
+    property string dnsmasqPath: "dnsmasq"
     property var openCommand: ["xdg-open"]
     property var rfkillCommand: ["rfkill", "unblock", "bluetooth"]
     property var pactlCommand: ["pactl"]
@@ -123,7 +132,7 @@ Item {
         activeSince: {}, bootMs: 0, nowMs: 0, dnsmasq: true, clients: [], proton: { installed: false, signedIn: "unknown", config: {}, status: {}, failed: false, fastestAsk: false, fastestServer: "" },
         catalog: null, pads: {}, portal: { present: false, url: "" }, btAdapter: null, btDevices: [], btParts: {}, btSeen: {},
         btSearchUntilMs: 0, btVisibleUntilMs: 0, btPrompt: null, btHelper: null, btRfkill: { soft: false, hard: false }, btProfiles: {},
-        autoTunnel: true, waiting: ""
+        autoTunnel: true, waiting: "", vpnState: { asked: {}, failed: {}, prompt: null }
     })
     property var _facts: null
     property var _json: ({})
@@ -149,7 +158,8 @@ Item {
     property var _taken: null
     property string _suppressKey: ""
     property string _autoKey: ""
-    property bool _autoPending: false
+    // the tunnel this rule asked for and that is not up yet: "proton", a saved VPN's uuid, or "" (none)
+    property string _autoPending: ""
     property bool _catalogAsked: false
     property real _protonCacheMtime: 0
     property var _lastBeat: null
@@ -163,6 +173,15 @@ Item {
     property var _btWatch: ({})
     property bool _agentOn: false
     property bool _scanWhenPresent: false
+    property var _exclSock: null
+    property bool _exclUp: false
+    property bool _exclReady: false
+    property bool _exclUnsupported: false
+    property int _exclAttempt: 0
+    property string _exclSent: ""
+    property bool _exclInFlight: false
+    property string _exclTunnelSig: ""
+    property int _exclGenShift: 0
 
     function _now(): real { return Date.now(); }
 
@@ -197,6 +216,7 @@ Item {
         ch = root._set("hotspot", f.hotspot) || ch;
         ch = root._set("health", f.health) || ch;
         ch = root._set("proton", f.proton) || ch;
+        ch = root._set("vpn", f.vpn) || ch;
         ch = root._set("bt", f.bt) || ch;
         const key = Model.currentNetworkKey(f);
         ch = root._set("usage", Model.usageFacts(root._usageState, raw.nowMs, key)) || ch;
@@ -288,6 +308,7 @@ Item {
         onExited: (code, expected) => {
             root._helperUp = false;
             root._failAllPending("the network helper stopped");
+            root._raw.vpnState = { asked: {}, failed: {}, prompt: null };
             if (!expected && root.live)
                 root.helper = { state: "failed", error: root._helperErr !== "" ? root._helperErr : "the network helper exited (" + code + ")" };
         }
@@ -342,7 +363,8 @@ Item {
 
     Process {
         id: dnsmasqCheck
-        command: ["test", "-x", root.dnsmasqPath]
+        // (Debian keeps it in /usr/sbin, which is not on a user's PATH)
+        command: ["sh", "-c", "PATH=$PATH:/usr/sbin:/sbin; command -v \"$1\" > /dev/null", "sh", root.dnsmasqPath]
         running: false
         onExited: code => {
             root._raw.dnsmasq = code === 0;
@@ -372,9 +394,12 @@ Item {
         case "wifi": raw.wifiSnap = m; break;
         // `devices` / `active` / `profiles` are arrays: the helper's line carries them as "v"
         case "devices": raw.devices = Model.arrOf(m.v); root._watchConnect(); break;
-        case "active": raw.active = Model.arrOf(m.v); root._noteActiveSince(); break;
+        case "active": raw.active = Model.arrOf(m.v); root._noteActiveSince(); root._vpnSeen(); break;
         case "profiles": raw.profiles = Model.arrOf(m.v); root._noteProfiles(m.complete !== false); break;
-        case "nm": raw.nm = m; break;
+        case "nm":
+            raw.nm = m;
+            root._noManager = m.running === false;
+            break;
         case "link": raw.link = m; break;
         // the hotspot's clients (iw station dump + dnsmasq's leases), asked only while the hotspot is up and the popup open
         case "stations":
@@ -401,6 +426,8 @@ Item {
             if (m.locked !== true)
                 root._askProton();
             break;
+        case "vpn_ask": root._onVpnAsk(m); break;
+        case "vpn_end": root._onVpnEnd(m); break;
         case "proton": root._onProton(m); break;
         case "proton_config": raw.proton = Object.assign({}, raw.proton, { config: m, failed: raw.proton.failed }); break;
         case "catalog": root._onCatalog(m); return;
@@ -553,15 +580,160 @@ Item {
             root._tick();
     }
 
+    // =========================================================================
+    //  Traffic exclusion via ltopd (active only while config.trafficExclude is non-empty)
+    // =========================================================================
+    readonly property var _exclRules: Model.excludeRulesOf(root.config.trafficExclude)
+    readonly property bool _wantExcl: root.live && root._exclRules.length > 0 && root.ltopdSocketPath !== ""
+    on_WantExclChanged: root._exclSync()
+    on_ExclRulesChanged: root._exclSync()
+    Component.onDestruction: root._exclClose()
+
+    function _exclSync(): void {
+        if (!root._wantExcl) {
+            exclRetry.stop();
+            exclTimeout.stop();
+            root._exclClose();
+            return;
+        }
+        if (!root._exclSock) {
+            root._exclConnect();
+            return;
+        }
+        if (root._exclUp && !root._exclUnsupported)
+            root._exclSendRules();
+    }
+    function _exclConnect(): void {
+        root._exclClose();
+        const s = exclSockComponent.createObject(root, { path: root.ltopdSocketPath });
+        s.error.connect(() => Qt.callLater(() => {
+            if (!s.dead)
+                root._exclDropped();
+        }));
+        root._exclSock = s;
+        s.connected = true;
+    }
+    function _exclClose(): void {
+        const s = root._exclSock;
+        root._exclSock = null;
+        root._exclUp = false;
+        root._exclReady = false;
+        root._exclInFlight = false;
+        root._exclSent = "";
+        if (s) {
+            s.dead = true;
+            s.connected = false;
+            s.destroy();
+        }
+    }
+    function _exclDropped(): void {
+        exclTimeout.stop();
+        root._exclClose();
+        if (!root._wantExcl)
+            return;
+        exclRetry.interval = Math.min(30000, 1000 * Math.pow(2, Math.min(root._exclAttempt, 5)));
+        root._exclAttempt++;
+        exclRetry.restart();
+    }
+    function _exclWrite(lines: var): void {
+        if (!root._exclSock || !root._exclUp || lines.length === 0)
+            return;
+        root._exclSock.write(lines.map(o => JSON.stringify(o) + "\n").join(""));
+        root._exclSock.flush();
+    }
+    function _exclSendRules(): void {
+        const j = JSON.stringify(root._exclRules);
+        if (root._exclSent === j)
+            return;
+        root._exclSent = j;
+        root._exclWrite([{ cmd: "exclude", rules: root._exclRules }]);
+    }
+    function _exclLine(chunk: string): void {
+        const lines = String(chunk).split("\n");
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i].trim();
+            if (line === "")
+                continue;
+            let m = null;
+            try {
+                m = JSON.parse(line);
+            } catch (e) {
+                continue;
+            }
+            if (!m || typeof m !== "object")
+                continue;
+            if (m.t === "hello") {
+                root._exclUnsupported = false;
+                root._exclSent = JSON.stringify(root._exclRules);
+                root._exclWrite([
+                    { cmd: "quiet", draws: [] },
+                    { cmd: "rate", ms: 0 },
+                    { cmd: "exclude", rules: root._exclRules }
+                ]);
+            } else if (m.t === "exclude") {
+                root._exclInFlight = false;
+                exclTimeout.stop();
+                root._exclReady = m.ok === true && m.supported === true;
+                if (root._exclReady && m.ifaces && typeof m.ifaces === "object")
+                    root._applyNet(m.ifaces, Number(m.gen || 0), root._now(), false);
+            } else if (m.t === "error") {
+                root._exclInFlight = false;
+                exclTimeout.stop();
+                root._exclReady = false;
+                if (!root._exclUnsupported) {
+                    root._exclUnsupported = true;
+                    console.warn("aerial: ltopd does not support traffic exclusion yet (rebuild and install helpers/ltopd)");
+                }
+            }
+        }
+    }
+    Timer {
+        id: exclRetry
+        repeat: false
+        onTriggered: if (root._wantExcl) root._exclConnect()
+    }
+    Timer {
+        id: exclTimeout
+        interval: 400
+        repeat: false
+        onTriggered: {
+            root._exclInFlight = false;
+            if (root.live)
+                root._tickLocal(root._now(), false);
+        }
+    }
+    Component {
+        id: exclSockComponent
+        Socket {
+            id: sock
+            property bool dead: false
+            parser: SplitParser {
+                splitMarker: "\n"
+                onRead: data => {
+                    if (!sock.dead)
+                        root._exclLine(data);
+                }
+            }
+            onConnectionStateChanged: {
+                if (sock.dead)
+                    return;
+                if (sock.connected) {
+                    root._exclUp = true;
+                    root._exclAttempt = 0;
+                    root._exclSent = "";
+                } else {
+                    root._exclDropped();
+                }
+            }
+        }
+    }
+
     function _tick(): void {
         if (!root.live)
             return;
         const now = root._now();
         let dirty = false;
-        let changed = false;
-        netdevFile.reload();
         const f = root._facts;
-        const iface = f ? f.rateIface : "";
         // dBm of the Wi-Fi interface: the popup's alone (the bar's fan is the helper's percent), and a new one folds every fact again
         if (root.popupOpen) {
             wirelessFile.reload();
@@ -573,33 +745,66 @@ Item {
                 dirty = true;
             }
         }
+        if (root._exclReady && root._exclSock && root._exclUp) {
+            if (!root._exclInFlight) {
+                root._exclInFlight = true;
+                root._exclWrite([{ cmd: "excludePoll" }]);
+                exclTimeout.restart();
+            }
+            if (dirty)
+                root._schedule();
+            return;
+        }
+        root._tickLocal(now, dirty);
+    }
+
+    function _tickLocal(now: real, dirty: bool): void {
+        netdevFile.reload();
         const dev = Model.parseProcNetDev(netdevFile.text());
-        const cur = iface !== "" ? dev[iface] : null;
+        const map = {};
+        for (const k in dev)
+            map[k] = [dev[k].rx, dev[k].tx, 0, 0];
+        root._applyNet(map, 0, now, dirty);
+    }
+
+    function _applyNet(ifacesMap: var, exclGen: int, now: real, dirty: bool): void {
+        let changed = false;
+        const f = root._facts;
+        const iface = f ? f.rateIface : "";
+        const tunnels = Model.vpnTunnelIfaces(root._raw.active);
+        const tsig = tunnels.join(",");
+        if (tsig !== root._exclTunnelSig) {
+            root._exclTunnelSig = tsig;
+            root._exclGenShift = (root._exclGenShift + 1) % 1024;
+        }
+        const effGen = exclGen > 0 ? exclGen * 1024 + root._exclGenShift : 0;
+        const raw = iface !== "" ? Model.excludedCountersOf(ifacesMap, iface, tunnels) : null;
+        const cur = raw ? { iface: iface, totRx: raw.totRx, totTx: raw.totTx, exRx: raw.exRx, exTx: raw.exTx, exclGen: effGen } : null;
         const prev = root._lastBeat;
+        const step = Model.netStep(prev, cur, now - root._lastBeatMs);
         // rates (only on the fast beat). They move at every reading, so with the popup shut they are no publication: the bar reads `rates` itself
         if (root._fast) {
-            const r = cur && prev && prev.iface === iface ? Model.rateBps(prev.c, cur, now - root._lastBeatMs) : { rxBps: 0, txBps: 0 };
-            changed = root._set("rates", { iface: iface, rxBps: r.rxBps, txBps: r.txBps, atMs: now }) && root.popupOpen;
+            changed = root._set("rates", { iface: iface, rxBps: step.rxBps, txBps: step.txBps, atMs: now }) && root.popupOpen;
         }
         const usageOn = root.config.usage.enabled && !!f;
         const key = usageOn ? Model.currentNetworkKey(f) : "";
         // the counters start over (another interface, a driver loaded again): what the last beat read is banked first, or the bytes since
         // the last sample are lost
         const last = root._usageState.last;
-        const over = !!last && !!prev && prev.iface === last.iface && (iface !== last.iface || !cur || cur.rx < prev.c.rx || cur.tx < prev.c.tx);
+        const over = !!last && !!prev && prev.iface === last.iface && (iface !== last.iface || !cur || step.reset);
         if (usageOn && over)
-            root._usageSample(prev.iface, prev.c, last.key, "", now);
+            root._usageSample(prev.iface, { rx: prev.effRx, tx: prev.effTx }, last.key, "", now);
         // a read that came back empty (a file caught mid-write) keeps the last counters: the next beat still has something to subtract from
-        if (cur)
-            root._lastBeat = { iface: iface, c: cur };
+        if (step.next)
+            root._lastBeat = step.next;
         else if (iface === "")
             root._lastBeat = null;
         root._lastBeatMs = now;
-        // usage: the physical interface's counters, attributed to the active network's key. They only grow, so a sample a minute counts every
-        // byte; the bookkeeping is the dear part of a beat
-        if (usageOn && cur && (root.popupOpen || !last || over || iface !== last.iface || key !== root._usageKey || now < root._usageAt || now - root._usageAt >= 59000)) {
+        // usage: the physical interface's non-excluded counters, attributed to the active network's key. They only grow, so a sample a minute
+        // counts every byte; the bookkeeping is the dear part of a beat
+        if (usageOn && step.next && (root.popupOpen || !last || over || iface !== last.iface || key !== root._usageKey || now < root._usageAt || now - root._usageAt >= 59000)) {
             root._usageAt = now;
-            root._usageSample(iface, cur, key, key !== "" ? Model.currentNetworkLabel(key, f) : "", now);
+            root._usageSample(iface, { rx: step.next.effRx, tx: step.next.effTx }, key, key !== "" ? Model.currentNetworkLabel(key, f) : "", now);
             const day = Model.dayKey(now);
             if (day !== root._usageDay || key !== root._usageKey)
                 root._usageNeedsWrite();
@@ -714,7 +919,7 @@ Item {
     // =========================================================================
     Process {
         id: protonCheck
-        command: ["test", "-x", root.protonPath]
+        command: ["sh", "-c", 'command -v "$1" > /dev/null', "sh", root.protonPath]
         running: false
         onExited: code => {
             root._raw.proton = Object.assign({}, root._raw.proton, { installed: code === 0 });
@@ -794,10 +999,10 @@ Item {
                 netPad = f.health.pads[i].state;
         const decision = Model.autoTunnelDecision({
             enabled: root.config.autoTunnel === true,
-            installed: f.proton.installed, signedIn: f.proton.signedIn,
+            target: Model.autoTarget(root.config.autoTunnelTo, f.proton, f.vpn), tunnel: f.vpn.tunnel,
             // aerial.jsonc autoTunnelOn "wifi": a cable is no network for it
             hasNetwork: net !== null && root._trustReady && !(root.config.autoTunnelOn === "wifi" && net.key.indexOf("wired:") === 0), trusted: net ? net.trusted : true,
-            netPad: netPad, portal: f.health.portal.present, protonState: f.proton.state,
+            netPad: netPad, portal: f.health.portal.present,
             suppressed: net !== null && root._suppressKey === net.key
         });
         const waiting = Model.waitingOf(decision);
@@ -808,12 +1013,16 @@ Item {
         }
         if (decision === "raise" && net && root._autoKey !== net.key && root._helperUp) {
             root._autoKey = net.key;
-            root._autoPending = true;
-            root.vpnConnect(root.config.autoTunnelTo === "fastest" ? {} : { country: root.config.autoTunnelTo });
+            const to = Model.autoTarget(root.config.autoTunnelTo, f.proton, f.vpn);
+            root._autoPending = to.uuid || "proton";
+            if (to.uuid)
+                root.vpnRaise(to.uuid);
+            else
+                root.vpnConnect(to.proton);
         }
-        if (f.proton.state === "up" && root._autoPending) {
-            root._autoPending = false;
-            root.osd("autoTunnel", { country: f.proton.server ? f.proton.server.country : "" });
+        if (f.vpn.tunnel.state === "up" && f.vpn.tunnel.by === root._autoPending) {
+            root._autoPending = "";
+            root.osd("autoTunnel", { country: f.vpn.tunnel.by === "proton" ? f.vpn.tunnel.country : f.vpn.tunnel.name });
         }
     }
 
@@ -873,6 +1082,7 @@ Item {
             return;
         if (root.popupOpen) {
             root._wLook();
+            toastsItem.dropAsk();       // (its panel asks now)
             root._openedWork();
         } else {
             root._closedWork();
@@ -1149,7 +1359,7 @@ Item {
     function startHotspot(): void {
         const h = root.hotspot;
         if (!h.available) {
-            root._fail("startHotspot", "", h.missing === "dnsmasq" ? "The hotspot needs dnsmasq, which is not installed." : "There is no Wi-Fi device to share from.");
+            root._fail("startHotspot", "", h.missing === "dnsmasq" ? "The hotspot needs dnsmasq, which is not installed." : "No Wi-Fi card here can host a network.");
             return;
         }
         root._send("hotspot", { on: true, uuid: h.uuid }, "startHotspot", "", null);
@@ -1548,8 +1758,13 @@ Item {
     // =========================================================================
     //  VPN
     // =========================================================================
+    // Proton's tunnel; where Proton is not installed, the saved VPN one press means (`vpn.quick`)
     function vpnConnect(o: var): void {
         const p = root.proton;
+        if (!p.installed && root.vpn.quick !== "") {
+            root.vpnRaise(root.vpn.quick);
+            return;
+        }
         if (!p.installed) {
             root._fail("vpnConnect", "", "ProtonVPN is not installed.");
             return;
@@ -1566,10 +1781,11 @@ Item {
         raw.proton = Object.assign({}, raw.proton, { failed: false, fastestAsk: fast });
         if (!fast)
             root._setFastestServer("");
+        root._vpnClear("proton", null);
         root._send("proton", { action: "connect", args: o || {} }, "vpnConnect", "", r => {
             if (!r || r.ok !== true) {
                 root._raw.proton = Object.assign({}, root._raw.proton, { failed: true, fastestAsk: false });
-                root._autoPending = false;
+                root._autoPending = "";
             } else {
                 root._fastestReplied = true;
                 root._recompute();
@@ -1608,15 +1824,106 @@ Item {
         vpnFile.write(JSON.stringify({ fastestServer: name }));
         root._schedule();
     }
+    // the tunnel that counts goes down, whoever made it
     function vpnDisconnect(): void {
+        const by = root.vpn.tunnel.by;
+        if (by !== "" && by !== "proton") {
+            root.vpnDrop(by);
+            return;
+        }
         // a tunnel the user drops is not raised again on this network by the auto-tunnel
+        root._autoHush();
+        root._protonDown(null);
+    }
+    function _autoHush(): void {
         const net = root._currentNet(root._facts);
         if (net)
             root._suppressKey = net.key;
+    }
+    function _protonDown(cb: var): void {
         root._raw.proton = Object.assign({}, root._raw.proton, { fastestAsk: false });
         root._setFastestServer("");
         // `protonvpn disconnect` exits 1 though it worked: only NetworkManager's state is the answer
-        root._send("proton", { action: "disconnect", args: {} }, "", "", null);
+        root._send("proton", { action: "disconnect", args: {} }, "", "", cb);
+    }
+    // ---- the VPNs NetworkManager holds itself ----
+    function _vpnOf(uuid: string): var {
+        return root.vpn.saved.find(v => v.uuid === uuid) || null;
+    }
+    // one VPN's flags in the raw state, written fresh: raised and not in the list yet (`asked`), ended without coming up (`failed`)
+    function _vpnMark(uuid: string, asked: bool, failed: bool): void {
+        const st = root._raw.vpnState;
+        root._raw.vpnState = { asked: Object.assign({}, st.asked, { [uuid]: asked }), failed: Object.assign({}, st.failed, { [uuid]: failed }), prompt: st.prompt };
+        root._schedule();
+    }
+    // in NetworkManager's list its own state speaks, and what was noted beside it is over
+    function _vpnSeen(): void {
+        const st = root._raw.vpnState;
+        for (const a of root._raw.active)
+            if (st.asked[a.uuid] === true || st.failed[a.uuid] === true)
+                root._vpnMark(a.uuid, false, false);
+    }
+    // Two tunnels that both carry ALL traffic do not stand side by side: whoever does goes down before `uuid` comes up. One for its own networks only stays.
+    function _vpnClear(uuid: string, then: var): void {
+        const f = root._facts;
+        const on = s => s === "up" || s === "connecting";
+        if (f)
+            for (const v of f.vpn.saved)
+                if (v.uuid !== uuid && v.full && on(v.state))
+                    root._send("deactivate", { uuid: v.uuid }, "", "", null);
+        if (uuid !== "proton" && f && on(f.proton.state))
+            root._protonDown(then);
+        else if (then)
+            then();
+    }
+    function vpnRaise(uuid: string): void {
+        const v = root._vpnOf(uuid);
+        if (!v || v.state === "up" || v.state === "connecting")
+            return;
+        root._vpnMark(uuid, true, false);
+        const go = () => root._send("vpn_up", { uuid: uuid }, "", "", r => {
+            if (r && r.ok === true)
+                return;
+            root._vpnMark(uuid, false, true);
+            root._autoPending = "";
+            root._recompute();
+            root._fail("vpnRaise", uuid, r ? Model.vpnRefusal(r.error) : "The network helper did not answer.");
+        });
+        if (v.full)
+            root._vpnClear(uuid, go);
+        else
+            go();
+    }
+    function vpnDrop(uuid: string): void {
+        const v = root._vpnOf(uuid);
+        if (!v)
+            return;
+        if (v.full)
+            root._autoHush();
+        root._vpnMark(uuid, false, false);
+        root._send("deactivate", { uuid: uuid }, "", "", null);
+    }
+    // `secrets`: { <key>: <what was typed> }, or null for "not now"
+    function vpnAnswer(rid: var, secrets: var): void {
+        root._send("vpn_answer", { rid: rid, secrets: secrets || null }, "", "", null);
+    }
+    function _onVpnAsk(m: var): void {
+        const st = root._raw.vpnState;
+        root._raw.vpnState = { asked: st.asked, failed: st.failed, prompt: m.rid ? { rid: m.rid, uuid: String(m.uuid), keys: Model.arrOf(m.keys), message: String(m.message || "") } : null };
+        const v = root._vpnOf(String(m.uuid));
+        if (m.rid && !root.popupOpen)
+            toastsItem.postAsk(v ? v.name : "The VPN");
+        else
+            toastsItem.dropAsk();
+    }
+    function _onVpnEnd(m: var): void {
+        const uuid = String(m.uuid), v = root._vpnOf(uuid), user = m.reason === "user";
+        root._vpnMark(uuid, false, !user);
+        root._autoPending = "";
+        if (user || !v)
+            return;
+        root._recompute();
+        root._fail("vpnRaise", uuid, Model.vpnFailText(m.reason, m.gave === true, v.kind, v.name));
     }
     function vpnSet(key: string, value: var): void {
         root._send("proton", { action: "set", args: { key: key, value: value } }, "vpnSet", key, r => {

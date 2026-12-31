@@ -74,6 +74,8 @@ Item {
     property var usageTint: null
     property real usageTintF: 0
     property color usageTintColor: Theme.accent
+    property var pomoOverlay: null
+    property real pomoOverlayF: 0
 
     signal daySelected(var dateObj)
 
@@ -198,6 +200,8 @@ Item {
             usageTint: strip.usageTint
             usageTintF: strip.usageTintF
             usageTintColor: strip.usageTintColor
+            pomoOverlay: strip.pomoOverlay
+            pomoOverlayF: strip.pomoOverlayF
 
             x: (monthKey - strip.monthPos) * strip.paneW
             y: 0

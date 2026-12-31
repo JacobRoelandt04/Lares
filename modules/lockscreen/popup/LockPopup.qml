@@ -29,7 +29,7 @@ import ".."
 // the shell's locked input region is the idle reel, the volume pill and that strip,
 // ShellScreen) -- the keyboard belongs to the lock process.
 // `fallback` is the lock's own hosting of it (no services, no shell): it drops
-// every service but the battery and the locale.
+// every service but the battery.
 //
 // SIZED BY IMPLICIT SIZE. The width is fixed (`contentWidth` + padding on both
 // sides) and the content is centred on it by hand, so the layout does not move
@@ -56,7 +56,6 @@ Item {
     property var screentime: null
     property var mpd: null
     property var wikiService: null
-    property var locale: null
     property string greetingName: ""
     // lockscreen.jsonc: the band's cells in their order, what stands at the foot in order of preference, when the greeting is said
     // ("boot" | "always" | "never").
@@ -94,7 +93,7 @@ Item {
     // field's rect in THIS item's coordinates ([x, y, w, h]).
     readonly property var fieldRect: [fieldItem.x, fieldItem.y, fieldItem.width, fieldItem.height]
 
-    // Fallback: only the battery and the locale survive.
+    // Fallback: only the battery survives.
     readonly property var _weather: root.fallback ? null : root.weather
     readonly property var _updates: root.fallback ? null : root.updates
     readonly property var _screentime: root.fallback ? null : root.screentime
@@ -118,8 +117,6 @@ Item {
         y: root.padding
         width: root.contentWidth
         height: implicitHeight
-        timeFormat: root.locale ? root.locale.timeFormat : "HH:mm"
-        dateFormat: root.locale ? root.locale.dateFormat : "dddd d MMMM"
         boot: root.lockState ? root.lockState.boot : false
         lockedAt: root.lockState ? root.lockState.lockedAt : 0
         greetingName: root.greetingName

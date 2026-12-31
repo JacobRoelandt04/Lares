@@ -49,7 +49,6 @@ Item {
     property int    fadeMs: 160
     property Item   overlayItem: null
 
-    property color surfaceColor: Theme.surface        // the ground the box sits on
     property color boxColor: Theme.listBox
     property color bevelColor: Theme.bevel
     property color shadowColor: Theme.border
@@ -86,7 +85,6 @@ Item {
     ShadowBox {
         anchors.fill: parent
         baseRadius: root.radius
-        surfaceColor: root.surfaceColor
         backgroundColor: root.boxColor
         bevelColor: root.bevelColor
         shadowColor: root.shadowColor

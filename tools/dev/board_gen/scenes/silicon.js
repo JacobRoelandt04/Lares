@@ -5,6 +5,7 @@
 const fs = require("fs");
 const path = require("path");
 const { f, v3, v2 } = require("../lib/fmt.js");
+const { geometry } = require("../lib/load_geometry.js");
 
 const ROOT = path.resolve(__dirname, "..", "..", "..", "..");
 const SRC = path.join(ROOT, "modules/silicon/shaders/src");
@@ -14,10 +15,7 @@ const BOARD_SRC = path.join(ROOT, "modules/common/board/shaders");
 const LEGACY_LABEL = { "seg7.glsl": "modules/silicon/shaders/src/seg7.glsl", "holo_common.glsl": "modules/silicon/shaders/src/holo_common.glsl" };
 const GEOM_JS = path.join(ROOT, "modules/silicon/scene/SceneGeometry.js");
 
-function loadGeometry() {
-    const src = fs.readFileSync(GEOM_JS, "utf8").replace(/^\.pragma.*$/m, "");
-    return JSON.parse(new Function(src + "; return json();")());
-}
+const loadGeometry = () => geometry(GEOM_JS);
 
 // group ids shared with the templates
 const GROUP = { board: 0, pkg: 1, card: 2, plug: 3, lever: 4, lock: 5, shackle: 6, hdmi: 7 };
@@ -64,10 +62,11 @@ function segmentLines(G) {
     // (tools/silicon/make_silkscreen.py measures the glyphs of both faces: assets/silkscreen_labels.json) grown by the carve's rim (0.6 mm: where the shader still shades a
     // letter), not a generous glyph extent: the CPU's name ("ULTRA 9 185H") was a rect 29.6 mm wide that reached 0.95 mm over the right stroke of the "U" in the CPU's own
     // label, which took the data ink. A label the file does not know (no box, or another text at its place) keeps the old estimate (centre +- 0.5 an em a glyph).
+    // The names printed at run time (PRINTS) say their own box.
     const data = G.LABELS.map((l) => ({ l })).filter((e) => e.l.data);
     let boxes = [];
     try {
-        boxes = JSON.parse(fs.readFileSync(path.join(ROOT, "modules/silicon/assets/silkscreen_labels.json"), "utf8"));
+        boxes = JSON.parse(fs.readFileSync(path.join(ROOT, "modules/silicon/assets", G.MASK + "_labels.json"), "utf8"));
     } catch (e) {
         boxes = [];
     }
@@ -81,7 +80,8 @@ function segmentLines(G) {
         }
         const hx = 0.5 * l.size * l.text.length + 0.4, cx = l.anchor === "right" ? l.x - hx + 0.4 : l.x;       // (0.5 an em a glyph: RTX 4060's Audiowide runs 0.98)
         return `    if (abs(p.x - ${f(cx)}) < ${f(hx)} && abs(p.y - ${f(l.z)}) < ${f(l.size * 0.9)}) return true;`;
-    }), "    return false;", "}");
+    }), ...G.PRINTS.filter((p) => p.data).map((p) => `    if (p.x > ${f(p.x - p.w / 2 - 0.6)} && p.x < ${f(p.x + p.w / 2 + 0.6)} && p.y > ${f(p.z - p.h / 2 - 0.6)} && p.y < ${f(p.z + p.h / 2 + 0.6)}) return true;`),
+    "    return false;", "}");
     const atlasW = Gl.chars.length * Gl.cell[0], atlasH = Gl.cell[1] + G.MODE_LABELS.length * M.h;
     L.push(`const vec2 GLYPH_CELL = ${v2(Gl.cell[0], Gl.cell[1])};            // one character's cell in the atlas, mm; row 0 holds ${Gl.chars.length} characters (${Gl.chars}), the labels follow`,
            `const float GLYPH_DIGIT_H = ${f(Gl.digitH)};`, `const vec2 GLYPH_ATLAS = ${v2(atlasW, atlasH)};            // the whole atlas, mm`,
@@ -90,12 +90,13 @@ function segmentLines(G) {
 }
 // The glow's side of the displays: the figure each one shows (uniforms figA, figB, ...: one vec4 of cell codes per display, in
 // SEG7's order) and the colour of its lit segments (the charge's, the memory's, the CPU profile's). Spliced where the glow template says `// @@SEGFIG`.
-const FIG_NAMES = ["figA", "figB", "figC", "figD", "figE", "figF", "figG"];       // the glow template's uniforms: a display beyond them has none to read
-const SEG_LIT = { charge: "colCharge.rgb", memory: "palM.rgb", cpu: "cpuInk(colCpu.rgb)" };
+const FIG_NAMES = ["figA", "figB", "figC", "figD", "figE", "figF", "figG", "figH"];       // GlowLayer's uniforms: a display beyond them has none to read
+const FIGS_TEMPLATE = 6;                                                                  // the first ones stand in the glow template, `// @@FIGS` adds the others a board has
+const SEG_LIT = { charge: "colCharge.rgb", memory: "palM.rgb", cpu: "cpuInk(colCpu.rgb)", graphics: "vec3(0.0, 0.745, 0.769)" };       // graphics: the light of the package's graphics tile (glow_materials.glsl)
 function segFigBlock(G) {
     const L = ["// ---- the displays' figures and lit colours (generated from SceneGeometry.SEG7) ----"];
     if (G.SEG7.length > FIG_NAMES.length)
-        throw new Error(`SceneGeometry.SEG7 has ${G.SEG7.length} displays and the glow has ${FIG_NAMES.length} figure uniforms (add figH ... to silicon_glow.frag.in, GlowLayer.qml and SiliconScene.qml)`);
+        throw new Error(`SceneGeometry.SEG7 has ${G.SEG7.length} displays and the glow has ${FIG_NAMES.length} figure uniforms (add figI ... to FIG_NAMES, GlowLayer.qml and SiliconScene.qml)`);
     G.SEG7.forEach((d) => {
         if (!SEG_LIT[d.colour])
             throw new Error(`${d.name}: no lit colour for "${d.colour}" (SEG_LIT)`);
@@ -518,6 +519,9 @@ module.exports = {
     // the markers only silicon's templates carry
     markers: {
         SEGFIG: (G) => segFigBlock(G),
+        FIGS: (G) => FIG_NAMES.slice(FIGS_TEMPLATE, G.SEG7.length).map((n) => `    vec4 ${n};`).join("\n"),
+        // the surface the contact darkening is asked for (aoBlock's levels): the card's PCB is level 1, where there is a card
+        AOLEVEL: (G) => `        lvl = hPart == PART_BOARD ? 0 : (${G.PARTS.some((p) => p.name === "cardPcb") ? "hPart == PART_CARDPCB ? 1 : (" : "("}(hPart == PART_RAMPCBA || hPart == PART_RAMPCBB) ? 2 : (hPart == PART_PACKTRAY ? 3 : -1)));`,
         // the board's vertex stage carries the fragment stage's uniform block, copied whole (Qt binds ONE buffer to both stages and nothing checks it;
         // tools/dev/shader_ubo_match.py does): it is taken from the fragment template, so the two cannot drift
         BOARD_UBO: (G, ctx) => {

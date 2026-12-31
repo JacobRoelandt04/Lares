@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 
 import "../common/popup"
+import "../common/locale"
 import "../bar/workspaces"
 import "data/timers.js" as T
 
@@ -32,7 +33,7 @@ PopupOwner {
     property var screentime: null             // ScreentimeService: null = no third tab
     property var workspaces: null             // the Workspaces module the timers fill
     readonly property int weekStart: owner.calendarData && owner.calendarData.config && owner.calendarData.config.weekStart !== undefined
-                                     ? owner.calendarData.config.weekStart : 1
+                                     ? owner.calendarData.config.weekStart : Notation.firstDay
 
     // ---- what it holds ------------------------------------------------------
     property string currentTab: "calendar"

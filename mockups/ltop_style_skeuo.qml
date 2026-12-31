@@ -72,7 +72,6 @@ MockupWindow {
             ShadowBox {
                 anchors.fill: parent
                 baseRadius: 14
-                surfaceColor: Theme.surface
                 backgroundColor: Theme.panelSunk
                 shadowColor: Theme.border
                 bevelColor: Theme.bevel
@@ -132,7 +131,6 @@ MockupWindow {
                 width: gg.d
                 height: gg.d
                 baseRadius: gg.d / 2
-                surfaceColor: Theme.panelSunk
                 backgroundColor: Theme.listBox
                 shadowColor: Theme.border
                 bevelColor: Theme.bevel
@@ -190,7 +188,6 @@ MockupWindow {
                     width: 12
                     height: 12
                     baseRadius: 6
-                    surfaceColor: Theme.listBox
                     backgroundColor: Theme.surface
                     shadowColor: Theme.border
                     bevelColor: Theme.bevel
@@ -230,7 +227,6 @@ MockupWindow {
                     width: sg.cellW
                     height: 12
                     baseRadius: 3
-                    surfaceColor: Theme.panelSunk
                     backgroundColor: cel.lit ? rack.grad(cel.index / (sg.cells - 1)) : Theme.listBox
                     shadowColor: Theme.border
                     bevelColor: Theme.bevel
@@ -249,7 +245,6 @@ MockupWindow {
                 anchors.fill: parent
                 anchors.rightMargin: 14
                 baseRadius: 8
-                surfaceColor: Theme.panelSunk
                 backgroundColor: Theme.listBox
                 shadowColor: Theme.border
                 bevelColor: Theme.bevel
@@ -300,7 +295,6 @@ MockupWindow {
                 width: 22
                 height: 8
                 baseRadius: 4
-                surfaceColor: Theme.panelSunk
                 backgroundColor: Theme.surface
                 shadowColor: Theme.border
                 bevelColor: Theme.bevel
@@ -368,7 +362,6 @@ MockupWindow {
                             width: rack.grooveWidth
                             height: 130
                             vertical: true
-                            ground: Theme.panelSunk
                             value: core.modelData.pct / 100
                         }
                         Engraved {
@@ -436,7 +429,6 @@ MockupWindow {
                             y: 13
                             width: parent.width
                             height: 11
-                            ground: Theme.panelSunk
                             value: tube.modelData[1]
                             fill: Theme.accent
                         }
@@ -617,7 +609,6 @@ MockupWindow {
                 id: well
                 anchors.fill: parent
                 baseRadius: 10
-                surfaceColor: Theme.panelSunk
                 backgroundColor: Theme.listBox
                 shadowColor: Theme.border
                 bevelColor: Theme.bevel
@@ -672,7 +663,6 @@ MockupWindow {
                                 anchors.margins: 1
                                 raised: true
                                 baseRadius: 7
-                                surfaceColor: Theme.listBox
                                 backgroundColor: Theme.surface
                                 shadowColor: Theme.border
                                 bevelColor: Theme.bevel
@@ -731,7 +721,6 @@ MockupWindow {
                                             anchors.verticalCenter: parent.verticalCenter
                                             width: parent.width
                                             height: 7
-                                            ground: lr.sel ? Theme.surface : Theme.listBox
                                             value: Math.min(1, lr.p.cpu / 20)
                                         }
                                         Text {

@@ -1,4 +1,5 @@
 #version 440
+#extension GL_GOOGLE_include_directive : enable
 // =============================================================================
 // veil_gooey.frag -- the GOOEY TIDE veil: the bar's own material as blobs.
 //
@@ -133,6 +134,8 @@ void circ(inout float d, inout vec2 n, vec2 p, vec4 bud, float k) {
         }
     }
 }
+
+#include "veil_backdrop.glsl"
 
 void main() {
     vec2 p = qt_TexCoord0 * size;
@@ -271,13 +274,14 @@ void main() {
     // the material's own colour rides the front as a band. At boot (opaqueMode) there is no
     // desktop to pour over: the ground is whole from the first frame and only the blobs swell in
     // (VeilGooey). ----
+    float rv = 1.0;
     if (presence < 0.9999 && opaqueMode < 0.5) {
         float fe = max(pourFeather * unit, 1.0);
         float fr = presence * (length(size) + fe);
-        float rv = 1.0 - smoothstep(fr - fe, fr, lbShell);
+        rv = 1.0 - smoothstep(fr - fe, fr, lbShell);
         float band = exp(-pow((lbShell - fr + 0.5 * fe) / (0.3 * fe), 2.0)) * (1.0 - opaqueMode * 0.5);
         pm = mix(pm, vec4(cMat.rgb, 1.0), 0.55 * band * rv);
         pm *= rv;
     }
-    fragColor = pm * qt_Opacity;
+    fragColor = overDesktop(pm, rv);
 }

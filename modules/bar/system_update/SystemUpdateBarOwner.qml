@@ -75,7 +75,8 @@ PopupOwner {
             openCategories: owner.updates ? owner.updates.settings.list.open : []
             onVerbosityModeChanged: {
                 owner.verbosityMode = content.verbosityMode;
-                if (owner.updates)
+                // the terminal it goes to by itself while the run waits there is not the view the user chose
+                if (owner.updates && !content._terminalAsked && content._viewBefore.length === 0)
                     owner.updates.noteView(content.verbosityMode);
             }
             onStartUpdateRequested: {

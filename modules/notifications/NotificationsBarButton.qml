@@ -119,7 +119,7 @@ Item {
             const rec = store ? store.get(uid) : null;
             // notifications.jsonc bell.ring: "always" | "notDnd" | "never"
             const when = btn.service && btn.service.config ? btn.service.config.bell.ring : "always";
-            if (when === "never" || (when === "notDnd" && btn.dnd))
+            if (when === "never" || (when === "notDnd" && (btn.dnd || btn.held)))
                 return;
             if (rec && Date.now() - Number(rec.arrivedMs || 0) < 250)
                 ring.play("notification");
@@ -148,7 +148,11 @@ Item {
         cursorShape: Qt.PointingHandCursor
         onClicked: mouse => {
             if (mouse.button === Qt.RightButton) {
-                if (btn.service)
+                if (!btn.service)
+                    return;
+                if (typeof btn.service.toggleDnd === "function")
+                    btn.service.toggleDnd();
+                else
                     btn.service.dnd = !btn.service.dnd;
             } else if (btn.owner) {
                 btn.owner.toggle();

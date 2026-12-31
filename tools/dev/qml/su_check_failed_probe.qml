@@ -150,7 +150,7 @@ ShellRoot {
             probe.scenario("official", {}, [["official", RAW]], "Could not check for updates", "A mirror failed to answer", "only the official repos failing says a mirror"),
             probe.scenario("both", {}, [["official", RAW], ["aur", RAW]], "Could not check for updates", "Some sources did not answer", "two sources failing say so"),
             probe.scenario("partial", { core: 3 }, [["aur", RAW]], "3 updates available", "AUR not checked", "updates found but the AUR failed: the list is partial"),
-            probe.scenario("partial.two", { core: 3 }, [["official", RAW], ["aur", RAW]], "3 updates available", "Official repos and AUR not checked", "two sources missing are both named"),
+            probe.scenario("partial.two", {}, [["official", RAW], ["aur", RAW]], "3 updates available", "Official repos and AUR not checked", "two sources missing are both named"),
             probe.scenario("healthy", { core: 3 }, [], "3 updates available", "", "a clean check lists the updates"),
             w => w < 400 ? "wait" : true,
             probe.absent("healthy.quiet", ["not checked", "did not answer", "No connection", "Could not check"], "a clean check says no failure and no 'not checked'")

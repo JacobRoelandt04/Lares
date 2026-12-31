@@ -138,7 +138,9 @@ Item {
     readonly property string lastError: root._lastError
     //   [{ id, family, sizeBytes, quant, paramSize, ctx, digest, ple,
     //      arch, moe, expertCount, expertUsed,
+    //      base, maker, license, languages,
     //      caps: { vision, tools, thinking, audio }, loaded, sizeVram }]
+    //   `base`, `maker`, `license` and `languages` are what the model file says about itself ("" and [] when it says nothing).
     //   `arch` is /api/show's `general.architecture` and it is also the
     //   KNOWN-NESS of the three fields beside it: "" until that model's
     //   /api/show lands, because `expertCount: 0` cannot tell a dense model
@@ -1397,6 +1399,7 @@ Item {
                 digest: m.digest || "",
                 ple: false,
                 arch: "", moe: false, expertCount: 0, expertUsed: 0,
+                base: "", maker: "", license: "", languages: [],
                 caps: caps[id],
                 loaded: false,
                 sizeVram: 0
@@ -1483,6 +1486,10 @@ Item {
             e.moe = experts > 0;
             e.expertCount = experts;
             e.expertUsed = used;
+            e.base = String(info["general.base_model.0.name"] || "");
+            e.maker = String(info["general.base_model.0.organization"] || "");
+            e.license = String(info["general.license"] || "");
+            e.languages = info["general.languages"] || [];
             const det = d.details || ({});
             if (!e.paramSize && det.parameter_size) e.paramSize = det.parameter_size;
             if (!e.quant && det.quantization_level) e.quant = det.quantization_level;
@@ -1573,6 +1580,7 @@ Item {
                 id: id, family: "", sizeBytes: 0, quant: "", paramSize: "",
                 ctx: 0, digest: "", ple: false,
                 arch: "", moe: false, expertCount: 0, expertUsed: 0,
+                base: "", maker: "", license: "", languages: [],
                 caps: caps[id], loaded: false, sizeVram: 0
             });
         }

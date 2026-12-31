@@ -34,7 +34,6 @@ Item {
         anchors.fill: parent
         raised: true
         baseRadius: 14
-        surfaceColor: Theme.listBox
         backgroundColor: Theme.surface
         shadowColor: Theme.shadowDeep
         bevelColor: Theme.bevel
@@ -89,13 +88,11 @@ Item {
             spacing: 8
             RaisedButton {
                 text: dlg.list ? "Cancel" : "No"
-                surfaceColor: Theme.listBox
                 onClicked: dlg.cancelled()
             }
             RaisedButton {
                 text: dlg.list ? "Send" : "Yes"
                 accent: true
-                surfaceColor: Theme.listBox
                 onClicked: dlg.accepted()
             }
         }

@@ -21,7 +21,7 @@ import "data/OsdKinds.js" as Kinds
 //   capture     thumbW  thumbH  thumbV  thumbTextMinW  thumbRadius  glyphTileW  glyphTileH
 //   pill        pillDotD  pillTop  pillGrowMs  pillWidenMs  pillSwapMs
 //               pillOpenGrowMs  pillOpenWidenMs  pillOpenLeadMs  pillFadeAt  pillFadeInMs
-//               pillFadeMs  pillShadow  pillBevel  pillShadowAlpha  pillPad
+//               pillFadeMs  pillPad
 //               pillGlyphPx  pillTextPx  pillFigurePx  pillCover
 //   ball        pillBallShow  pillBallLiftMs  pillBallFaint  pillBallFadeMs  pillBallHoverPad   (a hidden pill: the dot, half off the top)
 //   caption     captionW  captionPW  captionLines  captionPLines  captionLineH  captionHeadH  captionPx  captionHeadPx  captionGap
@@ -190,10 +190,6 @@ QtObject {
     property int pillSwapMs: 260
     // The content's presence fade, in and out.
     property int pillFadeMs: 160
-    // Relief: it floats over arbitrary content, so a stronger drop shadow.
-    property real pillShadow: 9
-    property real pillBevel: 1.5
-    property real pillShadowAlpha: 1.0
     // Left and right inset of the content inside the capsule.
     property real pillPad: 16
     property real pillGlyphPx: 18
@@ -209,11 +205,11 @@ QtObject {
     property int pillBallFadeMs: 3000
     property real pillBallHoverPad: 8
 
-    // The pill's window, in design px: as wide as the widest pill of EVERY kind and as tall as the tallest, plus the drop shadow's
-    // reach (`reach`) round it, the top margin above (OsdPillWindow). Every kind counts -- a kind left out is cut straight by the
+    // The pill's window, in design px: as wide as the widest pill of EVERY kind and as tall as the tallest, plus what the
+    // plate's edge takes (`edge` px: ShellPlate.extent) and a little air round it, the top margin above (OsdPillWindow). Every kind counts -- a kind left out is cut straight by the
     // window's edge whenever it is the larger (the caption was: 520 x 92 in a 330 x 83 window).
-    function pillWindowExtent() {
-        const reach = Math.ceil(s.pillShadow + s.pillBevel) + 4;
+    function pillWindowExtent(edge) {
+        const reach = Math.ceil(edge) + 4;
         let w = 0, h = 0;
         for (const k of Kinds.kindIds()) {
             const e = s.extentOf(k, "pill");

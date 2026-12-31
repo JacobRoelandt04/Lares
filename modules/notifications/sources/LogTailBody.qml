@@ -30,7 +30,7 @@ Item {
 
     FontMetrics {
         id: fm
-        font.family: "Consolas"
+        font.family: Fonts.mono
         font.pixelSize: 11
     }
 
@@ -41,7 +41,6 @@ Item {
         height: root._boxH
         visible: root._boxH > 0
         baseRadius: 8
-        surfaceColor: Theme.listBox
         backgroundColor: Theme.panelSunk
         bevelColor: Theme.bevel
         shadowColor: Theme.border
@@ -66,7 +65,7 @@ Item {
                 elide: Text.ElideRight
                 maximumLineCount: 1
                 color: ln.index === root.lines.length - 1 ? Theme.textPrimary : Theme.textMuted
-                font.family: "Consolas"
+                font.family: Fonts.mono
                 font.pixelSize: 11
             }
         }

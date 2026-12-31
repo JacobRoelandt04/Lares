@@ -237,7 +237,6 @@ Item {
             baseRadius: Math.min(face.width, face.height) / 2
             bevelWidth: 0                       // no lit rim outside the edge: nothing is highlighted at rest
             shadowWidth: 2.5
-            surfaceColor: "transparent"
             backgroundColor: root.pillFill
             bevelColor: Theme.bevel
             shadowColor: root.pillEdge

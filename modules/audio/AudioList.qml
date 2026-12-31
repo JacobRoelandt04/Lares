@@ -171,7 +171,6 @@ Item {
         id: boxFill
         anchors.fill: parent
         baseRadius: list.style.listRadius
-        surfaceColor: Theme.surface
         backgroundColor: Theme.listBox
         bevelColor: Theme.bevel
         shadowColor: Theme.border
@@ -203,7 +202,6 @@ Item {
             width: rowsColumn.width
             height: rail.wellHeight
             baseRadius: list.style.rowRadius
-            surfaceColor: Theme.listBox
             backgroundColor: Theme.panelSunk
             bevelColor: Theme.bevel
             shadowColor: Theme.border

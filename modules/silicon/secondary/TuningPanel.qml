@@ -48,7 +48,7 @@ Item {
     readonly property var _noCpu: ({
         present: false, eppChoices: [], governors: [], eppLocked: false, tweaked: false,
         features: { epp: false, turbo: false, governor: false, maxPerfPct: false, caps: false },
-        maxPerfRange: { min: null, max: null }, capsWritable: false, capFloorW: null,
+        maxPerfRange: { min: null, max: null }, capsWritable: false, capFloorW: { pl1: null, pl2: null },
         capCeilW: { pl1: null, pl2: null }, epp: "", turbo: false, governor: "", maxPerfPct: null,
         pl1W: null, pl2W: null
     })
@@ -107,8 +107,7 @@ Item {
         && typeof panel.cpu.maxPerfRange.min === "number" && typeof panel.cpu.maxPerfRange.max === "number"
         && panel.cpu.maxPerfRange.max > panel.cpu.maxPerfRange.min
     readonly property bool capsOffered: panel.cpu.capsWritable
-        && typeof panel.cpu.capFloorW === "number" && typeof panel.cpu.capCeilW.pl1 === "number"
-        && typeof panel.cpu.capCeilW.pl2 === "number"
+        && typeof panel.cpu.capFloorW.pl1 === "number" && typeof panel.cpu.capCeilW.pl1 === "number"
     readonly property bool behaviourOffered: panel.eppOffered || panel.turboOffered || panel.govOffered
     readonly property bool limitsOffered: panel.maxPerfOffered || panel.capsOffered
     // A long list does not fit one row of tabs: it becomes a column of them.
@@ -188,7 +187,6 @@ Item {
                 minWidth: 56
                 radius: 8
                 shadowWidth: 4
-                surfaceColor: Theme.surface
                 plateauColor: Theme.buttonPlateau
                 plateauHoverColor: Theme.buttonPlateauHover
                 bevelColor: Theme.buttonBevel
@@ -196,7 +194,6 @@ Item {
                 accentColor: Theme.accent
                 accentHoverColor: Theme.accentHover
                 accentBevelColor: Theme.accentBevel
-                shadowToAlpha: true
                 onClicked: {
                     if (panel.vm)
                         panel.vm.resetTuning();
@@ -204,18 +201,19 @@ Item {
             }
         }
 
-        // ---- no helper: the one sentence that says why -----------------------------------------------
+        // ---- nothing to tune: the one sentence that says why -----------------------------------------
         PanelCard {
             id: absent
             objectName: "tuningAbsent"
             look: panel.look
             width: column.width
-            visible: !panel.cpu.present
+            visible: !panel.cpu.present || !(panel.behaviourOffered || panel.limitsOffered)
             height: visible ? implicitHeight : 0
             Text {
                 width: parent.width
                 visible: absent.visible
-                text: panel.vm && panel.vm.caption && panel.vm.caption.cpu ? panel.vm.caption.cpu : "Power control is unavailable"
+                text: panel.cpu.present ? "power-profiles-daemon switches the profile, and has nothing to tune. Turbo, the governor and the power limits come with silicon's own helper."
+                    : panel.vm && panel.vm.caption && panel.vm.caption.cpu ? panel.vm.caption.cpu : "Power control is unavailable"
                 textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
                 color: Theme.textMuted
@@ -421,7 +419,7 @@ Item {
                     + "as it likes. Lower than the firmware's own\n"
                     + "value only, and never above PL2."
                 unit: "W"
-                from: panel.capsOffered ? panel.cpu.capFloorW : 0
+                from: panel.capsOffered ? panel.cpu.capFloorW.pl1 : 0
                 to: panel.capsOffered ? panel.cpu.capCeilW.pl1 : 100
                 hostValue: panel.pl1Shown
                 highWall: panel.pl2Shown
@@ -440,7 +438,7 @@ Item {
                     + "Lower than the firmware's own value only,\n"
                     + "and never below PL1."
                 unit: "W"
-                from: panel.capsOffered ? panel.cpu.capFloorW : 0
+                from: panel.capsOffered ? panel.cpu.capFloorW.pl2 : 0
                 to: panel.capsOffered ? panel.cpu.capCeilW.pl2 : 100
                 hostValue: panel.pl2Shown
                 lowWall: panel.pl1Shown

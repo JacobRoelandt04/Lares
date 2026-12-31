@@ -11,6 +11,7 @@ import "../../common/board"
 BoardLayerBase {
     id: fx
 
+    property bool solo: false            // the board without a graphics card (SoloGeometry.js): its own shader, the same uniforms
     // motion
     property real pkgTurn: 0          // rad: the CPU package's turn
     property real pkgLift: 0          // mm
@@ -36,7 +37,7 @@ BoardLayerBase {
     // The vertex stage is Qt's own, written out (silicon_board.vert): a pack with a 300 es variant for BOTH stages is what links this effect at GLSL ES 3.00 on an
     // OpenGL ES context (dGPU-only mode); with Qt's built-in vertex shader it linked at 1.00 and the board drew nothing.
     vertexShader: Qt.resolvedUrl("../shaders/silicon_board.vert.qsb")
-    fragmentShader: Qt.resolvedUrl("../shaders/silicon_board.frag.qsb")
+    fragmentShader: Qt.resolvedUrl("../shaders/silicon_" + (fx.solo ? "solo_" : "") + "board.frag.qsb")
     property vector4d motion: Qt.vector4d(fx.pkgTurn, fx.hdmiIn, fx.pkgLift, 0)
     property vector4d parts: Qt.vector4d(fx.cardLift, fx.cardDissolve, fx.plugIn, fx.lever)
     property vector4d lockP: Qt.vector4d(fx.lockBar, fx.lockShackle, fx.lockDim, fx.lockAlpha)
@@ -58,14 +59,6 @@ BoardLayerBase {
         mipmap: true
     }
 
-    // the board-space silkscreen mask (tools/silicon/make_silkscreen.py), a hidden child: an item
-    // built with no window of its own crashes quickshell, so it is not a free-standing property value
-    property var silk: silkImage
-    Image {
-        id: silkImage
-        source: Qt.resolvedUrl("../assets/silkscreen.png")
-        visible: false
-        smooth: true
-        mipmap: true
-    }
+    // the board-space silkscreen mask with this machine's names on it: SilkPrint's `silk`, one for all the layers of a scene
+    required property var silk
 }

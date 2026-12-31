@@ -154,11 +154,13 @@ Item {
         { id: "mock:small", family: "mock", sizeBytes: 2147483648, quant: "Q4_K_M",
           paramSize: "3.1B", ctx: 32768, digest: "mock-small-0001", ple: false,
           arch: "mock", moe: false, expertCount: 0, expertUsed: 0,
+          base: "", maker: "", license: "", languages: [],
           caps: { vision: false, tools: false, thinking: false, audio: false },
           loaded: true, sizeVram: 2147483648 },
         { id: "mock:medium", family: "mock", sizeBytes: 9608350718, quant: "Q4_K_M",
           paramSize: "8.0B", ctx: 131072, digest: "mock-medium-0001", ple: false,
           arch: "mock", moe: false, expertCount: 0, expertUsed: 0,
+          base: "Mock 3 8B Base", maker: "Stand-in Labs", license: "apache-2.0", languages: ["en", "de", "fr"],
           caps: { vision: true, tools: true, thinking: true, audio: false },
           loaded: false, sizeVram: 0 },
         // ONE OF THE THREE IS A MIXTURE. Without it the MoE cell would be
@@ -169,6 +171,7 @@ Item {
         { id: "mock:large", family: "mock", sizeBytes: 19868981791, quant: "Q4_K_M",
           paramSize: "31.3B", ctx: 262144, digest: "mock-large-0001", ple: false,
           arch: "mock-moe", moe: true, expertCount: 64, expertUsed: 4,
+          base: "Mock 3 31B", maker: "Mock", license: "mit", languages: [],
           caps: { vision: true, tools: true, thinking: true, audio: true },
           loaded: false, sizeVram: 0 }
     ]

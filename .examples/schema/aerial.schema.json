@@ -11,14 +11,14 @@
    "type": "boolean",
    "default": true,
    "x-wants": "true or false",
-   "description": "Raise the ProtonVPN tunnel by itself when you join a Public (not marked Trusted) network. It waits for a login page\n(the NET pad) and rises once the network passes. Every new network is Public until you mark it Trusted.\n\nTakes true or false. Default: true."
+   "description": "Raise a VPN tunnel by itself when you join a Public (not marked Trusted) network. It waits for a login page\n(the NET pad) and rises once the network passes. Every new network is Public until you mark it Trusted.\n\nTakes true or false. Default: true."
   },
   "autoTunnelTo": {
    "type": "string",
-   "pattern": "^(fastest|[A-Z]{2})$",
+   "pattern": "^(fastest|[A-Z]{2}|vpn:.+)$",
    "default": "fastest",
-   "x-wants": "a text like fastest or BE",
-   "description": "Where that tunnel goes: \"fastest\", or a country by its two-letter code (\"BE\").\n\nTakes a text like fastest or BE. Default: \"fastest\"."
+   "x-wants": "a text like fastest, BE or vpn:Office",
+   "description": "Where that tunnel goes: \"fastest\" or a country by its two-letter code (\"BE\"), both ProtonVPN's, or a VPN saved in\nNetworkManager by its name there (\"vpn:Office\"). One of those is never raised by itself unless it is named here.\n\nTakes a text like fastest, BE or vpn:Office. Default: \"fastest\"."
   },
   "autoTunnelOn": {
    "enum": [
@@ -52,7 +52,7 @@
    "maximum": 3600,
    "default": 180,
    "x-wants": "a whole number 10 .. 3600",
-   "description": "How long the laptop is visible to other Bluetooth devices (the beacon LED), seconds, 10..3600.\n\nTakes a whole number 10 .. 3600. Default: 180."
+   "description": "How long this computer is visible to other Bluetooth devices (the beacon LED), seconds, 10..3600.\n\nTakes a whole number 10 .. 3600. Default: 180."
   },
   "speedTest": {
    "type": "object",
@@ -109,6 +109,61 @@
     }
    },
    "description": "The figures on the bar's network half: whether they come at all, and from how many megabits a second (they stay until half of it).\nWith \"traffic\": false the traffic is not read at all while the popup is shut. 1 .. 999."
+  },
+  "trafficExclude": {
+   "type": "array",
+   "items": {
+    "anyOf": [
+     {
+      "type": "string",
+      "pattern": "\\S",
+      "x-wants": "a text like a process name"
+     },
+     {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "process": {
+        "type": "string",
+        "pattern": "\\S",
+        "x-wants": "a text like sunshine"
+       },
+       "cmd": {
+        "type": "string",
+        "pattern": "\\S",
+        "x-wants": "a text like fluxcast"
+       },
+       "dest": {
+        "type": "string",
+        "pattern": "^(lan|[0-9a-fA-F:.]+(/[0-9]{1,3})?)$",
+        "x-wants": "a text like lan, 192.168.0.50 or 192.168.0.0/24"
+       },
+       "port": {
+        "anyOf": [
+         {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "x-wants": "a whole number 1 .. 65535"
+         },
+         {
+          "type": "string",
+          "pattern": "^[0-9]{1,5}-[0-9]{1,5}$",
+          "x-wants": "a text like 47998-48000"
+         }
+        ],
+        "x-wants": "a whole number 1 .. 65535, or a text like 47998-48000"
+       }
+      },
+      "x-wants": "an object"
+     }
+    ],
+    "x-wants": "a text like a process name, or an object"
+   },
+   "maxItems": 64,
+   "default": [],
+   "x-wants": "a list of values (a text like a process name, or an object)",
+   "description": "Traffic that does not count in the live rates (the bar, the popup) and in the data use per network. The system monitor still shows all of it.\nAn entry is a program's name, or an object that must match in every key it has:\n  \"process\"  the program's, its file's or its script's name (any case)\n  \"cmd\"      a piece of the whole command line (any case)\n  \"dest\"     the other end: \"lan\" (private, link-local or multicast), an address, or a range of them (\"192.168.0.0/24\")\n  \"port\"     a local or remote port, or a range (\"47998-48000\")\nIt needs the system monitor's collector (`lares setup R8`); without it the list is not used. [] (the default): everything counts.\nTo leave out what is sent to a TV or a speaker in the house, take from these (what a browser downloads still counts):\n  \"sunshine\",                                                                 Moonlight\n  \"lares-cast\", \"fluxcast\", \"gnome-network-displays\", \"miracle-wfdctl\",       Miracast\n  \"pipewire\", \"uxplay\", \"shairport-sync\", \"owntone\",                          AirPlay\n  \"catt\", \"mkchromecast\", \"go-chromecast\", \"minidlnad\", \"rygel\", \"gerbera\",   Chromecast, DLNA\n  { \"process\": \"chromium\", \"dest\": \"lan\" }, { \"process\": \"chrome\", \"dest\": \"lan\" }, { \"process\": \"brave\", \"dest\": \"lan\" },\n  { \"process\": \"vivaldi-bin\", \"dest\": \"lan\" }, { \"process\": \"vlc\", \"dest\": \"lan\" }, { \"process\": \"ffmpeg\", \"dest\": \"lan\" },\n  { \"process\": \"gst-launch-1.0\", \"dest\": \"lan\" }\n\nTakes a list of values (a text like a process name, or an object). Default: []."
   },
   "btLow": {
    "type": "array",

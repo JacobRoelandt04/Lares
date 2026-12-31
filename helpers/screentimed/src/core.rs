@@ -26,7 +26,8 @@ const FLUSH_SLACK_MS: i64 = 1000;
 #[derive(Clone, Debug)]
 pub struct Cfg {
     pub day_start_hour: u32,
-    pub week_start: u32,
+    /// 1 = Monday; None: the file does not say (the event loop puts the system's in, `week_start()` is Monday without it).
+    pub week_start: Option<u32>,
     pub session_break_min: u32,
     pub max_backdate_s: u32,
     pub flush_s: u32,
@@ -44,12 +45,12 @@ impl Default for Cfg {
     fn default() -> Cfg {
         Cfg {
             day_start_hour: 4,
-            week_start: 1,
+            week_start: None,
             session_break_min: 5,
             max_backdate_s: 900,
             flush_s: 300,
             check_s: 60,
-            digest: true,
+            digest: false,
             aliases: BTreeMap::new(),
             names: BTreeMap::new(),
             ignore: Vec::new(),
@@ -76,7 +77,7 @@ impl Cfg {
             c.day_start_hour = n as u32;
         }
         if let Some(n) = num("weekStart", 1, 7) {
-            c.week_start = n as u32;
+            c.week_start = Some(n as u32);
         }
         if let Some(n) = num("sessionBreakMin", 0, 24 * 60) {
             c.session_break_min = n as u32;
@@ -113,6 +114,10 @@ impl Cfg {
             c.ignore = a;
         }
         c
+    }
+
+    pub fn week_start(&self) -> u32 {
+        self.week_start.unwrap_or(1)
     }
 
     fn break_ms(&self) -> i64 {
@@ -912,7 +917,7 @@ impl Core {
         }
         out.push(Output::ArmTick(true));
         self.last_flush_mono = self.mono;
-        let week = week_start_of(self.date_of(now), self.cfg.week_start);
+        let week = week_start_of(self.date_of(now), self.cfg.week_start());
         if self.digest_week != Some(week) {
             self.digest_week = Some(week);
             if self.cfg.digest {

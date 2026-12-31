@@ -70,13 +70,13 @@ import "ReelItems.js" as ReelItems
 // moving a module to another zone changes those three; nothing is rebuilt.
 //
 // THE OUTLETS. Notes and the LLM are opened by buttons in the top bar and come out of the LEFT bar, near its
-// top (an OutletAnchor each); the launcher and the clipboard come out of the BOTTOM bar's middle (keys only);
+// top (`outletOf`); the launcher and the clipboard come out of the BOTTOM bar's middle (keys only);
 // the OSD out of the RIGHT bar's middle; the toasts hang from the top bar's right end.
 //
 // THE FIRST FRAME (ShellScreen, which holds the window's content out of sight until it may be shown): `presented` is the host's word that
 // this frame is on screen -- a frame showing it has been swapped (a mockup's frame is from the start). Until then nothing here MOVES: the island lengths snap, the eye snaps, the
 // title swaps, the lock's popup is not asked for -- so the first frame anyone sees is the bar at rest, not the middle of its arrival.
-// `whole` is what the frame waits for of its own: its size, the window title's first read, Hyprland's joint, and the padlock's engage
+// `whole` is what the frame waits for of its own: its size, the window title's first read, Hyprland's joint and scale, and the padlock's engage
 // played out (a lock heard at the start shuts it on its own clock); the host adds the lock's first word and a few frames.
 //
 // THE BARS TOGGLE (Super+F2, services.barsShown): every bar eases to NOTHING (a bar with no area is no body of
@@ -108,6 +108,7 @@ Item {
 
     readonly property alias engine: gooeyEngine
     readonly property alias workspaces: workspacesModule
+    readonly property alias specialMark: markItem
     // The owners by key (CONTRACT section 2): what the services' glue reads.
     readonly property var owners: ({
             clock: clockOwner, stocks: stocksOwner, silicon: siliconOwner, bridge: bridgeOwner, panorama: panoramaOwner, notes: notesOwner,
@@ -135,7 +136,9 @@ Item {
     readonly property bool ready: frame.width > 0 && frame.height > 0
     // THE FIRST FRAME (header): on screen (the host's word), and what this frame waits for before it may be.
     property bool presented: true
-    readonly property bool whole: frame.ready && titleButton.ready && (!joint.live || joint.read)
+    // (Nobody asks Hyprland for the scale in a mock shell: it draws at 1.)
+    readonly property bool whole: frame.ready && titleButton.ready
+        && (!joint.live || (joint.read && (!frame.services.focus.live || ShellScale.known(frame.screenName))))
         && !(powerReel.flourishes && powerReel.flourishes.lock.playing)
     readonly property var cfg: frame.services.shellConfig.config
     readonly property bool continuous: frame.cfg.topMode === "continuous"
@@ -168,7 +171,8 @@ Item {
             notes: notesButton.implicitWidth, llm: llmButton.implicitWidth, windowtray: titleButton.wantedWidth,
             weather: weatherButton.implicitWidth, stocks: stocksButton.implicitWidth,
             player: playerButton.implicitWidth, volume: volumeParity.implicitWidth, aerial: aerialOwner.implicitWidth,
-            bridge: bridgeButton.implicitWidth, panorama: panoramaButton.implicitWidth, silicon: siliconButton.implicitWidth, update: updateOwner.implicitWidth, notifications: bell.implicitWidth
+            bridge: bridgeButton.implicitWidth, panorama: panoramaButton.implicitWidth, silicon: siliconButton.implicitWidth, update: updateOwner.implicitWidth, notifications: bell.implicitWidth,
+            mark: frame._special !== "" ? markItem.implicitWidth : 0
         })
     // THE ISLAND LENGTHS, ON ONE CLOCK: the island follows the title's length with a simple ease that stays snappy.
     // `lengthsTarget` is what the layout says the
@@ -248,23 +252,15 @@ Item {
     // id -> { x, width } over the three zones.
     readonly property var placed: {
         const out = {};
+        // the special workspace's mark has the room the lengths' clock has given it by now
+        const widths = Object.assign({}, frame.widths, { mark: frame.lengths.mark || 0 });
         for (const z of Layout.ZONES) {
-            const list = Layout.place(frame.cfg.zones[z], frame.widths, frame.lengths[z],
+            const list = Layout.place(frame.cfg.zones[z], widths, frame.lengths[z],
                                       { cfg: frame.cfg, flex: Layout.FLEX[z] });
             for (const p of list)
                 out[p.id] = p;
         }
         return out;
-    }
-    // A colour of the shell's edge as lares.jsonc says it (ShellLayout.colourOf): null is `fallback` (the theme's), "#..." itself,
-    // a Theme token's name that token -- read here, so the binding follows a theme switch. A name that is no colour is `fallback`.
-    function edgeColour(spec: var, fallback: color): color {
-        if (spec === null || spec === undefined)
-            return fallback;
-        if (String(spec).charAt(0) === "#")
-            return spec;
-        const v = Theme[spec]; // qmllint disable missing-property
-        return v !== undefined && String(v).charAt(0) === "#" ? v : fallback;
     }
 
     function spec(barId: string): var {
@@ -274,11 +270,20 @@ Item {
         return null;
     }
     // A module that is switched off (lares.jsonc `modules`) is in no zone: its slot is not shown, its owner has no service and opens nothing.
+    // Silicon's slot stays for the battery alone (ShellServices.plainBattery).
     function moduleOn(id: string): bool {
         return frame.services.moduleOn(id);
     }
+    function slotShown(id: string): bool {
+        return (frame.moduleOn(id) || (id === "silicon" && frame.services.plainBattery)) && !frame.hides(id);
+    }
+    // A module without its icon (lares.jsonc `hidden`): on, its slot not shown and of no width in its island, and standing where the icon would
+    // have stood, so its popup hangs from there.
+    function hides(id: string): bool {
+        return frame.cfg.hidden.indexOf(id) >= 0;
+    }
     function zoneOf(id: string): string {
-        return Layout.zoneOf(frame.cfg, id) || "left";
+        return Layout.zoneOf(frame.cfg, id) || Layout.seamOf(frame.cfg, id, frame.placed).zone;
     }
     function barOf(id: string): var {
         if (frame.continuous)
@@ -295,18 +300,25 @@ Item {
     }
     function xOf(id: string): real {
         const p = frame.placed[id];
-        return p ? p.x : 0;
+        return p ? p.x : frame.hides(id) ? Layout.seamOf(frame.cfg, id, frame.placed).x - frame.wOf(id) / 2 : 0;
     }
     function wOf(id: string): real {
         const p = frame.placed[id];
-        return p ? p.width : 0;
+        return p ? p.width : frame.hides(id) ? Layout.widthOf(id, frame.widths, frame.cfg) : 0;
     }
 
     // ---- the bars toggle --------------------------------------------------------------------------
     // The bars that are UP: the asked state, or up for the lock (ShellServices.barsUp).
     readonly property bool barsShown: frame.services.barsUp
-    // This screen's focused window is fullscreen (the shell's one FocusedScreen): what makes a popup float and a toast a pill.
-    readonly property bool fullscreenHere: frame.services.focus.name === frame.screenName && frame.services.focus.fullscreen
+    // This screen shows a fullscreen window (the shell's one FocusedScreen), the focus on it or on another screen.
+    readonly property bool fullscreenHere: frame.screenName !== "" && frame.services.focus.fullscreenOn(frame.screenName)
+    // ... and the compositor has said so to a question, not only by its event, which a maximized window sends too.
+    readonly property bool fullscreenSure: frame.covered && frame.services.focus.fullscreenReadOn(frame.screenName)
+    // ... AND THE SHELL IS UNDER IT: what makes a popup float and a toast a pill, and what makes everything else of this window INERT -- nobody
+    // sees it, so it takes no pointer (ShellScreen's mask), no keyboard and no Escape. It is not closed: it is there again when the fullscreen
+    // ends. Only what is drawn over that window is for the user: a floating popup, the toasts', the OSD's and the password's pills.
+    // While the session is locked the shell is over the lock, and the lock over that window: the bars and the lock's popup are as at any lock.
+    readonly property bool covered: frame.fullscreenHere && !frame.services.lock.locked
     // The bars are away for TWO reasons, on two clocks that meet in `hideT`:
     //  - the toggle (`toggleT`): eased out and in over 260 ms, what Super+F2 does;
     //  - a popup that FLOATS over a fullscreen window (`floatT`, GooeyEngine: THE FLOATING POPUP): ShellScreen raises its window to the Overlay
@@ -330,18 +342,33 @@ Item {
     // calls the window unexposed and the NEXT open would have to remap it (ShellScreen, OVER A FULLSCREEN WINDOW). So once a popup has floated
     // the window stays on Overlay, empty and frozen, for the rest of this fullscreen, and opens again at the speed of a normal open.
     property bool _floatedHere: false
-    readonly property bool floatParked: frame._floatedHere && frame.fullscreenHere && !frame.services.lock.locked
+    readonly property bool floatParked: frame._floatedHere && frame.covered
     readonly property bool floatRaised: gooeyEngine.floatOverlay || frame.floatParked
+    // The window's own level, which is not the bars': up from the first float, from a lock over the fullscreen window (Hyprland hides a Top surface
+    // under a fullscreen window over the lock too) or from ShellScreen's `holdUp()`, to the end of the fullscreen, whatever comes in between.
+    // Coming down under a fullscreen window would put it ABOVE that window (ShellScreen, UP AND EMPTY).
+    property bool _upHere: false
+    readonly property bool _lockedOver: frame.fullscreenHere && frame.services.lock.locked
+    on_LockedOverChanged: {
+        if (frame._lockedOver)
+            frame.holdUp();
+    }
+    readonly property bool windowUp: gooeyEngine.floatOverlay || (frame._upHere && frame.fullscreenHere)
+    function holdUp(): void {
+        frame._upHere = true;
+    }
     readonly property bool floatHold: frame.floatRaised || frame._lowering
     property real floatT: 0
     onFullscreenHereChanged: {
-        if (!frame.fullscreenHere)
+        if (!frame.fullscreenHere) {
             frame._floatedHere = false;
+            frame._upHere = false;
+        }
     }
-    // The window asks to be up before anything has floated (ShellScreen: a frame in the air as the cover came), and takes that back.
-    function parkFloat(on) {
-        if (!gooeyEngine.floatOverlay)
-            frame._floatedHere = on;
+    // The popup that is under the window now lets go of the keyboard, and does not take it back by itself when the fullscreen ends.
+    onFullscreenSureChanged: {
+        if (frame.fullscreenSure && gooeyEngine.popupCovered)
+            gooeyEngine.releaseKeys(false);
     }
     onFloatHoldChanged: {
         if (frame.floatHold) {
@@ -365,6 +392,7 @@ Item {
         function onFloatOverlayChanged() {
             // (only a fullscreen keeps the window up after the popup: with the bars hidden over ordinary windows it goes down again)
             frame._floatedHere = gooeyEngine.floatOverlay || (frame._floatedHere && frame.fullscreenHere);
+            frame._upHere = gooeyEngine.floatOverlay || (frame._upHere && frame.fullscreenHere);
         }
     }
     Connections {
@@ -437,6 +465,14 @@ Item {
         const shown = frame.services.workspacesConfig.settings.shown;
         return frame._workspacesOwn ? Layout.workspacesKept(shown, frame._workspaceList, frame.screenName) : shown;
     }
+    // ... and the special workspace that has the mark past the dots (`special`): the one shown here, else the last shown ("" none, or no mark).
+    readonly property string _special: {
+        const focus = frame.services.focus;
+        if (!frame.services.workspacesConfig.settings.special)
+            return "";
+        const own = frame._workspacesOwn ? focus.specials.filter(w => w.monitor === frame.screenName) : focus.specials;
+        return focus.specialOn(frame.screenName) || (own.length > 0 ? own[0].name : "");
+    }
     Connections {
         target: frame.services.themeControl
         function onRepaintHeldChanged() {
@@ -487,8 +523,9 @@ Item {
     // ESCAPE is wanted while a popup is open on this screen -- ANY popup, however its keys stand. A bind dropped once the popup
     // let go of its keys (`keysReleased`: a window opened or took the focus, or the popup was restored from under a joiner) would leave
     // Escape with the window -- and a popup that is still on screen but cannot be closed by the key the user reaches for. The first Escape
-    // with a popup open is the popup's, even when the user is typing in a window; only the lock (its own process reads its keys) is not.
-    readonly property bool escapeWanted: gooeyEngine.popupOpen && !frame.services.lock.locked
+    // with a popup open is the popup's, even when the user is typing in a window; only the lock (its own process reads its keys) is not --
+    // and a popup under a fullscreen window: nobody sees it, the Escape is that window's (ShellServices.escapeWanted has the other screens').
+    readonly property bool escapeWanted: gooeyEngine.popupOpen && !gooeyEngine.popupCovered && !frame.services.lock.locked
     function pressEscape(): bool {
         return gooeyEngine.pressEscape();
     }
@@ -557,8 +594,8 @@ Item {
         // Escape with a detail open: the detail first, or the popup and its detail at once (lares.jsonc `escape`)
         escapeDetailFirst: frame.services.shellConfig.escapeDetailFirst
         clickAwayIds: frame.services.shellConfig.clickAwayText === "" ? [] : frame.services.shellConfig.clickAwayText.split(" ")
-        // THE FLOATING POPUP's rule: this screen's focused window is fullscreen, or the bars are hidden (read when a popup opens)
-        fullscreenHere: frame.fullscreenHere
+        // THE FLOATING POPUP's rule: this screen shows a fullscreen window, or the bars are hidden (read when a popup opens)
+        fullscreenHere: frame.covered
         barsHidden: !frame.barsShown
         floatHomeWaitMs: frame.floatLowerMs
         floatGap: 12 * ShellScale.pillRatio(frame.screenName, "toast")
@@ -567,16 +604,16 @@ Item {
         // the joints' radius (above), in this frame's px: the circle on the glass is Hyprland's, whatever the scale and the ratios
         blendRadius: frame.jointRadius
         surfaceColor: Theme.surface
-        // THE SHELL'S EDGE: lares.jsonc's `shadow` and `border` (ShellLayout.js), read hot with the rest. Both ease out with the bars
-        // toggle's own clock (hideT): bars hidden to a few px must not cast a band of shadow along the screen's edges.
-        shadowReach: frame.cfg.shadow.reach
-        shadowStrength: frame.cfg.shadow.strength * (1 - frame.hideT)
-        shadowSpread: frame.cfg.shadow.spread
-        shadowSoftness: frame.cfg.shadow.softness
-        shadowColor: frame.edgeColour(frame.cfg.shadow.color, Theme.shellShadow)
+        // THE SHELL'S EDGE: lares.jsonc's `shadow` and `border` (ShellLayout.js), by ShellEdge, which the plates that float outside the field read too. The bars take theirs along when they go.
+        barsAway: frame.hideT
+        shadowReach: ShellEdge.reach
+        shadowStrength: ShellEdge.strength
+        shadowSpread: ShellEdge.spread
+        shadowSoftness: ShellEdge.softness
+        shadowColor: ShellEdge.shadowColor
         shadowBlend: frame.cfg.shadow.blend !== null ? frame.cfg.shadow.blend : 20
-        borderWidth: frame.cfg.border.width * (1 - frame.hideT)
-        borderColor: frame.edgeColour(frame.cfg.border.color, Theme.shellBorder)
+        borderWidth: ShellEdge.ring
+        borderColor: ShellEdge.ringColor
         barsList: frame.continuous ? [topBar, rightBar, bottomBar, leftBar] : [topL, topC, topR, rightBar, bottomBar, leftBar]
 
         // the main bar: three islands, or one bar across (each present only in its mode)
@@ -679,36 +716,13 @@ Item {
             reserve: 0
             inputMask: !!s && s.inputMask && frame.hideT < 0.5
         }
-        // Where notes and the LLM open (lares.jsonc `outlets`): a point of the bar each names.
-        OutletAnchor {
-            id: notesAnchor
-            bar: frame.outletItem("notes")
-            parent: notesAnchor.bar
-            along: frame.outletAlong("notes")
-        }
-        OutletAnchor {
-            id: llmAnchor
-            bar: frame.outletItem("llm")
-            parent: llmAnchor.bar
-            along: frame.outletAlong("llm")
-        }
-        OutletAnchor {
-            id: ltopAnchor
-            bar: frame.outletItem("ltop")
-            parent: ltopAnchor.bar
-            along: frame.outletAlong("ltop")
-        }
     }
 
-    function outletAlong(key: string): real {
-        const o = frame.cfg.outlets[key];
-        return o ? o.along : 0;
-    }
-    // The slim bar it names, or null for "top": the popup then hangs from the module's own button.
-    function outletItem(key: string): var {
-        const o = frame.cfg.outlets[key];
-        const b = o ? o.bar : "left";
-        return b === "top" ? null : b === "right" ? rightBar : b === "bottom" ? bottomBar : leftBar;
+    // Where the popup of an owner opens that lares.jsonc `outlets` puts on a slim bar: { bar, along }. Null: from its own button.
+    function outletOf(ownerId: string): var {
+        const o = frame.cfg.outlets[ownerId];
+        const bar = !o ? null : o.bar === "right" ? rightBar : o.bar === "bottom" ? bottomBar : o.bar === "left" ? leftBar : null;
+        return bar ? { bar: bar, along: o.along } : null;
     }
 
     // ---- the rows the modules stand in ---------------------------------------------------------------
@@ -728,7 +742,7 @@ Item {
         // takes the step inside it; the continuous bar has no free end, so every row takes it.
         x: frame.continuous ? (row.zone === "left" ? 0 : row.zone === "centre" ? frame.centre.x * frame.barRatio : frame.width - frame.lengths.right * frame.barRatio) + frame.oledX
                             : (row.zone === "left" ? frame.oledX : 0)
-        y: frame.oledY
+        y: frame.oledY - gooeyEngine.barsOut
         opacity: row.fade
         visible: row.fade > 0.002
     }
@@ -768,7 +782,7 @@ Item {
             return "starting";
         if (!frame.services.barsUp || frame.hideT > 0)
             return "bars away";
-        if (frame.fullscreenHere)
+        if (frame.covered)
             return "fullscreen";
         if (Theme.crossfading)
             return "theme fade";
@@ -822,18 +836,21 @@ Item {
             barId: frame.barIdOf("power")
             ownerId: "power"
             style: sharedReelStyle
-            // power.jsonc "items" and "rest", as they were when the shell started
-            readonly property var ids: frame.services.powerConfig.settings.items
-            items: ReelItems.powerItems(powerReel.ids)
+            // power.jsonc "items" and "rest", as they were when the shell started, without what does nothing here (one string: the same
+            // items again are no change, and the ring stays where it was turned)
+            readonly property string ids: frame.services.powerItems.join() || ReelItems.POWER_REST
+            items: ReelItems.powerItems(powerReel.ids.split(","))
             leftClickActivates: frame.services.powerConfig.settings.leftClickFires
             // The lock's popup is the one thing up while the session is locked: the power reel closes when it comes and
             // opens no more. The idle reel below stays.
             blocked: frame.services.lock.locked
             // snapTo turns nothing and fires nothing
-            Component.onCompleted: {
-                const at = ReelItems.indexOf(powerReel.items, frame.services.powerConfig.settings.rest);
-                powerReel.reel.snapTo(at >= 0 ? at : ReelItems.indexOf(powerReel.items, ReelItems.POWER_REST));
+            function toRest(): void {
+                const items = ReelItems.powerItems(powerReel.ids.split(",")), at = ReelItems.indexOf(items, frame.services.powerConfig.settings.rest);
+                powerReel.reel.snapTo(at >= 0 ? at : ReelItems.indexOf(items, ReelItems.POWER_REST));
             }
+            Component.onCompleted: powerReel.toRest()
+            onIdsChanged: powerReel.toRest()
             onActivated: (index, item) => frame.services.reelActions.firePower(item.id)
             // Every item's flourish (ReelFlourish.js): on a fire from any screen's reel or the lock key (ReelActions.flourished), on
             // the pointer's arrival, and the padlock's on a lock that came by itself (hypridle before a suspend): it shuts while the
@@ -938,7 +955,6 @@ Item {
         id: notesOwner
         host: frame
         anchorItem: notesButton
-        outlet: notesAnchor
         store: frame.services.notes
         openAt: frame.services.notesConfig.settings.openAt
         escapeBack: frame.services.notesConfig.settings.escape === "back"
@@ -970,7 +986,6 @@ Item {
         id: llmOwner
         host: frame
         anchorItem: llmButton
-        outlet: llmAnchor
         llm: frame.services.llm
         fontFamily: frame.fontFamily
         // The prompt a note sent to the chat arrives with, selected (llm.jsonc `notePrompt`; empty = none).
@@ -1033,7 +1048,7 @@ Item {
             renderScale: frame.renderScale * frame.barRatio
             ground: gooeyEngine.surfaceColor
             width: Math.min(titleButton.implicitWidth, parent.width)
-            // while the session is locked: "<first name> is away" with the Arch mark (the lock's greeting name)
+            // while the session is locked: "<first name> is away" with the system's mark (the lock's greeting name)
             locked: frame.services.lock.locked
             lockedName: frame.services.lock.effectiveName
             // ... and since the session began: "New session" (the boot lock; the lock's own fact, which lands before `locked`)
@@ -1101,6 +1116,7 @@ Item {
             id: workspacesModule
             readonly property real k: frame.cfg.workspacesScale
             anchors.fill: parent
+            anchors.rightMargin: frame.lengths.mark || 0
             sizeScale: workspacesModule.k
             trackSeparation: (10 + 5 * workspacesModule.k) / workspacesModule.k
             clockSize: 80 / workspacesModule.k
@@ -1127,6 +1143,14 @@ Item {
             lockMerge: frame.eyeF
             lockSpread: frame.eyeSlotsF
             z: frame.eyeF > 0 ? 2 : 0
+        }
+        SpecialMark {
+            id: markItem
+            x: workspacesModule.width
+            groove: workspacesModule
+            name: frame._special
+            lit: frame._special !== "" && frame.services.focus.specialOn(frame.screenName) === frame._special
+            reveal: (frame.lengths.mark || 0) / markItem.implicitWidth
         }
         // The clock's box: the Workspaces' clock slot, cut to the band between the rails' centre lines once they have come in far enough to touch the
         // figures (`clockBandHalf` under the slot's half height: before that it is the slot itself and nothing is cut), whole pixels. The button keeps its
@@ -1155,7 +1179,7 @@ Item {
                 // only while this screen's bar is on show
                 secondsEnabled: frame.services.clockConfig.settings.seconds !== "never"
                 forceSeconds: frame.services.clockConfig.settings.seconds === "always"
-                secondsTick: frame.barsShown && (!frame.fullscreenHere || frame.services.lock.locked)
+                secondsTick: frame.barsShown && !frame.covered
                 unattended: nobodyThere.isIdle
                 // no input for this long: nobody reads the seconds (ClockBarButton.unattended)
                 readonly property int secondsIdleS: 300
@@ -1324,15 +1348,15 @@ Item {
         moduleId: "player"
         PlayerBarButton {
             id: playerButton
-            player: frame.services.mpd
+            player: frame.services.player
             anchors.verticalCenter: parent.verticalCenter
             // A right click is the module's one quick action, as on its siblings (the theme's mode, the bell's do not disturb,
             // the volume's mute): play / pause, with no popup. It was taken and dropped.
             onClicked: button => {
                 if (button === Qt.LeftButton)
                     playerOwner.toggle();
-                else if (button === Qt.RightButton && frame.services.mpd)
-                    frame.services.mpd.toggle();
+                else if (button === Qt.RightButton && frame.services.player)
+                    frame.services.player.toggle();
             }
         }
     }
@@ -1340,7 +1364,8 @@ Item {
         id: playerOwner
         host: frame
         anchorItem: playerButton
-        player: frame.services.mpd
+        player: frame.services.player
+        choice: frame.services.players
         fontFamily: frame.fontFamily
         // player.jsonc
         openView: frame.services.playerConfig.settings.open.view
@@ -1466,6 +1491,7 @@ Item {
             objectName: "siliconBarButton"
             anchors.verticalCenter: parent.verticalCenter
             fontFamily: frame.fontFamily
+            plain: !frame.moduleOn("silicon")
         }
     }
     SiliconBarOwner {
@@ -1473,6 +1499,7 @@ Item {
         host: frame
         anchorItem: siliconButton
         service: frame.services.silicon
+        batteryReader: frame.services.battery
         fontFamily: frame.fontFamily
     }
 
@@ -1508,10 +1535,10 @@ Item {
         clock: frame.services.notifyClock
         wiki: frame._wikiShow.notifications ? frame.services.wiki : null
         pill: frame.toastPill
-        // The stack is the PILL while the bars are hidden AND while this screen's focused window is fullscreen: the lane hangs from the
+        // The stack is the PILL while the bars are hidden AND while this screen shows a fullscreen window: the lane hangs from the
         // bars, which are on the Top layer under the video, so a critical toast (the one thing the fullscreen hold lets through) would be
         // shown to nobody.
-        barsHidden: !frame.barsShown || frame.fullscreenHere
+        barsHidden: !frame.barsShown || frame.covered
     }
 
     // ---- the launcher and the clipboard: keys only, out of the bottom bar's middle -------------------------------------------------------------------------------------------------------
@@ -1520,7 +1547,6 @@ Item {
     LauncherBarOwner {
         id: launcherOwner
         host: frame
-        bar: bottomBar
         wiki: frame.services.wiki
         tune.wikiTeaser: frame._wikiShow.launcher
         service: frame.services.launcher
@@ -1531,7 +1557,6 @@ Item {
     ClipboardBarOwner {
         id: clipboardOwner
         host: frame
-        bar: bottomBar
         service: frame.services.clipboard
         style: clipStyle
         fontFamily: frame.fontFamily
@@ -1544,7 +1569,6 @@ Item {
     PickerBarOwner {
         id: pickerOwner
         host: frame
-        bar: bottomBar
         service: frame.services.picker
         style: pickerStyle
         fontFamily: frame.fontFamily
@@ -1559,7 +1583,6 @@ Item {
     LtopOwner {
         id: ltopOwner
         host: frame
-        outlet: ltopAnchor
         service: frame.services.ltop
         config: frame.services.ltopConfig.settings
         siliconLink: siliconOwner

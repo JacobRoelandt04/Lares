@@ -53,7 +53,7 @@ fn state_value(s: &Snap, cfg: &Cfg) -> Value {
         "lastFocus": map_i64(&s.last_focus),
         "present": s.present,
         "dropped": s.dropped,
-        "config": {"dayStartHour": cfg.day_start_hour, "weekStart": cfg.week_start, "sessionBreakMin": cfg.session_break_min},
+        "config": {"dayStartHour": cfg.day_start_hour, "weekStart": cfg.week_start(), "sessionBreakMin": cfg.session_break_min},
     })
 }
 
@@ -168,7 +168,7 @@ impl View<'_> {
 
     pub fn week(&self, id: &Value, from: &str) -> String {
         let Some(d) = Date::parse(from) else { return err_reply(id, "baddate") };
-        if d.weekday() != self.cfg.week_start {
+        if d.weekday() != self.cfg.week_start() {
             return err_reply(id, "notweekstart");
         }
         let days: Vec<Value> = (0..7).map(|i| self.daysum(d.add_days(i))).collect();

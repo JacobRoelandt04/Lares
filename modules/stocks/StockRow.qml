@@ -14,9 +14,9 @@ import "data/StocksFormat.js" as F
 //           ASML Holding  12 sh    €17,968.80      +31.2%
 //
 // holding  label / spark / price in its OWN currency / day %
-//          name / shares / value in EUR / total gain %
+//          name / shares / value in the totals' currency / total gain %
 // watch    label / spark / price / day %;  name · exchange
-// closed   label / realised EUR / total gain %;  name · "closed"
+// closed   label / realised / total gain %;  name · "closed"
 // search   symbol / price / day % when Yahoo gave them;  name · exchange · type
 //
 // EXTENDED HOURS. A holding or a watched stock in its pre- or post-market
@@ -122,7 +122,6 @@ Item {
         opacity: row.selF
         visible: opacity > 0
         baseRadius: 8
-        surfaceColor: "transparent"
         bevelColor: Theme.bevel
         shadowColor: Theme.border
         backgroundColor: Theme.panelSunk
@@ -202,7 +201,7 @@ Item {
             if (!d)
                 return "";
             if (row.kind === "closed")
-                return F.signedMoney(row.real ? d.realisedReal : d.realised);
+                return F.signedMoney(row.real ? d.realisedReal : d.realised, d.totalsIn);
             return row._num(d.price) ? F.price(d.price, d.currency || "", d.priceHint) : "";
         }
         color: row.kind === "closed" && row.d ? row._tone(row.real ? row.d.realisedReal : row.d.realised) : Theme.textPrimary
@@ -295,7 +294,7 @@ Item {
         height: row._lineH
         horizontalAlignment: Text.AlignRight
         verticalAlignment: Text.AlignVCenter
-        text: row.d && row._num(row.d.value) ? F.money(row.d.value) : ""
+        text: row.d && row._num(row.d.value) ? F.money(row.d.value, row.d.totalsIn) : ""
         color: Theme.textPrimary
         font.family: row.fontFamily
         font.pixelSize: row.figureSize

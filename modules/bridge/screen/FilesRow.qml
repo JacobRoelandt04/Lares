@@ -33,7 +33,6 @@ Item {
     property string fontFamily: "Inter"
     property BridgeStyle style: BridgeStyle {}
     property Item overlayItem: null
-    property color ground: Theme.listBox
 
     implicitHeight: row.style.fileRowHeight
 
@@ -68,7 +67,6 @@ Item {
         baseWidth: row.width
         baseHeight: row.height
         baseRadius: row.style.boxRadius
-        surfaceColor: row.ground
         backgroundColor: Theme.panelSunk
         bevelColor: Theme.bevel
         shadowColor: Theme.border
@@ -156,7 +154,6 @@ Item {
                 implicitHeight: row.style.smallButtonHeight
                 fontFamily: row.fontFamily
                 fontPixelSize: row.style.noteSize + 1
-                surfaceColor: Theme.panelSunk
                 accent: row._state === "mounted" || row._state === "unmounted"
                 text: row._state === "mounted" ? "Open" : (row._state === "stale" ? "Clean up" : (row._state === "mounting" ? "Mounting" : "Mount"))
                 enabled: !row._busy && (row._state !== "unmounted" || row._can.ok)

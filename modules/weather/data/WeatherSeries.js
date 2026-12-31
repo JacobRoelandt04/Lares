@@ -213,20 +213,20 @@ function isNum(v) {
 // THE DAY GRID IS THE WALL CLOCK, 24 SLOTS: slot i is the hour that reads i:00 on the day's date. A day with 23 or 25
 // hours (the changes) keeps 24 slots: the hour the spring change skips is an empty slot, and the hour the fall change
 // repeats shows its later reading. A slot is never `dateMs + i h`, which on those two days is a slot of the next date
-// (spring) or a label that repeats and an hour that is missing (fall). Dates and clock hours are the model's Brussels
-// rule on the instant (tools/dev/dst_audit_cases.js W2).
+// (spring) or a label that repeats and an hour that is missing (fall). Dates and clock hours are the day's own zone
+// at the instant (tools/dev/dst_audit_cases.js W2).
 function slotOf(day, ms) {
-    if (!day || !isNum(day.dateMs) || !isNum(ms) || WM.dateKey(ms) !== WM.dateKey(day.dateMs))
+    if (!day || !isNum(day.dateMs) || !isNum(ms) || WM.dateKey(ms, day.zone) !== WM.dateKey(day.dateMs, day.zone))
         return -1;
-    return WM.localParts(ms).hour;
+    return WM.localParts(ms, day.zone).hour;
 }
 
 // The instant of slot i of a day, null for the hour a spring change skips.
 function slotMs(day, i) {
     if (!day || !isNum(day.dateMs))
         return null;
-    const t = WM.parseLocal(WM.dateKey(day.dateMs) + "T" + (i < 10 ? "0" : "") + i + ":00", null);
-    return t !== null && WM.localParts(t).hour === i ? t : null;
+    const t = WM.parseLocal(WM.dateKey(day.dateMs, day.zone) + "T" + (i < 10 ? "0" : "") + i + ":00", null, day.zone);
+    return t !== null && WM.localParts(t, day.zone).hour === i ? t : null;
 }
 
 function hoursOfDay(model, day) {
@@ -276,11 +276,10 @@ function flat(v) {
 }
 
 function labelsOf(day, F) {
-    // The wall-clock hours, whatever the day's length. F.hour reads only the Brussels clock hour of an instant, so a
-    // January instant whose Brussels clock reads i:00 (UTC+1) names slot i on any day, the skipped hour's included.
+    // The wall-clock hours, whatever the day's length: the skipped hour has its label too.
     const out = [];
     for (let i = 0; i < 24; i++)
-        out.push(F.hour(Date.UTC(2021, 0, 15, i - 1)));
+        out.push(F.hourOfDay(i));
     return out;
 }
 

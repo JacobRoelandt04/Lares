@@ -37,20 +37,20 @@ import "../theme"
 // choices and text belong in a param list, beside the numbers of the same
 // component, never in a colour one). An entry's `val` is the mockup's
 // default for `prop` on the list's target: pushed in on load, restored by
-// Reset, compared against for the * marks, and rewritten by "Save to mockup".
+// Reset, compared against for the * marks -- until a Save: the kept value
+// takes its place in the running mockup, and never in this file.
 //
-// SAVE WRITES THE MODULE TOO (round 1 of the shell assembly). A row's value is
-// the module's setting: Save finds, with tools/dev/mockup_promote.py, where the
-// module ships that default and writes it there (the module's own declaration,
-// or -- for a component other modules share -- the module's own use of it), then
-// commits exactly those files through tools/shell/lares. `plan` holds what the
-// script said of each row at load ({"list.prop": {status, reason, mode, where,
+// A ROW'S VALUE IS THE MODULE'S SETTING. Save keeps it beside the user's config,
+// and a deploy lays it over the shell's copy where the module ships that default
+// (the module's own declaration, or -- for a component other modules share --
+// the module's own use of it): MockupStore. `plan` holds what
+// tools/dev/mockup_promote.py said of each row at load ({"list.prop": {status, reason, mode, where,
 // shared, sharedWhere}}), and `sharedPick` the rows whose per-row switch asks for
 // the SHARED component's own default instead (every module that uses it follows).
 //
 // A list named in `fileBacked` ({listId: "<file>"}) keeps its values in a file
 // of the module's own (a config the mockup writes as its rows move): its `val:`
-// is the code's default, so Save to mockup leaves it out -- a saved val would
+// is the code's default, so Save leaves it out -- a saved value would
 // either be overridden by the file at the next launch or override it -- and its
 // * says "the file sets its own value". It stays in Reset and in the profiles.
 //
@@ -135,11 +135,11 @@ QtObject {
         if (!p || reg.isThemed(id) || reg.isFileBacked(id))
             return "";
         if (p.status === "write")
-            return "\nSave writes it to the module: " + (p.where || "") + (p.mode ? " (" + p.mode + ")" : "") + ".";
+            return "\nIn the shell this is " + (p.where || "") + (p.mode ? " (" + p.mode + ")" : "") + ", which has another value now.";
         if (p.status === "same")
-            return "\nThe module ships this value now; a change is written to the module by Save.";
+            return "\nThe shell takes it when you Save.";
         if (p.status === "refuse")
-            return "\nSave keeps this in the mockup only; the module is not written: " + p.reason + ".";
+            return "\nSave keeps it, and only this mockup shows it: " + p.reason + ".";
         return "\nNot a module setting: " + p.reason + ".";
     }
     // The shared switch's explanation, for a row that has one.
@@ -147,8 +147,8 @@ QtObject {
         const p = reg.rowPlan(id, e);
         if (!p || p.shared !== true)
             return "";
-        return "\nA component other modules use too: by default Save writes the value at THIS module's use of it, "
-             + "and leaves the component alone. The switch writes the component's own default instead ("
+        return "\nA component other modules use too: the value is normally for THIS module's use of it. The switch "
+             + "makes it the component's own default ("
              + (p.sharedWhere || "its declaration") + "), which every module that uses it then follows.";
     }
 
@@ -199,7 +199,7 @@ QtObject {
     function isFileBacked(id) {
         return Object.prototype.hasOwnProperty.call(reg.fileBacked, id);
     }
-    // The lists "Save to mockup" writes: neither the theme's nor a file's.
+    // The lists Save keeps: neither the theme's nor a file's.
     function savedIds() {
         return reg.listIds.filter(id => !reg.isThemed(id) && !reg.isFileBacked(id));
     }
@@ -375,8 +375,8 @@ QtObject {
         // A themed row is NEVER modified, and comparing it against `val` was
         // wrong in both directions. `val` is the light shipped default, so in
         // dark mode every themed row read as modified: thirty stars, a banner
-        // claiming thirty values differ, and a "Save to mockup" offering to
-        // write dark hexes into the light defaults. And there is nothing for
+        // claiming thirty values differ, and a Save offering to keep dark
+        // hexes for the light defaults. And there is nothing for
         // the mark to mean anyway -- setToken writes the theme file as you
         // drag, so the row and its file are never out of step. The theme file
         // is the thing under version control; that is what says it changed.
@@ -460,13 +460,12 @@ QtObject {
         return "\nRight-click the label to reset it to " + shown + ".";
     }
     // What a row of a file-backed list appends to its tip: where its value
-    // really lives, and so why Save to mockup leaves it out.
+    // really lives, and so why Save leaves it out.
     function fileNote(id) {
         if (!reg.isFileBacked(id))
             return "";
         return "\nKept in " + reg.fileBacked[id] + ", which the mockup writes as you move this -- not in"
-             + " the mockup's val:, which is the code's default. So Save to mockup leaves it out, and a *"
-             + " here says the file sets a value of its own.";
+             + " with your looks. So Save leaves it out, and a * here says the file sets a value of its own.";
     }
     // Could the target's own binding BE `tok`? It shows that token's colour
     // now, and no token showing the same colour now parts from it in the
@@ -677,17 +676,20 @@ QtObject {
             return false;
         return reg._assign(id, e, v);
     }
-    // Makes a {listId: {prop: value}} set the in-memory defaults, after the
-    // file has been rewritten with those same values.
+    // The rows whose switch was on when they were kept.
+    function pickShared(keys) {
+        const next = {};
+        for (const k of keys)
+            next[k] = true;
+        reg.sharedPick = next;
+    }
+    // Makes a {listId: {prop: value}} set what is saved: what the * marks and
+    // Reset compare against.
     function adoptDefaults(obj) {
-        const next = Object.assign({}, reg.sharedPick);
         for (const id in obj)
             for (const e of reg.entries(id))
-                if (obj[id][e.prop] !== undefined) {
+                if (obj[id][e.prop] !== undefined)
                     e.val = obj[id][e.prop];
-                    delete next[id + "." + e.prop];     // the pick was for this Save
-                }
-        reg.sharedPick = next;
         reg.defaultsRev++;
     }
 }

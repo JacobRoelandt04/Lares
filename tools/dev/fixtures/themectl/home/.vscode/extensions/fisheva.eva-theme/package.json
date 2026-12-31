@@ -1,0 +1,5 @@
+{
+  "name": "eva-theme",
+  "publisher": "fisheva",
+  "contributes": { "themes": [{ "label": "Eva Light Bold", "uiTheme": "vs" }, { "label": "Eva Dark Bold", "uiTheme": "vs-dark" }] }
+}

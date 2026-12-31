@@ -21,7 +21,7 @@ import "modules/bar/llm/components"
 // (modules/common/mockup/, contract in docs/contracts/mockup_framework.md). The
 // framework owns the window: the stage on the left that follows the popup's
 // implicit size, and the tabbed control panel on the right with the * marks,
-// Reset, "Save to mockup" and the profiles. This file provides only what is
+// Reset, Save and the profiles. This file provides only what is
 // about the LLM module: the popup and the three things that can drive it, the
 // value lists, and the Run page.
 //
@@ -51,9 +51,6 @@ MockupWindow {
     id: win
 
     moduleId: "llm"
-    // The framework derives the save target from `moduleId` -- and this
-    // file is not test_llm.qml, so it must say where it lives or "Save to
-    // mockup" writes into a file that does not exist (round 16).
     title: "LlmPopup mockup"
     // The popup is 900 px wide with the history out (620 folded); this leaves it room at 1:1.
     width: 1480
@@ -293,7 +290,7 @@ MockupWindow {
         // for Exo 2 on the text you read and write -- prompt, answer,
         // thinking, sent prompt -- and only there.
         bodyFontFamily: "Exo 2"
-        monoFamily: "Consolas"
+        monoFamily: Fonts.mono
         onAttachRequested: win.pickFile()
         onLinkActivated: url => Qt.openUrlExternally(url)
     }
@@ -2797,7 +2794,7 @@ MockupWindow {
             label: "notes tip width",
             prop: "pickerNotesTipWidth",
             group: "Picker",
-            tip: "Width of the model-notes tip that opens to the LEFT of the list. 200 wraps a strength to two lines at 10 px without the tip becoming a column.",
+            tip: "Width of the model-notes tip that opens to the LEFT of the list. At 200 the measured line wraps once at 10 px.",
             val: 200,
             from: 120,
             to: 320,

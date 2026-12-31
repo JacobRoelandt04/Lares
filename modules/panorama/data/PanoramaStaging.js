@@ -26,8 +26,7 @@
 //                                           a cast that MIRRORS has no output (CastKeeper): the display record that stands in for the TV, so
 //                                           the canvas, the detail and the set's key know it. Never a real name (the engine counts from 1)
 //   castStored(outs, doc, ident)            {mirror, quality|null}: the TV's stored setup for the displays there are, before it is one of them
-//   castSetup(doc, plan, ident, autoName, nowS, change)   a copy of `doc` whose setup of the live set (made from the plan when there is none)
-//                                           has `change(spec)` applied to the TV's spec; null when the TV is not in the set
+//   saveCast(doc, outs, ident, label, setupName, nowS, q, mirror)  edit a receiver's setup, including before connection
 // =============================================================================
 
 function copy(o) {
@@ -196,38 +195,57 @@ function withStandIn(outs, ident) {
     if (ident && internal !== "") res.push(castStandIn(ident, internal));
     return res;
 }
-function castStored(outs, doc, ident) {
-    var all = withStandIn(outs, "").filter(function (o) { return o.castId !== ident; });
+function castOutputs(outs, ident) {
+    var all = outs.filter(function (o) { return !M.isCast(o.name); });
     all.push(castStandIn(ident, internalName(all)));
-    var sp = M.resolve(all, doc).specs[CAST_STANDIN];
+    return all;
+}
+function castStored(outs, doc, ident) {
+    var sp = M.resolve(castOutputs(outs, ident), doc).specs[CAST_STANDIN];
     return { mirror: !!sp && sp.mirror !== "", quality: sp && sp.cast ? sp.cast : null };
 }
-function castSetup(doc, plan, ident, autoName, nowS, change) {
+
+// Edit the same setup before and during a cast. The temporary connector is only used to
+// resolve identities. The compositor never sees it. Keep the display attached when it grows.
+function saveCast(doc, outs, ident, label, setupName, nowS, q, mirror) {
+    var all = castOutputs(outs, ident), plan = M.resolve(all, doc);
+    var patch = { enabled: true };
+    if (q) {
+        patch.cast = castQuality(q);
+        if (ident === "cast:moonlight") patch.mode = q.res + "@" + q.fps;
+    }
+    if (typeof mirror === "boolean") patch.mirror = mirror;
+    var edit = stagedFrom(plan);
+    var changed = patchSpec(edit, CAST_STANDIN, patch, all, relationsOf(edit, all));
     var d = copy(doc || {});
     d.v = 1;
     d.displays = d.displays || {};
     d.setups = d.setups || {};
     var st = d.setups[plan.setKey];
     if (!st) {
-        var outs = {};
-        for (var n in plan.specs) {
-            var sp = copy(plan.specs[n]);
-            sp.mirror = sp.mirror !== "";
-            outs[plan.ids[n]] = sp;
-        }
-        st = { name: autoName, custom: false, used: nowS, outputs: outs };
+        st = { name: setupName, custom: false, used: nowS, outputs: {} };
         d.setups[plan.setKey] = st;
     }
+    for (var n in changed.staged) {
+        var id = plan.ids[n], spec = changed.staged[n];
+        if (!st.outputs[id] || id === ident)
+            st.outputs[id] = spec;
+        else if (changed.sizes)
+            st.outputs[id].position = spec.position;
+    }
     if (!st.outputs[ident]) return null;
-    change(st.outputs[ident]);
+    if (!d.displays[ident])
+        d.displays[ident] = { label: label, custom: false, internal: false, port: CAST_STANDIN, placeholder: false };
     return d;
 }
 
 // A cast display's quality: what its setup stored, each missing field from `d` (panorama.jsonc castQuality, a TV not set up yet). The service,
 // its mock and the keeper all ask here.
 var CAST_QUALITY = { res: "1920x1080", fps: 30, bitrate: "8M", audio: true };
+var MOONLIGHT_QUALITY = { res: "1280x720", fps: 60, bitrate: "10M", audio: false };
 function castQuality(q, d) {
     var s = q && typeof q === "object" ? q : {}, f = d && typeof d === "object" ? d : CAST_QUALITY;
-    return { res: s.res || f.res || CAST_QUALITY.res, fps: Number(s.fps) > 0 ? Number(s.fps) : (Number(f.fps) > 0 ? Number(f.fps) : CAST_QUALITY.fps),
+    return { res: typeof s.res === "string" && /^[1-9]\d*x[1-9]\d*$/.test(s.res) ? s.res : f.res || CAST_QUALITY.res,
+             fps: Number(s.fps) > 0 ? Number(s.fps) : (Number(f.fps) > 0 ? Number(f.fps) : CAST_QUALITY.fps),
              bitrate: s.bitrate || f.bitrate || CAST_QUALITY.bitrate, audio: s.audio === undefined ? f.audio !== false : s.audio !== false };
 }

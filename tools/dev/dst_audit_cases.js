@@ -242,6 +242,37 @@ run("weatherGrid", function () {
         "sun curve of 29 Mar: " + (sunSeries ? sunSeries.slice(0, 4).join(",") + " (24 samples, nulls " + sunSeries.filter((v) => v === null).length + ")" : "no series"));
 });
 
+// A place elsewhere is shown in its own time: the clock, the day, the day grid and "tomorrow", on a window that crosses New York's
+// change of 1 Nov 2026 (a week after Europe's) and on a zone that is half an hour off.
+run("weatherZone", function () {
+    const WM = lib("weather/data/WeatherModel.js"), WS = lib("weather/data/WeatherSeries.js"), Ctx = lib("weather/data/WeatherContext.js");
+    for (const [id, name, frame, zone, lat, lon, change, nChange] of [
+        ["W4-newyork", "America/New_York", -14400, U(2026, 10, 28, 4) + ":-14400 " + U(2026, 11, 1, 6) + ":-18000", 40.71, -74.01, "2026-11-01", 25],
+        ["W4-kolkata", "Asia/Kolkata", 19800, U(2026, 10, 27, 18, 30) + ":19800", 22.57, 88.36, "", 0]]) {
+        const dtf = new Intl.DateTimeFormat("en-GB", { timeZone: name, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+        const at = (ms) => { const o = {}; for (const p of dtf.formatToParts(new Date(ms))) o[p.type] = p.value;
+            return { key: o.year + "-" + o.month + "-" + o.day, hm: o.hour + ":" + o.minute, h: +o.hour }; };
+        const t0 = U(2026, 10, 28) - frame * 1000, label = (t) => new Date(t + frame * 1000).toISOString().slice(0, 16);
+        const time = [], rise = [], set = [], days = [];
+        for (let i = 0; i < 9 * 24; i++) time.push(label(t0 + i * H));
+        for (let d = 0; d < 9; d++) { days.push(label(t0 + d * DAY).slice(0, 10)); rise.push(label(t0 + d * DAY + 7 * H)); set.push(label(t0 + d * DAY + 18 * H)); }
+        const m = WM.normalise({ forecast: { latitude: lat, longitude: lon, utc_offset_seconds: frame, timezone: name, zone_offsets: zone,
+            hourly: { time: time, temperature_2m: time.map((_, i) => i), weather_code: time.map(() => 1) }, daily: { time: days, sunrise: rise, sunset: set } }, nowMs: t0 + 15 * H, config: {} });
+        const F = WM.format({}, m.zone), all = m.hoursToday.concat(m.hourly), counts = {};
+        let bad = [];
+        for (const h of all) { const w = at(h.timeMs); counts[w.key] = (counts[w.key] || 0) + 1; if (F.time(h.timeMs) !== w.hm || WM.dateKey(h.timeMs, m.zone) !== w.key) bad.push("hour " + w.key + " " + w.hm + " shows " + F.time(h.timeMs)); }
+        for (const [i, d] of m.daily.entries()) {
+            if (at(d.dateMs).key !== days[i] || at(d.dateMs).hm !== "00:00") bad.push("day " + days[i] + " starts " + at(d.dateMs).key + " " + at(d.dateMs).hm);
+            if (F.time(d.sunriseMs) !== at(d.sunriseMs).hm) bad.push("sunrise " + F.time(d.sunriseMs) + " for " + at(d.sunriseMs).hm);
+            if (i < 8 && d.hours.total !== (days[i] === change ? nChange : 24)) bad.push(days[i] + " has " + d.hours.total + " hours");
+            if (WS.hoursOfDay(m, d).some((s, k) => s && (at(s.timeMs).h !== k || at(s.timeMs).key !== days[i]))) bad.push(days[i] + ": an hour in another slot");
+        }
+        if (m.daily.findIndex((d) => d.isToday) !== 0) bad.push("today is row " + m.daily.findIndex((d) => d.isToday));
+        if (Ctx.dayWord(F, t0 + 15 * H, t0 + 24 * H + 9 * H) !== "tomorrow") bad.push("09:00 the next day is '" + Ctx.dayWord(F, t0 + 15 * H, t0 + 33 * H) + "'");
+        check(id, "high", bad.length === 0, name + ": " + bad.length + " wrong, " + bad.slice(0, 4).join("; "));
+    }
+});
+
 // WeatherService.brusselsDateKey (the 60 s tick's "today") and the model's dateKey against the oracle.
 run("weatherToday", function () {
     const WM = lib("weather/data/WeatherModel.js");
@@ -422,6 +453,7 @@ function qv4() {
     const qml = `import QtQml
 import ${abs("clock/data/timers.js")} as Timers
 import ${abs("stocks/data/Markets.js")} as Markets
+import ${abs("common/locale/Notation.js")} as Notation
 QtObject {
     id: top
     property var head: QtObject {
@@ -523,7 +555,7 @@ run("engine", function () {
     }
     // fixed shape: the caption counts to T.nextOccurrence (the alarm's own rule), and no 24 h addition is left in the card
     const card = fs.readFileSync(path.join(MOD, "clock/timers/TimersCard.qml"), "utf8");
-    const usesRule = card.includes("T.nextOccurrence({ hour: hh, minute: mm, days: 0 }, now)");
+    const usesRule = card.includes("T.nextOccurrence({ hour: hh, minute: mm, days: al.days || 0 }, now)");
     check("C2-alarm-caption", "low", usesRule && !h.caption,
         h.caption ? "TimersCard.qml still adds 24 h of elapsed time to today's alarm time: " + bad.join("; ")
                   : (usesRule ? "the caption counts to T.nextOccurrence" : "ANCHOR LOST (neither the 24 h sum nor T.nextOccurrence is in TimersCard.qml; re-aim this case)"));
@@ -607,11 +639,13 @@ run("clockOpen", function () {
 if (args.includes("--arms")) {
     const ARMS = [
         ["weather-rule", "weather/data/WeatherModel.js", [["const tzOff = offsetOf(forecast);", "const tzOff = (forecast && forecast.timezone && forecast.timezone !== \"Europe/Brussels\") ? offsetOf(forecast) : null;"]], ["W1-fall/hours", "W1-fall/sun", "W1-spring/hours", "W1-spring/sun"]],
-        ["weather-label-date", "weather/data/WeatherModel.js", [["const key = iso ? (brussels && ms !== null ? dateKey(ms) : iso.slice(0, 10)) : null;", "const key = iso ? iso.slice(0, 10) : null;"]], ["W1-days-fall", "W1-days-spring"]],
+        ["weather-label-date", "weather/data/WeatherModel.js", [["const key = ms !== null ? dateKey(ms, zone) : null;", "const key = iso ? iso.slice(0, 10) : null;"]], ["W1-days-fall", "W1-days-spring"]],
         ["weather-aq-frame", "weather/data/WeatherModel.js", [["const aqOff = offsetOf(airQuality) !== null ? offsetOf(airQuality) : tzOff;", "const aqOff = tzOff;"]], ["W1-days-fall", "W1-days-spring"]],
+        ["weather-zone", "weather/data/WeatherModel.js", [["    const F = format(units, zone);", "    const F = format(units);"], ["function localParts(ms, zone) {", "function localParts(ms, zone) { zone = \"\";"]], ["W4-newyork", "W4-kolkata"]],
+        ["weather-zone-steps", "weather/data/WeatherModel.js", [["i < steps.length && ms >= steps[i][0]", "false"]], ["W4-newyork"]],
         ["weather-grid", "weather/data/WeatherSeries.js", [["const i = slotOf(day, h.timeMs);\n        if (i >= 0)", "const i = Math.round((h.timeMs - day.dateMs) / HOUR_MS);\n        if (i >= 0 && i < 24)"]], ["W2-fall-grid", "W2-spring-grid"]],
-        ["weather-labels", "weather/data/WeatherSeries.js", [["out.push(F.hour(Date.UTC(2021, 0, 15, i - 1)));", "out.push(F.hour(day.dateMs + i * HOUR_MS));"]], ["W2-fall-grid", "W2-spring-grid"]],
-        ["alarm-caption", "clock/timers/TimersCard.qml", [["const at = T.nextOccurrence({ hour: hh, minute: mm, days: 0 }, now);\n            return { figure: Fmt.clock(hh, mm), caption: Fmt.until(at - now) };", "let at = new Date(now); at.setHours(hh, mm, 0, 0); if (at.getTime() <= now) at = new Date(at.getTime() + 86400000);\n            return { figure: Fmt.clock(hh, mm), caption: Fmt.until(at.getTime() - now) };"]], ["C2-alarm-caption"]],
+        ["weather-labels", "weather/data/WeatherSeries.js", [["out.push(F.hourOfDay(i));", "out.push(F.hour(day.dateMs + i * HOUR_MS));"]], ["W2-fall-grid", "W2-spring-grid"]],
+        ["alarm-caption", "clock/timers/TimersCard.qml", [["const at = T.nextOccurrence({ hour: hh, minute: mm, days: al.days || 0 }, now);\n            return { figure: fig, caption: Fmt.until(at - now) };", "let at = new Date(now); at.setHours(hh, mm, 0, 0); if (at.getTime() <= now) at = new Date(at.getTime() + 86400000);\n            return { figure: fig, caption: Fmt.until(at.getTime() - now) };"]], ["C2-alarm-caption"]],
         ["rrule-utc", "clock/data/rrule.js", [["const utc = zone ? true : _isUtc(ev);", "const utc = zone ? true : false;"]], ["C4-utc-recurrence"]],
         ["rrule-wall-length", "clock/data/rrule.js", [["        return wallDur === null ? new Date(dt.getTime() + duration)", "        return true || wallDur === null ? new Date(dt.getTime() + duration)"]], ["C5-overnight-end"]],
         ["rrule-drift", "clock/data/rrule.js", [["    if (freq === \"DAILY\") {", "    let cur0 = null;\n    if (freq === \"DAILY\") {"], ["const cur = at(0, 0, i * interval);", "cur0 = cur0 ? new Date(cur0.getFullYear(), cur0.getMonth(), cur0.getDate() + interval, cur0.getHours(), cur0.getMinutes()) : at(0, 0, 0); const cur = cur0;"]], ["C6-gap-series"]],

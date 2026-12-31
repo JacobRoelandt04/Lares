@@ -95,10 +95,17 @@ recolours the rest of the desktop (kitty, the window borders, GTK, btop, the wal
   the switch does not wait for it; real-program gate `tools/dev/themectl_evince_env_probe.sh`),
   Hyprland's borders, group tabs and shadow (a generated `theme.lua`), kitty, btop, starship, VS Code, GTK (gsettings and the GTK 3 / 4
   `settings.ini`), libadwaita's colours and accent (`libadwaita`, `gnome-accent`, below), fastfetch's logo, hyprlock's colours, and a mode file for the Windows VM (`tools/theme/windows/`). Every target
-  prints `ok` or `FAIL <reason>`; one notification reports a run that failed.
+  prints `ok` or `FAIL <reason>`; one notification reports a run that failed. A program follows the theme only when you said so
+  ("Which programs follow", below). A target whose program is not installed is `ok ... skipped`
+  (a note in `doctor`): nobody has to have btop to change the theme.
+- **kitty** reloads its whole config on a switch, and a reload puts a font size you changed (ctrl+shift+plus / minus) back to
+  `kitty.conf`'s. With these lines in `kitty.conf`, every kitty started after that is sent the colours alone, and its size stays:
+  `allow_remote_control yes` (or `socket-only`), `listen_on unix:${XDG_RUNTIME_DIR}/kitty`, `auto_reload_config -1`. The last one is needed because
+  kitty watches the files it includes and would reload by itself as themectl writes one; `kitty.conf`'s own edits then wait for ctrl+shift+F5.
+  A kitty without its socket gets the reload signal as before. `themectl doctor` names the lines that are missing.
 - **btop and fastfetch**: btop's `current.theme` and fastfetch's `archlogo_current.png` are links to the mode's theme and logo. Where
   btop ships a theme that matches, the link names it in `/usr/share/btop/themes/`; otherwise the theme file names a custom btop theme
-  in `tools/theme/btop/`, and the logos of the newer pairs (the Arch line logo in the mode's accent) are in `tools/theme/fastfetch/`.
+  in `tools/theme/btop/`, and the logos of the newer pairs (the Arch line logo in the mode's accent) are in `tools/theme/fastfetch/`; so fastfetch is offered on Arch alone.
   themectl copies such a file into the app's own directory (`~/.config/btop/themes/`, `~/.config/fastfetch/`) the first time it is
   used, and `themectl install` refreshes them; a copy you edited there (newer than the repo's) is kept.
 - **Group tabs** (`tools/hypr-group-tabs`): a group's active tab is drawn inside its border, from the border colour to the theme's
@@ -108,7 +115,7 @@ recolours the rest of the desktop (kitty, the window borders, GTK, btop, the wal
 `themectl` commands: `apply`, `set <theme> [mode]`, `toggle`, `next`, `diff`, `list`, `doctor` (is the machine ready: the include
 lines each app's config needs, and per pair which preferred theme package is missing), `packages` (the install list for those),
 `install` (copy the repo's themes to `~/.config/theme/themes`, carry a renamed pair over, set yazi up for the wallpapers once), `migrate`
-(make the one-time edits `doctor` asks for, keeping the originals), `restore` (put back the originals it kept), `resolve`, and
+(make the one-time edits `doctor` asks for, keeping the originals), `restore` (put back the files it kept and what stood in the settings it wrote), `resolve`, and
 `wallpaper set <image>` / `wallpaper remove <image>` / `wallpaper list` (below).
 
 **nwg-look (`nwg-look`).** nwg-look shows what gsettings said when its window OPENED, and its Apply writes all of that back: an nwg-look
@@ -173,11 +180,72 @@ the hidden windows: `python3 tools/dev/hidden_repaint_cases.py` (the plan), `too
 real Hyprland, nested; `HR_MODE=interrupt`, `HR_MODE=debug`, `HR_MODE=vscode` with a real VS Code given its class's frames, `ARM=all`), `tools/dev/curtain_repaint_env_probe.sh` (the real shell, the button clicked, one class given its own frames; `CR_MODE=debug`,
 `CR_MODE=long` a ~5 s run with `ARM=fixedwatch`, `ARM=all`).
 
+## Which programs follow
+
+Lares touches no other program until you say so. `lares theme` lists the ones it knows, and what you said of each.
+
+- **`lares theme ask`** asks once about every program that is on this machine and has no answer yet; `lares init` ends with the same
+  question. Enter alone is no, `q` leaves the rest for another time.
+- **`lares theme add kitty`** takes one. It shows every line it would write in a file of yours, asks, writes them and switches the program
+  on: `"kitty": true` in `targets` of `theme.jsonc`, and the line in the program's own config that makes it read its colours
+  (`include current-theme.conf` in `kitty.conf`). Where it cannot tell where that line goes, it prints it for you to add.
+- **`lares theme drop kitty`** writes `false` and puts the program's own files back as they were before the first switch. Of a file that stays yours
+  (VS Code's settings, GTK's `settings.ini`) and of gsettings, what stood in the settings it wrote comes back; the rest of the file stays as you have it.
+
+A few of these are more than colours. starship's whole prompt is replaced, because a prompt has no separate file for its colours. "gtk" is
+GTK and GNOME together: the GTK theme, the icons, light or dark, the accent colour and libadwaita's colours; one part is left out by its own
+name (`{ "gtk": true, "gnome-accent": false }`; `themectl list` has the names). The wallpaper needs no yes: nothing is shown until you list
+pictures in `wallpapers`. `--only` runs a target whatever `theme.jsonc` says.
+
+### A program of your own
+
+A program Lares does not know is one small file, `~/.config/theme/targets/<name>.json`, and a template beside it. For the terminal foot:
+
+```json
+{
+  "template": "foot.ini",
+  "output": "${XDG_CONFIG_HOME}/foot/theme.ini",
+  "says": "its colours"
+}
+```
+
+`~/.config/theme/templates/foot.ini` is the file as foot wants it, with a token of the theme where a colour stands:
+
+```ini
+[colors]
+background={{surface|hex}}
+foreground={{text|hex}}
+```
+
+`|hex` leaves out the `#`; without it the colour is `#rrggbb`. `themectl resolve` prints every token with its colour. Then `lares theme add foot`, and
+foot's own config has to include the file. What else a target can have (a reload command, a program that must be installed, the line that
+includes it) is what the ones in `tools/theme/targets.json` have. A `template` may be a path of its own too. A file that cannot be used stops no other: `themectl doctor` says what is wrong with it.
+
+### Matugen's templates
+
+Matugen's templates (its collection has them for about sixty programs) work as they are. `lares theme import ~/.config/matugen/config.toml` takes
+every template of a config you have already: each becomes a small file as above, shown and asked, with its `post_hook` as the reload. For one template,
+`lares theme import foot-colors.ini --name foot --to ~/.config/foot/colours.ini`. A program Lares themes itself is left out of a config, and said.
+
+Material's colour roles are filled from the theme's own tokens (`roles` in `tools/theme/borrow.py`): `primary` is the accent, `surface` the
+surface, `tertiary` the purple. The filters, `for` and `if` are matugen's. It has no `blend`, `harmonize`, `include` or `palettes`: a template with one of
+those fails with the line it is on, and writes nothing.
+
+## Colour schemes from elsewhere
+
+`lares theme import gruvbox-dark-hard.yaml` makes a theme of a base16 or base24 scheme (the tinted-theming collection has over 370). A
+scheme has one mode, so the other half is made from it; give two files, a light and a dark one, and nothing is made up. The file is
+`~/.config/theme/themes/<name>.json`, a theme like any other: the popup has it at its next open, and you can edit it. Its accent is the scheme's
+blue (`base0D`), which most schemes use for headings and links. Text, muted text and the accent are moved in lightness when they would not
+read on the ground. A scheme in one colour (the black-metal ones) has no two hues for a group's tab and border, so those stay alike.
+`THEME_FILES=<file> python3 tools/dev/theme_pair_sheet.py <outdir>` draws the shell in it.
+
 ## Theme packages (GTK and the other app themes)
 
 A pair's `assets.<mode>.gtkTheme` (and `iconTheme`, `vscodeTheme`) may be a **list, best first**: themectl takes the first one that
-is installed, and when none is it takes the LAST, which is the theme the pair always used (so a machine that installs nothing gets
-exactly the writes it got before). GTK counts a theme as installed when `~/.themes`, `$XDG_DATA_HOME/themes` or a `themes/` of
+is installed, and when none is it takes the LAST, which is one its program has built in (Adwaita, Light Modern, Dark Modern). Icons are
+the exception, since no icon theme is in every GTK: where the theme's are not installed, yours stay. GTK counts a theme as
+installed when `~/.themes`, `$XDG_DATA_HOME/themes` or a `themes/` of
 `$XDG_DATA_DIRS` holds a folder of that name with an `index.theme`, `gtk-3.0` or `gtk-4.0` in it; icons the same with an
 `index.theme`; VS Code by the theme names its extensions and built-ins declare. `themectl doctor` prints a `pkg <pair>` line per pair
 that has a list (`ok` when the best is installed, `note` with the missing names, the command that installs each and what it falls
@@ -195,17 +263,17 @@ by the stylesheets' colours), best first:
 
 | Pair | light gtkTheme | dark gtkTheme | Installs | VS Code |
 |---|---|---|---|---|
-| eva | `Colloid-Light`, `XFCE_Colour_Lite_Doder` | `Colloid-Dark`, `XFCE_Colour_Dark_Doder` | `colloid-gtk-theme-git` | Eva Light / Dark Bold |
-| catppuccin | `catppuccin-latte-mauve-standard+default`, `XFCE_Colour_Lite_Purple` | `catppuccin-macchiato-mauve-standard+default`, `XFCE_Colour_Dark_Purple` | `catppuccin-gtk-theme-latte catppuccin-gtk-theme-macchiato` | Catppuccin Latte / Macchiato |
-| everbox | `Colloid-Teal-Light-Everforest`, `Colloid-Light-Everforest`, `XFCE_Colour_Lite_Beryl` | `Colloid-Teal-Dark-Gruvbox`, `Colloid-Dark-Gruvbox`, `XFCE_Colour_Dark_Beryl` | `colloid-everforest-gtk-theme-git colloid-gruvbox-gtk-theme-git` | Everforest Pro Light / Gruvbox Dark Medium |
-| monokai | `Colloid-Teal-Light`, `XFCE_Colour_Lite_Beryl` | `Colloid-Teal-Dark`, `XFCE_Colour_Dark_Beryl` | `colloid-gtk-theme-git` (no Monokai GTK theme exists in the AUR) | Monokai Pro Light / Monokai Pro |
-| night-owl | `adw-gtk3`, `Colloid-Light`, `Tokyonight-Light`, `XFCE_Colour_Lite_Doder` | `catppuccin-macchiato-blue-standard+default`, `Colloid-Dark`, `Tokyonight-Dark`, `XFCE_Colour_Dark_Doder` | `adw-gtk-theme` (extra), `catppuccin-gtk-theme-macchiato` (no Night Owl GTK theme exists) | Night Owl Light / Night Owl |
-| paper | `adw-gtk3` | `Colloid-Dark`, `adw-gtk3-dark` | `adw-gtk-theme` (extra), `colloid-gtk-theme-git` | `Paper` (`a5hk.paper`) else Quiet Light / Kimbie Dark |
-| riso | `Colloid-Pink-Light`, `XFCE_Colour_Lite_Pink` | `Colloid-Pink-Dark`, `XFCE_Colour_Dark_Pink` | `colloid-gtk-theme-git` | `Rosé Pine Dawn` / `Rosé Pine Moon` (`mvllow.rose-pine`) else Light Modern / Red |
-| tokyo-night | `Tokyonight-Light`, `XFCE_Colour_Lite_Doder` | `catppuccin-macchiato-blue-standard+default`, `Tokyonight-Dark`, `XFCE_Colour_Dark_Doder` | `tokyonight-gtk-theme-git`, `catppuccin-gtk-theme-macchiato` (Macchiato Blue's ground is the nearest to Storm's; the hand-built `Tokyonight-Dark-Storm` is no longer listed) | Tokyo Night Light / Storm |
+| eva | `Colloid-Light`, `Adwaita` | `Colloid-Dark`, `Adwaita-dark` | `colloid-gtk-theme-git` | Eva Light / Dark Bold |
+| catppuccin | `catppuccin-latte-mauve-standard+default`, `Adwaita` | `catppuccin-macchiato-mauve-standard+default`, `Adwaita-dark` | `catppuccin-gtk-theme-latte catppuccin-gtk-theme-macchiato` | Catppuccin Latte / Macchiato |
+| everbox | `Colloid-Teal-Light-Everforest`, `Colloid-Light-Everforest`, `Adwaita` | `Colloid-Teal-Dark-Gruvbox`, `Colloid-Dark-Gruvbox`, `Adwaita-dark` | `colloid-everforest-gtk-theme-git colloid-gruvbox-gtk-theme-git` | Everforest Pro Light / Gruvbox Dark Medium |
+| monokai | `Colloid-Teal-Light`, `Adwaita` | `Colloid-Teal-Dark`, `Adwaita-dark` | `colloid-gtk-theme-git` (no Monokai GTK theme exists in the AUR) | Monokai Pro Light / Monokai Pro |
+| night-owl | `adw-gtk3`, `Colloid-Light`, `Tokyonight-Light`, `Adwaita` | `catppuccin-macchiato-blue-standard+default`, `Colloid-Dark`, `Tokyonight-Dark`, `Adwaita-dark` | `adw-gtk-theme` (extra), `catppuccin-gtk-theme-macchiato` (no Night Owl GTK theme exists) | Night Owl Light / Night Owl |
+| paper | `adw-gtk3`, `Adwaita` | `Colloid-Dark`, `adw-gtk3-dark`, `Adwaita-dark` | `adw-gtk-theme` (extra), `colloid-gtk-theme-git` | `Paper` (`a5hk.paper`) else Quiet Light / Kimbie Dark |
+| riso | `Colloid-Pink-Light`, `Adwaita` | `Colloid-Pink-Dark`, `Adwaita-dark` | `colloid-gtk-theme-git` | `Rosé Pine Dawn` / `Rosé Pine Moon` (`mvllow.rose-pine`) else Light Modern / Red |
+| tokyo-night | `Tokyonight-Light`, `Adwaita` | `catppuccin-macchiato-blue-standard+default`, `Tokyonight-Dark`, `Adwaita-dark` | `tokyonight-gtk-theme-git`, `catppuccin-gtk-theme-macchiato` (Macchiato Blue's ground is the nearest to Storm's; the hand-built `Tokyonight-Dark-Storm` is no longer listed) | Tokyo Night Light / Storm |
 
 One line for all: `yay -S --needed catppuccin-gtk-theme-latte catppuccin-gtk-theme-macchiato colloid-gtk-theme-git colloid-everforest-gtk-theme-git colloid-gruvbox-gtk-theme-git tokyonight-gtk-theme-git && sudo pacman -S --needed adw-gtk-theme`;
-VS Code: `code --install-extension a5hk.paper && code --install-extension mvllow.rose-pine`. `themectl packages` prints what is still
+For VS Code (and Code - OSS and VSCodium, which are written too) it is one extension a pair. `themectl packages` prints what is still
 missing on the machine it runs on.
 
 Re-checked 2026-11-08 for age and maintainer (the AUR RPC, every PKGBUILD read, the upstream repos): every package has been in the AUR
@@ -230,10 +298,9 @@ folders the upstream install scripts make, read and not built here for lack of `
   is snwh's 2018 Paper suite (a different Paper, last updated 2018). everbox: `colloid-*-gtk-theme-git` (Mark Wagie, 2021) > Fausto-Korpsvart's
   `everforest-gtk-theme-git` / `gruvbox-gtk-theme-git` (2024) > Beryl. Orchis (`extra/orchis-theme`, official repo) installs the blue
   `Orchis`, `Orchis-Light`, `Orchis-Dark` only: a fit for any blue pair if you would rather not use the AUR.
-- **VS Code**: every theme name the pairs write exists on this machine (extensions `catppuccin.catppuccin-vsc`, `enkia.tokyo-night`,
-  `monokai.theme-monokai-pro-vscode`, `sdras.night-owl`, `andreilucaci.everforest-pro`, `jdinhlife.gruvbox`, `fisheva.eva-theme`; built-ins
-  Quiet Light, Kimbie Dark, Light Modern, Red for paper and riso). Nothing is missing; paper and riso have no extension of their own to add.
-- **Icons**: Papirus (installed) is one family for every pair. `papirus-folders` (AUR, 1.14.0) recolours folders by rewriting
+- **VS Code**: one extension a pair (`tools/theme/packages.json` has them); paper's and riso's lists end with Quiet Light, Light Modern and Red,
+  paper's dark half is VS Code's own Kimbie Dark.
+- **Icons**: Papirus is one family for every pair. `papirus-folders` (AUR, 1.14.0) recolours folders by rewriting
   `/usr/share/icons/Papirus*` as root through a pacman hook: there is no theme name to switch to, so themectl cannot use it per mode.
   `tela-circle-icon-theme-<colour>` (`extra`, ten-odd colours) are separate icon themes in an accent and could be listed in `iconTheme`, at the cost of a
   different icon style from Papirus: not added.
@@ -256,7 +323,7 @@ not exist; `lares config migrate` moves both files once, with a diff and a typed
 | `curtainStyle` | `"radial"`, `"peel"`, `"louvres"`, `"herringbone"`, `"hexes"`, `"argyle"`, `"chevron"`, `"truchet"` or `"cycle"` | `"cycle"` |
 | `curtainOrigin` | where the style starts: `"cursor"` (the pointer), `"static"` (each screen's middle), `"dynamic"` (a new place each switch, near the middle) | `"cursor"` |
 | `curtainLive` | with the curtain on, keep the shell live behind it | `true` |
-| `targets` | which programs a switch by themectl touches: `{ "evince": false }` leaves one as it is (`lares` cannot be switched off; `--only` runs a target whatever this says) | all |
+| `targets` | the programs that follow the theme: those that are `true` ("Which programs follow", above) | none: `lares theme ask` asks |
 | `pairs` | the pairs the popup offers and `next` cycles, in this order; the pair in force is shown even when it is not listed | all, by name |
 | `curtainRepaint` | with the curtain on, show the hidden workspaces and tabs under it so they repaint | `true` |
 | `curtainRepaintFrames` | frames a window stays on show (1-60) when its class has no entry below | `2` |
@@ -266,10 +333,10 @@ not exist; `lares config migrate` moves both files once, with a diff and a typed
 | `wallpapers` | per theme and mode, a path or a list of paths (`themectl` applies one, drawn from a shuffle bag; `themectl wallpaper set` / `remove` and yazi's "Set as wallpaper" / "Remove from wallpapers" edit the list) | `{}` |
 | `wallpaperFit` | `"cover"`, `"contain"`, `"tile"` or `"fill"` | `"cover"` |
 
-Before setting `apply` to `"themectl"`, run `tools/theme/themectl doctor` and add the lines it asks for (or `themectl migrate`).
+`tools/theme/themectl doctor` says which program that follows still lacks a line, and `themectl migrate` adds those.
 
-The popup's look and motion (card size, float, tilt, strands) are tuned in `mockups/theme.qml`; Save writes
-`modules/theme/ThemeStyle.qml`.
+The popup's look and motion (card size, float, tilt, strands) are tuned in `mockups/theme.qml` (the values
+of `modules/theme/ThemeStyle.qml`); Save brings yours to your shell.
 
 ## How it is built
 
@@ -289,7 +356,7 @@ The popup's look and motion (card size, float, tilt, strands) are tuned in `mock
 | `modules/theme/ThemeStyle.qml` | every number of the popup |
 | `modules/theme/IslandGround.qml`, `modules/theme/shaders/` | the popup's ground through a switch; the cards' and strands' shaders |
 | `themes/` | the shipped theme files |
-| `tools/theme/` | `themectl`, its `targets.json`, `packages.json` (what installs each preferred theme name), `templates/`, the Windows VM agent, `pairgen.py` (a pair from its source palette), `btop/` and `fastfetch/` (what the btop and fastfetch targets ship), `yazi/` (the wallpapers.yazi plugin and its cheat sheet) |
+| `tools/theme/` | `themectl`, its `targets.json`, `packages.json` (what installs each preferred theme name), `templates/`, the Windows VM agent, `pairgen.py` (a pair from its source palette), `borrow.py` (base16 schemes and matugen's templates), `btop/` and `fastfetch/` (what the btop and fastfetch targets ship), `yazi/` (the wallpapers.yazi plugin and its cheat sheet) |
 
 Shared pieces: `ThemeCrossfade` (each window's crossfade), `ThemeIsland` + `FadeColor` (a part that keeps moving through a fade),
 `Mix.js` (mixing two themed colours by a fraction), all in `modules/common/components/`.
@@ -317,7 +384,7 @@ Shared pieces: `ThemeCrossfade` (each window's crossfade), `ThemeIsland` + `Fade
   its theme rows and Save: it is written into the theme file in force (`~/.config/theme/themes/<name>.json`, or the repo's when that
   does not exist). Or edit the JSON by hand; the shell picks the change up. Then `tools/dev/theme_sync_probe.sh`; the cards' float (shared with notes and weather,
   `modules/common/float/`) by `tools/dev/float_probe.sh`.
-- **A new theme**: add a spec for it to `tools/theme/pairgen.py` (the source's surface, text, accent, status colours, hues and 16
+- **A new theme**: import a base16 scheme (above), or add a spec for it to `tools/theme/pairgen.py` (the source's surface, text, accent, status colours, hues and 16
   terminal colours) and run `python3 tools/theme/pairgen.py --write <name>`: it derives the other ~170 colours by eva's rules and writes
   `themes/<name>.json` (and a custom btop theme when the spec names one). Or copy `themes/eva.json` to `themes/<name>.json` and edit it by
   hand. Either way, check it with `tools/dev/bar_hues_table.sh` and `python3 tools/dev/themectl_cases.py` (they hold every theme on disk

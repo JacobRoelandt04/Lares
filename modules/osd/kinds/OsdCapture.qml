@@ -166,7 +166,6 @@ Item {
         ShadowBox {
             anchors.fill: parent
             baseRadius: root.tileR
-            surfaceColor: Theme.surface
             bevelColor: Theme.bevel
             shadowColor: Theme.border
             backgroundColor: Theme.panelSunk

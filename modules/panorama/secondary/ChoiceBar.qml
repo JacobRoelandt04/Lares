@@ -24,12 +24,10 @@ TabSelector {
     swipeSelfHandled: false
     fontPixelSize: bar.fontSize
     slotPaddingAlong: 8
-    trackSurfaceColor: Theme.surface
     trackBevelColor: Theme.bevel
     trackShadowColor: Theme.border
     trackBackgroundColor: Theme.headerBox
     trackBevelWidth: 1
-    pillSurfaceColor: Theme.headerBox
     pillBevelColor: Theme.accentBevel
     pillShadowColor: Theme.buttonShadow
     pillBackgroundColor: Theme.accent

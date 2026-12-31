@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../common/components"
 import "../common/theme"
+import "../common/locale"
 
 // =============================================================================
 // ClockBarButton.qml
@@ -149,11 +150,13 @@ Item {
 
     readonly property var _now: overrideDate ? overrideDate : new Date(tick.now)
     readonly property bool _vertical: orientation === "vertical"
-    readonly property string _ss: root._vertical ? "" : ":" + Qt.formatDateTime(_now, "ss")
+    readonly property string _ss: root._vertical ? "" : root._sep + Qt.formatDateTime(_now, "ss")
     // Only the layout on show is formatted and laid out.
-    readonly property string _hh: root._vertical ? Qt.formatDateTime(_now, "hh") : ""
-    readonly property string _mm: root._vertical ? Qt.formatDateTime(_now, "mm") : ""
-    readonly property string _flat: root._vertical ? "" : Qt.formatDateTime(_now, "hh:mm")
+    // In the user's notation, less am / pm: it is the time now, and the slot is four figures and their sign.
+    readonly property string _sep: Notation.style.sep
+    readonly property string _hh: root._vertical ? Notation.figures(root._now).split(root._sep)[0] : ""
+    readonly property string _mm: root._vertical ? Notation.figures(root._now).split(root._sep)[1] : ""
+    readonly property string _flat: root._vertical ? "" : Notation.figures(root._now)
 
     readonly property string _hFamily: root.fontFamily !== "" ? root.fontFamily : "monospace"
     readonly property string _vFamily: root.fontFamily !== "" ? root.fontFamily : "Audiowide"
@@ -206,7 +209,7 @@ Item {
     }
     function _colon(m) {
         const f = m.font;
-        return Math.ceil(m.advanceWidth(":"));
+        return Math.ceil(m.advanceWidth(root._sep));
     }
     // THE INK OF EACH GLYPH IN ITS CELL, for centring on what is SEEN (the figures are
     // in cells of their own advances, and a cell is not its glyph's ink -- a "1" starts 3 px in, a "5" ends 1 px short of its cell -- so "11:11:55" would stand
@@ -217,7 +220,7 @@ Item {
         const f = m.font;
         const g = ref.font;
         const out = {};
-        for (const c of "0123456789:") {
+        for (const c of "0123456789" + root._sep) {
             const r = ref.tightBoundingRect(c);
             out[c] = { left: r.x * px / 100, right: Math.ceil(m.advanceWidth(c)) - (r.x + r.width) * px / 100 };
         }

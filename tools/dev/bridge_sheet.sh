@@ -20,6 +20,8 @@ OUT="${BRS_OUTARG:-${1:-${SCRATCH:-/tmp}/bridge-sheet}}"
 mkdir -p "$OUT"
 TABLE='
 home       BRIDGE_SCENARIO=wired
+other      BRIDGE_SCENARIO=other
+other-back BRIDGE_SCENARIO=other BRIDGE_FACE=back
 wifi       BRIDGE_SCENARIO=wifi
 transfer   BRIDGE_SCENARIO=transfer
 mirror     BRIDGE_SCENARIO=wired BRIDGE_PAGE=mirror

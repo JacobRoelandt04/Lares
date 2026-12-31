@@ -6,7 +6,7 @@ import "../common/popup"
 import "../common/theme"
 import "calendar"
 import "data"
-import "data/timers.js" as T
+import "data/pomo_history.js" as PH
 import "timers"
 import "../common/scroll"
 
@@ -37,21 +37,59 @@ Item {
     // which tab is active — calendar keys should no-op while on Timers.
     focus: true
     Keys.onPressed: (e) => {
-        // Screentime's usage tint: only while the key is HELD, on the calendar.
+        // Screentime's usage tint: hybrid S key on the calendar -- a short tap
+        // toggles it on/off (so touchpad users with disable_while_typing can
+        // release S and swipe months freely), while holding S works as hold-to-peek.
         if (e.key === root.usageTintKey && root.currentTab === "calendar" && root.screentime) {
-            if (!e.isAutoRepeat)
-                root._tintHeld = true;
+            if (!e.isAutoRepeat) {
+                root._pomoKeyDown = false;
+                root._pomoLatched = false;
+                if (root._tintLatched) {
+                    root._tintLatched = false;
+                    root._tintKeyDown = false;
+                } else {
+                    root._tintKeyDown = true;
+                    root._tintDownAt = Date.now();
+                    root._tintNavWhileDown = false;
+                }
+            }
+            e.accepted = true;
+            return;
+        }
+        // Pomodoro history overlay: same hybrid tap-to-toggle / hold-to-peek on P.
+        if (e.key === root.pomoOverlayKey && root.currentTab === "calendar" && root._timers) {
+            if (!e.isAutoRepeat) {
+                root._tintKeyDown = false;
+                root._tintLatched = false;
+                if (root._pomoLatched) {
+                    root._pomoLatched = false;
+                    root._pomoKeyDown = false;
+                } else {
+                    root._pomoKeyDown = true;
+                    root._pomoDownAt = Date.now();
+                    root._pomoNavWhileDown = false;
+                }
+            }
             e.accepted = true;
             return;
         }
         if (root.currentTab === "calendar") cal.handleKey(e);
+        else if (root.currentTab === "timers" && root.timersCard) root.timersCard.handleKey(e);
         else if (root.currentTab === "screentime" && root._stCard) root._stCard.handleKey(e);
     }
-    // Any click inside the popup reclaims focus, so keys still work after
-    // the user has poked a sibling widget (test harness controls panel,
-    // etc.). Passive handler — doesn't swallow the tap.
+    // Any click inside the popup (outside a focused text field) reclaims focus,
+    // so keys still work after poking a sibling widget without stealing focus
+    // from an alarm label or inline time editor. Passive handler.
     TapHandler {
-        onTapped: root.forceActiveFocus()
+        onTapped: (eventPoint) => {
+            const focused = root.Window.activeFocusItem as TextInput;
+            if (focused) {
+                const p = focused.mapFromItem(root, eventPoint.position.x, eventPoint.position.y);
+                if (p.x >= 0 && p.y >= 0 && p.x <= focused.width && p.y <= focused.height)
+                    return;
+            }
+            root.forceActiveFocus();
+        }
     }
 
     // Inject-able so the real service can swap in without touching this tree.
@@ -95,17 +133,26 @@ Item {
     //   screentimeFace   the face it shows (0 bars | 1 hours | 2 span), written
     //                    back so the owner can remember it across opens
     property var screentime: null
-    // Held on the calendar, this key tints every day by its screen time (the
-    // share of the heaviest shown day). T is the calendar's "today".
+    // Held or tapped on the calendar, this key tints every day by its screen time
+    // (the share of the heaviest shown day). T is the calendar's "today", P is Pomodoro history.
     property int usageTintKey: Qt.Key_S
+    property int pomoOverlayKey: Qt.Key_P
     property int usageTintFadeMs: 160
+    // Press-to-release shorter than this (without navigating while down) latches
+    // the overlay on so touchpad users can release the key and gesture months freely.
+    property int overlayTapMs: 280
     property real screentimeWidth: 420
     property int screentimeFace: 0
     readonly property var _stCard: stLoader.item
 
-    // The tint: held -> one eased fraction; the map is facts, read from the
-    // service's cache (a getter: it never asks; the press asks once).
-    property bool _tintHeld: false
+    // The tint: held OR latched -> one eased fraction; the map is facts, read from
+    // the service's cache (a getter: it never asks; _requestTintRange asks on show
+    // and on month changes).
+    property bool _tintKeyDown: false
+    property bool _tintLatched: false
+    property real _tintDownAt: 0
+    property bool _tintNavWhileDown: false
+    readonly property bool _tintHeld: root._tintKeyDown || root._tintLatched
     property real _tintF: root._tintHeld ? 1 : 0
     Behavior on _tintF {
         NumberAnimation {
@@ -113,38 +160,132 @@ Item {
             easing.type: Easing.OutCubic
         }
     }
-    Keys.onReleased: (e) => {
-        if (e.key === root.usageTintKey && !e.isAutoRepeat)
-            root._tintHeld = false;
+    // Pomodoro performance overlay (hybrid P key on the calendar).
+    property bool _pomoKeyDown: false
+    property bool _pomoLatched: false
+    property real _pomoDownAt: 0
+    property bool _pomoNavWhileDown: false
+    readonly property bool _pomoActive: root._pomoKeyDown || root._pomoLatched
+    property real _pomoF: root._pomoActive ? 1 : 0
+    Behavior on _pomoF {
+        NumberAnimation {
+            duration: root.usageTintFadeMs
+            easing.type: Easing.OutCubic
+        }
     }
-    onActiveFocusChanged: if (!root.activeFocus) root._tintHeld = false
-    // The six shown weeks, padded to whole weeks either side of the month.
+    readonly property var _pomoMap: {
+        if (!root._timers || root._pomoF <= 0)
+            return null;
+        void root._timers.pomoHistorySerial;
+        return PH.overlayMap(root._timers.pomoHistory, cal.viewYear, cal.viewMonth);
+    }
+    readonly property string _pomoBadge: {
+        if (!root._timers || root._pomoF <= 0)
+            return "";
+        void root._timers.pomoHistorySerial;
+        const m = PH.monthSummary(root._timers.pomoHistory, cal.viewYear, cal.viewMonth);
+        return "Pomo \u00B7 " + m.sessions + (m.breakAvg !== null ? " \u00B7 " + PH.fmtPct(m.breakAvg) : "");
+    }
+
+    Keys.onReleased: (e) => {
+        if (e.key === root.usageTintKey && !e.isAutoRepeat && root._tintKeyDown) {
+            root._tintKeyDown = false;
+            if (!root._tintNavWhileDown && (Date.now() - root._tintDownAt) < root.overlayTapMs)
+                root._tintLatched = true;
+        } else if (e.key === root.pomoOverlayKey && !e.isAutoRepeat && root._pomoKeyDown) {
+            root._pomoKeyDown = false;
+            if (!root._pomoNavWhileDown && (Date.now() - root._pomoDownAt) < root.overlayTapMs)
+                root._pomoLatched = true;
+        }
+    }
+    onActiveFocusChanged: {
+        if (!root.activeFocus) {
+            root._tintKeyDown = false;
+            root._pomoKeyDown = false;
+        }
+    }
+    // The six shown weeks, padded to whole weeks either side of the month (used to
+    // normalize intensities to the viewed month's heaviest day).
     readonly property var _tintSpan: {
         const first = new Date(cal.viewYear, cal.viewMonth, 1);
         const a = new Date(first.getFullYear(), first.getMonth(), 1 - 7);
         const b = new Date(first.getFullYear(), first.getMonth(), 1 + 42);
         return { from: Qt.formatDate(a, "yyyy-MM-dd"), to: Qt.formatDate(b, "yyyy-MM-dd") };
     }
-    on_TintHeldChanged: {
-        if (root._tintHeld && root.screentime)
-            root.screentime.loadRange(root._tintSpan.from, root._tintSpan.to);
+    // Prefetch previous, current and next month together (~110 days, well under
+    // screentimed's 400-day range cap) so gesturing months keeps both the leaving
+    // and arriving months smoothly tinted throughout the slide with zero pop-in.
+    readonly property var _tintFetchSpan: {
+        const a = new Date(cal.viewYear, cal.viewMonth - 1, 1 - 7);
+        const b = new Date(cal.viewYear, cal.viewMonth + 1, 1 + 42);
+        return { from: Qt.formatDate(a, "yyyy-MM-dd"), to: Qt.formatDate(b, "yyyy-MM-dd") };
     }
-    readonly property var _tintMap: {
+    property var _prevTintFetchSpan: null
+    function _requestTintRange() {
+        if (root._tintHeld && root.screentime)
+            root.screentime.loadRange(root._tintFetchSpan.from, root._tintFetchSpan.to);
+    }
+    on_TintHeldChanged: root._requestTintRange()
+    on_TintFetchSpanChanged: {
+        if (root._tintKeyDown)
+            root._tintNavWhileDown = true;
+        if (root._pomoKeyDown)
+            root._pomoNavWhileDown = true;
+        root._requestTintRange();
+    }
+    // Raw merged seconds map across current (and previous while sliding/loading) spans.
+    readonly property var _tintRaw: {
         if (!root.screentime || root._tintF <= 0)
             return null;
         const _s = root.screentime.serial;
-        const r = root.screentime.range(root._tintSpan.from, root._tintSpan.to);
+        const cur = root.screentime.range(root._tintFetchSpan.from, root._tintFetchSpan.to);
+        const prev = root._prevTintFetchSpan
+            ? root.screentime.range(root._prevTintFetchSpan.from, root._prevTintFetchSpan.to) : null;
+        if (!cur && !prev)
+            return null;
+        const merged = {};
+        if (prev)
+            for (const k in prev)
+                merged[k] = prev[k];
+        if (cur)
+            for (const k in cur)
+                merged[k] = cur[k];
+        return merged;
+    }
+    readonly property var _tintMap: {
+        const r = root._tintRaw;
         if (!r)
             return null;
+        const span = root._tintSpan;
         let max = 0;
         for (const k in r)
-            max = Math.max(max, r[k]);
+            if (k >= span.from && k <= span.to)
+                max = Math.max(max, r[k]);
+        if (max <= 0)
+            for (const k in r)
+                max = Math.max(max, r[k]);
         if (max <= 0)
             return null;
         const out = {};
         for (const k in r)
-            out[k] = r[k] / max;
+            out[k] = Math.min(1, r[k] / max);
         return out;
+    }
+    // Selected day's formatted screentime shown quietly in MonthHeader while the
+    // overlay is active (so a latched overlay is unmistakable and gives exact time).
+    readonly property string _tintBadge: {
+        if (!root.screentime || root._tintF <= 0)
+            return "";
+        const raw = root._tintRaw;
+        const key = Qt.formatDate(root.selectedDate, "yyyy-MM-dd");
+        const sec = raw && raw[key] ? raw[key] : 0;
+        if (sec <= 0)
+            return "Screen · 0m";
+        const mins = Math.round(sec / 60);
+        if (mins < 1)
+            return "Screen · <1m";
+        const h = Math.floor(mins / 60), m = mins % 60;
+        return "Screen · " + (h > 0 ? (h + "h" + (m > 0 ? " " + m + "m" : "")) : (m + "m"));
     }
 
     // Default fallback so the component works standalone with no external data.
@@ -223,6 +364,8 @@ Item {
     Common.PopupKeys {
         id: popupKeys
         mode: "hover"
+        // Hold exclusive keyboard focus while typing into an alarm label or inline time field.
+        hold: !!root.timersCard && root.timersCard.textInputFocused
     }
     readonly property string keyboardFocusRequest: popupKeys.request
 
@@ -237,9 +380,21 @@ Item {
     // go through these.
     // ======================================================================
     function stepMonth(months) {
+        if (root._tintHeld)
+            root._prevTintFetchSpan = root._tintFetchSpan;
+        if (root._tintKeyDown)
+            root._tintNavWhileDown = true;
+        if (root._pomoKeyDown)
+            root._pomoNavWhileDown = true;
         cal.stepMonths(months);
     }
     function gotoMonth(y, m) {
+        if (root._tintHeld)
+            root._prevTintFetchSpan = root._tintFetchSpan;
+        if (root._tintKeyDown)
+            root._tintNavWhileDown = true;
+        if (root._pomoKeyDown)
+            root._pomoNavWhileDown = true;
         cal.viewYear = y;
         cal.viewMonth = m;
     }
@@ -349,7 +504,11 @@ Item {
         root.closeWiki();
         root.secondaryKey = null;
         root._wikiShown = "discover";
-        root._tintHeld = false;
+        root._tintKeyDown = false;
+        root._tintLatched = false;
+        root._prevTintFetchSpan = null;
+        root._pomoKeyDown = false;
+        root._pomoLatched = false;
         root._endGesture();
         // the dates: today, selected, and its month in view
         root.selectedDate = new Date();
@@ -426,6 +585,8 @@ Item {
     property var secondaryKey: null
     readonly property point secondaryAnchor: root._wikiAnchorPoint(root.wikiAnchor)
     readonly property string secondarySide: root.wikiSide
+    // the room a small screen's popup leaves the wiki card (the engine's THE FIT); none before there is a wiki
+    readonly property size detailSize: root.wiki ? Qt.size(448, 560) : Qt.size(0, 0)
     readonly property bool secondaryOverhang: root.wikiOverhang || root._wikiLonger
     readonly property real secondaryInset: 0
     readonly property bool secondaryPersistent: true
@@ -539,7 +700,16 @@ Item {
     }
     EscapeLayers {
         id: escapes
+        EscapeLayer { active: !!root.timersCard && root.timersCard.editingFigure; onBack: root.timersCard.cancelEditing() }
+        EscapeLayer { active: !!root.timersCard && root.timersCard.alarmLabelFocused; onBack: root.timersCard.unfocusAlarmLabel() }
+        EscapeLayer { active: root.currentTab === "timers" && !!root.timersCard && root.timersCard.alarmSelected; onBack: root.timersCard.deselectAlarm() }
+        EscapeLayer { active: root.currentTab === "calendar" && apptList._headerExpanded; onBack: apptList._headerExpanded = false }
+        EscapeLayer { active: root._pomoLatched; onBack: root._pomoLatched = false }
+        EscapeLayer { active: root._tintLatched; onBack: root._tintLatched = false }
         EscapeLayer { detail: true; active: root.secondaryOpen; onBack: root.closeWiki() }
+    }
+    function handleEscape(): bool {
+        return escapes.handleEscape();
     }
     function stepBack(): bool {
         return escapes.stepBack();
@@ -563,8 +733,11 @@ Item {
 
     // What the card hung from is on the calendar tab only.
     onCurrentTabChanged: {
-        // The usage tint lives on the calendar while its key is held.
-        root._tintHeld = false;
+        // The calendar overlays live on the calendar while active.
+        root._tintKeyDown = false;
+        root._tintLatched = false;
+        root._pomoKeyDown = false;
+        root._pomoLatched = false;
         if (root.currentTab !== "calendar")
             root.closeWiki();
     }
@@ -642,6 +815,8 @@ Item {
                 usageTint: root._tintMap
                 usageTintF: root._tintMap ? root._tintF : 0
                 usageTintColor: Theme.accent
+                pomoOverlay: root._pomoMap
+                pomoOverlayF: root._pomoMap ? root._pomoF : 0
                 onDaySelected: (d) => { root.selectedDate = d; }
             }
 
@@ -655,6 +830,9 @@ Item {
                 viewMonth: cal.viewMonth
                 yearModifier: root.yearModifier
                 todayShown: !cal.todayInView && !cal.todaySelected
+                overlayBadge: root._pomoF > root._tintF ? root._pomoBadge : root._tintBadge
+                overlayBadgeOpacity: Math.abs(root._pomoF - root._tintF)
+                overlayBadgeColor: root._pomoF > root._tintF ? Theme.timerFocus : Theme.accent
                 onStep: (months) => root.stepMonth(months)
                 onReturnToToday: cal.goToday()
             }
@@ -677,6 +855,41 @@ Item {
                 backgroundColor: Theme.panelSunk
                 footReserve: root._wikiReserve
                 startHeld: root._eventsHeld
+                overlayExtent: root._pomoF
+                overlayTag: "Pomo"
+                overlayTagColor: Theme.timerFocus
+            }
+
+            // Pomodoro performance body inside AppointmentList's ONE shared
+            // panel & header: fades in over the second half of _pomoF so the
+            // appointments fade cleanly out first and the header/panel never dip.
+            PomoCalendarPanel {
+                id: pomoPanel
+                objectName: "pomoCalendarPanel"
+                x: apptList.x + apptList.sideInset
+                y: apptList.y + apptList.bodyTop
+                width: apptList.width - 2 * apptList.sideInset
+                height: Math.max(0, apptList.height - apptList.bodyTop - apptList.bodyFoot)
+                z: 25
+                readonly property real _presence: Math.max(0, 2 * root._pomoF - 1)
+                opacity: pomoPanel._presence
+                visible: pomoPanel._presence > 0.001
+                history: root._timers ? root._timers.pomoHistory : null
+                historySerial: root._timers ? root._timers.pomoHistorySerial : 0
+                day: root.selectedDate
+                viewYear: cal.viewYear
+                viewMonth: cal.viewMonth
+                weekStart: root.weekStart
+                backgroundColor: Theme.panelSunk
+                onDaySelected: d => {
+                    root.selectedDate = d;
+                    if (d.getFullYear() !== cal.viewYear || d.getMonth() !== cal.viewMonth)
+                        root.gotoMonth(d.getFullYear(), d.getMonth());
+                }
+                onBreakExcusedToggled: (key, idx) => {
+                    if (root._timers)
+                        root._timers.toggleBreakExcused(key, idx);
+                }
             }
 
             // The wiki's tear-off (see THE WIKI): by URL, only with a service.
@@ -690,6 +903,8 @@ Item {
                 height: root._tearH
                 y: apptList.y + apptList.height - root._tearFoot - height
                 z: 20
+                opacity: Math.max(0, 1 - 2 * root._pomoF)
+                visible: root._pomoF < 0.5
                 onLoaded: {
                     // The card is loaded by URL (the clock's own gates snapshot only common + clock): the linter
                     // knows the loader's item as a bare QObject.
@@ -758,6 +973,7 @@ Item {
                     boxWidth: Math.max(width, contentArea.width)
                     active: tmLoader.visible && !root.parked
                     timers: root._timers
+                    weekStart: root.weekStart
                     // A list reads the wheel only while a gesture is its own: one
                     // that began elsewhere on the card must not scroll it on the way.
                     listWheelEnabled: !root._gestureActive || root._gestureOwner === "list"
@@ -850,6 +1066,10 @@ Item {
             tabSel.applySwipe(0);
         if (root._gestureOwner === "card" && root.timersCard)
             root.timersCard.endCycle();
+        else if (root._gestureOwner === "dial" && root.timersCard)
+            root.timersCard.endWind();
+        else if (root._gestureOwner === "figure" && root.timersCard)
+            root.timersCard.endFigure();
         else if (root._gestureOwner === "week" && root._stCard)
             root._stCard.endGesture();
         else if (root._gestureOwner === "field" && root._gestureTarget)
@@ -872,16 +1092,16 @@ Item {
     function _wheel(px, py, ev) {
         const ad = ev.angleDelta, pd = ev.pixelDelta, modifiers = ev.modifiers;
         const mouse = ev.device === "wheel";
-        // Each axis in angle units. `xPixels`/`yPixels` say the DEVICE reports
-        // pixels -- a touchpad, which on Wayland sends angle deltas too, so
-        // an angle delta alone does not say it is a mouse.
-        const xPixels = pd.x !== 0;
-        const yPixels = pd.y !== 0;
+        // Use WheelHub's device classification rather than pixelDelta != 0: a
+        // touchpad event whose pixelDelta is 0 on one frame must still hit
+        // WheelStepper's touchpad threshold and cooldown instead of acting like
+        // a mouse notch.
+        const fromTouch = !mouse;
         const dx = ad.x !== 0 ? ad.x : pd.x * root.swipePixelToAngle;
         const dy = ad.y !== 0 ? ad.y : pd.y * root.swipePixelToAngle;
-        // Zero on both axes is the touchpad's scroll-end: the fingers
-        // left the surface. That, not the timer, ends a gesture.
-        if (dx === 0 && dy === 0) {
+        // Zero on both axes (or ScrollEnd) is the touchpad's scroll-end: the
+        // fingers left the surface. That, not the timer, ends a gesture.
+        if (ev.phase === Qt.ScrollEnd || (dx === 0 && dy === 0)) {
             root._endGesture();
             return;
         }
@@ -913,22 +1133,27 @@ Item {
                 root._gestureAxis = "y";
         }
         if (root._gestureAxis === "y" && dy !== 0) {
+            // For a mouse wheel, WheelHub.notches has already accumulated whole
+            // notches (standard and high-res wheels alike): 1 notch = 1 step.
+            const yUnits = mouse ? 120 * ev.notches.y : dy;
             if (root._gestureOwner === "dial" && root.timersCard)
-                root.timersCard.windBy(dy, yPixels, modifiers);
+                root.timersCard.windBy(yUnits, fromTouch, modifiers);
+            else if (root._gestureOwner === "figure" && root.timersCard)
+                root.timersCard.stepFigure(root._gestureTarget, yUnits, fromTouch, modifiers);
             else if (root._gestureOwner === "field" && root._gestureTarget)
-                root._gestureTarget.wheel(dy, yPixels, modifiers);
+                root._gestureTarget.wheel(yUnits, fromTouch, modifiers);
             else if (root._gestureOwner === "card" && root.timersCard)
                 // Fingers up, the dots' bead goes up: the previous view. (A mouse rolled down: the next one.)
-                root.timersCard.cycleBy(mouse ? 120 * ev.steps : dy, yPixels);
+                root.timersCard.cycleBy(mouse ? 120 * ev.steps : dy, fromTouch);
             else if (root._gestureOwner === "week" && root._stCard)
-                root._stCard.cycleFacesBy(mouse ? 120 * ev.steps : dy, yPixels);
+                root._stCard.cycleFacesBy(mouse ? 120 * ev.steps : dy, fromTouch);
             else if (root._gestureOwner === "month" && mouse && ev.steps !== 0)
                 // a mouse over the month: a notch is a month (it has no sideways of its own)
                 root.stepMonth(ev.steps * cal.monthsFor(modifiers));
         }
         if (root._gestureAxis === "x" && dx !== 0) {
             if (root._gestureOwner === "week" && root._stCard) {
-                root._stCard.stepWeekBy(mouse ? 120 * ev.steps : dx, xPixels);
+                root._stCard.stepWeekBy(mouse ? 120 * ev.steps : dx, fromTouch);
             } else if (root._gestureOwner !== "month") {
                 if (mouse)
                     tabSel.applySteps(ev.steps);

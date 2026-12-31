@@ -59,7 +59,7 @@ Item {
     property int    rowSlots: 0
 
     property string fontFamily: "Inter"
-    property string monoFamily: "Consolas"
+    property string monoFamily: Fonts.mono
     property int    fontPixelSize: 11
     property int    figureSize: 10
     property real   radius: 10
@@ -71,7 +71,6 @@ Item {
     property int    hoverMs: 120
 
     // ---- Palette ----
-    property color surfaceColor: Theme.panelSunk     // the groove it is carved into
     property color fillColor: Theme.headerBox        // its own fill
     property color bevelColor: Theme.bevel
     property color shadowColor: Theme.border
@@ -140,7 +139,6 @@ Item {
     ShadowBox {
         anchors.fill: parent
         baseRadius: root.radius
-        surfaceColor: root.surfaceColor
         backgroundColor: root.fillColor
         bevelColor: root.bevelColor
         shadowColor: root.shadowColor

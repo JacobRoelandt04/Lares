@@ -8,31 +8,30 @@ import "BatteryLevels.js" as Levels
 // =============================================================================
 // BatteryNotifier.qml -- the battery tells you what it is doing (source "battery"; SOURCES.md).
 //
-// It listens to the shell's ONE battery reader, silicon's (the SiliconBatteryAdapter, injected as `battery`: this
-// source reads no sysfs and builds no BatteryData, whose uevent read is an ACPI call into the embedded
-// controller), and says:
+// It listens to the shell's ONE battery reader (a BatteryData, injected as `battery`: this source reads no sysfs; a battery's
+// uevent is an ACPI call into the embedded controller), and says:
 //
 //   level   8 % Critical with Hibernate (15 % is the OSD's card); 3 % Critical with Hibernate, sticky, breaking do-not-disturb
 //           (sources.battery.levels; they run while the status is Discharging OR charging is STALLED -- nothing reaches a drained pack
-//           on a charger that cannot feed the machine, the adapter's `chargeStalled`), each a share of the pack the limit leaves: with the 80 % limit on, 8 % speaks at 6,
+//           on a charger that cannot feed the machine, the reader's `chargeStalled`), each a share of the pack the limit leaves: with the 80 % limit on, 8 % speaks at 6,
 //           and the card's rail is scaled the same way, as the bar's track is (the body says the real figure). ONE key: each level the charge falls to replaces the card of the one before,
 //           a flicker 8, 9, 8 says it once, and the card goes the moment charging starts. While it is up its
 //           rail follows the charge SILENTLY, as an UPDATE of the record: a card the user took away has nothing to
 //           follow and stays away until the next level (posting it again made a new toast per percent, for the
 //           whole way from 8 to 3); the title is the
 //           state ("Battery low", "very low", "critical"), the body the reading it was posted at. The shell never
-//           powers anything down on its own: Hibernate is a DUD until the machine can hibernate (it says so on a
-//           card of its own, as the power reel's does) and `sources.battery.hibernate: "systemctl"` makes it real.
+//           powers anything down on its own: Hibernate is a button that runs what the power button's runs (`hibernateCommand`), and is not
+//           there while that one has none; `sources.battery.hibernate: "systemctl"` puts it there in any case.
 //   limit   "Charged to 80 %": the pack reached its target -- the EC's charge limit, or 100. It arrives WITH its
-//           reading (the adapter holds the event until silicon has published it), so the figure is the crossing's
+//           reading (the reader's members hold it when the event goes out), so the figure is the crossing's
 //           own. It goes when the pack starts to discharge.
 //   drain   "Battery draining fast": the draw stays `factor` times above the usual, and over `minW` watts, for
 //           `minutes` -- a runaway process. "Usual" is eased by TIME (an exponential in minutes applied with the
 //           real interval between readings), held out while the draw is anomalous, kept in sources.json across
-//           restarts; its card opens silicon's popup, which names the process.
+//           restarts; its card opens silicon's popup, which names the process, or ltop when silicon is switched off.
 //
-// Every reading comes from the adapter's `reading` signal, once per publication, after its events. The popup
-// of silicon open (`battery.silicon.popupOpen`) files the posts silently: the user is looking at the battery.
+// Every reading comes from the reader's `reading` signal, after its events. The popup
+// of silicon open (`attended`) files the posts silently: the user is looking at the battery.
 // =============================================================================
 SourceBase {
     id: src
@@ -40,12 +39,14 @@ SourceBase {
     sourceId: "battery"
     appName: "Battery"
     glyph: G.battery
-    keys: ["level", "limit", "drain", "hibernate"]
+    keys: ["level", "limit", "drain"]
 
-    // The SiliconBatteryAdapter (null: this source is off).
+    // The shell's BatteryData (null: this source is off).
     property var battery: null
+    // What the power button's Hibernate runs; [] while it has none (the machine cannot, or it has no command yet).
+    property var hibernateCommand: []
+    readonly property var _hibernate: src.settings.hibernate === "systemctl" ? ["systemctl", "hibernate"] : src.hibernateCommand
     ready: !!src.battery
-    attended: !!src.battery && !!src.battery.silicon && src.battery.silicon.popupOpen === true
 
     // The clock the drain's average is read by (the probes' seam; the shell's is the wall).
     property var nowFn: function () { return Date.now(); }
@@ -79,7 +80,7 @@ SourceBase {
         if (!src.active)
             return;
         const b = src.battery;
-        // "Charging" with nothing reaching the pack (silicon's chargeStalled: acpi's "charging at zero rate") is a pack that is
+        // "Charging" with nothing reaching the pack (chargeStalled: acpi's "charging at zero rate") is a pack that is
         // being drained, whatever the kernel's word says (2026-11-04: 2 % falling to 0 % for eight minutes under "Charging").
         const draining = b.status === "Discharging" || b.chargeStalled === true;
         const out = Levels.step(src._lv, { percent: b.percent, status: draining ? "Discharging" : b.status }, src._levels);
@@ -101,30 +102,16 @@ SourceBase {
     }
 
     function _postLevel(idx, b) {
-        const lv = src._levels[idx];
+        const lv = src._levels[idx], button = lv.hibernate && src._hibernate.length > 0;
         const t = Levels.levelText(lv, idx, src._levels.length, b.percent, b.estimatedTimeSec > 0 ? b.estimatedTimeSec / 60 : -1);
         src._lastPct = b.percent;
         src._levelUid = src.post("level", {
             title: t.title, body: t.body, urgency: lv.urgency, timeoutMs: lv.timeoutMs, breakDnd: lv.breakDnd,
             progress: Levels.share(b.percent, src._target),
             // a card with Hibernate on it must survive its button (an action consumes a card unless it is resident)
-            resident: lv.hibernate,
-            actions: lv.hibernate ? [{ id: "hibernate", label: "Hibernate", run: () => src.hibernate() }] : [],
-            onDefault: () => src.host.open("silicon")
-        });
-    }
-
-    // A DUD until the machine can hibernate: it says so, on a card of its own so the
-    // warning stays. "systemctl" is the day it works.
-    function hibernate() {
-        if (src.settings.hibernate === "systemctl") {
-            src.host.run(["systemctl", "hibernate"]);
-            return;
-        }
-        src.post("hibernate", {
-            title: "Hibernate is not set up yet",
-            body: "The machine has no resume device configured, so the button does nothing.",
-            urgency: "low", timeoutMs: 5000
+            resident: button,
+            actions: button ? [{ id: "hibernate", label: "Hibernate", run: () => src.host.run(src._hibernate) }] : [],
+            onDefault: src.opening(["silicon"]).onDefault
         });
     }
 
@@ -154,11 +141,8 @@ SourceBase {
         if (out.clear)
             src.withdraw("drain");
         if (out.fire)
-            src.post("drain", {
-                title: "Battery draining fast", body: Levels.drainText(src._drain.fastW, src._drain.usualW), urgency: "normal",
-                actions: [{ id: "open", label: "Open", run: () => src.host.open("silicon") }],
-                onDefault: () => src.host.open("silicon")
-            });
+            src.post("drain", Object.assign({ title: "Battery draining fast", body: Levels.drainText(src._drain.fastW, src._drain.usualW), urgency: "normal" },
+                                            src.opening(["silicon", "ltop"])));
         if (now - src._savedMs >= 300000 && src._drain.usualW > 0)
             src._saveUsual(now);
     }
@@ -170,8 +154,9 @@ SourceBase {
     Connections {
         target: src.battery
         ignoreUnknownSignals: true
-        function onEventFullyCharged() {
-            src._charged();
+        function onBatteryEvent(kind) {
+            if (kind === "full")
+                src._charged();
         }
         function onReading() {
             src._read();

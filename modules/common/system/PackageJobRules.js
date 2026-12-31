@@ -11,6 +11,9 @@
 // there, because only the idle hold needs them: a bare `yay` / `paru` (no flag: it IS `-Syu`; `yay <term>` searches and then installs) and
 // `makepkg` (an AUR build compiles for minutes holding no database lock).
 //
+// WITH APT, DNF AND ZYPPER there is no command line to judge: whoever holds the package database (`db`: pkgjobs.py) IS a transaction, and its verb
+// only picks the words.
+//
 // A JOB is a tree of those processes: a makepkg under its yay is the yay's, a pacman under a yay is the yay's. The lock file alone
 // (`/var/lib/pacman/db.lck`) is a job only when a GUI package manager's daemon runs (pamac, PackageKit): a lock with no process is a crashed
 // transaction's leftover, and a hold on it would never end.
@@ -78,6 +81,8 @@ var MAKEPKG_INFO = ["--printsrcinfo", "--geninteg", "-g", "--help", "-h", "--ver
 
 // Does this process count as a package job of its own (before it is folded under its parent)?
 function counts(p) {
+    if (p.db === true)
+        return true;
     var args = argsOf(p);
     if (args === null)
         return false;
@@ -157,6 +162,16 @@ function operation(args) {
     return "Installing " + _names(t);
 }
 
+// What a holder of dpkg's or rpm's database does, by the verb of apt, dnf or zypper: "Updating packages (dnf5)".
+function dbOperation(argv) {
+    for (var i = 0; i < argv.length; i++) {
+        var a = _base(argv[i]);
+        if (/^((full-|dist-|unattended-)?upgrade|update|up|dup|dist-upgrade|distro-sync|system-upgrade|patch)$/.test(a)) return "Updating packages";
+        if (/^(remove|purge|autoremove|autopurge|erase|rm|-e|--erase)$/.test(a)) return "Removing packages";
+    }
+    return "Installing packages";
+}
+
 // The jobs in a snapshot (pkgjobs.py's line, parsed): [{ pid, tool, what, own }] -- a job is the tree under one root process.
 // ownPids: the pids of the shell's own update supervisor; ownUnknown: a shell-run update goes and its pid is not known.
 function jobs(snap, ownPids, ownUnknown) {
@@ -193,7 +208,7 @@ function jobs(snap, ownPids, ownUnknown) {
         } else if (p.comm === "makepkg") {
             what = "Building a package (makepkg)";
         } else {
-            what = operation(argsOf(p) || []) + " (" + p.comm + ")";
+            what = (p.db === true ? dbOperation(p.argv || []) : operation(argsOf(p) || [])) + " (" + p.comm + ")";
         }
         out.push({ pid: p.pid, tool: p.comm, what: what, own: isOwn });
     });

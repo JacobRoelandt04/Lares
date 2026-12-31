@@ -20,7 +20,7 @@ import "parts/NetPose.js" as Pose
 // output-and-input. The handler still tells which half the pointer is on, but only for the FLOURISH (each half plays its own);
 // the hover ink and the click are the pill's.
 //
-// WHAT IT READS: `service` (an AerialService or its mock: wifi, wired, hotspot, bt, proton, health, airplane, rates), folded by
+// WHAT IT READS: `service` (an AerialService or its mock: wifi, wired, hotspot, bt, vpn, health, airplane, rates), folded by
 // AerialPill.js into one record. THE STATES OF THE NET HALF, besides the Wi-Fi fan's level, the wire, the plane: a hotspot that is
 // up shows the broadcasting glyph in place of the fan; a tunnel that is up puts a small padlock on the glyph (a badge: its own item,
 // so the fan's flourish moves the fan only); a Public network with no tunnel puts an open padlock there, in the warn colour; a pad
@@ -95,7 +95,7 @@ Item {
         if (!s)
             return null;
         void s.serial;
-        return { wifi: s.wifi, wired: s.wired, hotspot: s.hotspot, bt: s.bt, proton: s.proton, health: s.health, airplane: s.airplane, rates: { iface: root._rateIface }, helper: s.helper };
+        return { wifi: s.wifi, wired: s.wired, hotspot: s.hotspot, bt: s.bt, vpn: s.vpn, health: s.health, airplane: s.airplane, rates: { iface: root._rateIface }, helper: s.helper };
     }
     // The interface that carries the traffic: all the pill reads of `rates`, which is a new object at every reading.
     readonly property string _rateIface: root.service && root.service.rates ? root.service.rates.iface || "" : ""
@@ -304,7 +304,6 @@ Item {
         baseRadius: Math.min(width, height) * 0.5
         bevelWidth: 0                       // no lit rim outside the edge, as silicon's pill
         shadowWidth: 2.5
-        surfaceColor: "transparent"
         backgroundColor: root.pillFill
         bevelColor: Theme.bevel
         shadowColor: root.pillEdge

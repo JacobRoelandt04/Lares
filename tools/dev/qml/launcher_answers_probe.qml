@@ -414,7 +414,9 @@ Window {
         // -- launcher.jsonc -----------------------------------------------------------------------------------------
         win.addStep("", () => {
             const free = (c, t) => barOwner._freeKeysFor({ "class": c, title: t });
-            win.check("file: keysFree's default is kitty with yazi in its title", free("Kitty", "Yazi: ~/x") && !free("kitty", "bash") && !free("foot", "yazi"), "");
+            win.check("file: keysFree's default is no window", !free("Kitty", "Yazi: ~/x"), "");
+            win.svc.config._ingest('{ "keysFree": [{ "class": "terminal", "title": "yazi" }] }');
+            win.check("file: keysFree's word `terminal` is any terminal's class", free("Kitty", "Yazi: ~/x") && free("foot", "yazi") && !free("kitty", "bash") && !free("zen", "yazi docs"), "");
             barOwner.grabCleared();
             win.check("file: a click outside keeps the launcher by default", fakeEngine.closes === 0, "closes=" + fakeEngine.closes);
             win.svc.config._ingest('{ "keysFree": [{ "class": "foot" }, {}, { "title": "pick a file" }], "clickOutsideCloses": true, "keepQuerySec": 60, '

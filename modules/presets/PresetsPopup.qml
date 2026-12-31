@@ -332,7 +332,6 @@ Item {
         glyph: ""
         escapeClears: false
         fontFamily: root.fontFamily
-        surfaceColor: Theme.surface
         transform: Translate {
             x: renameShake.offset
         }

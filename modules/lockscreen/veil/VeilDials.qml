@@ -35,7 +35,7 @@ import "../../common/theme"
 // A pure function of `host` except for one thing it remembers: how many clicks the rings have
 // taken (a ring's angle is the sum of every key since the lock). The host keeps 32 pulses, so the
 // count is kept here from the pulses it has seen (`_log`); a clear of the host's pulses clears it.
-// The shader (shaders/veil_dials.frag) is one pass: no loop over rings, no texture, no per-tick
+// The shader (shaders/veil_dials.frag) is one pass: no loop over rings, no per-tick
 // re-grab; a resting host renders nothing.
 // =============================================================================
 Item {
@@ -388,6 +388,7 @@ Item {
 
     ShaderEffect {
         id: fx
+        property Item backdrop: root.host ? root.host.backdrop : null
         anchors.fill: parent
         visible: root._opaque || root._presence > 0.001
         blending: true

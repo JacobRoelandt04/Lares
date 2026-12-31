@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/env python3
 """The stand-ins for the geoclue demo agent ("agent"), the package managers ("pmstub", "yaystub": the restart guard reads the
 command lines of pacman / yay) and a program of the session that is none of the shell's business ("waybar": `start` must leave it
 alone), for tools/dev/lares_tool_probe.sh and tools/dev/lares_deploy_probe.sh.

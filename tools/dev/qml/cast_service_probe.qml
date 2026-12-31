@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 
 import "modules/panorama/data"
+import "modules/common/system"
 
 // =============================================================================
 // cast_service_probe.qml -- the REAL CastService (live) on a STUB tool (tools/dev/fixtures/cast/cast_stub_tool: canned JSON lines, the scenario
@@ -70,6 +71,28 @@ ShellRoot {
         property var endedList: []
         onStarted: startedN++
         onEnded: reason => endedList = endedList.concat([reason])
+    }
+
+    CastService {
+        id: replacement
+        live: !!Quickshell.env("CAST_STUB")
+        handover: true
+        toolPath: Quickshell.env("CAST_STUB") || "/nonexistent"
+    }
+    CastKeeper {
+        id: keeper
+        cast: replacement
+        storedFor: ident => ({ mirror: ident === "cast:moonlight" })
+        property var kept: []
+        property var closed: []
+        onKeepNames: names => kept = kept.concat([names.join()])
+        onCloseOutput: name => closed = closed.concat([name])
+    }
+    CastKeeper {
+        id: nextKeeper
+        cast: svc
+        storedFor: ident => ({ mirror: ident === "cast:moonlight" })
+        outputs: [{ name: "eDP-1", enabled: true }]
     }
 
     function dev(n) {
@@ -339,6 +362,105 @@ ShellRoot {
             tail5: () => !mock.scanning,
             after5: () => {
                 root.check("s13 mock scan gives devices", mock.devices.length === 2, mock.devices.length);
+            }
+        },
+        {
+            go: () => {
+                if (!replacement.live)
+                    return;
+                svc.handover = true;
+                svc.start(root.dev(1), "LARES-CAST-1", {});
+            },
+            until: () => !replacement.live || svc.state === "streaming",
+            then: () => {
+                if (replacement.live)
+                    svc._castProc.signal(9);  // the old shell and its end of the pipe disappear
+            },
+            tail: () => !replacement.live || !svc._castProc.running,
+            after: () => {
+                if (replacement.live)
+                    keeper.armed = true;
+            },
+            tail2: () => !replacement.live || replacement.state === "streaming" || keeper.kept.length > 0 && !replacement.joining && !keeper.active,
+            after2: () => {
+                if (!replacement.live)
+                    return;
+                root.check("s14 the replacement keeps the output before any sweep", keeper.active && keeper.phase === "streaming" && !keeper.mirrored
+                           && keeper.outputName === "LARES-CAST-1" && keeper.device === root.dev(1) && keeper.kept.join("|") === "LARES-CAST-1"
+                           && replacement.mode && replacement.mode.fps === 30, JSON.stringify([keeper.kept, keeper.phase, replacement.mode]));
+                keeper.stop();
+            },
+            tail3: () => !keeper.active,
+            after3: () => {
+                if (replacement.live)
+                    root.check("s14 Stop still releases the output once", replacement.state === "idle" && keeper.closed.join("|") === "LARES-CAST-1"
+                               && keeper.kept.join("|") === "LARES-CAST-1|", JSON.stringify([keeper.closed, keeper.kept, replacement.state]));
+            }
+        },
+        {
+            go: () => {
+                if (!replacement.live)
+                    return;
+                keeper.outputs = nextKeeper.outputs;
+                replacement.scanSeconds = 6;
+                replacement.scan();
+            },
+            until: () => !replacement.live || replacement.devices.some(d => d.id === "moonlight"),
+            then: () => {
+                if (replacement.live)
+                    root.check("s15 host found before Wi-Fi scan ends", replacement.scanning && keeper.start("moonlight"), replacement.scanning);
+            },
+            tail: () => !replacement.live || replacement.state === "streaming",
+            after: () => {
+                if (!replacement.live)
+                    return;
+                root.check("s15 scan released for mirror", !replacement.scanning && !replacement.scanError && keeper.active
+                           && keeper.virtual && !keeper.outputName && !replacement.mode, replacement.scanError);
+                replacement._castProc.signal(9);
+            },
+            tail2: () => !replacement.live || !replacement._castProc.running,
+            after2: () => {
+                if (replacement.live)
+                    nextKeeper.armed = true;
+            },
+            tail3: () => !replacement.live || svc.state === "streaming",
+            after3: () => {
+                if (!replacement.live)
+                    return;
+                root.check("s15 shell reclaims Moonlight without a mode", nextKeeper.phase === "streaming" && nextKeeper.virtual
+                           && !nextKeeper.outputName && svc.monitor === "eDP-1" && !svc.mode && svc.devices[0].protocol === "moonlight"
+                           && nextKeeper.statusText("moonlight") === "Casting", JSON.stringify(svc.devices));
+                nextKeeper.outputs = [{ name: "eDP-1", enabled: false }, { name: "DP-1", enabled: true }];
+            },
+            tail4: () => !replacement.live || !nextKeeper.active,
+            after4: () => {
+                if (replacement.live)
+                    root.check("s15 disabled laptop ends sharing", svc.state === "idle", svc.state);
+            }
+        },
+        {
+            go: () => {
+                if (replacement.live) {
+                    nextKeeper.outputs = [{ name: "eDP-1", enabled: true }];
+                    nextKeeper.start("moonlight");
+                }
+            },
+            until: () => !replacement.live || svc.state === "streaming",
+            then: () => {
+                if (replacement.live) {
+                    Sleep.watcher.feed("/org/freedesktop/login1: org.freedesktop.login1.Manager.PrepareForSleep (true,)");
+                    root.check("s16 sleep requests a stop", nextKeeper.phase === "stopping" || !nextKeeper.active, nextKeeper.phase);
+                    if (nextKeeper.phase === "streaming")
+                        nextKeeper.stop();
+                }
+            },
+            tail: () => !replacement.live || !nextKeeper.active,
+            after: () => {
+                if (!replacement.live)
+                    return;
+                Sleep.watcher.feed("/org/freedesktop/login1: org.freedesktop.login1.Manager.PrepareForSleep (false,)");
+                nextKeeper.stop();
+                root.check("s16 sleep ends sharing and a late stop is harmless", svc.state === "idle" && !nextKeeper.active, svc.state);
             }
         }
     ]

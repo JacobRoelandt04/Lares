@@ -24,6 +24,7 @@ var SPEC = {
     holdForRecord: ["bool", true],
     prevRestartSec: ["num", 3, 0, 60],
     musicSparks: ["bool", true],
+    others: { show: ["bool", true], browsers: ["bool", false], ignore: ["list", ["kdeconnect"], ["text", undefined]], webCovers: ["bool", true] },
     shuffle: { artistGap: ["int", 3, 0, 20], albumGap: ["int", 2, 0, 20] },
     paths: {
         music: ["path", "~/Music", { start: true }],
@@ -31,7 +32,7 @@ var SPEC = {
         tracks: ["text", "Tracks", { start: true }],
         playlists: ["text", "Playlists", { start: true }],
         favorites: ["text", "Favorites", { start: true }],
-        covers: ["list", ["cover.jpg", "cover.png", "cover.webp"], ["text", undefined], { start: true }],
+        covers: ["list", ["cover.jpg", "cover.png", "cover.webp", "folder.jpg", "front.jpg"], ["text", undefined], { start: true }],
         socket: ["path", "", { start: true }]
     }
 };

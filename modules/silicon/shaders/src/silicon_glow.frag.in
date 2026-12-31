@@ -47,7 +47,7 @@ layout(std140, binding = 0) uniform buf {
     vec4 figD;
     vec4 figE;
     vec4 figF;
-    vec4 figG;
+    // @@FIGS
     vec4 palI;      // the board's second palette (board_materials.glsl names the slots); the glow reads the memory hue, palM
     vec4 palJ;
     vec4 palK;

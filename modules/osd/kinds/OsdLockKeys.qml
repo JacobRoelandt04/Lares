@@ -94,7 +94,6 @@ Item {
             anchors.fill: parent
             raised: true
             baseRadius: root.style.keyRadius
-            surfaceColor: Theme.surface
             bevelColor: Mix.c(Theme.bevel, Theme.accentBevel, key.lit)
             shadowColor: Theme.shadowDeep
             backgroundColor: Mix.c(Theme.surface, Theme.accent, key.lit)

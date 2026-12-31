@@ -13,7 +13,7 @@
 #   ARM=nopending    the card never says pending                                  -> "pending: true" red
 #   ARM=newgesture   every press asks the pointer again                           -> "a hold" red
 #   ARM=notarget     osd.jsonc brightness.target is not read                       -> "target focused" red
-#   ARM=mpdfirst     the first player listed has the media keys, playing or not     -> "media auto: the player that PLAYS" red
+#   ARM=mpdonly      nothing on the record, and the key stays mpd's all the same    -> "media auto: nothing on the record" red
 #   ARM=stealkeys    mpd paused in a song loses its keys                           -> "media auto: mpd paused" red
 #   ARM=noevents     osd.jsonc kinds.<kind>.events is not read                     -> "events:" red
 set -u
@@ -30,7 +30,7 @@ case "${ARM:-}" in
     nopending)     F=modules/osd/data/sources/DdcBrightnessSource.qml; PYARM='("const pending = !unavailable && b.ddcPending(n);", "const pending = false;")'; NEEDLE='ODP FAIL the card names the display' ;;
     newgesture)    PYARM='("if (g !== null && now - g.at < root.gestureKeepMs) {", "if (false) {")'; NEEDLE='ODP FAIL (3b|a hold)' ;;
     notarget)      PYARM='("const want = root._c.brightness.target;", "const want = \"pointer\";")'; NEEDLE='ODP FAIL target focused' ;;
-    mpdfirst)      F=modules/osd/data/sources/MpdSource.qml; PYARM='("$1 == \"Playing\" { print $2; f = 1; exit } $1 == \"Paused\" && !q", "!q")'; NEEDLE='ODP FAIL media auto: the player that PLAYS' ;;
+    mpdonly)       F=tools/dev/qml/osd_ddc_probe.qml; PYARM='("others: () => root.other", "others: null")'; NEEDLE='ODP FAIL 14c' ;;
     stealkeys)     F=modules/osd/data/sources/MpdSource.qml; PYARM='("m.playState !== \"stop\" && !!m.current", "m.playState === \"play\"")'; NEEDLE='ODP FAIL media auto: mpd paused' ;;
     noevents)      PYARM='("const ev = kc.events ? Kinds.eventOf(r) : \"\";", "const ev = \"\";")'; NEEDLE='ODP FAIL events:' ;;
     *) echo "unknown ARM=$ARM"; exit 2 ;;
@@ -40,18 +40,6 @@ mkpt() { printf '#!/usr/bin/env bash\n%secho '"'"'{"x": %s, "y": %s}'"'"'\n' "${
 mkpt hyprctl_a 100 100; mkpt hyprctl_b 3000 500; mkpt hyprctl_c 6500 100; mkpt hyprctl_d 8400 100; mkpt hyprctl_e 5000 100
 mkpt hyprctl_slow_b 3000 500 'sleep 1; '
 printf '#!/usr/bin/env bash\nexit 1\n' > "$D/bin/hyprctl_fail"; chmod +x "$D/bin/hyprctl_fail"
-# playerctl: browser.2 plays, spotify is paused; `<player> <verb>` is remembered as what that player shows afterwards
-cat > "$D/bin/playerctl_two" <<'STUB'
-#!/usr/bin/env bash
-d=$(dirname "$0"); us=$(printf '\037')
-case "$*" in
-    *" status") printf 'Paused spotify\nPlaying browser.2\n' ;;
-    *metadata*) if [ "$(cat "$d/verb")" = "browser.2 play-pause" ]; then printf 'Paused%sA film%sSomebody%s%shttps://x/y.png\n' "$us" "$us" "$us" "$us"
-                else printf 'Playing%s%s%s%s%s\n' "$us" "$(cat "$d/verb")" "$us" "$us" "$us"; fi ;;
-    "-p "*) printf '%s %s' "$2" "$3" > "$d/verb" ;;
-esac
-STUB
-printf '#!/usr/bin/env bash\necho "No players found" >&2\nexit 1\n' > "$D/bin/playerctl_none"; chmod +x "$D/bin"/playerctl_*
 export SANDBOX="${SANDBOX:-/tmp/lares-sandbox-osd-ddc}"
 cat > "$D/run.sh" <<RUN_EOF
 if [ -n "${ARM:-}" ]; then

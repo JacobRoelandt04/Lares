@@ -54,7 +54,8 @@ Item {
     property var indices: []
     property var moversOrder: []
 
-    readonly property bool showReal: root._showReal
+    // Never without a price index: the nominal figures are not real ones.
+    readonly property bool showReal: root._showReal && root._hasReal
     readonly property real realFlash: root._flash
     property int realFlashMs: 900
     property real realFlashFloor: 0.25
@@ -79,6 +80,7 @@ Item {
             label: label || (h ? h.label : sym),
             name: h && h.name ? h.name : (q ? (q.shortName || q.name || sym) : sym),
             currency: h ? h.currency : (q ? q.currency : ""),
+            totalsIn: root._totalsIn,            // the currency of value, total and realised
             exchDisp: q ? (q.fullExchange || q.exchange || "") : "",
             typeDisp: q ? (q.type || "") : "",
             price: h ? h.price : (q ? q.price : null),
@@ -106,9 +108,13 @@ Item {
     }
 
     property var _ext: ({})
+    property string _totalsIn: ""
+    property bool _hasReal: false
     function build(o) {
         root._ext = o.ext || {};
         const p = o.portfolio;
+        root._totalsIn = p ? p.currency : "";
+        root._hasReal = !!p && p.hicpLatest !== "";
         const quotes = o.quotes || {};
         const loading = !!o.loading;
         const hold = p ? (p.holdings || []).map(function (h) { return root.row("holding", h.symbol, h, "", quotes, o.stale); }) : [];
@@ -196,9 +202,9 @@ Item {
     property var _lastQuotes: ({})
     property bool _lastStale: false
 
-    on_ShowRealChanged: {
+    onShowRealChanged: {
         flashAnim.stop();
-        if (root._showReal) {
+        if (root.showReal) {
             root._flash = 1;
             flashAnim.to = root.realFlashFloor;
             flashAnim.duration = root.realFlashMs;

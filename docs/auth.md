@@ -30,9 +30,9 @@ polkit-gnome's window and sudo's terminal prompt with one place that looks like 
 ## What it shows and where the data comes from
 
 - **polkit**: the shell is the session's polkit agent (`modules/auth/data/PolkitSource.qml`, Quickshell's PolkitAgent). polkitd
-  allows one agent per session: `lares` stops polkit-gnome, and if the shell's agent has still not registered 5 s after the
-  start, the shell starts polkit-gnome itself, so authentication never silently stops. The card shows the action's message, the
-  user and the action id.
+  allows one agent per session, the first: `lares binds` names the line of your Hyprland config that starts another one. If the shell's
+  agent has not registered 5 s after the start, the shell starts the first of the known agents this system has (Hyprland's own,
+  polkit-gnome, MATE's), so authentication never silently stops. The card shows the action's message, the user and the action id.
 - **sudo's askpass** (`modules/auth/data/AskpassSource.qml` + `modules/common/components/AskpassServer.qml`): a socket the shell
   serves while a run that may need sudo is going on. `llm_tools/askpass.py` is the program sudo runs as `SUDO_ASKPASS`: it sends the
   prompt to that socket and waits for the answer. The shell first checks that the asker descends from the run and that its parent is
@@ -48,10 +48,10 @@ polkit-gnome's window and sudo's terminal prompt with one place that looks like 
 There is no `auth.jsonc`. What the card does depends on the system:
 
 - howdy's `/etc/howdy/config.ini` (`[core] workaround`, `[video] timeout`) -- the face's behaviour;
-- `/etc/security/faillock.conf` `deny = 0` -- no lockout after wrong passwords (a system setting, set on this machine);
-- polkit-gnome not started at login, so the shell's agent can register (`lares deploy` takes its autostart line out).
+- `/etc/security/faillock.conf` `deny = 0` -- no lockout after wrong passwords, for every program that asks (a system setting; yours to make);
+- no other password agent started at login, so the shell's agent can register.
 
-The card's look is tuned in `mockups/auth.qml` (the auth toast on the real bar engine); Save writes the module.
+The card's look is tuned in `mockups/auth.qml` (the auth toast on the real bar engine); Save brings it to your shell.
 
 ## How it is built
 
@@ -73,10 +73,10 @@ lock), `HoverArm` (the keyboard only after a pointer motion), the notification s
 
 ## Limits
 
-- One polkit agent per session: while polkit-gnome runs, the shell's agent is refused and polkit-gnome's window asks instead.
-- A face scan through polkit needs the drop-in that lets polkit's helper see the camera
-  (`/etc/systemd/system/polkit-agent-helper@.service.d/howdy-camera.conf`, installed on this machine); without it polkit fails
-  before any password is asked.
+- One polkit agent per session: while another one runs, the shell's is refused and that one's window asks instead.
+- With howdy in polkit's PAM stack, polkit's helper has to be let at the camera, or polkit fails before any password is asked. That is a
+  drop-in of yours, `/etc/systemd/system/polkit-agent-helper@.service.d/howdy-camera.conf`: `[Service]`, `PrivateDevices=no`,
+  `DevicePolicy=closed`, `DeviceAllow=char-video4linux rw`, a line each.
 - A quick `sudo true` that ends and a third wrong try that ends look the same to the shell: both close the card as cancelled.
 
 ## How to change it

@@ -20,8 +20,8 @@ DEV_PATH = DAEMON_PATH + "/devices/"
 PROPS = "org.freedesktop.DBus.Properties"
 TIMEOUT_MS = 2500
 
-SERVICE_FILES = ("/usr/share/dbus-1/services/org.kde.kdeconnect.service", "/usr/lib/kdeconnectd",
-                 "/usr/lib/libexec/kdeconnectd", "/usr/bin/kdeconnectd")
+SERVICE_FILES = ("/usr/share/dbus-1/services/org.kde.kdeconnect.service", "/run/current-system/sw/share/dbus-1/services/org.kde.kdeconnect.service",
+                 "/usr/lib/kdeconnectd", "/usr/lib/libexec/kdeconnectd", "/usr/bin/kdeconnectd")
 
 
 def installed(which, exists=os.path.exists):

@@ -4,7 +4,7 @@
 #   helpers/update-attach.sh                 watch, and type answers
 #   helpers/update-attach.sh --status        is anything running, and where
 #   helpers/update-attach.sh --answer y      send one line and leave
-#   helpers/update-attach.sh --abort         send Ctrl-C and leave
+#   helpers/update-attach.sh --abort         stop the run and leave
 #   helpers/update-attach.sh --dir <rundir>  a specific run instead of the last
 #
 # The run is owned by helpers/update-run.sh, not by any shell, so there is
@@ -107,7 +107,7 @@ FIFO="$RUNDIR/stdin.fifo"
 
 case "$MODE" in
     answer) printf '%s\n' "$TEXT" > "$FIFO"; echo "sent: $TEXT"; exit 0 ;;
-    abort)  printf '\003'        > "$FIFO"; echo "sent Ctrl-C"; exit 0 ;;
+    abort)  "$(dirname "$0")/update-tty.sh" "$RUNDIR" interrupt && echo "stopped it"; exit ;;
 esac
 
 echo "attached to $RUNDIR"

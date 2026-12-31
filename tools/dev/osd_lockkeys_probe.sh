@@ -2,7 +2,7 @@
 # osd_lockkeys_probe.sh -- the Caps / Num Lock card from the REAL key, in a nested Hyprland (tools/dev/lock_env.sh, LOCK_ENV=osdlockkeys):
 # the shell's two bind lines (modules/osd/OsdShortcuts.qml's header, which `lares binds` writes into keybinds.lua) evaluated in it,
 # tools/dev/qml/osd_lockkeys_probe.qml (OsdShortcuts + the live LockKeysSource + a focused field), and a virtual keyboard
-# (tools/dev/osd_lockkeys_vkbd.c) pressing the laptop's keycodes -- KEY_CAPSLOCK 58, KEY_NUMLOCK 69, KEY_A 30.
+# (tools/dev/vkbd.c) pressing the laptop's keycodes -- KEY_CAPSLOCK 58, KEY_NUMLOCK 69, KEY_A 30.
 #
 #   tools/dev/osd_lockkeys_probe.sh              OSDLOCKKEYS RESULT PASS | FAIL
 #   ARM=oldbind tools/dev/osd_lockkeys_probe.sh  the binds as they were before Hyprland 0.57 (`Caps_Lock`, `Num_Lock` with no modifier):
@@ -23,6 +23,7 @@
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 . tools/dev/result_lib.sh
+. tools/dev/vkbd.sh
 mkdir -p "${SCRATCH:-/tmp}"
 D="$(mktemp -d "${SCRATCH:-/tmp}/olk.XXXXXX")"
 trap '[ -n "${KEEP:-}" ] || rm -rf "$D"' EXIT
@@ -41,13 +42,7 @@ case "${ARM:-}" in
 esac
 [ "$(printf '%s\n' "$KEYS" | grep -c .)" = 2 ] || { echo "OLK FAIL the header of OsdShortcuts.qml does not have the two lock-key binds"; echo "OSDLOCKKEYS RESULT FAIL"; exit 1; }
 
-# the virtual keyboard, built once per run
-G="$D/gen"; mkdir -p "$G"
-XML=tools/stt/ime/protocols/virtual-keyboard-unstable-v1.xml
-wayland-scanner client-header "$XML" "$G/virtual-keyboard-unstable-v1-client-protocol.h" \
-  && wayland-scanner private-code "$XML" "$G/vk-protocol.c" \
-  && gcc -O2 -Wall -o "$D/vkbd" -I "$G" tools/dev/osd_lockkeys_vkbd.c "$G/vk-protocol.c" $(pkg-config --cflags --libs wayland-client xkbcommon) \
-  || { echo "OSDLOCKKEYS RESULT FAIL (the virtual keyboard did not build)"; exit 1; }
+vkbd_build "$D/vkbd" || { echo "OSDLOCKKEYS RESULT FAIL (the virtual keyboard did not build)"; exit 1; }
 
 OUTPUTS=1 tools/dev/lock_env.sh up > "$D/up.log" 2>&1 || { cat "$D/up.log"; echo "OSDLOCKKEYS RESULT FAIL (the nested Hyprland did not come up)"; exit 1; }
 cleanup_env() { tools/dev/lock_env.sh down > /dev/null 2>&1; }

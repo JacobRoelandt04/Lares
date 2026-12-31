@@ -32,6 +32,7 @@ shell open-clock STATE=open:clock
 shell open-wiki STATE=open:wiki mask=wmark:2406,378,26,24:the_W_mark's_edge,_one_level,_glyph_atlas_order_at_1.25 mask=wmark@1:2205,298,28,26:the_W_mark's_edge_at_1x,_one_level,_the_base_tree_repeats_it_against_the_baseline
 shell open-weather STATE=open:weather
 shell open-player STATE=open:player
+shell open-player-other SHELL_PLAYER=other STATE=open:player
 shell open-stocks STATE=open:stocks
 shell open-aerial STATE=open:aerial
 shell open-bridge STATE=open:bridge

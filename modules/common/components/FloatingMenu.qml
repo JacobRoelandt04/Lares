@@ -236,9 +236,6 @@ Item {
             baseWidth: panel.width
             baseHeight: panel.height
             baseRadius: menu.radius
-            // Floats over tiles and text: the bevel eases to alpha, not to
-            // an apron of surface colour.
-            surfaceColor: "transparent"
             backgroundColor: Theme.listBox
             bevelColor: Theme.bevel
             shadowColor: Theme.border

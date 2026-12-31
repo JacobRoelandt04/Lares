@@ -80,8 +80,14 @@ function plan(S) {
     w.hooks = WEIGHTS.hooksFixed + official * WEIGHTS.hooksPerPkg;
     if (hasAur) w.aur = Math.max(1, aurN) * WEIGHTS.aurPerPkg;
     var order = [];
+    if (S.appsOnly) w = {};
     for (var i = 0; i < STEPS.length; i++)
         if (w[STEPS[i]] !== undefined) order.push(STEPS[i]);
+    // Reserve one install step per manager. No invented per-package progress.
+    for (var k of (S.appStages || [])) {
+        w[k] = WEIGHTS.installFixed + WEIGHTS.hooksFixed;
+        order.push(k);
+    }
     return { weights: w, order: order };
 }
 
@@ -172,8 +178,11 @@ function stepFraction(step, S) {
 //   S.phase COMPLETE (and exitCode 0)  the run is over and clean: 1. A failed run holds where it stopped.
 function advance(state, S) {
     var p = plan(S);
-    var rawKey = stepOf(S);
-    var rank = function (k) { return STEPS.indexOf(k); };
+    var rawKey = S.appStage || stepOf(S);
+    var rank = function (k) {
+        var app = (S.appStages || []).indexOf(k);
+        return app < 0 ? STEPS.indexOf(k) : STEPS.length + app;
+    };
     // a raw step the plan has no step for (AUR work named late) keeps the furthest one reached
     if (p.weights[rawKey] !== undefined && rank(rawKey) > rank(state.key))
         state.key = rawKey;
@@ -213,6 +222,7 @@ function markKind(S) {
     var phase = S.phase || "INITIAL";
     var sub = S.subPhase || "";
     if (sub === "L2_DOWNLOAD") return "download";
+    if (phase.indexOf("APP_") === 0) return "disk";
     if (phase === "AUR_SRC_FETCH") return "download";
     if (phase === "DB_SYNC_1" || phase === "DB_SYNC_2" || phase === "AUR_SEARCH") return "download";
     if (phase === "AUR_BUILD_LOOP") return "cog";

@@ -42,8 +42,6 @@ Item {
     property int marksCount: 0
     property int undoMs: 8000
     property int presenceMs: 160
-    // The ground the search field is carved into.
-    property color surfaceColor: Theme.surface
     property real gap: 12
     property real chipsWidth: 330
     property real countWidth: 64
@@ -103,7 +101,6 @@ Item {
         placeholder: "Search clipboard"
         fontFamily: header.fontFamily
         pixelSize: header.bodySize
-        surfaceColor: header.surfaceColor
         onEdited: t => header.queryEdited(t)
         onEscaped: header.searchEscaped()
     }
@@ -115,7 +112,6 @@ Item {
         y: 0
         width: header.chipsWidth
         height: header.height
-        trackSurfaceColor: header.surfaceColor
         fontFamily: header.fontFamily
         fontPixelSize: header.bodySize
         tabs: [
@@ -200,7 +196,6 @@ Item {
         text: "Undo"
         undoText: "Undo"
         drainMs: header.undoMs
-        surfaceColor: header.surfaceColor
         fontFamily: header.fontFamily
         fontPixelSize: header.bodySize
         // Present only while the window runs.

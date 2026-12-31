@@ -244,7 +244,6 @@ FocusScope {
         if (fresh)
             grid.scrollTo(0, false);
     }
-    onCurrentIndexChanged: grid.ensureVisible(popup.currentIndex, true)
 
     // ---- Tray ------------------------------------------------------------------------------------
     readonly property var trayCounts: {
@@ -327,6 +326,7 @@ FocusScope {
         if (popup._empty)
             return;
         popup.currentIndex = Model.move(popup.lay, popup.currentIndex, dRow, dCol);
+        grid.ensureVisible(popup.currentIndex, true);
     }
     // The rows the grid shows at once: its height over the current tile row's pitch, at least one.
     function _pageRows() {
@@ -335,6 +335,15 @@ FocusScope {
         return Math.max(1, Math.floor(grid.height / Math.max(1, r ? r.h : L ? L.minRowH : 1)));
     }
     function moveTo(i) {
+        if (popup._empty)
+            return;
+        popup.currentIndex = Math.max(0, Math.min(popup.lay.flat.length - 1, i));
+        grid.ensureVisible(popup.currentIndex, true);
+    }
+    // Pointer hover, scroll-follow and clicks move the highlight without calling ensureVisible: a hovered cell is already in view,
+    // and ensureVisible calls scrollTo() which stops KineticScroll momentum and snaps backwards when an edge or section-start row
+    // slides under a resting pointer.
+    function hoverTo(i) {
         if (!popup._empty)
             popup.currentIndex = Math.max(0, Math.min(popup.lay.flat.length - 1, i));
     }
@@ -351,16 +360,10 @@ FocusScope {
             popup._scrollToCat(id);
         }
     }
-    // The highlight goes to the section's first cell FIRST (its own reveal runs), then the section's header is scrolled to: the
-    // last writer of the scroll position wins, and it must be the jump.
     function _scrollToCat(id) {
         const L = popup.lay;
-        for (let i = 0; i < L.flat.length; i++) {
-            if (L.rows[L.rowOf[i]].sec === id) {
-                popup.currentIndex = i;
-                break;
-            }
-        }
+        if (L && L.secFirst[id] !== undefined)
+            popup.currentIndex = L.secFirst[id];
         grid.scrollToSection(id, true);
     }
     function stepCat(dir) {
@@ -551,14 +554,23 @@ FocusScope {
                 popup.setQuery(popup.query.slice(0, -1));
             else if (popup.tray.length > 0)
                 popup.tray = popup.tray.slice(0, -1);
-        } else if (!ctrl && !alt && popup._printable(e)) {
-            // A leading space types nothing.
-            if (!(e.text === " " && popup.query === ""))
-                popup.setQuery(popup.query + e.text);
-        } else
+        } else if (!ctrl && !alt && popup._printable(e))
+            popup._type(e.text);
+        else
             e.accepted = false;
     }
+    // A leading space types nothing.
+    function _type(text) {
+        if (!(text === " " && popup.query === ""))
+            popup.setQuery(popup.query + text);
+    }
     Keys.onPressed: e => popup.handleKey(e)
+    KeySink {
+        onTyped: text => {
+            if (!popup.toneOpen)
+                popup._type(text);
+        }
+    }
 
     // ---- Layout --------------------------------------------------------------------------------------
     // Everything is laid out at the size the popup ASKED for (the host's box grows from the bar as the popup opens).
@@ -602,7 +614,6 @@ FocusScope {
             width: header.tabsW
             height: header.height
             visible: header.tabbed
-            trackSurfaceColor: Theme.surface
             fontFamily: popup.fontFamily
             fontPixelSize: 12
             overlayItem: overlay
@@ -631,9 +642,9 @@ FocusScope {
         tone: popup.tone
         tones: popup.service ? popup.service.tones : []
         trayCounts: popup.trayCounts
-        onHovered: i => popup.moveTo(i)
+        onHovered: i => popup.hoverTo(i)
         onPicked: (i, shift, ctrl) => {
-            popup.moveTo(i);
+            popup.hoverTo(i);
             popup.confirm(shift, ctrl);
             popup.forceActiveFocus();
         }

@@ -29,7 +29,8 @@ QtObject {
 
     // The buttons the catcher takes from that module's button.
     function buttonsOf(id: string): int {
-        if (root.services.lock.locked)
+        // (silicon switched off: its place holds the plain battery, a readout)
+        if (root.services.lock.locked || !root.services.moduleOn(id))
             return Qt.NoButton;
         return (root.actionOf(id, "right") !== undefined ? Qt.RightButton : Qt.NoButton)
             | (root.actionOf(id, "middle") !== undefined ? Qt.MiddleButton : Qt.NoButton);
@@ -71,17 +72,17 @@ QtObject {
         case "clock.timers": o.clock.openTimers(""); break;
         case "clock.wiki": o.clock.openWiki("discover"); break;
         case "stocks.refresh": if (s.stocks) s.stocks.refresh(); break;
-        case "player.toggle": if (s.mpd) s.mpd.toggle(); break;
-        case "player.next": if (s.mpd) s.mpd.next(); break;
-        case "player.prev": if (s.mpd) s.mpd.prev(); break;
-        case "player.stop": if (s.mpd) s.mpd.stop(); break;
+        case "player.toggle": if (s.player) s.player.toggle(); break;
+        case "player.next": if (s.player) s.player.next(); break;
+        case "player.prev": if (s.player) s.player.prev(); break;
+        case "player.stop": if (s.player) s.player.stop(); break;
         case "volume.mute": {
             const p = item.mapToItem(root.volume, x, y);
             root.volume.click(root.volume.halfAt(p.x, p.y), Qt.RightButton);
             break;
         }
         case "aerial.vpn":
-            if (s.aerial && s.aerial.proton.state === "down")
+            if (s.aerial && s.aerial.vpn.tunnel.state === "down")
                 s.aerial.vpnConnect({});
             else if (s.aerial)
                 s.aerial.vpnDisconnect();
@@ -94,7 +95,10 @@ QtObject {
         case "panorama.presets": o.panorama.openOn(word.substring(9)); break;
         case "silicon.nextProfile": if (s.silicon) s.silicon.stepProfile(1); break;
         case "update.check": if (s.updates && s.updates.avail) s.updates.avail.refresh(); break;
-        case "notifications.dnd": if (s.notifications) s.notifications.dnd = !s.notifications.dnd; break;
+        case "notifications.dnd": if (s.notifications) {
+            if (typeof s.notifications.toggleDnd === "function") s.notifications.toggleDnd();
+            else s.notifications.dnd = !s.notifications.dnd;
+        } break;
         case "notifications.clear": if (s.notifications) s.notifications.clearAll(); break;
         }
     }

@@ -88,7 +88,8 @@ SH
     # helpers/ (sandbox.sh exports MOCKUP_REPO, the runner hands it in as HELPERS_FROM). The installer builds nothing: LTOPD_BIN.
     local hf=${HELPERS_FROM:-$ROOT}
     if [ -f "$hf/helpers/ltopd/install.sh" ]; then
-        mkdir -p "$r/helpers/ltopd/units" "$r/tools/shell/root"
+        mkdir -p "$r/helpers/ltopd/units" "$r/helpers/ltopd/src" "$r/tools/shell/root"
+        cp "$hf/helpers/get.sh" "$r/helpers/"; echo > "$r/helpers/ltopd/src/main.rs"
         cp "$hf/helpers/ltopd/install.sh" "$r/helpers/ltopd/"; cp "$hf/helpers/ltopd/units/"* "$r/helpers/ltopd/units/"
         [ -f "$r/tools/shell/root/lares-password.pam" ] || cp "$hf/tools/shell/root/lares-password.pam" "$r/tools/shell/root/"
     fi
@@ -113,4 +114,9 @@ SH
 }
 
 # spawn_fake <stub> [args...]: start a stub as a compositor child would be -- detached, a session of its own
-spawn_fake() { ( setsid -f "$FIX/bin/$1" "${@:2}" < /dev/null > /dev/null 2>&1 ); }
+spawn_fake() {   # ... and it carries its name when this returns (through `env` a script has it only once it says so)
+    # shellcheck disable=SC2086   # SPAWN_IN: a command with its arguments, to run it in
+    ( setsid -f ${SPAWN_IN:-} "$FIX/bin/$1" "${@:2}" < /dev/null > /dev/null 2>&1 )
+    waitfor 3 fake_there "$1"
+}
+fake_there() { [ -n "$(fake_pid "$1")" ]; }

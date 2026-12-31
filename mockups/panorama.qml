@@ -24,7 +24,7 @@ import "modules/panorama/screen"
 //   quickshell -p mockups/panorama.qml        SCENE=<id> picks a scenario, SELECT=<output> a tile, STAGE=move|mode stages an edit (for a grab),
 //                                             TAB=displays|presets the tab on show (the popup is PanoramaTabs: both tabs, as the shell mounts them)
 //                                             CASTFIG='{"fps":30,...}' pins the stream's figures for a grab (CastMock.pinned; a key left out has no source)
-//                                             CAST=chips|confirm|connecting|tile|detail|failed turns casting ON (panorama.jsonc "cast": true) and plays the
+//                                             CAST=chips|settings|connecting|tile|detail|failed turns casting ON (panorama.jsonc "cast": true) and plays the
 //                                             state (the scene is the laptop): the cast service is a CastMock, the engine the mock's
 //
 // The service is the MOCK (PanoramaMock): the rules of PanoramaModel on a fake Hyprland, nothing reaches the machine. The toasts are a CLOSE
@@ -150,15 +150,15 @@ MockupWindow {
         }
         return null;
     }
-    // the cast states for a grab: the chip, its confirm step, a connecting cast, the TV as a tile, its detail, a failure
+    // the cast states for a grab: the chip, its settings, a connecting cast, the TV as a tile, its detail, a failure
     readonly property string castTv: "wfd:02:AE:00:00:0A:01"
     Timer {
         id: castTimer
         interval: 700
         onTriggered: {
             const chip = win._find(popup, "castChip");
-            if (win.castDemo === "confirm" && chip)
-                chip.confirming = true;
+            if (win.castDemo === "settings" && chip)
+                popup.selected = "cast:" + chip.deviceId;
             else if (["connecting", "tile", "detail", "failed"].indexOf(win.castDemo) >= 0)
                 svc.castStart(win.castTv);
             if (win.castDemo === "detail")
@@ -265,7 +265,6 @@ MockupWindow {
                         baseRadius: toastLook.cardRadius
                         bevelWidth: 1.5
                         shadowWidth: 5
-                        surfaceColor: Theme.surface
                         backgroundColor: Theme.buttonPlateau
                         bevelColor: Theme.buttonBevel
                         shadowColor: Theme.buttonShadow
@@ -300,7 +299,6 @@ MockupWindow {
                                     text: modelData.label
                                     height: 24
                                     fontPixelSize: 11
-                                    ground: Theme.buttonPlateau
                                     accent: modelData.id === "keep"
                                     fontFamily: "Audiowide"
                                     onClicked: svc.toastAction(card.modelData.key, modelData.id)
@@ -314,7 +312,6 @@ MockupWindow {
                             baseRadius: toastLook.cardRadius
                             bevelWidth: 0
                             shadowWidth: toastLook.drainWidth
-                            surfaceColor: "transparent"
                             backgroundColor: "transparent"
                             bevelColor: "transparent"
                             shadowColor: "transparent"
@@ -611,10 +608,10 @@ MockupWindow {
     ]
     readonly property var castParams: [
         { label: "row height", prop: "castRowHeight", group: "Chip", blurb: "A TV the scan found waits in the parked row.",
-          tip: "The parked row's height while a TV is listed, px: room for the chip's confirm step, so clicking it moves nothing under it.", val: 80, from: 56, to: 120, step: 1 },
-        { label: "chip width", prop: "castChipWidth", group: "Chip", tip: "A cast chip at rest, px (the name is elided to it).", val: 176, from: 100, to: 260, step: 1 },
+          tip: "Height of one receiver in px. 44 leaves space for the name and picture settings.", val: 44, from: 38, to: 72, step: 1 },
+        { label: "chip width", prop: "castChipWidth", group: "Chip", tip: "Minimum width in px. 176 fits two columns in the default popup.", val: 176, from: 100, to: 260, step: 1 },
         { label: "chip padding", prop: "castChipPad", group: "Chip", tip: "Space inside a chip round its glyph and words, px.", val: 10, from: 4, to: 20, step: 1 },
-        { label: "confirm gap", prop: "castConfirmGap", group: "Chip", tip: "Between the confirm step's words and its Cast button, and between the cast line and Stop casting, px.", val: 8, from: 4, to: 20, step: 1 },
+        { label: "stop gap", prop: "castStopGap", group: "Chip", tip: "Gap between the status and Stop casting in px. 8 matches the chip gap.", val: 8, from: 4, to: 20, step: 1 },
         { label: "figure row", prop: "castFigureRow", group: "Figures", blurb: "The stream's figures in a cast display's detail.",
           tip: "One row of the figures (frames sent, dropped, the round trip ...), px. The words are the figure size (11).", val: 18, from: 14, to: 26, step: 1 },
         { label: "mark size", prop: "castMarkSize", group: "Mark", blurb: "The cast glyph (md-cast).",

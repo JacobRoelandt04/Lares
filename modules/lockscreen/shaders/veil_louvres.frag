@@ -1,4 +1,5 @@
 #version 440
+#extension GL_GOOGLE_include_directive : enable
 
 // =============================================================================
 // veil_louvres.frag -- the lock veil "Louvres": the surface as rows of horizontal slats, like
@@ -84,6 +85,8 @@ vec4 over(vec4 acc, vec3 c, float a) {
     return vec4(c * a + acc.rgb * (1.0 - a), a + acc.a * (1.0 - a));
 }
 
+#include "veil_backdrop.glsl"
+
 void main() {
     // ---- the row, in device pixels ---------------------------------------------------
     vec2 pd = qt_TexCoord0 * size * dscale;
@@ -141,7 +144,8 @@ void main() {
     float cover = clamp(d / px, 0.0, 1.0) * smoothstep(0.0, 0.35, H);
 
     float tintA = opaque > 0.5 ? 1.0 : grade.x;
-    float gapA = opaque > 0.5 ? 1.0 : grade.y * smoothstep(0.0, 0.2, pr);
+    float floorCov = smoothstep(0.0, 0.2, pr);
+    float gapA = opaque > 0.5 ? 1.0 : grade.y * floorCov;
     float bw = grade2.y;
 
     // ---- the gap: the carved ground, shadowed by the slat above it ---------------------------
@@ -201,5 +205,5 @@ void main() {
     // dither against banding: interleaved gradient noise (no transcendental)
     float dn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
     acc.rgb += dn * acc.a / 255.0;
-    fragColor = acc * qt_Opacity;
+    fragColor = overDesktop(acc, mix(floorCov, 1.0, cover));
 }

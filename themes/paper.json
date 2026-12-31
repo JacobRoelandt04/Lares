@@ -403,7 +403,10 @@
     },
     "assets": {
         "light": {
-            "gtkTheme": "adw-gtk3",
+            "gtkTheme": [
+                "adw-gtk3",
+                "Adwaita"
+            ],
             "iconTheme": "Papirus-Light",
             "fastfetchLogo": "archlogo_paper_light.png",
             "btopTheme": "/usr/share/btop/themes/paper.theme",
@@ -415,7 +418,8 @@
         "dark": {
             "gtkTheme": [
                 "Colloid-Dark",
-                "adw-gtk3-dark"
+                "adw-gtk3-dark",
+                "Adwaita-dark"
             ],
             "iconTheme": "Papirus-Dark",
             "fastfetchLogo": "archlogo_paper_dark.png",

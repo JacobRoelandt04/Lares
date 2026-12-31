@@ -196,7 +196,7 @@ fn it_refuses_a_missing_build_and_an_unknown_argument() {
     // no release build: the dry run says what the real one would do
     let r = run(&dir, &["--dry-run"], &[]);
     assert_eq!(r.code, 1);
-    assert!(r.err.contains("cargo build --release"), "{}", r.err);
+    assert!(r.err.contains("get.sh' silicon_helper"), "{}", r.err);
     // an argument it does not know
     let r = run(&dir, &["--frobnicate"], &[]);
     assert_eq!(r.code, 2);

@@ -9,7 +9,7 @@
 -- Test hooks (tests only): LARES_PANORAMA_INTERNAL, or `panorama.internal_override` set before the file runs (a nested Hyprland's
 -- environment cannot be given a variable), names a connector that counts as the internal panel (the nested env has no eDP).
 
-local ENGINE_VERSION = 7
+local ENGINE_VERSION = 8
 local DATA_JSON = PANORAMA_DATA_JSON or "{}"
 
 panorama = panorama or {}
@@ -598,7 +598,7 @@ function M.resolve(outs, dataIn)
       if not spec then
         spec = M.defaultSpec()
         if M.isCast(o.name) then
-          spec.mode = M.CAST_MODE
+          spec.mode = id == "cast:moonlight" and "1280x720@60" or M.CAST_MODE
           spec.scale = 1
         else
           local pm, fm = M.preferredMode(o), M.fastestMode(o)

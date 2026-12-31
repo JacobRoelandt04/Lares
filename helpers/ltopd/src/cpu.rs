@@ -1,148 +1,179 @@
 // CPU: usage (total, per field, per core), name, frequency, load, uptime, package power.
 // Ported from btop 1.4.8 src/linux/btop_collect.cpp (Cpu::collect, get_cpuName, get_cpuHz,
 // get_cpuConsumptionWatts) and src/btop_shared.cpp (trim_name). Apache-2.0, see NOTICE.
+use crate::history::{Drawn, History};
+use crate::power::Energy;
 use crate::roots::Roots;
-use crate::util::{list_dir, read_trim, read_u64, r1};
+use crate::util::{lines, list_dir, r1, read_trim, Kept, Nums};
 use serde_json::{json, Value};
 
 /// /proc/stat's field names, in order (kernel 2.6.33+).
-pub const FIELDS: [&str; 10] = ["user", "nice", "system", "idle", "iowait", "irq", "softirq", "steal", "guest", "guest_nice"];
+pub const FIELDS: [&str; 10] =
+    ["user", "nice", "system", "idle", "iowait", "irq", "softirq", "steal", "guest", "guest_nice"];
+type Times = [u64; FIELDS.len()];
 
-#[derive(Default, Clone, Debug)]
-struct Times {
-    totals: u64,
-    idles: u64,
-    fields: [u64; 10],
-}
-
-/// One /proc/stat line's numbers -> (totals, idles, fields). Totals leave guest and guest_nice out (they are
-/// already inside user and nice), idles take iowait in, as btop does.
-fn parse_times(nums: &[u64]) -> Option<Times> {
-    if nums.len() < 4 {
-        return None;
-    }
-    let mut t = Times::default();
-    for (i, v) in nums.iter().take(10).enumerate() {
-        t.fields[i] = *v;
-    }
-    let sum: u64 = nums.iter().sum();
-    let extra: u64 = if nums.len() > 8 { nums[8..].iter().sum() } else { 0 };
-    t.totals = sum.saturating_sub(extra);
-    t.idles = nums[3] + nums.get(4).copied().unwrap_or(0);
-    Some(t)
-}
-
-fn pct(busy: u64, total: u64) -> f64 {
+/// What a CPU did from `a` to `b`: (busy %, its total). guest and guest_nice stay out of the total (they are already inside user
+/// and nice) and iowait is idle, as btop has it.
+fn busy(a: &Times, b: &Times) -> (f32, u64) {
+    let sum = |t: &Times| t[..8].iter().sum::<u64>();
+    let total = sum(b).saturating_sub(sum(a));
     if total == 0 {
-        0.0
-    } else {
-        (busy as f64 * 100.0 / total as f64).clamp(0.0, 100.0)
+        return (0.0, 1);
+    }
+    let idle = (b[3] + b[4]).saturating_sub(a[3] + a[4]).min(total);
+    ((total - idle) as f32 * 100.0 / total as f32, total)
+}
+
+/// Shares of the time from one reading to another: the machine's, its fields', every core's.
+#[derive(Default, Clone)]
+struct Shares {
+    total: f32,
+    fields: [f32; FIELDS.len()],
+    cores: Vec<f32>,
+}
+
+impl Shares {
+    /// `from` and `to`: the machine's line, then a line a core. A line that was not there before is all zeros: nothing to compare.
+    fn between(&mut self, from: &[Times], to: &[Times]) {
+        let mut pairs = to.iter().enumerate().map(|(i, b)| (from.get(i).unwrap_or(b), b));
+        let Some((a, b)) = pairs.next() else { return };
+        let (total, all) = busy(a, b);
+        self.total = total;
+        for (i, f) in self.fields.iter_mut().enumerate() {
+            *f = (b[i].saturating_sub(a[i]) as f32 * 100.0 / all as f32).min(100.0);
+        }
+        self.cores.clear();
+        self.cores.extend(pairs.map(|(a, b)| busy(a, b).0));
     }
 }
 
-#[derive(Default)]
 pub struct Cpu {
-    old: Option<Times>,
-    old_cores: Vec<Option<Times>>,
+    stat: Kept,
+    /// The last reading: the machine's line, then a line a core (one that is off has none: zeros, as btop fills it). And the one before.
+    times: Vec<Times>,
+    was: Vec<Times>,
+    /// The reading at the last whole beat, while sub-beats run between them.
+    whole: Option<Vec<Times>>,
+    live: Shares,
+    slots: Vec<usize>,
+    /// (field of FIELDS, slot)
+    fields: Vec<(usize, usize)>,
+    freq: Vec<Kept>,
+    freq_mhz: Option<u64>,
+    freq_slot: Option<usize>,
+    pub package: Energy,
+    watts_slot: Option<usize>,
     pub name: String,
     pub cores: usize,
-    rapl: Option<(u64, u64)>, // (energy uJ, mono ms)
-    rapl_max: Option<u64>,
-    /// The latest CPU time sum up to steal (btop's `cputimes`, the process collector's clock).
-    pub cputimes: u64,
 }
 
 impl Cpu {
     pub fn new(r: &Roots) -> Self {
-        let mut c = Cpu { name: cpu_name(r), ..Default::default() };
-        c.cores = count_cores(r);
-        c
+        let cores = count_cores(r);
+        Cpu {
+            stat: Kept::new(r.proc_path("stat")),
+            times: Vec::new(),
+            was: Vec::new(),
+            whole: None,
+            live: Shares::default(),
+            slots: Vec::new(),
+            fields: Vec::new(),
+            freq: (0..cores)
+                .map(|i| Kept::new(r.sys_path(&format!("devices/system/cpu/cpu{i}/cpufreq/scaling_cur_freq"))))
+                .collect(),
+            freq_mhz: None,
+            freq_slot: None,
+            package: Energy::new(r.sys_path("class/powercap/intel-rapl:0")),
+            watts_slot: None,
+            name: cpu_name(r),
+            cores,
+        }
     }
 
-    /// One reading. `now_ms` is the monotonic clock (the power figure's clock).
-    pub fn collect(&mut self, r: &Roots, now_ms: u64) -> Value {
-        let text = read_trim(&r.proc_path("stat")).unwrap_or_default();
-        let mut total_pct = 0.0;
-        let mut field_pct = [0.0f64; 10];
-        let mut cores: Vec<f64> = Vec::new();
-        for line in text.lines() {
-            let Some(rest) = line.strip_prefix("cpu") else { continue };
-            let (idx, nums) = match rest.split_once(' ') {
-                Some((id, n)) => (id, n),
-                None => continue,
-            };
-            let nums: Vec<u64> = nums.split_ascii_whitespace().filter_map(|x| x.parse().ok()).collect();
-            let Some(t) = parse_times(&nums) else { continue };
-            if idx.is_empty() {
-                // The machine's line.
-                self.cputimes = nums.iter().take(8).sum();
-                if let Some(o) = &self.old {
-                    let dt = t.totals.saturating_sub(o.totals).max(1);
-                    let di = t.idles.saturating_sub(o.idles);
-                    total_pct = pct(dt.saturating_sub(di), dt);
-                    for i in 0..10 {
-                        field_pct[i] = pct(t.fields[i].saturating_sub(o.fields[i]), dt);
-                    }
-                }
-                self.old = Some(t);
-            } else if let Ok(n) = idx.parse::<usize>() {
-                // A missing core number (offline) is a zero, as btop fills it.
-                while cores.len() < n {
-                    cores.push(0.0);
-                }
-                while self.old_cores.len() <= n {
-                    self.old_cores.push(None);
-                }
-                let p = match &self.old_cores[n] {
-                    Some(o) => {
-                        let dt = t.totals.saturating_sub(o.totals).max(1);
-                        let di = t.idles.saturating_sub(o.idles);
-                        pct(dt.saturating_sub(di), dt)
-                    }
-                    None => 0.0,
-                };
-                self.old_cores[n] = Some(t);
-                cores.push(p);
-            }
+    /// The series the graphs draw besides the usual ones.
+    pub fn draw(&mut self, h: &mut History, drawn: &Drawn) {
+        for slot in self.fields.iter().map(|(_, s)| *s).chain(self.freq_slot).chain(self.watts_slot) {
+            h.release(slot);
         }
-        if cores.len() > self.cores {
-            self.cores = cores.len();
-        }
-        let mut fields = serde_json::Map::new();
-        for (i, f) in FIELDS.iter().enumerate() {
-            fields.insert((*f).into(), json!(r1(field_pct[i])));
-        }
-        let (fmax, favg, freqs) = freqs(r, self.cores);
-        json!({
-            "total": r1(total_pct),
-            "fields": fields,
-            "cores": cores.iter().map(|x| r1(*x)).collect::<Vec<_>>(),
-            "freqMHz": fmax,
-            "freqAvgMHz": favg,
-            "coreFreqMHz": freqs,
-            "load": loadavg(r),
-            "uptime": uptime(r),
-            "watts": self.watts(r, now_ms),
-        })
+        let mut want = |name: &str| Some(format!("cpu.{name}")).filter(|n| drawn.has(n)).map(|n| h.slot(&n));
+        self.freq_slot = want("freq");
+        self.watts_slot = want("watts");
+        self.fields = FIELDS.iter().enumerate().filter_map(|(i, f)| Some((i, want(f)?))).collect();
     }
 
-    /// Package power from RAPL (intel-rapl:0, which AMD's rapl driver also names so). btop reads the same
-    /// counter; the counter wraps at max_energy_range_uj.
-    fn watts(&mut self, r: &Roots, now_ms: u64) -> Value {
-        let p = r.sys_path("class/powercap/intel-rapl:0/energy_uj");
-        let Some(e) = read_u64(&p) else { return Value::Null };
-        if self.rapl_max.is_none() {
-            self.rapl_max = read_u64(&r.sys_path("class/powercap/intel-rapl:0/max_energy_range_uj"));
-        }
-        let out = match self.rapl {
-            Some((pe, pt)) if now_ms > pt => {
-                let de = if e >= pe { e - pe } else { self.rapl_max.unwrap_or(0).saturating_sub(pe) + e };
-                json!(r1(de as f64 / ((now_ms - pt) as f64 * 1000.0)))
+    /// The counters, and the row of a whole beat.
+    pub fn read(&mut self, buf: &mut Vec<u8>, row: Option<&mut History>) {
+        std::mem::swap(&mut self.was, &mut self.times);
+        self.times.clear();
+        for line in self.stat.text(buf).map(lines).into_iter().flatten() {
+            let Some(rest) = line.strip_prefix(b"cpu") else { break };
+            let mut nums = Nums(rest);
+            let i = if rest.starts_with(b" ") { 0 } else { nums.next().map_or(0, |n| n as usize + 1) };
+            if self.times.len() <= i {
+                self.times.resize(i + 1, Times::default());
             }
-            _ => Value::Null,
+            for (t, n) in self.times[i].iter_mut().zip(nums) {
+                *t = n;
+            }
+        }
+        self.cores = self.cores.max(self.times.len().saturating_sub(1));
+        self.live.between(&self.was, &self.times);
+        let Some(h) = row else {
+            // the first sub-beat: what stood until now is the last whole beat's reading
+            if self.whole.is_none() {
+                self.whole = Some(self.was.clone());
+            }
+            return;
         };
-        self.rapl = Some((e, now_ms));
-        out
+        // The row is the whole beat's: with sub-beats in it, counted from the whole beat before.
+        let beat = self.whole.take().map(|from| {
+            let mut s = Shares::default();
+            s.between(&from, &self.times);
+            s
+        });
+        let s = beat.as_ref().unwrap_or(&self.live);
+        if self.slots.len() != s.cores.len() + 1 {
+            self.slots = (0..=s.cores.len())
+                .map(|i| if i == 0 { h.slot("cpu.total") } else { h.slot(&format!("cpu.core.{}", i - 1)) })
+                .collect();
+        }
+        if self.was.is_empty() {
+            return;
+        }
+        h.set(self.slots[0], s.total);
+        for (slot, v) in self.slots[1..].iter().zip(&s.cores) {
+            h.set(*slot, *v);
+        }
+        for (i, slot) in &self.fields {
+            h.set(*slot, s.fields[*i]);
+        }
+    }
+
+    /// The two figures a graph seldom draws and that cost a read of every core, or an interrupt: read when a graph draws them, and
+    /// when somebody `looks`.
+    pub fn read_more(&mut self, r: &Roots, now_ms: u64, looks: bool, row: Option<&mut History>) {
+        if looks || self.freq_slot.is_some() {
+            self.freq_mhz =
+                self.freq.iter_mut().filter_map(Kept::u64).max().map(|khz| khz / 1000).or_else(|| cpuinfo_mhz(r));
+        }
+        if looks || self.watts_slot.is_some() {
+            self.package.read(now_ms);
+        }
+        let Some(h) = row else { return };
+        if let (Some(slot), Some(v)) = (self.freq_slot, self.freq_mhz) {
+            h.set(slot, v as f32);
+        }
+        if let (Some(slot), Some(v)) = (self.watts_slot, self.package.watts()) {
+            h.set(slot, v as f32);
+        }
+    }
+
+    pub fn json(&self, r: &Roots) -> Value {
+        json!({
+            "total": r1(self.live.total as f64),
+            "cores": self.live.cores.iter().map(|x| r1(*x as f64)).collect::<Vec<_>>(),
+            "freqMHz": self.freq_mhz, "load": loadavg(r), "uptime": uptime(r), "watts": self.package.watts(),
+        })
     }
 }
 
@@ -169,45 +200,23 @@ pub fn count_cores(r: &Roots) -> usize {
         }
     }
     read_trim(&r.proc_path("stat"))
-        .map(|t| t.lines().filter(|l| l.starts_with("cpu") && l.as_bytes().get(3).is_some_and(|c| c.is_ascii_digit())).count())
+        .map(|t| {
+            t.lines()
+                .filter(|l| l.starts_with("cpu") && l.as_bytes().get(3).is_some_and(|c| c.is_ascii_digit()))
+                .count()
+        })
         .unwrap_or(1)
         .max(1)
 }
 
-/// Per-core current frequency in MHz (cpufreq policy per cpu; a missing one is absent, not 0): (max, avg, list).
-fn freqs(r: &Roots, cores: usize) -> (Value, Value, Vec<Value>) {
-    let mut list = Vec::with_capacity(cores);
-    let (mut max, mut sum, mut n) = (0u64, 0u64, 0u64);
-    for i in 0..cores {
-        let p = r.sys_path(&format!("devices/system/cpu/cpu{i}/cpufreq/scaling_cur_freq"));
-        match read_u64(&p) {
-            Some(khz) if khz > 0 => {
-                let mhz = khz / 1000;
-                max = max.max(mhz);
-                sum += mhz;
-                n += 1;
-                list.push(json!(mhz));
-            }
-            _ => list.push(Value::Null),
-        }
-    }
-    if n == 0 {
-        // btop's fallback: /proc/cpuinfo's "cpu MHz".
-        if let Some(t) = read_trim(&r.proc_path("cpuinfo")) {
-            let v: Vec<f64> = t
-                .lines()
-                .filter(|l| l.to_ascii_lowercase().starts_with("cpu mhz"))
-                .filter_map(|l| l.split(':').nth(1)?.trim().parse().ok())
-                .collect();
-            if !v.is_empty() {
-                let mx = v.iter().cloned().fold(0.0, f64::max);
-                let avg = v.iter().sum::<f64>() / v.len() as f64;
-                return (json!(mx.round() as u64), json!(avg.round() as u64), list);
-            }
-        }
-        return (Value::Null, Value::Null, list);
-    }
-    (json!(max), json!(sum / n), list)
+/// btop's fallback where cpufreq has nothing: /proc/cpuinfo's "cpu MHz", the highest.
+fn cpuinfo_mhz(r: &Roots) -> Option<u64> {
+    let t = read_trim(&r.proc_path("cpuinfo"))?;
+    let mhz = t
+        .lines()
+        .filter(|l| l.to_ascii_lowercase().starts_with("cpu mhz"))
+        .filter_map(|l| l.split(':').nth(1)?.trim().parse::<f64>().ok());
+    mhz.reduce(f64::max).map(|v| v.round() as u64)
 }
 
 fn loadavg(r: &Roots) -> Value {
@@ -311,8 +320,9 @@ mod tests {
 
     #[test]
     fn times_leave_guest_out_and_take_iowait_in() {
-        let t = parse_times(&[10, 0, 5, 80, 5, 0, 0, 0, 3, 0]).unwrap();
-        assert_eq!(t.totals, 100);
-        assert_eq!(t.idles, 85);
+        // user nice system idle iowait irq softirq steal guest guest_nice
+        assert_eq!(busy(&[0; 10], &[10, 0, 5, 80, 5, 0, 0, 0, 3, 0]), (15.0, 100));
+        // a counter that went back (iowait may) is no negative share
+        assert_eq!(busy(&[0, 0, 0, 50, 10, 0, 0, 0, 0, 0], &[10, 0, 0, 50, 5, 0, 0, 0, 0, 0]).1, 5);
     }
 }

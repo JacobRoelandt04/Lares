@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import "../../../common/system"
 import "../OsdKinds.js" as Kinds
 
 // =============================================================================
@@ -41,7 +42,7 @@ Item {
     // the backlight's name (OsdService: the config's, else PanelBacklight's; "" = none found: the keys do nothing)
     property string device: ""
     // Where the device's directory is (a probe points it at a fake sysfs).
-    property string sysfsRoot: "/sys/class/backlight"
+    property string sysfsRoot: SysRoot.sys + "/class/backlight"
     property real stepFrac: 0.05
     property real fineStepFrac: 0.01
     property real gamma: 2.0

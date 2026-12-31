@@ -45,13 +45,26 @@ pull-request refs, forks). A new repository that has only ever received exports 
 
 ## Each export
 
-    lares publish check     # what would go out, judged; builds nothing
+    lares publish check     # what would go out, judged and started once; builds nothing
     lares publish build     # the next commit of the local branch `public`
     git push public public:main
 
-`build` refuses (exit 1, `public` unchanged) when the check finds anything. It says "nothing new" when the tree has not changed
+`build` refuses (exit 1, `public` unchanged) when the check finds anything, and when the shell does not start: it unpacks the export and loads
+the shell from it, unseen, as `lares doctor` does. A file that you have and the export has not is found there. It says "nothing new" when the tree has not changed
 since the last export. Each export is dated in UTC, because your time zone would say where you live. Push only `public`:
 never your other branches or tags, never `git push --all` to that remote, and never merge `public` into `main` or back.
+
+**After the push** GitHub first builds the Rust helpers (`helpers/release.sh`) and adds them to one release, `helpers`, from which
+`helpers/get.sh` takes them on somebody's machine. A build has the hash of its sources in its name: what did not change is not added again, and you never
+make a release or a version yourself. Between your push and the end of that job (some minutes) a changed helper asks for `cargo`. Leave the release and its old
+files there: a clone that was not updated still asks for them.
+
+Then it tries Lares on six clean distributions (`.github/workflows/distros.yml`: `tools/dev/distros.sh`, one machine each). The
+result is under "Actions" of the public repository, and a red one comes by mail; its artifact has the pictures and a log of every step.
+Tumbleweed may be red without making the run red: it "should work". The workflow does nothing in this private repository. "Run workflow" there
+tries what is online again, when a distribution has moved.
+
+**An issue** on the public repository goes through the form of `.github/ISSUE_TEMPLATE/`, which asks for `lares doctor --report`; an empty issue is not offered.
 
 ## A finding
 

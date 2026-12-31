@@ -104,7 +104,9 @@ function _pixel() {
         prefs: { keepWireless: false, mode: "mirror", screenOff: false, record: false },
         mounts: { usb: { point: "/mnt/android", state: "unmounted", mine: false },
                   wifi: { point: "/run/user/1000/pixel6pro", state: "unmounted", mine: false } },
-        facts: null, can: {}
+        facts: { model: "Pixel 6 Pro", android: "15", storageTotal: 128 * 1024 * 1024 * 1024, storageFree: 41 * 1024 * 1024 * 1024,
+                 batteryHealth: "Good", batteryTempC: 27, usbUnlocked: "none", screen: { w: 1440, h: 3120 }, at: NOW - 86400 * 9 },
+        can: {}
     };
     return _recan(d);
 }
@@ -148,6 +150,17 @@ var BUILD = {
     wired: function () {
         return [_line(1, [_phone({ link: "usb", adb: "usb" }), _pixel()], { adbServer: "up" })];
     },
+    // a phone Bridge has no body for, on the cable: the plain one, in the shape of its own screen
+    other: function () {
+        var d = _phone({ link: "both", adb: "usb" });
+        d.key = "kdc:pixel6pro";
+        d.name = "Pixel 6 Pro";
+        d.skin = "generic";
+        d.kdc.id = "pixel6pro";
+        d.mounts.wifi.point = "/run/user/1000/pixel6pro";
+        d.facts = _pixel().facts;
+        return [_line(1, [d], { adbServer: "up" })];
+    },
     mirroring: function () {
         var d = _phone({ link: "usb", adb: "usb" });
         return [_line(1, [d, _pixel()], { adbServer: "up", jobs: [_job("m-18", "mirror", d, { mode: "mirror", via: "usb" })] })];
@@ -177,7 +190,7 @@ var BUILD = {
 };
 
 function names() {
-    return ["none", "pairing", "asleep", "wifi", "wired", "mirroring", "mounted", "transfer", "error"];
+    return ["none", "pairing", "asleep", "wifi", "wired", "other", "mirroring", "mounted", "transfer", "error"];
 }
 
 // The tool's lines: the scenario's states, then (the error scenario) a fault line, which the parser must refuse.
@@ -367,7 +380,7 @@ function react(line, action, key, args) {
     case "facts":
         if (d)
             d.facts = { model: "NX789J", android: "15", storageTotal: 512 * 1024 * 1024 * 1024, storageFree: 311 * 1024 * 1024 * 1024,
-                        batteryHealth: "Good", batteryTempC: 31.5, usbUnlocked: d.facts && d.facts.usbUnlocked ? d.facts.usbUnlocked : "mtp", at: t };
+                        batteryHealth: "Good", batteryTempC: 31.5, usbUnlocked: d.facts && d.facts.usbUnlocked ? d.facts.usbUnlocked : "mtp", screen: { w: 1216, h: 2688 }, at: t };
         break;
     // the phone's USB at an unlock: off = none (the bridge's default), on = the phone's own File transfer (the user's choice, kept)
     case "usbcalm":

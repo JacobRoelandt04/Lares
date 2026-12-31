@@ -58,6 +58,13 @@ Scope {
     function wsText(ids: var, fullscreen: var): string {
         return JSON.stringify(ids.map(i => ({ id: i, name: String(i), hasfullscreen: fullscreen === i })));
     }
+    // the windows that make `wsText`'s flags true: the new reader asks them (a maximized one sets the flag too)
+    function clientsOf(ws: string): string {
+        return JSON.stringify(JSON.parse(ws).filter(w => w.hasfullscreen).map(w => ({ mapped: true, hidden: false, fullscreen: 2, workspace: { id: w.id, name: w.name } })));
+    }
+    function read(allText: string, ws: string): bool {
+        return nu.applyReading(allText, ws, root.clientsOf(ws));
+    }
     function same(label: string): void {
         root.check(label + ": monitors identical", root.j(nu.monitors) === root.j(root.old.monitors), root.j(nu.monitors) + " vs " + root.j(root.old.monitors));
         root.check(label + ": name and fullscreen identical", nu.name === root.old.name && nu.fullscreen === root.old.fullscreen, nu.name + "/" + root.old.name);
@@ -66,7 +73,7 @@ Scope {
         root.old.beginReading();
         nu.beginReading();
         root.check("old reader parsed", root.old.applyReading(root.plain(allText), ws) === true, "");
-        root.check("new reader parsed", nu.applyReading(allText, ws) === true, "");
+        root.check("new reader parsed", root.read(allText, ws) === true, "");
     }
     function ev(name: string, data: string): void {
         root.old.handleEvent(name, data);
@@ -146,7 +153,7 @@ Scope {
         moved[1].activeWorkspace = { id: 5, name: "5" };
         moved[1].specialWorkspace = { address: "", type: "special", name: "special:pad" };
         nu.beginReading();
-        nu.applyReading(JSON.stringify(moved), root.wsText([1, 2, 5], 5));
+        root.read(JSON.stringify(moved), root.wsText([1, 2, 5], 5));
         root.check("a focus + workspace + special move: `changed` fired, `outputsChanged` did not", root.chgEvents > chg0 && root.outEvents === settled, root.chgEvents + "/" + chg0 + " " + root.outEvents + "/" + settled);
         nu.handleEvent("focusedmonv2", "eDP-1,2");
         nu.handleEvent("workspacev2", "9,9");
@@ -156,23 +163,40 @@ Scope {
         root.check("refresh() on a fake asks nothing", root.outEvents === settled, "");
         const mode = JSON.parse(three);
         mode[1].width = 2560; mode[1].height = 1440; mode[1].refreshRate = 59.951;
+        // FULLSCREEN IS THE WINDOW'S OWN BIT, AND EVERY MONITOR'S OWN FACT
+        const win = (ws, f, o) => Object.assign({ mapped: true, hidden: false, fullscreen: f, workspace: { id: ws, name: String(ws) } }, o || {});
+        const fsRead = list => {
+            nu.beginReading();
+            nu.applyReading(JSON.stringify(moved), root.wsText([1, 2, 5], 5), JSON.stringify(list));
+            return nu.monitors.filter(m => nu.fullscreenOn(m.name)).map(m => m.name).join();
+        };
+        root.check("a maximized window is no fullscreen, whatever `hasfullscreen` says", fsRead([win(2, 1), win(5, 1)]) === "", root.j(nu._state));
+        root.check("fullscreen, and maximized under it, is one", fsRead([win(2, 3)]) === "eDP-1", root.j(nu._state));
+        root.check("a hidden member of a group is none", fsRead([win(2, 2, { hidden: true })]) === "", root.j(nu._state));
+        root.check("fullscreen on the monitor without the focus is that monitor's", fsRead([win(2, 2)]) === "eDP-1" && nu.name !== "eDP-1" && nu.fullscreen === false && nu.fullscreenReadOn("eDP-1"), root.j(nu._state));
+        fsRead([]);
+        nu.handleEvent("fullscreen", "1");
+        root.check("the event alone: fullscreen, not read yet", nu.fullscreen === true && nu.fullscreenReadOn("") === false, root.j(nu._state));
+        fsRead([win(5, 1)]);
+        root.check("the read says it was maximized", nu.fullscreen === false, root.j(nu._state));
+        fsRead([]);
         nu.beginReading();
-        nu.applyReading(JSON.stringify(mode), root.wsText([1, 2, 5], -1));
+        root.read(JSON.stringify(mode), root.wsText([1, 2, 5], -1));
         root.check("a mode change: outputsChanged fired once", root.outEvents === settled + 1, root.outEvents + "/" + settled);
         nu.beginReading();
-        nu.applyReading(JSON.stringify(mode), root.wsText([1, 2, 5], -1));
+        root.read(JSON.stringify(mode), root.wsText([1, 2, 5], -1));
         root.check("the same read again: silent", root.outEvents === settled + 1, String(root.outEvents));
         const sc = JSON.parse(JSON.stringify(mode));
         sc[1].scale = 1.5;
         nu.beginReading();
-        nu.applyReading(JSON.stringify(sc), root.wsText([1, 2, 5], -1));
+        root.read(JSON.stringify(sc), root.wsText([1, 2, 5], -1));
         root.check("a scale change: fired", root.outEvents === settled + 2, String(root.outEvents));
         // held: nothing is published until the release
         nu.held = true;
         const dis = JSON.parse(JSON.stringify(sc));
         dis[1].disabled = true;
         nu.beginReading();
-        nu.applyReading(JSON.stringify(dis), root.wsText([1, 2, 5], -1));
+        root.read(JSON.stringify(dis), root.wsText([1, 2, 5], -1));
         root.check("held: nothing published", root.outEvents === settled + 2 && nu.outputs.filter(x => x.name === "DP-2")[0].enabled === true, String(root.outEvents));
         nu.held = false;
         root.check("released: the held read is published once", root.outEvents === settled + 3 && nu.outputs.filter(x => x.name === "DP-2")[0].enabled === false, String(root.outEvents));
@@ -182,6 +206,27 @@ Scope {
         nu.setOutputs([{ name: "eDP-1", width: 2880, height: 1620 }, { name: "FALLBACK" }, { name: "DP-1", mirrorOf: "eDP-1", enabled: true }]);
         root.check("setOutputs: filled, ignored names left out, one signal", nu.outputs.length === 2 && nu.outputs[1].name === "DP-1" && nu.outputs[1].mirrorOf === "eDP-1" && nu.outputs[0].scale === 1 && root.outEvents === n + 1, root.j(nu.outputs));
 
+        // ---- the special workspaces (Hyprland 0.57: no id, the name in its place)
+        const spMon = on => JSON.stringify([Object.assign({}, JSON.parse(laptop)[0], { specialWorkspace: on ? { address: "special:music", type: "special", name: "special:music" } : { address: "", type: "", name: "" } })]);
+        const spWs = names => JSON.stringify([{ id: 1, name: "1", monitor: "eDP-1" }].concat(names.map(x => ({ address: x, type: "special", name: x, monitor: "eDP-1" }))));
+        const spNames = () => nu.specials.map(x => x.name).join();
+        const spRead = (on, list) => { nu.beginReading(); nu.applyReading(spMon(on), spWs(list), "[]"); };
+        spRead(false, []);
+        root.check("special: none", spNames() === "" && nu.specialOn("") === "", root.j(nu._state));
+        spRead(false, ["special:box", "special:music", "special:lsr-n3"]);
+        root.check("special: the ones that exist, a restore's staging left out", spNames() === "box,music" && nu.specials[0].monitor === "eDP-1" && nu.specialOn("eDP-1") === "", root.j(nu._state));
+        nu.handleEvent("activespecialv2", "special:music,special:music,eDP-1");
+        root.check("special: shown, by the event alone, and first", spNames() === "music,box" && nu.specialOn("eDP-1") === "music" && nu.specialOn("") === "music", root.j(nu._state));
+        nu.handleEvent("activespecialv2", ",,eDP-1");
+        root.check("special: hidden, it exists and stays the one shown last", spNames() === "music,box" && nu.specialOn("") === "", root.j(nu._state));
+        nu.beginReading();
+        nu.handleEvent("destroyworkspacev2", "special:music,special:music");
+        const gone = spNames();
+        nu.applyReading(spMon(false), spWs(["special:box", "special:music"]), "[]");
+        root.check("special: gone, and a read begun before that does not bring it back", gone === "box" && spNames() === "box", gone + " / " + spNames());
+        spRead(false, ["special:box", "special:music"]);
+        root.check("special: a later read does", spNames() === "music,box", spNames());
+
         // ---- THE BOUNCE, as Hyprland 0.57.2 sent it (nested, a window under the pointer on LOCK-1): Super+3 for workspace 3, hidden on
         // LOCK-2, while LOCK-1 has the focus. The focus bounces back to LOCK-1 for an instant and workspacev2 comes in that instant
         const two = JSON.parse(laptop);
@@ -189,7 +234,7 @@ Scope {
         const m2 = Object.assign({}, two[0], { id: 1, name: "LOCK-2", x: 2880, focused: false, activeWorkspace: { id: 2, name: "2" } });
         const wss = JSON.stringify([{ id: 1, name: "1", monitor: "LOCK-1" }, { id: 2, name: "2", monitor: "LOCK-2" }, { id: 3, name: "3", monitor: "LOCK-2" }]);
         bnc.beginReading();
-        bnc.applyReading(JSON.stringify([m1, m2]), wss);
+        bnc.applyReading(JSON.stringify([m1, m2]), wss, "[]");
         root.bounceSeen = [];
         bnc.handleEvent("focusedmonv2", "LOCK-2,2");
         bnc.handleEvent("focusedmonv2", "LOCK-1,1");

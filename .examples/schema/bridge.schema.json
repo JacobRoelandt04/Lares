@@ -18,22 +18,17 @@
      "description": "Where the phone is mounted over the cable (aft-mtp-mount). The folder must exist and be yours:\n  sudo mkdir -p /mnt/android && sudo chown $USER /mnt/android\n\nTakes a path. Default: \"/mnt/android\"."
     },
     "open": {
-     "type": "array",
+     "type": [
+      "array",
+      "null"
+     ],
      "items": {
       "type": "string"
      },
      "minItems": 1,
-     "default": [
-      "kitty",
-      "-o",
-      "background_opacity=0.75",
-      "--title",
-      "yazi",
-      "yazi",
-      "{path}"
-     ],
-     "x-wants": "a command as a list of texts, like [\"kitty\", \"-e\", \"yazi\"]",
-     "description": "What opens a mounted phone. `{path}` is the mount point; with no `{path}` in the list it is added at the end.\n\nTakes a command as a list of texts, like [\"kitty\", \"-e\", \"yazi\"]. Default: [\"kitty\",\"-o\",\"background_opacity=0.75\",\"--title\",\"yazi\",\"yazi\",\"{path}\"]."
+     "default": null,
+     "x-wants": "a command as a list of texts, like [\"kitty\", \"-e\", \"yazi\"] or null",
+     "description": "What opens a mounted phone, as a list, when it is not the \"files\" of lares.jsonc. `{path}` is the mount point; with no `{path}` in the list it is\nadded at the end.\n\nTakes a command as a list of texts, like [\"kitty\", \"-e\", \"yazi\"] or null. Default: null."
     },
     "sendDir": {
      "type": "string",
@@ -293,6 +288,12 @@
    "x-wants": "true or false",
    "description": "The body's highlights follow the light of the room (the shell's relight of the phone's frame).\n\nTakes true or false. Default: true."
   },
+  "cable": {
+   "type": "boolean",
+   "default": true,
+   "x-wants": "true or false",
+   "description": "Draw the plugged-in USB-C cable when the phone is connected over USB. false hides it permanently.\n\nTakes true or false. Default: true."
+  },
   "lookKey": {
    "enum": [
     "alt",
@@ -322,7 +323,7 @@
    },
    "default": {},
    "x-wants": "an object",
-   "description": "Per device, by its name or its key (kdc:<id> / adb:<serial>): a skin to draw (\"redmagic-10s-pro-moonlight\" or \"generic\"; the\nname decides when this says nothing), and `hidden` to keep a device out of the list.\n  \"devices\": { \"REDMAGIC 10S Pro\": { \"skin\": \"redmagic-10s-pro-moonlight\" }, \"kdc:abc123\": { \"hidden\": true } }\n\nDefault: {}."
+   "description": "Per device, by its name or its key (kdc:<id> / adb:<serial>): a skin to draw (\"generic\", \"iphone-18-pro\" or\n\"redmagic-10s-pro-moonlight\"), and `hidden` to keep a device out of the list. With no skin named here, a REDMAGIC 10 Pro or 10S Pro\nis drawn as itself and every other phone as \"generic\": a plain Android phone in the shape of its own screen. A phone you drew\nyourself (quickshell -p mockups/phone.qml) is worn by the phone of its name; `skin` may name it for another one.\n  \"devices\": { \"REDMAGIC 10S Pro\": { \"skin\": \"redmagic-10s-pro-moonlight\" }, \"kdc:abc123\": { \"hidden\": true } }\n\nDefault: {}."
   }
  }
 }

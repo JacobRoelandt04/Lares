@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell.Io
+import "../../../common/system"
 
 // =============================================================================
 // SysfsLevel.qml -- one brightnessctl-managed device: read its raw value and
@@ -34,7 +35,7 @@ Item {
 
     property bool live: true
     property string device: ""
-    property string sysfsRoot: "/sys/class/backlight"
+    property string sysfsRoot: SysRoot.sys + "/class/backlight"
     property string brightnessctl: "brightnessctl"
 
     readonly property int raw: root._raw

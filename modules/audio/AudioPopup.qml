@@ -158,7 +158,6 @@ Item {
         ShadowBox {
             anchors.fill: parent
             baseRadius: 10
-            surfaceColor: Theme.surface
             backgroundColor: Theme.errorTint
             bevelColor: Theme.bevel
             shadowColor: Theme.error
@@ -397,7 +396,6 @@ Item {
             label: "Show"
             value: visible ? Model.FILTERS[root.section][root.filterOf(root.section)] : ""
             maxWidth: 220
-            ground: Theme.surface
             overlayItem: overlayLayer
             fontFamily: root.fontFamily
             onPicked: from => {
@@ -424,7 +422,6 @@ Item {
                     objectName: "toggle:" + opt.settingKey
                     anchors.verticalCenter: parent.verticalCenter
                     trackWidth: 28
-                    surfaceColor: Theme.surface
                     checked: root.service ? (root.service.settings[opt.settingKey] === undefined ? opt.fallback : root.service.settings[opt.settingKey] === true) : false
                     onToggled: c => root.service.setSetting(opt.settingKey, c)
                 }
@@ -477,7 +474,6 @@ Item {
             height: 26
             fontFamily: root.fontFamily
             fontPixelSize: 11
-            surfaceColor: Theme.surface
             plateauColor: Theme.buttonPlateau
             plateauHoverColor: Theme.buttonPlateauHover
             bevelColor: Theme.bevel

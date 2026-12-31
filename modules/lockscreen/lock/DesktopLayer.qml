@@ -15,8 +15,8 @@ import "../../common/components"
 // WHAT IS POSSIBLE. The lock is a session-lock surface: the compositor draws
 // the desktop beneath it (xray) or nothing. It never hands the lock the pixels
 // beneath, except through an output capture (ScreencopyView), which contains
-// whatever the lock itself has on screen at that moment. Everything here is
-// built from that.
+// whatever the lock itself has on screen at that moment. At boot xray stays
+// off. BootBackdrop supplies the wallpaper through the same blur instead.
 //
 // THE CHOREOGRAPHY (non-boot; the veil starts AT ONCE)
 //   0. prepareLock (HyprSettings, before locked=true): the surface is clear,
@@ -30,14 +30,15 @@ import "../../common/components"
 //      frame or more ago -- so what the capture holds of a popup in motion is
 //      bigger or elsewhere than the hole that is filled, and the rest of it is
 //      blurred in as a faint second popup. The capture waits until the hints have
-//      been still for captureQuietMs (120), at most captureMaxWaitMs (500) after
-//      `secure`; the surface is clear and the live desktop shows through (xray on)
+//      been still for captureQuietMs (120) and checks again when the picture
+//      arrives, up to captureMaxWaitMs (500) after `secure`. The surface is
+//      clear and the live desktop shows through (xray on)
 //      all that while, which is what the first lock frame is anyway. With no shell
 //      (no hint ever changed) it does not wait at all.
 //   2. two presented frames later S0 is what the screen shows: `veilRise` turns
-//      true and the BLUR-IN starts, in the same instant. DesktopBlur draws the
-//      compositor's blur algorithm (kawase, contrast, grain) over S0 from sharp
-//      to full strength in blurInMs; the veil rises over it. xray goes OFF
+//      true and the blur builds under the moving veil. DesktopBlur supplies a
+//      smooth, low-resolution texture. Each veil mixes it into the area it has
+//      actually covered, leaving the rest of S0 sharp. xray goes OFF
 //      (the compositor stops drawing the desktop for the rest of the lock; its
 //      own blur is never used) only once the VEIL IS UP (presence 0.97, ~1.1 s
 //      later): a frame Qt has swapped is not yet on the compositor's side (it
@@ -47,21 +48,17 @@ import "../../common/components"
 //      screen" and the compositor showing it (the sleep film caught it at every
 //      other lock under load). The surface is opaque from S0 on, so xray beneath
 //      it shows nothing; by the time the veil is up S0 has long been applied.
-//   3. when the ramp has finished `settled` says the picture will not change
-//      again; the blurred picture stays live (hint rectangles may still move).
-//   The picture the veil samples (`still`) is a copy of the blur's output, taken
-//   every frame of the ramp and again whenever the hints change.
-//   Hint rectangles (the real bars and popup, which the compositor draws above
-//   the lock and which S0 contains) are rebuilt from their surroundings
-//   (DesktopInpaint) in S0 BEFORE it is blurred, so no ghost of a popup that
-//   later changes size stays in the blur.
+//   3. When the veil has finished rising, the ground itself switches to the
+//      blurred still as well, so even a failed veil cannot expose sharp S0.
+//      The bar and popup are painted out of S0 (DesktopInpaint) using the hints
+//      at capture. This fills the hole for the blur, but cannot reconstruct
+//      the actual pixels behind the popup.
 //
-//   UNLOCK (the hold): `beginUnlock` holds everything as it is for
-//   unlockHoldMs -- the veil at full presence, its `ok` playing -- then
-//   switches xray on beneath the (opaque) lock a moment before the fade, and
-//   fades the lock over unlockMs to the live SHARP desktop, `unlockFaded`. Before
-//   the veil is up (nothing to admire) there is no hold. Boot: nothing to
-//   capture: settled and veilRise at once, no still; the unlock holds too.
+//   UNLOCK. Ask for the live desktop as soon as authentication succeeds.
+//   Keep the ground in place until Hyprland confirms xray. Then draw only
+//   the veil with its blurred texture, so the real desktop shows wherever
+//   it clears, including behind the retracting popup. After unlockHoldMs,
+//   fade what remains over unlockMs. Before the rise there is no hold.
 //
 // OBSCURED WINDOWS (Obscurer) are covered from the first frame; S0 is taken of
 // the output with the placeholders on it.
@@ -76,8 +73,8 @@ import "../../common/components"
 // covers it (the veil is opaque without a still).
 //
 // FACTS. A ScreencopyView fed straight into hidden layered passes
-// reads as BLACK: it is always copied through a ShaderEffectSource. The pyramid
-// of passes is built at creation, drawn at an opacity that rounds to nothing,
+// reads as BLACK: it is always copied through a ShaderEffectSource. The blur
+// pass is built at creation, drawn at an opacity that rounds to nothing,
 // so S0 can start its blur-in a frame after it is on screen.
 //
 // TIMING. Animations and timers run on the render loop, but the waits count
@@ -109,7 +106,16 @@ Item {
     // hint rectangles are grown by this much before they are filled (px)
     property real hintPad: 6
 
-    readonly property Item still: root._stillOn ? stillTex : null
+    readonly property Item still: root.boot ? bootBackdrop.item as Item
+                                          : root._stillOn ? blurLoader.item as Item : null
+    // Reveal the live desktop on unlock only after the compositor confirms
+    // xray. The moving veil keeps sampling `still`.
+    readonly property bool _live: root._unlocking && root._hs.unlockReady
+    // A missing veil takes the safe ground as soon as the rise starts.
+    // qmllint disable missing-property
+    readonly property bool _whole: root._veilRise && !root._live
+                                   && (!root.veilHost || root.veilHost.presence >= 1)
+    // qmllint enable missing-property
     readonly property bool settled: root._settled
     // true from the moment the veil may begin to rise: S0 is on screen
     readonly property bool veilRise: root._veilRise
@@ -137,7 +143,6 @@ Item {
     readonly property real _maxWaitMs: root._c("captureMaxWaitMs", 500)
     // a probe's ARM: capture at `secure` whatever the hints are doing
     readonly property bool _armNoWait: root._c("armNoWait", false)
-    readonly property real _blurSize: root._c("blurSize", 10)
     readonly property var _obscure: root._c("obscure", [])
     // ARMS: a probe breaks one thing at a time to prove its check can fail
     readonly property bool _armNoMask: root._c("armNoMask", false)
@@ -145,8 +150,6 @@ Item {
     readonly property bool _armVeilLate: root._c("armVeilLate", false)
     // the unlock fades at once, without the hold
     readonly property bool _armNoHold: root._c("armNoHold", false)
-    // the fade starts without waiting for xray to come on (black beneath it)
-    readonly property bool _armUnlockBare: root._c("armUnlockBare", false)
     // xray goes off the moment S0 is captured, and S0 covers 500 ms later: black between
     readonly property bool _armCoverLate: root._c("armCoverLate", false)
 
@@ -155,7 +158,7 @@ Item {
     property bool _settled: false
     property bool _veilRise: false
     property real _fade: 0
-    property bool _blurActive: false
+    property string _captureKey: ""
     property bool _stillOn: false
     property real _blurT: 0
     property real _s0Alpha: 0
@@ -166,7 +169,7 @@ Item {
     readonly property ScreencopyView _s0View: s0Loader.item as ScreencopyView
     // S0 (or no S0) is on screen: xray goes off once the veil is up
     property bool _xrayAfterVeil: false
-    // the blur pyramid exists from the creation of the layer, drawn at an opacity
+    // the blur exists from the creation of the layer, drawn at an opacity
     // that rounds to nothing, so its shaders and framebuffers are built before
     // S0 is there to cover the surface
     property bool _warm: false
@@ -196,6 +199,16 @@ Item {
         anchors.fill: parent
         opacity: 1 - root._fade
 
+        // The entire floor stays blurred even ahead of the incoming veil.
+        // On unlock the veil keeps this texture as the live desktop appears.
+        Loader {
+            id: bootBackdrop
+            anchors.fill: parent
+            active: root.boot
+            visible: !root._live
+            sourceComponent: BootBackdrop { fadeMs: root._blurInMs }
+        }
+
         // The sharp desktop, captured with the surface clear. Never drawn itself
         // (the Loader is at opacity 0): the inpaint reads it through s0tex. One
         // view per generation: an S0 that came out empty is asked again with a
@@ -203,6 +216,7 @@ Item {
         Loader {
             id: s0Loader
             anchors.fill: parent
+            active: !root.boot
             opacity: 0
             sourceComponent: root._s0Gen % 2 === 0 ? s0Even : s0Odd
         }
@@ -245,41 +259,30 @@ Item {
             onJudged: (verdict, inked, samples) => root._s0Judged(verdict, inked, samples)
         }
 
-        // S0 with the hints rebuilt: the sharp source of the blur. A layer, hidden.
+        // The same masked S0 supplies both the untouched desktop and the blur.
         DesktopInpaint {
             id: inpaint
             anchors.fill: parent
-            visible: false
+            visible: root._stillOn && !root._whole && !root._live
+            opacity: root._s0Alpha
             src: s0tex
-            rects: root._armNoMask ? [] : root.hints
             pad: root.hintPad
-            layer.enabled: root._blurActive || root._warm
+            layer.enabled: root._stillOn || root._warm
             layer.smooth: true
+            layer.mipmap: true
             layer.textureSize: Qt.size(Math.round(inpaint.width * root._dpr), Math.round(inpaint.height * root._dpr))
         }
 
-        // The blurred picture's copy: what the veil samples. Under the blur (it is
-        // drawn, tiny cost, because a source nobody draws may not be grabbed), live
-        // through the ramp, then only when the hints move.
-        ShaderEffectSource {
-            id: stillTex
-            anchors.fill: parent
-            sourceItem: blurLoader
-            live: root._st === "blurin"
-            visible: root._stillOn
-            textureSize: Qt.size(Math.round(stillTex.width * root._dpr), Math.round(stillTex.height * root._dpr))
-        }
-
+        // Its layer is a texture provider even when the veil alone draws it.
         Loader {
             id: blurLoader
             anchors.fill: parent
-            active: root._blurActive || root._warm
+            active: root._stillOn || root._warm
+            visible: root._warm || root._whole
             opacity: root._warm ? 0.0011 : root._s0Alpha
             sourceComponent: DesktopBlur {
-                source: inpaint
-                strength: root._blurT
-                size: root._blurSize
-                grain: root._c("blurNoise", 0.1)
+                sharp: inpaint
+                strength: root._whole ? 1 : root._blurT
             }
         }
 
@@ -292,14 +295,6 @@ Item {
         }
     }
 
-    // the veil samples the still
-    Binding {
-        target: root.veilHost
-        property: "still"
-        value: root.still
-        when: root.veilHost !== null
-    }
-    // a hint that moves after the ramp: the blur is rebuilt, the copy follows
     // The last moment the shell did something that moves its popup: connected, said where it shows it (ShellLink.activeAt), or changed
     // a hint. The popup opens on the lock's first state, so a lock that has just heard from the shell has a popup on its way whose hints
     // are not here yet -- capturing then holds the whole popup, unmasked.
@@ -319,8 +314,6 @@ Item {
             root._hintsAt = Date.now();
             root._log("hints");
         }
-        if (root._stillOn && root._st !== "blurin")
-            stillTex.scheduleUpdate();
     }
 
     // ---- frame accounting ---------------------------------------------------------------
@@ -489,6 +482,7 @@ Item {
     }
     function _captureS0(): void {
         root._s0Tries++;
+        root._captureKey = root._hintsKey;
         if (root._s0View)
             root._s0View.captureFrame();
         root._afterSwaps(2, root._settleMs, root._s0Arrived);
@@ -520,6 +514,15 @@ Item {
             root._noS0();
             return;
         }
+        // The shell and the screen copy arrive independently. Hints queued
+        // during a busy frame can invalidate an apparently quiet capture.
+        // Retry within the original budget, then use the latest geometry.
+        if (!root._armNoWait && root._captureKey !== root._hintsKey && Date.now() - root._secureAt < root._maxWaitMs) {
+            root._log("hints changed during capture");
+            root._awaitQuiet();
+            return;
+        }
+        inpaint.rects = root._armNoMask ? [] : root.hints;
         if (verdict !== "ink")
             root._fact("S0 not checked (" + verdict + "): shown");
         root._log("S0 held");
@@ -535,9 +538,8 @@ Item {
         } else {
             root._s0Alpha = 1;
         }
-        root._blurActive = true;
-        root._warm = false;
         root._stillOn = true;
+        root._warm = false;
         // Until a frame with S0 is presented the surface is still clear: xray
         // goes off, the veil and the blur-in begin, only from there.
         root._afterSwaps(2, 0, root._covered);
@@ -603,7 +605,7 @@ Item {
         property: "_blurT"
         from: 0
         to: 1
-        duration: Math.max(1, root._blurInMs)
+        duration: Math.max(1, Math.min(root._blurInMs, root._c("veilRiseMs", 1200)))
         easing.type: Easing.InOutQuad
         onFinished: root._rampFinished()
     }
@@ -612,7 +614,7 @@ Item {
         root._log("fully blurred");
         if (root._unlocking)
             return;
-        // the copy takes the last frame of the ramp, then it rests
+        // Let the final blur reach the surface before dropping live polling.
         root._afterSwaps(2, 0, root._settledNow);
     }
 
@@ -628,9 +630,6 @@ Item {
     }
 
     // ---- unlock -----------------------------------------------------------------------------------
-    // The hold: nothing changes for unlockHoldMs (the veil's `ok` is playing over
-    // the full veil); xray comes on shortly before the end, beneath the opaque
-    // lock; then the lock fades. With no veil up there is nothing to admire.
     function _beginUnlock(): void {
         if (root._unlocking)
             return;
@@ -641,62 +640,27 @@ Item {
         root._swapFn = null;
         swapGuard.stop();
         minTimer.stop();
+        root._hs.prepareUnlock();
         const hold = root._veilRise && !root._armNoHold ? Math.max(0, root._holdMs) : 0;
-        if (hold <= 0) {
-            // before the veil: the surface is clear or S0 is only just there; the
-            // blur stops where it is
+        if (hold > 0) {
+            root._st = "holding";
+            holdTimer.interval = hold;
+            holdTimer.start();
+        } else {
             blurRamp.stop();
             root._st = "unlocking";
-            root._unlockSwitch();
-            return;
-        }
-        root._st = "holding";
-        prepTimer.interval = Math.max(1, hold - 150);
-        prepTimer.restart();
-        holdTimer.interval = hold;
-        holdTimer.restart();
-    }
-    Timer {
-        id: prepTimer
-        onTriggered: {
-            root._log("xray on beneath the lock");
-            if (!root._armUnlockBare)
-                root._hs.prepareUnlock();
         }
     }
     Timer {
         id: holdTimer
-        onTriggered: root._unlockSwitch()
+        onTriggered: root._st = "unlocking"
     }
-    // the compositor's call returned and it has drawn a few frames of the sharp
-    // desktop beneath the (still opaque) lock: the fade may start. A call that
-    // never returns must not hold the unlock: 300 ms at most.
-    property real _unlockAskedAt: 0
-    function _unlockSwitch(): void {
-        root._st = "unlocking";
-        if (root._armUnlockBare) {
-            fadeAnim.start();
-            return;
-        }
-        root._hs.prepareUnlock();
-        root._unlockAskedAt = Date.now();
-        unlockGo.interval = 30;
-        unlockGo.restart();
-    }
-    Timer {
-        id: unlockGo
-        onTriggered: {
-            if (root._hs.busy && Date.now() - root._unlockAskedAt < 300) {
-                unlockGo.interval = 20;
-                unlockGo.restart();
-                return;
-            }
-            root._log("fade starts");
-            fadeAnim.start();
-        }
-    }
+    // Either may finish first. If xray fails, keep the ground until
+    // LockRoot's independent release cap instead of fading to black.
     NumberAnimation {
         id: fadeAnim
+        running: root._st === "unlocking" && root._live
+        onStarted: root._log("fade starts")
         target: root
         property: "_fade"
         from: 0

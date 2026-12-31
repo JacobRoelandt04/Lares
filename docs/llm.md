@@ -38,7 +38,8 @@ shut, and a notification says when it is done.
   (pages, images, the smallest image kept). Audio is refused with a reason. Messages sent while the model is busy wait in a queue strip
   above the composer: a click takes one back, a right click moves it to the front, the cross removes it.
 - Model pill beside send: lists the installed models with dots for vision, tool calling (proven by a probe) and thinking, a VRAM bar
-  for what the model holds right now, and a tip on what each model is for. A right click on a loaded row's bar unloads it. The open list
+  for what the model holds right now, and a tip on each model: how fast it answered here, how much of it sat on the card and how long it
+  took to load, then what the server says about it (what it is built on, languages, size on disk, licence). A right click on a loaded row's bar unloads it. The open list
   also sets the context size: Manual (a figure) or Auto (tuned by a measurement against the card).
 - Tools: the wrench in the composer turns tools on and off (inert and faint for a model that cannot call tools). An acting tool call opens
   a confirmation inside the composer showing the exact command, path or content that will run: "Run" (Return or Y), "Don't run" (Escape
@@ -90,7 +91,8 @@ fast as the model answers.
 |---|---|
 | Models, capabilities, what is loaded, VRAM | Ollama's HTTP API on `llm.jsonc` `server.url` (`/api/tags`, `/api/show`, `/api/ps`); the wire is `ollama` NDJSON or an OpenAI-compatible SSE one (`server.protocol`). No key is read or sent. A server that is not this machine's (its host is not localhost, a loopback address or this machine's name) leaves this machine's card and CPU alone, and no VRAM is shown |
 | Answers, titles, categories | one `curl` child per request that may be abandoned (killing it closes the socket, which ends the request on the server); Qt's XHR for the short reads |
-| Conversations | one JSON file, `~/.local/state/lares/llm/<store>` (incognito chats are never written); the allowances in `<store minus .json>.tools.json`, the context sizes in `.ctx.json`, preferences in `.prefs.json` |
+| Conversations | one JSON file, `~/.local/state/lares/llm/<store>` (incognito chats are never written); the allowances in `<store minus .json>.tools.json`, the context sizes in `.ctx.json`, preferences in `.prefs.json`, the measured speeds in `.speed.json` |
+| A model's speed here | the server's own figures of its last answer of 32 tokens or more (`LlmSpeeds`); a private conversation leaves none |
 | Attachments | `pdftotext`, `pdfinfo`, `ffmpeg`, `ffprobe` and `cat`, one at a time |
 | Tools | the files of `llm_tools/` (below) |
 | Math | `tools/llm/mathrender.py`, a worker that renders LaTeX to a transparent mask the theme tints |
@@ -133,7 +135,7 @@ the shell's state).
 
 The tools themselves are data: `llm_tools/*.json` (hot reloaded; a bad entry is dropped and named in the log).
 The popup's size is `scale.popups.llm`; its look (fonts, sizes, the sweep and fold motion, the picker) is tuned in `mockups/llm.qml`
-(`quickshell -p ~/.config/quickshell/mockups/llm.qml`; Save writes the module), whose Run tab replays a captured stream or runs a canned
+(`quickshell -p ~/.config/quickshell/mockups/llm.qml`; Save brings it to your shell), whose Run tab replays a captured stream or runs a canned
 mock with no network.
 
 ## How it is built
@@ -150,7 +152,8 @@ mock with no network.
 | `components/LlmPopup.qml` and `LlmSidebar`, `LlmTranscript`, `LlmTurn`, `LlmToolBlock`, `LlmComposer`, `LlmModelPicker`, `LlmConfirmPanel`, `LlmGrantsMenu`, `LlmPdfMenu`, `LlmQueueStrip` | the popup and its parts |
 | `components/MarkdownView.qml`, `CodeBlock.qml`, `MathOverlays.qml`, `MathInk.qml` | the renderer (streams in O(tail), blocks freeze when final) |
 | `components/LlmAttachmentLoader.qml`, `LlmAttachmentChip.qml`, `LlmPathCompleter.qml` | attachments and path completion |
-| `components/LlmModelNotes.qml`, `LlmModelLogos.qml`, `LlmTopicIcons.qml` | what each model is for, the logos, the topic icons |
+| `components/LlmSpeeds.qml`, `LlmModelFacts.js` | what was measured of each model here; the words of the picker's tip |
+| `components/LlmModelLogos.qml`, `LlmTopicIcons.qml` | the logos, the topic icons |
 | `components/LlmMockRun.qml` | the backend's twin with no network |
 | `llm_tools/`, `tools/llm/mathrender.py` | the tool data, the askpass helper and the `sudo` shim; the math worker |
 Shared parts used (`modules/common/components`): `ShadowBox`, `RaisedButton`, `ListSectionHeader`, `AnimatedListRow`, `SkeletonBar`,
@@ -174,9 +177,11 @@ and `PowerBus` (`modules/common/power`) for the machine; `NotificationBus` (`mod
 ## How to change it
 - Where the chat opens, or its size: `outlets.llm` and `scale.popups.llm` in `lares.jsonc`.
 - A tool's wording, timeout or whether it asks: its entry in `llm_tools/tools.json` (`kind` `read` runs freely, `act` asks; `allow` is the
-  grant's unit); a new fixed action: `system.json` or `hyprctl.json`; what always asks: `policy.json`.
+  grant's unit); a new fixed action: `system.json` or `hyprctl.json`, with a branch in `facts.py` where each system has a command of its own; what
+  always asks: `policy.json`. `{system}` in a description becomes what this system is called ("Arch Linux"): the model then proposes that system's
+  commands.
 - Which model new chats start on: the picker's right click; the server: `llm.jsonc` `server`.
-- The categories and their colours: `LlmService.qml` (the schema) and `LlmTurn.qml`; the model tips: `LlmModelNotes.qml`.
+- The categories and their colours: `LlmService.qml` (the schema) and `LlmTurn.qml`; the words of a model's tip: `LlmModelFacts.js`.
 - A look value: `mockups/llm.qml`'s tabs, then Save.
 - What a spoken ask may run unasked: `PROGRAMS`, `GIT_VERBS` and the secret lists in `components/LlmVoicePolicy.js` -- a security boundary,
   so a change starts in the case table.

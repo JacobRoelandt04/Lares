@@ -30,8 +30,8 @@ cp mockups/template.qml mockups/<module>.qml
 - Check the wiring: `tools/dev/mockup_wiring_check.py mockups/<module>.qml` — every
   entry against the component it drives (UNSEEN / MISSING / DEAD / CLASH / DRIFT);
   `--root DIR` checks another tree, `--drift-fails` makes DRIFT a gate
-- Save writes the module: `tools/dev/mockup_promote.py dry --all` shows what Save would do
-  with every row of every mockup (see "Save writes the real implementation" below)
+- Every row should reach the shell: `tools/dev/mockup_promote.py dry --all` shows where the value of
+  every row of every mockup lands (see "Where a saved value goes" below)
 
 ## What the framework gives you
 
@@ -55,26 +55,21 @@ cp mockups/template.qml mockups/<module>.qml
 - **`*` marks** — after any label whose live value differs from the mockup
   file's `val:`; a tab pill is marked when it holds one; "Reset tab" puts
   them all back.
-- **Save** (the button is still called "Save to mockup") — writes the `*` values into
-  the REAL implementation and into this file's own `val:` entries, in one process
-  (`tools/dev/mockup_promote.py save`): the module's files first (below), then the mockup
-  (`tools/dev/mockup_save_defaults.py`; every other byte is left alone, running it twice
-  changes nothing), and adopts the values as the defaults, so the marks clear without a
-  restart. Numbers, switches, choices (their index), colours (`#RRGGBB` or `@token`) and
-  text all save. Not saved: a themed list (it is the theme) and a **file-backed** list
-  (below). Then the files the module side wrote are committed and the running shell
-  follows: `tools/shell/lares apply --commit "<moduleId>" <files>` (the mockup's own
-  file with them) -- `<NAME> - tuning: <module>`, NAME the first word of git's user.name in capitals, a trial's shell restarted, nothing
-  when none runs. A Save that changes NO module file (every row already shipped, refused or
-  mockup-only) writes the mockup's `val:` and commits nothing (the old Save to mockup never committed either). The strip under the buttons says in a line what happened (the report
-  is on hover and on the Profiles tab): `lares` exits 0 *committed* (a trial's shell
-  restarts), 3 *committed, but a deployed shell is recorded and the redeploy is not built
-  yet: it was NOT restarted*, 4 *committed, but the restart was refused while a package update runs: it was NOT
-  restarted* (`lares restart` when it is over), 1 or 2 *COMMIT FAILED*.
-- **Save writes the real implementation** (the user, 2026-10-14: "the mockups could retire
-  as the gui settings panels for the modules themselves ... pressing save would update the
-  real implementation and I'd be done tweaking without digging into files"). For each row,
-  `tools/dev/mockup_promote.py` finds where the module ships that default and writes it THERE:
+- **Save** keeps the `*` values beside the user's config, in `config/looks.json` (`tools/lib/looks.py`), which git does not
+  see: the next `git pull` finds nothing in its way. No source file changes. The mockup shows the kept values whenever a person
+  opens it, and the marks and Reset compare against them; a scripted run (a grab, a render, a probe, anything offscreen) shows the
+  `val:` entries, so its picture is the same on every machine. Numbers, switches, choices (their index), colours (`#RRGGBB` or
+  `@token`) and text are kept. Not kept: a themed list (it is the theme) and a **file-backed** list (below). A value that is the
+  mockup's own `val:` again leaves the file: load the `default` profile and Save to be back at Lares's own look.
+  Then the shell follows: `lares looks apply` makes the deployed commit's copy again with the values laid over it
+  ([shell.md](shell.md), "Your looks") and the shell restarts on it. The line under the buttons says what happened (the report is on hover and on
+  the Profiles tab): saved, back to Lares's own, only shown here; the shell restarted, or follows later because a package
+  update runs (exit 4), or did not (1, 2). From a **copy** of the config (tools/dev/sandbox.sh) the values are kept and the shell is not asked.
+- **`lares looks`** lists what is kept and what the shell wears; `looks drop MODULE...` goes back to Lares's own; `looks ship MODULE`
+  is for whoever works on Lares: it writes the values into the module's files and into the mockup's `val:` entries, commits exactly
+  those (`lares apply --commit`, title `<NAME> - tuning: <module>`), and takes them out of `looks.json`.
+- **Where a saved value goes.** For each row, `tools/dev/mockup_promote.py` finds where the module ships that default; a deploy writes
+  the value THERE in its copy (`lay`), and `ship` writes it there in the source:
   - **declaration** -- the module's own component declares the property: its default is
     rewritten in place (`property real glowMax: 2.6` -> `2.4`, the comment after it kept);
   - **override** -- the property is inherited from a shared base (GooeyBar's thickness): a
@@ -85,7 +80,7 @@ cp mockups/template.qml mockups/<module>.qml
     default object, `property IconReelStyle style: IconReelStyle { cellPitch: 38 }`; a dotted
     line through an alias, `rail.glowMax: 2.4`, which stage-0 fact 10 proved works in a module
     file) -- and the shared declaration stays. A modified row of such a component carries a
-    **shared** switch: on, Save writes the component's own default instead, which every module
+    **shared** switch: on, the value becomes the component's own default instead, which every module
     that uses it follows. A row's tip says which road it takes and where.
   - **the mockup's own knobs** (`tun.popupWidth` on a QtObject the mockup builds) are followed
     through the binding that feeds the module (`StocksBarOwner { popupWidth: tun.popupWidth }`,
@@ -105,20 +100,17 @@ cp mockups/template.qml mockups/<module>.qml
   `@token` as `Theme.<token>`), a protected file (the battery files `tools/dev/mockup_promote_hints.json` lists, the user's
   standing rule), a collision with another row. Not module settings (`skip`): themed and file-backed rows,
   a mock service's scenario knobs, the mockup's stage furniture. It plans everything before it
-  writes anything and writes all the files or none; a Save run from a **copy** of the config
-  (tools/dev/sandbox.sh), from a redirected save (`PANEL_MOCKUP_PATH`) or in a tree that is not a git work tree
-  (Save commits what it writes: nothing could be committed or undone) writes the mockup's `val:` only
-  and says why.
+  writes anything and writes all the files or none. A refused row is kept all the same, marked `mockupOnly`: the mockup shows it, a
+  deploy leaves it alone. A row that finds no place at a deploy (it went, or the module changed) is left out and named, and the rest is laid.
   **Fonts**: `fontFamily: "Audiowide"` written straight on a module object of the mockup, and a
   `dressAudiowide` toggle, are promoted too -- `mockup_promote.py dry|apply --phase fonts` forces the
   shell's face (the dressed branch); `mockup_promote.py set Type.prop=value` writes any property by
   name (a typo is refused).
   The commands: `tools/dev/mockup_promote.py dry --all --summary` (every planned write and every
-  refusal), `apply --all --root DIR` (writes into DIR; the orchestrator's promotion), `plan` (the
-  panel's JSON), `set`; the gates `tools/dev/mockup_promote_cases.py` (+ `ARM=all`), `tools/dev/mockup_qmlscan_cases.py`
-  and `tools/dev/mockup_promote_probe.sh` (+ `ARM=all`: a scratch git repo, a stub lares, a real Save
-  from a mockup; P11 swaps the REAL `tools/shell/lares` in where the tree has it, or
-  `REAL_LARES_FROM=<dir>` names one, and is skipped aloud where neither exists).
+  refusal), `apply --all --root DIR` (writes into DIR), `plan` (the panel's JSON), `set`, and what the panel and `lares` run:
+  `save`, `lay`, `ship`; the gates `tools/dev/mockup_promote_cases.py` (+ `ARM=all`), `tools/dev/mockup_qmlscan_cases.py`
+  and `tools/dev/mockup_promote_probe.sh` (+ `ARM=all`: a scratch git repo and config, a stub lares, real Saves
+  from a mockup, the copy a deploy makes; P11 runs `ship` with the REAL `tools/shell/lares`).
 - **Profiles** — every value as one JSON file under
   `~/.config/quickshell/mockup_profiles/<moduleId>/`
   (`tools/dev/mockup_profiles.py`): Save as, Load, Overwrite, Delete. Loading is
@@ -446,7 +438,7 @@ longest tab, is 16 rows in 4 groups.
   2. its unit, when the label does not give it (px, ms, degrees, a fraction of something, wheel units);
   3. why the default is that number ("12 is the shell's popup padding", "55, the same as the grid's week rows").
   A number a tip states is measured, not remembered. No history: no dates, rounds or who asked -- the reason, never the story of it.
-  The framework appends the rest itself (where Save writes the row, the file a file-backed row lives in, the value Reset puts back),
+  The framework appends the rest itself (where the row's value goes, the file a file-backed row lives in, the value Reset puts back),
   so a tip does not repeat it.
 - The row that matters most comes first in its group.
 - **`val` lies on the row's own `step`.** Else the first profile round trip rounds it off its file default for good; a measured constant takes
@@ -467,7 +459,7 @@ longest tab, is 16 rows in 4 groups.
 
 - Every tab that shows a list has **Reset tab** in its header (the framework draws it): every list of the tab, sub-tabs included,
   back to its `val:`. A right-click on a row resets that row alone. A page-only tab (Run) has nothing to reset.
-- The `*` marks, the tab pill's mark, the status line's count and **Save** (the button "Save to mockup") are the framework's, on every
+- The `*` marks, the tab pill's mark, the status line's count and **Save** are the framework's, on every
   mockup alike.
 
 ### Stage controls
@@ -512,12 +504,12 @@ What the mockup is for is the drop-in, so it must be exactly that:
 | `PANEL_LIST_TABS=1` | print `PANEL_TABS 0=Run 3.1=Rail/Sparks ...` and quit |
 | `PANEL_TEST=1` | run the panel self-test, ending in `PANEL_TEST RESULT` |
 | `FPS=1` | start the frame counter at load and print each reading, so a rate can be compared between two builds from a log rather than read off a label |
-| `PANEL_MOCKUP_PATH` / `PANEL_PROFILE_DIR` | save and profile elsewhere (the self-test uses copies); a redirected save does not write the module |
+| `MOCKUP_LOOKS=<file>` / `PANEL_PROFILE_DIR` | the kept values are read from and written to this file, and the profiles go to this folder (the self-test uses scratch ones); the shell is then not asked to follow |
 | `PANEL_SAVE_TEST=<json>` | apply `{listId: {prop: value}}`, press Save, print `PANEL_SAVE_TEST ...` lines, quit (`tools/dev/mockup_promote_probe.sh`); `PANEL_SAVE_SHARED=list.prop,...` first turns those rows' shared switches on; `PANEL_SAVE_HOLD=1` stops before Save and `PANEL_SAVE_KEEP=1` stays up after it, so a `GRAB` shows the modified rows / the strip |
 | `MOCKUP_PLAN=1` | ask `tools/dev/mockup_promote.py plan` what Save would do per row even in a scripted mode (an interactive session asks a moment after load; a grab, a render or a probe never does, so its panel is what it was) |
-| `MOCKUP_LARES=<path>` | the program Save commits through (default `<repo>/tools/shell/lares`; a probe's stub) |
+| `MOCKUP_LARES=<path>` | the program Save asks the shell to follow through (default `<repo>/tools/shell/lares`; a probe's stub) |
 | `MOCKUP_STAGE_ORIGIN=1` | print where the scene stands in the window and quit (`mockup_stage_origin.sh`: whole pixels, as in the real shell) |
-| `MOCKUP_REPO` | the config tree the mockup belongs to, when it runs from a copy: Save to mockup and the profiles write there. `tools/dev/sandbox.sh` exports it (the config it copies) unless the caller set it; set EMPTY, every write stays in the copy (and the self-test fails). From a copy a themed row is read-only (Theme writes the tree quickshell runs from, the copy's) |
+| `MOCKUP_REPO` | the config tree the mockup belongs to, when it runs from a copy: the profiles are written there. `tools/dev/sandbox.sh` exports it (the config it copies) unless the caller set it; set EMPTY, every write stays in the copy (and the self-test fails). From a copy a themed row is read-only (Theme writes the tree quickshell runs from, the copy's) |
 
 The zoom is stored per module in `$XDG_STATE_HOME/lares/mockup/`; delete
 that file to go back to the mockup's declared `zoom:`.
@@ -530,14 +522,10 @@ PANEL_TABS line (`tools/dev/mockup_grab.sh --keys < log` is that parse alone).
 
 The self-test (`PANEL_TEST=1`) nudges the first row of the first and last
 numeric and colour lists, the first switch, and one row of a file-backed list:
-that one must come out of Save to mockup still modified, its `val:`
-unchanged. Its Save PLANS the module and writes none of it (`--module-dry`), and
-waits for the save to end -- planning is seconds, not the 20 ms of the old `val:`
-rewrite. `tools/dev/mockup_panel_test.sh` then checks where an unredirected save
-and the profiles would go: a file that exists, inside a git work tree -- a
-sandbox copy has no `.git`, which is how a copy that does not know the real
-config is caught -- that the COPY of the mockup differs from the original in
-nothing but `val:` lines, and that no module file of the tree moved.
+that one must come out of Save still modified, its default unchanged. Its Save goes to a file of its own (`MOCKUP_LOOKS`) and asks no
+shell. `tools/dev/mockup_panel_test.sh` then checks that the mockup's file and its profiles are a real tree's (a sandbox copy has no
+`.git`, which is how a copy that does not know the real config is caught), that the file holds exactly what was saved, and that no file
+of the tree moved.
 
 Module-specific env stays in the module's own file (the system update has
 `AUTORUN`, `AUTORUN_MODE`, `AUTO_SWITCH`).
@@ -548,14 +536,14 @@ Module-specific env stays in the module's own file (the system update has
 modules/common/mockup/
   MockupWindow.qml     the window: stage, panel, env, self-test
   MockupStage.qml      the zoomable stage that follows the content's size
-  MockupPanel.qml      tab strip, the modified count, Save to mockup
+  MockupPanel.qml      tab strip, the modified count, Save
   MockupTabPage.qml    one tab: header, Reset, sub-tabs, lists, your page
   MockupTabPill.qml    a tab pill
   MockupPage.qml       a page you fill yourself
   MockupRegistry.qml   lists, targets, defaults, the * bookkeeping, and the
                        one place that knows whether a row is a property or a
                        theme token (colorOf / setColor)
-  MockupStore.qml      save-to-mockup and the profile store
+  MockupStore.qml      Save, the kept values, the profile store
   ParamList.qml        a param list's rows: slider, switch, choice, text, JSON
   ColorList.qml        swatch + hex field from a colour list
   TipRow.qml           a row that explains itself on hover
@@ -567,10 +555,10 @@ tools/dev/
   smoke.sh                  load QML files and report every warning
   theme_sync_probe.sh       light/dark finishes everywhere at once
   mockup_grab.sh            render tabs to PNG (--list to see them, --keys to parse a line)
-  mockup_panel_test.sh      marks / profiles / save round trip, on copies
+  mockup_panel_test.sh      marks / profiles / save round trip, on scratch files
   mockup_wiring_check.py    every entry against the component it drives
-  mockup_save_defaults.py   rewrite `val:` entries in a mockup file
-  mockup_promote.py         Save's other half: the module's files (dry / apply / plan / save / set)
+  mockup_save_defaults.py   rewrite `val:` entries in a mockup file (`ship`)
+  mockup_promote.py         where a value goes in the module (dry / apply / plan / set / save / lay / ship)
   mockup_model.py           what the pipeline knows of the tree: modules, sharing, a row's target chain
   mockup_qmlscan.py         the tolerant QML structure scanner both stand on
   mockup_promote_hints.json what no mockup can say (protected dirs, run-time roots, skips, maps)

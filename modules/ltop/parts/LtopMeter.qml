@@ -7,14 +7,12 @@ import "../../common/theme"
 
 // =============================================================================
 // LtopMeter.qml -- a carved slot with a fill: btop's meters. `value` 0..1; the fill takes the low -> high colour at its
-// value (btop's gradient meters), or `fill` when set. `ground` is the colour the slot sits on (a carved item's
-// surfaceColor is its ground). No Behavior: a meter moves once a beat, with its figure.
+// value (btop's gradient meters), or `fill` when set. No Behavior: a meter moves once a beat, with its figure.
 // =============================================================================
 Item {
     id: m
 
     property real value: 0
-    property color ground: Theme.listBox
     property color low: Theme.ok
     property color mid: Theme.warn
     property color high: Theme.error
@@ -31,7 +29,6 @@ Item {
     ShadowBox {
         anchors.fill: parent
         baseRadius: Math.min(m.width, m.height) / 2
-        surfaceColor: m.ground
         backgroundColor: Theme.panelSunk
         shadowColor: Theme.border
         bevelColor: Theme.bevel

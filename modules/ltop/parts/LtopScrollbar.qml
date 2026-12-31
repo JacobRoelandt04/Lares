@@ -23,7 +23,6 @@ Item {
     ShadowBox {
         anchors.fill: parent
         baseRadius: sb.width / 2
-        surfaceColor: Theme.listBox
         backgroundColor: Theme.panelSunk
         shadowColor: Theme.border
         bevelColor: Theme.bevel

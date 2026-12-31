@@ -1841,7 +1841,6 @@ Item {
         visible: root.boxed
         anchors.fill: parent
         baseRadius: root.radius
-        surfaceColor: root.surfaceColor
         backgroundColor: root.fillColor
         bevelColor: root.bevelColor
         shadowColor: root.shadowColor

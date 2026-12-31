@@ -37,6 +37,10 @@
 #     on the user's bus is the notification daemon's (mako's), and a tray host
 #     or an agent would be the same trespass. Whatever a file owns on a bus, it
 #     owns there.
+#   - nobody is asked for root and nothing holds the machine awake: sudo, pkexec
+#     and systemd-inhibit are stand-ins that note the call and fail, and a file
+#     that calls one is bad. (A probe loaded without its runner started the
+#     machine's own `yay -Syu`: everything yay changes goes through sudo.)
 # ONLY WHAT IS THE USER'S OWN is replaced. A caller that made a world of its own keeps it: a runner
 # that seeds module configs under its XDG_CONFIG_HOME, puts stubs on a bus of its own and then
 # smokes a probe (SMOKE=1) wants the file to see exactly that. So a
@@ -53,6 +57,13 @@ OUT="${SCRATCH:-/tmp}/qml-smoke"
 mkdir -p "$OUT"
 PRIV=$(mktemp -d "$OUT/env.XXXXXX") || exit 1
 trap 'rm -rf "$PRIV"' EXIT
+# The stand-ins stay when this script ends: a child a file left behind must not find the real ones then. A caller's own stay first.
+ROOTLESS="$OUT/rootless"; mkdir -p "$ROOTLESS"
+for p in sudo pkexec systemd-inhibit; do
+    case "$(command -v "$p")" in "" | /usr/* | /bin/*) ;; *) rm -f "$ROOTLESS/$p"; continue ;; esac
+    printf '#!/bin/sh\necho "WARN: loaded bare it runs: %s $*" >> "$SMOKE_ASKED"\nexit 1\n' "$p" > "$ROOTLESS/$p.$$"
+    chmod +x "$ROOTLESS/$p.$$" && mv -f "$ROOTLESS/$p.$$" "$ROOTLESS/$p"
+done
 REAL_THEME_STATE="${XDG_CONFIG_HOME:-$HOME/.config}/theme/state.json"
 # What is the user's own, and so to be replaced (see the header).
 OWN_STATE=0; OWN_CONFIG=0; OWN_BUS=1
@@ -109,8 +120,9 @@ for f in "$@"; do
     # its GL context through GLX on Xwayland (no window); rhi, or every ShaderEffect draws nothing.
     plat=()
     [ -z "${LOCK_ENV_DIR:-}" ] && plat=(-u WAYLAND_DISPLAY QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=rhi)
-    env "${plat[@]}" "${world[@]}" QT_LOGGING_RULES="${QT_LOGGING_RULES:-qt.qpa.services.warning=false}" \
+    env "${plat[@]}" "${world[@]}" LC_TIME="${LC_TIME-C.UTF-8}" PATH="$ROOTLESS:$PATH" SMOKE_ASKED="$PRIV/asked" QT_LOGGING_RULES="${QT_LOGGING_RULES:-qt.qpa.services.warning=false}" \
         "${bus[@]}" timeout "$SECS" quickshell -p "$f" > "$log" 2>&1
+    [ ! -s "$PRIV/asked" ] || cat "$PRIV/asked" >> "$log"
     # Quickshell's own INFO lines mention neither; the ANSI codes have to go
     # first or the level word is not at a word boundary. `quickshell.tooling`
     # is dropped: it reports on the qmlls config symlink beside the project,
